@@ -1,0 +1,287 @@
+"""The single authoritative, non-secret configuration store.
+
+``config.json`` in the data directory holds every user preference. Secrets
+(API keys) never live here; they go to the OS credential store through
+``arnold.core.credentials``.
+
+Writes are atomic (temporary file + ``os.replace``) so a crash during a save
+can never leave a truncated file behind, and unknown/invalid values are
+replaced by defaults on load instead of crashing the application.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import os
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+from .paths import data_dir
+
+log = logging.getLogger(__name__)
+
+SCHEMA_VERSION = 1
+
+REASONING_MODES = ("disabled", "local", "api")
+ROUTER_MODES = ("hybrid", "reasoning", "decision", "deterministic")
+BROWSER_MODES = ("read_only", "interactive")
+
+DEFAULTS: dict[str, Any] = {
+    "schema": SCHEMA_VERSION,
+    "general": {
+        "startup_page": "chat",
+        "remember_window": True,
+        "geometry": "",
+        "last_conversation": "",
+    },
+    "reasoning": {
+        "mode": "disabled",
+        "stream": True,
+        "temperature": 0.7,
+        "max_tokens": 1024,
+        "local": {
+            "model_key": "",
+            "runtime_path": "",          # blank = bundled llama-server
+            "gpu_layers": -1,             # -1 = automatic (all layers when a GPU is present)
+            "ctx_size": 8192,
+            "threads": 0,                 # 0 = automatic
+        },
+        "api_profiles": [],               # [{id, name, base_url, model, remember_key}]
+        "active_api_profile": "",
+    },
+    "decision": {
+        "enabled": False,
+        "checkpoint_repo": "cklxx/laya-browser",
+        "checkpoint_revision": "645cf366a2ae35f1086e8c20eff48f909bb49206",
+        "checkpoint_sha256": "82844f2528b9915f8408146384409ccc99f860f56ba0e37d19d0d5775b098e52",
+        "checkpoint_path": "",
+        "device": "auto",                 # auto | cuda | cpu
+        "autostart": False,
+        "min_probability": 0.6,           # experimental routing threshold, not an authorization
+    },
+    "browser": {
+        "headless": False,
+        "mode": "read_only",
+        "router": "hybrid",
+        "allowed_domains": [
+            "docs.python.org",
+            "en.wikipedia.org",
+            "pypi.org",
+            "huggingface.co",
+        ],
+        "max_steps": 20,
+        "task_timeout_s": 300,
+        "action_timeout_s": 20,
+        "allow_remote_page_content": False,   # page text may go to a remote API model only if True
+        "allow_loopback": False,              # local test sites (127.0.0.1/localhost); off by default
+        "executable_path": "",
+    },
+    "downloads": {
+        "cache_dir": "",                  # blank = standard Hugging Face cache
+        "verify_sha256": True,
+    },
+    "privacy": {
+        "share_profile_with_api": False,
+    },
+    "migrations": [],
+}
+
+
+def _merge(defaults: Any, value: Any) -> Any:
+    """Overlay ``value`` on ``defaults`` keeping only known keys of matching type."""
+    if isinstance(defaults, dict):
+        result = copy.deepcopy(defaults)
+        if isinstance(value, dict):
+            for key, default in defaults.items():
+                if key in value:
+                    result[key] = _merge(default, value[key])
+        return result
+    if isinstance(defaults, bool):
+        return value if isinstance(value, bool) else defaults
+    if isinstance(defaults, int):
+        return value if isinstance(value, int) and not isinstance(value, bool) else defaults
+    if isinstance(defaults, float):
+        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else defaults
+    if isinstance(defaults, str):
+        return value if isinstance(value, str) else defaults
+    if isinstance(defaults, list):
+        return copy.deepcopy(value) if isinstance(value, list) else copy.deepcopy(defaults)
+    return value
+
+
+def atomic_write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=path.name, suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def read_json(path: Path) -> Optional[Any]:
+    try:
+        with open(path, "r", encoding="utf-8-sig") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        # Keep the unreadable file for inspection instead of silently overwriting it.
+        backup = path.with_suffix(path.suffix + ".corrupt")
+        try:
+            os.replace(path, backup)
+            log.warning("Unreadable %s moved to %s: %s", path.name, backup.name, exc)
+        except OSError:
+            log.warning("Unreadable %s: %s", path.name, exc)
+        return None
+
+
+class ConfigStore:
+    """In-memory view of ``config.json`` with dotted-path access."""
+
+    def __init__(self, path: Optional[Path] = None) -> None:
+        self.path = path or (data_dir() / "config.json")
+        self._data = _merge(DEFAULTS, read_json(self.path) or {})
+        self._listeners: list[Callable[[str], None]] = []
+        self._sanitize()
+
+    # -- access ---------------------------------------------------------
+    def get(self, dotted: str, default: Any = None) -> Any:
+        node: Any = self._data
+        for part in dotted.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return default
+            node = node[part]
+        return copy.deepcopy(node)
+
+    def set(self, dotted: str, value: Any, save: bool = True) -> None:
+        parts = dotted.split(".")
+        node = self._data
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        if node.get(parts[-1]) == value:
+            return
+        node[parts[-1]] = copy.deepcopy(value)
+        self._sanitize()
+        if save:
+            self.save()
+        for listener in list(self._listeners):
+            try:
+                listener(dotted)
+            except Exception:  # a broken listener must not break saving
+                log.exception("config listener failed")
+
+    def subscribe(self, listener: Callable[[str], None]) -> None:
+        self._listeners.append(listener)
+
+    def save(self) -> None:
+        atomic_write_json(self.path, self._data)
+
+    def snapshot(self) -> dict:
+        return copy.deepcopy(self._data)
+
+    # -- API profiles -----------------------------------------------------
+    def api_profiles(self) -> list[dict]:
+        return self.get("reasoning.api_profiles", [])
+
+    def api_profile(self, profile_id: str) -> Optional[dict]:
+        return next((p for p in self.api_profiles() if p.get("id") == profile_id), None)
+
+    def active_api_profile(self) -> Optional[dict]:
+        return self.api_profile(self.get("reasoning.active_api_profile", ""))
+
+    def upsert_api_profile(self, profile: dict) -> dict:
+        profile = {
+            "id": profile.get("id") or uuid.uuid4().hex[:12],
+            "name": (profile.get("name") or "API profile").strip(),
+            "base_url": (profile.get("base_url") or "").strip(),
+            "model": (profile.get("model") or "").strip(),
+            "remember_key": bool(profile.get("remember_key", False)),
+            "context_tokens": max(1024, min(2_000_000, int(profile.get("context_tokens") or 16384))),
+        }
+        profiles = [p for p in self.api_profiles() if p.get("id") != profile["id"]]
+        profiles.append(profile)
+        self.set("reasoning.api_profiles", profiles)
+        return profile
+
+    def remove_api_profile(self, profile_id: str) -> None:
+        self.set("reasoning.api_profiles", [p for p in self.api_profiles() if p.get("id") != profile_id])
+        if self.get("reasoning.active_api_profile") == profile_id:
+            self.set("reasoning.active_api_profile", "")
+
+    # -- validation -------------------------------------------------------
+    def _sanitize(self) -> None:
+        r = self._data["reasoning"]
+        if r["mode"] not in REASONING_MODES:
+            r["mode"] = "disabled"
+        r["temperature"] = min(2.0, max(0.0, float(r["temperature"])))
+        r["max_tokens"] = min(32768, max(16, int(r["max_tokens"])))
+        loc = r["local"]
+        loc["ctx_size"] = min(262144, max(512, int(loc["ctx_size"])))
+        loc["gpu_layers"] = min(999, max(-1, int(loc["gpu_layers"])))
+        loc["threads"] = min(256, max(0, int(loc["threads"])))
+        r["api_profiles"] = [p for p in r["api_profiles"] if isinstance(p, dict) and p.get("id")]
+        b = self._data["browser"]
+        if b["mode"] not in BROWSER_MODES:
+            b["mode"] = "read_only"
+        if b["router"] not in ROUTER_MODES:
+            b["router"] = "hybrid"
+        b["max_steps"] = min(100, max(1, int(b["max_steps"])))
+        b["task_timeout_s"] = min(3600, max(10, int(b["task_timeout_s"])))
+        b["action_timeout_s"] = min(120, max(2, int(b["action_timeout_s"])))
+        b["allowed_domains"] = sorted({str(d).strip().lower() for d in b["allowed_domains"] if str(d).strip()})
+        d = self._data["decision"]
+        if d["device"] not in ("auto", "cuda", "cpu"):
+            d["device"] = "auto"
+        d["min_probability"] = min(0.99, max(0.0, float(d["min_probability"])))
+
+
+def migrate_legacy_qsettings(store: ConfigStore, credentials=None) -> list[str]:
+    """One-time import of the pre-recovery QSettings values (non-secret only).
+
+    The previous UI stored base URL, model id and a few local paths in
+    ``QSettings('Arnold', 'Arnold')`` and an API key under keyring
+    ``('Arnold', 'api_key')``. They are copied into the new store once; the
+    legacy key is moved (not copied) so no orphaned secret is left behind.
+    """
+    done = store.get("migrations", [])
+    if "qsettings-v0" in done:
+        return []
+    notes: list[str] = []
+    try:
+        from PySide6.QtCore import QSettings
+
+        legacy = QSettings("Arnold", "Arnold")
+        base_url = legacy.value("base_url", "", type=str) or ""
+        model_id = legacy.value("model_id", "", type=str) or ""
+        stream = legacy.value("stream", None)
+        if base_url and model_id:
+            profile = store.upsert_api_profile(
+                {"name": "Migrated API profile", "base_url": base_url, "model": model_id}
+            )
+            if not store.get("reasoning.active_api_profile"):
+                store.set("reasoning.active_api_profile", profile["id"])
+            notes.append(f"Imported API profile for {base_url}")
+            if credentials is not None:
+                try:
+                    if credentials.migrate_legacy_key(profile["id"], profile["base_url"]):
+                        store.upsert_api_profile({**profile, "remember_key": True})
+                        notes.append("Moved the remembered API key to the profile's credential entry")
+                except Exception as exc:  # keyring backend errors are not fatal
+                    notes.append(f"Legacy key not migrated: {exc}")
+        if isinstance(stream, str):
+            store.set("reasoning.stream", stream.lower() == "true", save=False)
+    except Exception as exc:
+        notes.append(f"Legacy settings not readable: {exc}")
+    store.set("migrations", done + ["qsettings-v0"])
+    return notes

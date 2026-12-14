@@ -1,0 +1,684 @@
+"""Settings: every option lives in the one ConfigStore; secrets go to the OS credential store.
+
+Sections: General · Reasoning (local runtime + API profiles) · Decision model ·
+Browser · Downloads & storage · Identity & privacy · Diagnostics.
+"""
+from __future__ import annotations
+
+import json
+import platform
+import sys
+from pathlib import Path
+from typing import Optional
+
+from PySide6.QtCore import QUrl, Qt
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
+                               QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
+                               QProgressBar, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
+
+from ..core.logsetup import redact
+from ..core.paths import data_dir, logs_dir, playwright_chromium, runtimes_dir, venv_python
+from ..llm.endpoints import models_endpoint, validate_api_base_url
+from ..models.registry import default_hf_cache, display_name
+from ..models.runtime import resolve_server
+from .widgets import Pill, ScrollColumn, button, label, row
+
+SECTIONS = ["General", "Reasoning", "Decision model", "Browser", "Downloads & storage", "Identity & privacy",
+            "Diagnostics"]
+
+
+def _group(title: str) -> tuple[QGroupBox, QFormLayout]:
+    box = QGroupBox(title)
+    form = QFormLayout(box)
+    form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    form.setSpacing(8)
+    return box, form
+
+
+def _open_folder(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
+class SettingsPage(QWidget):
+    def __init__(self, services) -> None:
+        super().__init__()
+        self.setObjectName("page")
+        self.s = services
+        self.cfg = services.config
+        self._nam = QNetworkAccessManager(self)
+        self._watchers: dict[str, list] = {}   # config key -> reload callbacks of bound widgets
+        self.cfg.subscribe(self._on_config_changed)
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(20, 16, 20, 14)
+        outer.setSpacing(14)
+        self.nav = QListWidget()
+        self.nav.setFixedWidth(190)
+        for name in SECTIONS:
+            self.nav.addItem(QListWidgetItem(name))
+        self.stack = QStackedWidget()
+        left = QVBoxLayout()
+        left.addWidget(label("Settings", "title", wrap=False))
+        left.addWidget(self.nav, 1)
+        outer.addLayout(left)
+        outer.addWidget(self.stack, 1)
+        for build in (self._general, self._reasoning, self._decision, self._browser, self._storage, self._identity,
+                      self._diagnostics):
+            page = ScrollColumn(spacing=12)
+            page.body.setMaximumWidth(1100)  # forms stay readable on wide/maximized windows
+            build(page)
+            self.stack.addWidget(page)
+        self.nav.currentRowChanged.connect(self._on_section)
+        self.nav.setCurrentRow(0)
+
+    def show_section(self, name: str) -> None:
+        if name in SECTIONS:
+            self.nav.setCurrentRow(SECTIONS.index(name))
+
+    def _on_section(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        if 0 <= index < len(SECTIONS) and SECTIONS[index] == "Diagnostics":
+            self._refresh_diagnostics()  # always show the current state, not the state at start-up
+
+    # -- helpers ------------------------------------------------------------------------
+    # Bound widgets write their key and also follow it: a change made elsewhere (Chat, the
+    # Browser page, Start on this page) is shown here instead of a stale value.
+    def _on_config_changed(self, key: str) -> None:
+        for reload in self._watchers.get(key, []):
+            reload()
+
+    def _bind(self, widget, key: str, load) -> None:
+        def reload() -> None:
+            widget.blockSignals(True)
+            try:
+                load()
+            finally:
+                widget.blockSignals(False)
+
+        reload()
+        self._watchers.setdefault(key, []).append(reload)
+
+    def _bind_check(self, box: QCheckBox, key: str) -> QCheckBox:
+        self._bind(box, key, lambda: box.setChecked(bool(self.cfg.get(key))))
+        box.toggled.connect(lambda v: self.cfg.set(key, bool(v)))
+        return box
+
+    def _bind_spin(self, spin, key: str):
+        self._bind(spin, key, lambda: spin.setValue(self.cfg.get(key)))
+        spin.valueChanged.connect(lambda v: self.cfg.set(key, v))
+        return spin
+
+    def _bind_combo(self, combo: QComboBox, key: str, items: list[tuple[str, str]]) -> QComboBox:
+        for value, text in items:
+            combo.addItem(text, value)
+        self._bind(combo, key, lambda: combo.setCurrentIndex(max(0, combo.findData(self.cfg.get(key)))))
+        combo.currentIndexChanged.connect(lambda _i: self.cfg.set(key, combo.currentData()))
+        return combo
+
+    # -- General ---------------------------------------------------------------------------
+    def _general(self, page: ScrollColumn) -> None:
+        page.add(label("General", "subtitle"))
+        box, form = _group("Start-up and window")
+        start = self._bind_combo(QComboBox(), "general.startup_page",
+                                 [("chat", "Chat"), ("models", "Models"), ("browser", "Browser")])
+        form.addRow("Open on start", start)
+        form.addRow("", self._bind_check(QCheckBox("Remember window size and position"), "general.remember_window"))
+        page.add(box)
+        box, form = _group("Where Arnold keeps its data")
+        form.addRow("Data folder", row(label(str(data_dir()), selectable=True, wrap=False),
+                                       button("Open", None, lambda: _open_folder(data_dir())), None))
+        form.addRow("", label("config.json (settings, no secrets), models.json (library), conversations/, "
+                              "tasks.json, .Brain/arnold.brain (identity), logs/, browser/ (temporary automation "
+                              "profiles). API keys are never stored here.", "faint"))
+        form.addRow("Runtimes", label(str(runtimes_dir()), "faint", selectable=True))
+        page.add(box)
+
+    # -- Reasoning ---------------------------------------------------------------------------
+    def _reasoning(self, page: ScrollColumn) -> None:
+        page.add(label("Reasoning (System 2)", "subtitle"))
+        page.add(label("The model that chats and plans browser steps. The choice is explicit: Arnold never switches "
+                       "between local and API inference on its own.", "muted"))
+        box, form = _group("Backend")
+        mode = self._bind_combo(QComboBox(), "reasoning.mode",
+                                [("disabled", "Disabled"), ("local", "Local model (llama.cpp on this computer)"),
+                                 ("api", "API profile (OpenAI-compatible server)")])
+        form.addRow("Use", mode)
+        form.addRow("", self._bind_check(QCheckBox("Stream replies token by token"), "reasoning.stream"))
+        temp = QDoubleSpinBox()
+        temp.setRange(0.0, 2.0)
+        temp.setSingleStep(0.1)
+        form.addRow("Temperature", self._bind_spin(temp, "reasoning.temperature"))
+        tokens = QSpinBox()
+        tokens.setRange(16, 32768)
+        tokens.setSingleStep(256)
+        form.addRow("Max reply tokens", self._bind_spin(tokens, "reasoning.max_tokens"))
+        page.add(box)
+
+        box, form = _group("Local runtime (llama.cpp)")
+        exe = resolve_server(self.cfg.get("reasoning.local.runtime_path", ""))
+        form.addRow("llama-server", label(str(exe) if exe else "not found: run scripts/setup_runtimes.py --llama",
+                                          "faint", selectable=True))
+        path = QLineEdit(self.cfg.get("reasoning.local.runtime_path", ""))
+        path.setPlaceholderText("blank = the bundled llama-server")
+        path.editingFinished.connect(lambda: self.cfg.set("reasoning.local.runtime_path", path.text().strip()))
+        form.addRow("Custom llama-server", path)
+        ctx = QSpinBox()
+        ctx.setRange(512, 262144)
+        ctx.setSingleStep(1024)
+        form.addRow("Context size (tokens)", self._bind_spin(ctx, "reasoning.local.ctx_size"))
+        gpu = QSpinBox()
+        gpu.setRange(-1, 999)
+        gpu.setSpecialValueText("automatic (fit to free VRAM)")
+        form.addRow("GPU layers", self._bind_spin(gpu, "reasoning.local.gpu_layers"))
+        threads = QSpinBox()
+        threads.setRange(0, 256)
+        threads.setSpecialValueText("automatic")
+        form.addRow("CPU threads", self._bind_spin(threads, "reasoning.local.threads"))
+        form.addRow("", label("Changes apply the next time a model is loaded (Models → Downloaded).", "faint"))
+        self.hardware_label = label("Detecting hardware…", "faint", selectable=True)
+        form.addRow("Hardware", self.hardware_label)
+        self.s.hardware_changed.connect(self._update_hardware)
+        self._update_hardware()
+        page.add(box)
+
+        box = QGroupBox("API profiles")
+        v = QVBoxLayout(box)
+        store = self.s.credentials
+        if store.secure_storage_available:
+            v.addWidget(label(f"Keys you choose to remember are stored in the Windows credential store "
+                              f"({store.backend_description}), one entry per profile and host. They are never written "
+                              "to config files, logs or diagnostics.", "faint"))
+        else:
+            v.addWidget(label(f"No secure credential store is available ({store.backend_description}). API keys "
+                              "you enter stay in memory for this session only and must be re-entered after a "
+                              "restart.", "error"))
+        self.profiles = QListWidget()
+        self.profiles.setMaximumHeight(120)
+        self.profiles.currentRowChanged.connect(self._load_profile)
+        v.addWidget(self.profiles)
+        pf = QFormLayout()
+        self.p_name, self.p_url, self.p_model = QLineEdit(), QLineEdit(), QLineEdit()
+        self.p_url.setPlaceholderText("https://api.example.com/v1  (http:// only for this computer)")
+        self.p_ctx = QSpinBox()
+        self.p_ctx.setRange(1024, 2_000_000)
+        self.p_ctx.setSingleStep(1024)
+        self.p_key = QLineEdit()
+        self.p_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.p_remember = QCheckBox("Remember this key in the Windows credential store")
+        self.p_remember.setEnabled(store.secure_storage_available)
+        self.p_key_state = label("", "faint")
+        pf.addRow("Name", self.p_name)
+        pf.addRow("Base URL", self.p_url)
+        pf.addRow("Model id", self.p_model)
+        pf.addRow("Context window", self.p_ctx)
+        pf.addRow("API key", self.p_key)
+        pf.addRow("", self.p_remember)
+        pf.addRow("", self.p_key_state)
+        v.addLayout(pf)
+        self.p_test_result = label("", "faint")
+        v.addLayout(row(button("New profile", None, self._new_profile), button("Save profile", "primary",
+                                                                                   self._save_profile),
+                        button("Forget stored key", None, self._forget_key),
+                        button("Test connection", None, self._test_profile),
+                        button("Delete profile", "danger", self._delete_profile), None))
+        v.addWidget(self.p_test_result)
+        page.add(box)
+        self._refresh_profiles()
+
+    def _update_hardware(self) -> None:
+        hw = self.s.hardware
+        self.hardware_label.setText(hw.summary() if hw else "Detecting hardware…")
+
+    def _refresh_profiles(self, select_id: str = "") -> None:
+        self.profiles.blockSignals(True)
+        self.profiles.clear()
+        active = self.cfg.get("reasoning.active_api_profile", "")
+        for p in self.cfg.api_profiles():
+            item = QListWidgetItem(f"{p['name']} — {p.get('model', '')} @ {p.get('base_url', '')}"
+                                   + ("  (active)" if p["id"] == active else ""))
+            item.setData(Qt.ItemDataRole.UserRole, p["id"])
+            self.profiles.addItem(item)
+            if p["id"] == select_id:
+                self.profiles.setCurrentItem(item)
+        self.profiles.blockSignals(False)
+        if self.profiles.currentRow() < 0 and self.profiles.count():
+            self.profiles.setCurrentRow(0)
+        self._load_profile(self.profiles.currentRow())
+
+    def _current_profile(self) -> Optional[dict]:
+        item = self.profiles.currentItem()
+        return self.cfg.api_profile(item.data(Qt.ItemDataRole.UserRole)) if item else None
+
+    def _load_profile(self, _row: int) -> None:
+        p = self._current_profile() or {}
+        self.p_name.setText(p.get("name", ""))
+        self.p_url.setText(p.get("base_url", ""))
+        self.p_model.setText(p.get("model", ""))
+        self.p_ctx.setValue(int(p.get("context_tokens") or 16384))
+        self.p_key.clear()
+        remembered = bool(p) and self.s.credentials.is_remembered(p["id"], p.get("base_url", ""))
+        in_session = bool(p) and bool(self.s.credentials.get(p["id"], p.get("base_url", "")))
+        self.p_remember.setChecked(remembered)
+        if not p:
+            self.p_key_state.setText("Create a profile to use an API model.")
+        elif remembered:
+            self.p_key_state.setText("A key is stored in the credential store. Leave the field empty to keep it.")
+        elif in_session:
+            self.p_key_state.setText("A key is set for this session only.")
+        else:
+            self.p_key_state.setText("No key set (fine for local servers that need none).")
+        self.p_test_result.setText("")
+
+    def _new_profile(self) -> None:
+        self.profiles.clearSelection()
+        self.profiles.setCurrentRow(-1)
+        for w in (self.p_name, self.p_url, self.p_model, self.p_key):
+            w.clear()
+        self.p_ctx.setValue(16384)
+        self.p_remember.setChecked(False)
+        self.p_key_state.setText("New profile: fill in the fields and save.")
+        self.p_name.setFocus()
+
+    def _save_profile(self) -> None:
+        url, key = self.p_url.text().strip(), self.p_key.text().strip()
+        old = self._current_profile()
+        has_key = bool(key) or bool(old and self.s.credentials.get(old["id"], old.get("base_url", "")))
+        problem = validate_api_base_url(url, has_key)
+        if problem or not self.p_model.text().strip():
+            QMessageBox.warning(self, "API profile", problem or "Enter the model id the server expects.")
+            return
+        if old and old.get("base_url") != url:
+            self.s.credentials.rebind(old["id"], old.get("base_url", ""), url)  # never carry a key to a new host
+        profile = self.cfg.upsert_api_profile({"id": old["id"] if old else "", "name": self.p_name.text(),
+                                               "base_url": url, "model": self.p_model.text(),
+                                               "context_tokens": self.p_ctx.value(),
+                                               "remember_key": self.p_remember.isChecked()})
+        creds = self.s.credentials
+        if key:
+            creds.set_session(profile["id"], url, key)
+            if self.p_remember.isChecked():
+                try:
+                    creds.remember(profile["id"], url, key)
+                except Exception as exc:  # noqa: BLE001 - explained, key stays session-only
+                    QMessageBox.warning(self, "API key", f"The key could not be stored securely ({exc}). "
+                                                         "It is kept for this session only.")
+        if not self.p_remember.isChecked() and creds.is_remembered(profile["id"], url):
+            session_key = key or creds.get(profile["id"], url)
+            creds.forget(profile["id"], url)
+            if session_key:
+                creds.set_session(profile["id"], url, session_key)
+        if not self.cfg.get("reasoning.active_api_profile"):
+            self.cfg.set("reasoning.active_api_profile", profile["id"])
+        self._refresh_profiles(profile["id"])
+
+    def _forget_key(self) -> None:
+        p = self._current_profile()
+        if p:
+            self.s.credentials.forget(p["id"], p.get("base_url", ""))
+            self._load_profile(self.profiles.currentRow())
+
+    def _delete_profile(self) -> None:
+        p = self._current_profile()
+        if p and QMessageBox.question(self, "Delete profile", f"Delete '{p['name']}' and its stored key?") == \
+                QMessageBox.StandardButton.Yes:
+            self.s.credentials.forget(p["id"], p.get("base_url", ""))
+            self.cfg.remove_api_profile(p["id"])
+            self._refresh_profiles()
+
+    def _test_profile(self) -> None:
+        """GET <base>/models: checks reachability and the key without running (paid) inference."""
+        p = self._current_profile()
+        if not p:
+            return
+        key = self.p_key.text().strip() or self.s.credentials.get(p["id"], p.get("base_url", ""))
+        problem = validate_api_base_url(p.get("base_url", ""), bool(key))
+        if problem:
+            self.p_test_result.setText(problem)
+            return
+        request = QNetworkRequest(QUrl(models_endpoint(p["base_url"])))
+        request.setTransferTimeout(15000)
+        if key:
+            request.setRawHeader(b"Authorization", f"Bearer {key}".encode())
+        self.p_test_result.setText("Testing…")
+        reply = self._nam.get(request)
+
+        def done() -> None:
+            status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+            if reply.error() == QNetworkReply.NetworkError.NoError:
+                try:
+                    ids = [m.get("id") for m in json.loads(bytes(reply.readAll()).decode("utf-8")).get("data", [])]
+                except ValueError:
+                    ids = []
+                listed = "listed" if p.get("model") in ids else "not listed (it may still work)"
+                self.p_test_result.setText(f"Reachable (HTTP {status}); {len(ids)} models; '{p.get('model')}' {listed}.")
+            elif status in (401, 403):
+                self.p_test_result.setText(f"The server rejected the key (HTTP {status}).")
+            else:
+                self.p_test_result.setText(f"Failed: {reply.errorString()}" + (f" (HTTP {status})" if status else ""))
+            reply.deleteLater()
+
+        reply.finished.connect(done)
+
+    # -- Decision model ------------------------------------------------------------------------
+    def _decision(self, page: ScrollColumn) -> None:
+        d = self.s.decision
+        page.add(label("Decision model (System 1)", "subtitle"))
+        page.add(label("Laya (laya-browser checkpoint) picks the next browser operation in ~0.1 s. It runs in its own "
+                       "process and only sees the page's elements, a short page excerpt, the goal and recent actions "
+                       "— never your profile or conversations. Its probabilities are used as an experimental routing "
+                       "threshold, not as calibrated confidence; low-probability or unsupported decisions go to "
+                       "the reasoning model.", "muted"))
+        box, form = _group("Checkpoint")
+        self.d_state = Pill("", "idle")
+        form.addRow("Status", self.d_state)
+        form.addRow("Repository", label(f"{d.repo} @ {d.revision[:12]} (pinned)", selectable=True))
+        form.addRow("Weights SHA-256", label(d.sha256, "faint", selectable=True))
+        form.addRow("Runtime", label(str(d.python()), "faint", selectable=True))
+        self.d_progress = QProgressBar()
+        self.d_progress.hide()
+        form.addRow("", self.d_progress)
+        device = self._bind_combo(QComboBox(), "decision.device",
+                                  [("auto", "Automatic (GPU if available)"), ("cuda", "GPU (CUDA)"), ("cpu", "CPU")])
+        form.addRow("Device", device)
+        threshold = QDoubleSpinBox()
+        threshold.setRange(0.0, 0.99)
+        threshold.setSingleStep(0.05)
+        form.addRow("Routing threshold (experimental)", self._bind_spin(threshold, "decision.min_probability"))
+        form.addRow("", self._bind_check(QCheckBox("Enable the decision model"), "decision.enabled"))
+        form.addRow("", self._bind_check(QCheckBox("Start it when Arnold starts"), "decision.autostart"))
+        self.d_download = button("Download checkpoint (≈0.7 GB)", None, self._decision_download)
+        self.d_start = button("Start", "primary", self._decision_start)
+        self.d_stop = button("Stop", None, d.stop)
+        self.d_test = button("Test decision", None, d.test_decision)
+        form.addRow("", row(self.d_download, self.d_start, self.d_stop, self.d_test, None))
+        self.d_detail = label("", "faint", selectable=True)
+        form.addRow("", self.d_detail)
+        self.d_test_result = label("", "faint", selectable=True)
+        form.addRow("Last test", self.d_test_result)
+        page.add(box)
+        self.d_log = QPlainTextEdit()
+        self.d_log.setReadOnly(True)
+        self.d_log.setMaximumBlockCount(400)
+        self.d_log.setMinimumHeight(120)
+        page.add(label("Decision runtime log", "muted"))
+        page.add(self.d_log)
+        d.state_changed.connect(lambda _s: self._decision_refresh())
+        d.progress.connect(self._decision_progress)
+        d.test_finished.connect(self._decision_tested)
+        d.log_line.connect(self.d_log.appendPlainText)
+        self._decision_refresh()
+
+    def _decision_download(self) -> None:
+        ok, message = self.s.decision.download()
+        if not ok:
+            QMessageBox.information(self, "Decision model", message)
+
+    def _decision_start(self) -> None:
+        if not self.cfg.get("decision.enabled"):
+            self.cfg.set("decision.enabled", True)
+        ok, message = self.s.decision.start()
+        if not ok:
+            QMessageBox.warning(self, "Decision model", message)
+
+    def _decision_refresh(self) -> None:
+        d = self.s.decision
+        states = {"not_installed": ("Runtime not installed", "bad"), "not_downloaded": ("Not downloaded", "warn"),
+                  "downloading": ("Downloading…", "busy"), "stopped": ("Stopped", "idle"),
+                  "starting": ("Loading…", "busy"), "ready": ("Ready", "ok"), "stopping": ("Stopping…", "busy"),
+                  "failed": ("Failed", "bad")}
+        self.d_state.set(*states.get(d.state, (d.state, "idle")))
+        self.d_download.setVisible(d.state in ("not_downloaded", "downloading", "failed"))
+        self.d_download.setEnabled(d.state != "downloading")
+        self.d_start.setEnabled(d.state in ("stopped", "failed"))
+        self.d_stop.setEnabled(d.state in ("starting", "ready"))
+        self.d_test.setEnabled(d.state == "ready")
+        self.d_progress.setVisible(d.state == "downloading")
+        if d.state == "ready":
+            i = d.info
+            self.d_detail.setText(f"Running on {i.get('device')} · loaded in {i.get('load_s')} s · warm-up "
+                                  f"{i.get('warmup_ms')} ms · VRAM {i.get('vram_mb') or '-'} MiB · laya "
+                                  f"{i.get('laya_version')}")
+        else:
+            self.d_detail.setText(d.error or "")
+        self.d_log.setPlainText(d.log_text())
+
+    def _decision_progress(self, event: dict) -> None:
+        total = event.get("total") or 0
+        done = event.get("downloaded") or event.get("checked") or 0
+        if total:
+            self.d_progress.setMaximum(1000)
+            self.d_progress.setValue(int(1000 * done / total))
+
+    def _decision_tested(self, result: dict) -> None:
+        if not result.get("ok"):
+            self.d_test_result.setText(f"Failed: {result.get('error')}")
+            return
+        action = result.get("action") or {}
+        verdict = "matches the expected choice" if result.get("matches_expected") else "differs from the expected choice"
+        self.d_test_result.setText(
+            f"Goal 'Open the API reference page' → {result.get('operation')} '{action.get('label', '')}' "
+            f"(p={result.get('operation_probability'):.2f}, target p={result.get('target_probability')}) · model "
+            f"{result.get('latency_ms')} ms, round trip {result.get('rtt_ms')} ms · {verdict}")
+
+    # -- Browser -------------------------------------------------------------------------------
+    def _browser(self, page: ScrollColumn) -> None:
+        page.add(label("Browser", "subtitle"))
+        box, form = _group("Defaults for new tasks")
+        form.addRow("Mode", self._bind_combo(QComboBox(), "browser.mode",
+                                             [("read_only", "Read-only (follow links, read)"),
+                                              ("interactive", "Interactive (type/select; asks before submitting)")]))
+        form.addRow("Routing", self._bind_combo(QComboBox(), "browser.router",
+                                                [("hybrid", "Hybrid: rules → decision model → reasoning model"),
+                                                 ("reasoning", "Reasoning model only"),
+                                                 ("decision", "Rules + decision model only"),
+                                                 ("deterministic", "Rules only")]))
+        form.addRow("", self._bind_check(QCheckBox("Run the browser headless (no window)"), "browser.headless"))
+        steps = QSpinBox()
+        steps.setRange(1, 100)
+        form.addRow("Max steps per task", self._bind_spin(steps, "browser.max_steps"))
+        timeout = QSpinBox()
+        timeout.setRange(10, 3600)
+        timeout.setSuffix(" s")
+        form.addRow("Task time limit", self._bind_spin(timeout, "browser.task_timeout_s"))
+        action_timeout = QSpinBox()
+        action_timeout.setRange(2, 120)
+        action_timeout.setSuffix(" s")
+        form.addRow("Single action time limit", self._bind_spin(action_timeout, "browser.action_timeout_s"))
+        page.add(box)
+
+        box, form = _group("Permissions")
+        self.domains = QPlainTextEdit("\n".join(self.cfg.get("browser.allowed_domains", [])))
+        self.domains.setMaximumHeight(110)
+        form.addRow("Allowed sites (one per line; subdomains included)", self.domains)
+        form.addRow("", button("Save allowed sites", None, self._save_domains))
+        form.addRow("", label("A task may also visit public sites the user names in the task itself. Everything else "
+                              "is blocked, before and after each action.", "faint"))
+        form.addRow("", self._bind_check(QCheckBox("Allow sending page content to a remote API reasoning model"),
+                                         "browser.allow_remote_page_content"))
+        form.addRow("", self._bind_check(QCheckBox("Allow local test sites (127.0.0.1 / localhost)"),
+                                         "browser.allow_loopback"))
+        form.addRow("", label("Always blocked: password fields, file uploads, downloads, non-web URLs (file:, "
+                              "javascript:, data:), private network addresses. Form submissions and actions such as "
+                              "buy/send/delete need your approval each time.", "faint"))
+        page.add(box)
+        box, form = _group("Automation browser")
+        chromium = playwright_chromium()
+        form.addRow("Chromium", label(str(chromium) if chromium else "not installed (scripts/setup_runtimes.py "
+                                      "--browser)", "faint", selectable=True))
+        form.addRow("Worker runtime", label(str(venv_python("venv-browser")), "faint", selectable=True))
+        form.addRow("Profiles", label("A new, empty profile per session under the data folder's browser/ "
+                                      "directory, deleted when the session stops.", "faint"))
+        page.add(box)
+
+    def _save_domains(self) -> None:
+        domains = [d.strip().lower() for d in self.domains.toPlainText().splitlines() if d.strip()]
+        bad = [d for d in domains if "/" in d or " " in d or "." not in d]
+        if bad:
+            QMessageBox.warning(self, "Allowed sites", "Enter host names only (e.g. docs.python.org): " + ", ".join(bad))
+            return
+        self.cfg.set("browser.allowed_domains", domains)
+        self.domains.setPlainText("\n".join(self.cfg.get("browser.allowed_domains", [])))
+
+    # -- Downloads & storage ---------------------------------------------------------------------
+    def _storage(self, page: ScrollColumn) -> None:
+        page.add(label("Downloads & storage", "subtitle"))
+        box, form = _group("Model downloads")
+        cache = QLineEdit(self.cfg.get("downloads.cache_dir", ""))
+        cache.setPlaceholderText(f"blank = standard Hugging Face cache ({default_hf_cache()})")
+        cache.editingFinished.connect(lambda: self.cfg.set("downloads.cache_dir", cache.text().strip()))
+        form.addRow("Model cache folder", row(cache, button("Browse…", None, lambda: self._pick_cache(cache))))
+        form.addRow("", self._bind_check(QCheckBox("Verify SHA-256 after each download"), "downloads.verify_sha256"))
+        form.addRow("", label("Downloads use the official huggingface_hub library, pinned to a commit, anonymously "
+                              "(no account token is sent). Cancelling deletes only that download's partial file.",
+                              "faint"))
+        page.add(box)
+        box, form = _group("Leftover partial downloads")
+        self.partial_label = label("Not scanned yet.", "faint")
+        form.addRow(self.partial_label)
+        form.addRow("", row(button("Scan", None, self._scan_partials),
+                            button("Delete leftover partial files", "danger", self._delete_partials), None))
+        page.add(box)
+        self._partials: list[Path] = []
+
+    def _pick_cache(self, field: QLineEdit) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Model cache folder", field.text() or str(default_hf_cache()))
+        if folder:
+            field.setText(folder)
+            self.cfg.set("downloads.cache_dir", folder)
+
+    def _scan_partials(self) -> None:
+        if self.s.downloads.has_active():
+            self.partial_label.setText("A download is running; scan again when it has finished.")
+            return
+        root = Path(self.cfg.get("downloads.cache_dir", "") or default_hf_cache())
+        self._partials = sorted(root.glob("models--*/blobs/*.incomplete")) if root.is_dir() else []
+        total = sum(p.stat().st_size for p in self._partials if p.exists())
+        self.partial_label.setText(f"{len(self._partials)} partial files ({total / 2**20:.0f} MiB) from interrupted "
+                                   f"downloads in {root}." if self._partials else f"No partial files in {root}.")
+
+    def _delete_partials(self) -> None:
+        if not self._partials:
+            self._scan_partials()
+            if not self._partials:
+                return
+        if self.s.downloads.has_active():
+            QMessageBox.information(self, "Partial downloads", "Wait for the running download to finish.")
+            return
+        if QMessageBox.question(self, "Partial downloads", f"Delete {len(self._partials)} incomplete download "
+                                "files? Completed models are not touched.") != QMessageBox.StandardButton.Yes:
+            return
+        removed = 0
+        for p in self._partials:
+            try:
+                p.unlink()
+                removed += 1
+            except OSError:
+                pass
+        self.partial_label.setText(f"Deleted {removed} partial files.")
+        self._partials = []
+
+    # -- Identity & privacy ---------------------------------------------------------------------
+    def _identity(self, page: ScrollColumn) -> None:
+        brain = self.s.brain
+        page.add(label("Identity & privacy", "subtitle"))
+        page.add(label(f"Arnold's identity lives in {brain.path} and stays the same whichever model answers. "
+                       "Nothing is added to it automatically.", "muted"))
+        ident, persona, user = brain.get("identity"), brain.get("persona"), brain.get("user")
+        box, form = _group("Arnold")
+        self.i_name = QLineEdit(ident["name"])
+        self.i_role = QLineEdit(ident["role"])
+        form.addRow("Name", self.i_name)
+        form.addRow("Role", self.i_role)
+        self.dials = {}
+        for dial in ("humor", "honesty", "directness"):
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(0, 100)
+            slider.setValue(persona[dial])
+            value = label(f"{persona[dial]}%", "muted", wrap=False)
+            slider.valueChanged.connect(lambda v, lab=value: lab.setText(f"{v}%"))
+            self.dials[dial] = slider
+            form.addRow(dial.capitalize(), row(slider, value))
+        self.i_style = QPlainTextEdit(persona["style_notes"])
+        self.i_style.setMaximumHeight(80)
+        form.addRow("Style notes", self.i_style)
+        page.add(box)
+        box, form = _group("About you (private)")
+        self.u_name = QLineEdit(user["name"])
+        self.u_lang = QLineEdit(user["preferred_language"])
+        self.u_notes = QPlainTextEdit("\n".join(user["notes"]))
+        self.u_notes.setMaximumHeight(100)
+        self.u_notes.setPlaceholderText("One fact per line that you want Arnold to keep in mind.")
+        form.addRow("Your name", self.u_name)
+        form.addRow("Preferred language", self.u_lang)
+        form.addRow("Notes", self.u_notes)
+        form.addRow("", self._bind_check(QCheckBox("Share this private section with API (remote) models too"),
+                                         "privacy.share_profile_with_api"))
+        form.addRow("", label("Local models always receive it. API models receive it only with this option. The "
+                              "decision model never receives it.", "faint"))
+        page.add(box)
+        page.add(row(button("Save identity", "primary", self._save_identity),
+                     button("Open .Brain folder", None, lambda: _open_folder(brain.path.parent)), None))
+
+    def _save_identity(self) -> None:
+        brain = self.s.brain
+        brain.update("identity", {"name": self.i_name.text().strip() or "Arnold", "role": self.i_role.text().strip()})
+        brain.update("persona", {**{k: s.value() for k, s in self.dials.items()},
+                                 "style_notes": self.i_style.toPlainText().strip()})
+        brain.update("user", {"name": self.u_name.text().strip(), "preferred_language": self.u_lang.text().strip(),
+                              "notes": [n.strip() for n in self.u_notes.toPlainText().splitlines() if n.strip()]})
+        QMessageBox.information(self, "Identity", "Saved. New messages use it immediately.")
+
+    # -- Diagnostics -----------------------------------------------------------------------------
+    def _diagnostics(self, page: ScrollColumn) -> None:
+        page.add(label("Diagnostics", "subtitle"))
+        self.diag = QPlainTextEdit()
+        self.diag.setReadOnly(True)
+        self.diag.setMinimumHeight(260)
+        page.add(row(button("Refresh", None, self._refresh_diagnostics),
+                     button("Export (secrets removed)…", None, self._export_diagnostics),
+                     button("Open logs folder", None, lambda: _open_folder(logs_dir())), None))
+        page.add(self.diag)
+        # The report fills the page: drop the column's trailing stretch in favour of the text box.
+        page.box.setStretch(page.box.count() - 1, 0)
+        page.box.setStretch(page.box.indexOf(self.diag), 1)
+        self._refresh_diagnostics()
+
+    def diagnostics(self) -> dict:
+        import PySide6
+
+        s = self.s
+        rt, d, b = s.runtime, s.decision, s.browser
+        cfg = s.config.snapshot()  # holds no secrets: API keys live only in the credential store
+        log_tail = ""
+        log_file = logs_dir() / "arnold.log"
+        if log_file.is_file():
+            log_tail = "\n".join(log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-150:])
+        return {
+            "versions": {"python": sys.version.split()[0], "pyside6": PySide6.__version__,
+                         "os": platform.platform(), "arnold_data_dir": str(data_dir())},
+            "hardware": s.hardware.to_dict() if s.hardware else None,
+            "local_runtime": {"state": rt.state, "error": rt.error, "model": display_name(rt.model) if rt.model else "",
+                              "n_ctx": rt.n_ctx, "load_info": rt.load_info, "server": str(resolve_server(
+                                  s.config.get("reasoning.local.runtime_path", "")) or "")},
+            "decision": {"state": d.state, "error": d.error, "info": d.info, "installed": d.installed(),
+                         "checkpoint": str(d.snapshot_dir() or "")},
+            "browser": {"session": b.session_state, "error": b.error, "available": b.availability()},
+            "credential_store": s.credentials.backend_description,
+            "library": [{k: e.get(k) for k in ("repo_id", "filename", "size", "verified", "architecture",
+                                                "missing")} for e in s.registry.entries()],
+            "config": cfg,
+            "log_tail": log_tail,
+        }
+
+    def _refresh_diagnostics(self) -> None:
+        self.diag.setPlainText(redact(json.dumps(self.diagnostics(), indent=2, default=str)))
+
+    def _export_diagnostics(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Export diagnostics", str(Path.home() / "arnold-diagnostics.json"),
+                                              "JSON (*.json)")
+        if path:
+            Path(path).write_text(redact(json.dumps(self.diagnostics(), indent=2, default=str)), encoding="utf-8")
+            QMessageBox.information(self, "Diagnostics", f"Saved to {path}. API keys are never included.")

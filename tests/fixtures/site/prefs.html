@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Preferences — Northwind Docs</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav><a href="index.html">Home</a></nav>
+  <h1>Preferences</h1>
+  <form action="saved" method="post" class="card">
+    <p><label for="lang">Language</label>
+      <select id="lang" name="language">
+        <option>English</option><option>Deutsch</option><option>Español</option><option>Français</option>
+      </select></p>
+    <p><label for="theme">Theme</label>
+      <select id="theme" name="theme"><option>Light</option><option>Dark</option></select></p>
+    <p><label><input type="checkbox" name="updates"> Email me product updates</label></p>
+    <button type="submit">Save preferences</button>
+  </form>
+</body>
+</html>

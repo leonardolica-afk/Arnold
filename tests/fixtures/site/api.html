@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>API reference — Northwind Docs</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav><a href="index.html">Home</a> <a href="config.html">Configuration</a></nav>
+  <h1>API reference</h1>
+  <div class="card">
+    <h2>parse_config(path)</h2>
+    <p>Reads a TOML file and returns a Config object. Raises ConfigError if the file is invalid.</p>
+  </div>
+  <div class="card">
+    <h2>Client(url, timeout=30)</h2>
+    <p>Creates a client. The timeout is given in seconds.</p>
+  </div>
+  <div class="card">
+    <button type="button" id="more" onclick="document.getElementById('extra').classList.remove('hidden');
+      this.textContent='Showing deprecated functions';">Show deprecated functions</button>
+    <div id="extra" class="hidden">
+      <h2>load_legacy(path)</h2>
+      <p>Deprecated since 2.0. Use parse_config instead.</p>
+    </div>
+  </div>
+</body>
+</html>

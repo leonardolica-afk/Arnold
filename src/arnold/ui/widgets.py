@@ -1,0 +1,142 @@
+"""Small reusable widgets and helpers shared by all pages."""
+from __future__ import annotations
+
+from typing import Callable, Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy,
+                               QVBoxLayout, QWidget)
+
+from . import theme
+
+
+def label(text: str = "", role: Optional[str] = None, wrap: bool = True, selectable: bool = False,
+          rich: bool = False) -> QLabel:
+    widget = QLabel(text)
+    if role:
+        widget.setProperty("role", role)
+    widget.setWordWrap(wrap)
+    widget.setTextFormat(Qt.TextFormat.RichText if rich else Qt.TextFormat.PlainText)
+    if selectable:
+        widget.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    if rich:
+        widget.setOpenExternalLinks(False)
+    return widget
+
+
+def button(text: str, variant: Optional[str] = None, on_click: Optional[Callable] = None,
+           tooltip: str = "") -> QPushButton:
+    widget = QPushButton(text)
+    if variant:
+        widget.setProperty("variant", variant)
+    if tooltip:
+        widget.setToolTip(tooltip)
+    if on_click is not None:
+        widget.clicked.connect(lambda _checked=False: on_click())
+    widget.setCursor(Qt.CursorShape.PointingHandCursor)
+    return widget
+
+
+class Pill(QLabel):
+    """A small coloured status badge (state: ok/warn/bad/busy/idle)."""
+
+    def __init__(self, text: str = "", state: str = "idle") -> None:
+        super().__init__(text)
+        self.setProperty("role", "pill")
+        self.set(text, state)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+
+    def set(self, text: str, state: str) -> None:
+        self.setText(text)
+        if self.property("state") != state:
+            self.setProperty("state", state)
+            theme.repolish(self)
+
+
+class Card(QFrame):
+    def __init__(self, parent: Optional[QWidget] = None, horizontal: bool = False, margins: int = 14,
+                 spacing: int = 8) -> None:
+        super().__init__(parent)
+        self.setProperty("role", "card")
+        self.box = QHBoxLayout(self) if horizontal else QVBoxLayout(self)
+        self.box.setContentsMargins(margins, margins, margins, margins)
+        self.box.setSpacing(spacing)
+
+
+class ScrollColumn(QScrollArea):
+    """A vertically scrolling column; add widgets to ``.box``."""
+
+    def __init__(self, parent: Optional[QWidget] = None, spacing: int = 10, margins: int = 0) -> None:
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.body = QWidget()
+        self.body.setObjectName("scrollBody")
+        self.box = QVBoxLayout(self.body)
+        self.box.setContentsMargins(margins, margins, margins, margins)
+        self.box.setSpacing(spacing)
+        self.box.addStretch(1)
+        self.setWidget(self.body)
+
+    def add(self, item) -> None:
+        """Append a widget or a layout above the trailing stretch."""
+        if isinstance(item, QLayout):
+            self.box.insertLayout(self.box.count() - 1, item)
+        else:
+            self.box.insertWidget(self.box.count() - 1, item)
+
+    def clear(self) -> None:
+        while self.box.count() > 1:
+            item = self.box.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+
+    def scroll_to_bottom(self) -> None:
+        bar = self.verticalScrollBar()
+        bar.setValue(bar.maximum())
+
+
+def clear_layout(layout: QLayout) -> None:
+    while layout.count():
+        item = layout.takeAt(0)
+        if item.widget() is not None:
+            item.widget().deleteLater()
+        elif item.layout() is not None:
+            clear_layout(item.layout())
+
+
+def row(*widgets, spacing: int = 8, stretch_last: bool = False) -> QHBoxLayout:
+    layout = QHBoxLayout()
+    layout.setSpacing(spacing)
+    for widget in widgets:
+        if widget is None:
+            layout.addStretch(1)
+        elif isinstance(widget, QLayout):
+            layout.addLayout(widget)
+        else:
+            layout.addWidget(widget)
+    if stretch_last:
+        layout.addStretch(1)
+    return layout
+
+
+def page_header(title: str, subtitle: str = "") -> QWidget:
+    holder = QWidget()
+    box = QVBoxLayout(holder)
+    box.setContentsMargins(0, 0, 0, 4)
+    box.setSpacing(2)
+    box.addWidget(label(title, "title", wrap=False))
+    if subtitle:
+        box.addWidget(label(subtitle, "muted"))
+    return holder
+
+
+def format_duration(seconds: Optional[float]) -> str:
+    if seconds is None:
+        return "-"
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m {seconds % 60:02d}s"
+    return f"{seconds // 3600}h {(seconds % 3600) // 60:02d}m"

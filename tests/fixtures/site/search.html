@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Search — Northwind Docs</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav><a href="index.html">Home</a></nav>
+  <h1>Search results</h1>
+  <form action="search.html" method="get" role="search">
+    <input type="search" name="q" id="q" placeholder="Search the docs" aria-label="Search the docs">
+    <button type="submit">Search</button>
+  </form>
+  <p id="summary"></p>
+  <div id="results"></div>
+  <script>
+    const pages = [
+      {title: "Timeouts and retries", url: "timeouts.html", words: ["timeout", "timeouts", "retry", "retries"]},
+      {title: "Configuration", url: "config.html", words: ["config", "configuration", "port", "settings"]},
+      {title: "API reference", url: "api.html", words: ["api", "parse", "parse_config", "client"]},
+      {title: "Changelog", url: "changelog.html", words: ["release", "version", "changelog"]},
+    ];
+    const q = (new URLSearchParams(location.search).get("q") || "").trim();
+    document.getElementById("q").value = q;
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = pages.filter(p => words.some(w => p.words.includes(w)));
+    document.getElementById("summary").textContent = q ? `${hits.length} result(s) for "${q}"` : "Enter a search term.";
+    const box = document.getElementById("results");
+    for (const p of hits) {
+      const div = document.createElement("div"); div.className = "result";
+      const a = document.createElement("a"); a.href = p.url; a.textContent = p.title;
+      div.appendChild(a); box.appendChild(div);
+    }
+    if (q) document.title = `${q} — Search — Northwind Docs`;
+  </script>
+</body>
+</html>

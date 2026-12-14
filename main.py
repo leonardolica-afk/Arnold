@@ -1,12 +1,10 @@
+"""Launch Arnold from a source checkout:  .venv\\Scripts\\python.exe main.py"""
 import sys
 from pathlib import Path
 
-# Ensure src directory is in python path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-from arnold.main import main
+from arnold.app import main  # noqa: E402
 
 if __name__ == "__main__":
-    main()
-
-
+    sys.exit(main())
