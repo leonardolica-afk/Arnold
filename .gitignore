@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.venv-*/
+*.egg-info/
+
+# Upstream reference clones (see docs/UPSTREAMS.md)
+_references/
+
+# Local runtimes, model weights and caches (never commit)
+runtimes/
+.cache/
+*.gguf
+*.safetensors
+*.bin
+*.onnx
+
+# Local artifacts
+benchmarks/runs/
+*.log
+.env
+.env.*
