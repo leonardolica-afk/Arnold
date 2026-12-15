@@ -32,15 +32,21 @@ Each step must end with:
 - Entry: `main.py` -> `src/arnold/app.py`; composition root `src/arnold/services.py`.
 - Packages: `core/` (config, credentials, .Brain, stores, child processes), `llm/` (endpoints, client),
   `models/` (HF helper, downloads, registry, llama-server runtime), `browser/` (policy, controller,
-  `worker/` running in `runtimes/venv-browser`), `decision/` (Laya server in `runtimes/venv-laya`), `ui/`.
-- Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Third-party pins: `docs/UPSTREAMS.md`.
+  `worker/` running in `runtimes/venv-browser`), `decision/` (Laya server in `runtimes/venv-laya`),
+  `voice/` (speech worker in `runtimes/venv-voice`, segmenter, playback clock, `SpeechDirector`),
+  `ui/` (since the redesign: `motion.py`, `tuning.py`, `eye/`, `stage.py`, `layout_host.py`,
+  `activity.py`, `chrome.py`, `winframe.py`, pages).
+- Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:
+  `docs/UI.md` (design spec: `UI Kit/ARNOLD_UI.md`, not in Git). Third-party pins: `docs/UPSTREAMS.md`.
 
 ### Commands
 - Run: `.venv\Scripts\python.exe main.py`
 - Tests (fixtures and fakes only, plus the real-browser fixture test when installed):
   `.venv\Scripts\python.exe -m pytest tests -q`
 - User-triggered, real models: `scripts\benchmark_browser.py`, `scripts\gui_acceptance.py`
-- Runtimes: `scripts\setup_runtimes.py --check | --llama | --browser | --laya` (pinned, digest-checked)
+- Runtimes: `scripts\setup_runtimes.py --check | --llama | --browser | --laya | --voice` (pinned, digest-checked)
+- UI: `main.py --ui-demo` (demo diagram on the stage); `scripts\ui_snapshots.py <out>` (offscreen states +
+  motion contact sheets, temporary data dir)
 
 ### Invariants (do not break)
 - No silent fallback: a local conversation or browser task never goes to an API instead.
@@ -49,3 +55,6 @@ Each step must end with:
   before and after every action; consequential actions need the user's approval.
 - Child processes: argument lists, sanitised environment, kill-on-close job object, `-I` for Python.
 - Tests never touch the real data dir, HF cache, credential store or registry (see `tests/conftest.py`).
+- UI motion reads time only from `motion.clock` and evaluates values per frame; no free-running timers
+  for animation, no repaint loop at rest. The voice never pretends: without real playback nothing is
+  highlighted as spoken and the eye does not "talk".

@@ -148,9 +148,14 @@ class SplitHost(QWidget):
         self.stage = stage
         self.pane = pane
         stage.setParent(self)
-        pane.setParent(self)
+        # the pane lives in a clipping viewport: laid out at its open width, anchored to the right
+        # edge and revealed by the moving divider (no one-word-per-line squeeze mid-transition)
+        self.viewport = QWidget(self)
+        self.viewport.setObjectName("chatViewport")
+        pane.setParent(self.viewport)
         stage.setMinimumSize(0, 0)
         pane.setMinimumSize(0, 0)
+        self.viewport.hide()
         self.divider = Divider(self)
         self.spring = SpringTrack(0.0, T.motion.drawer_settle_s, eps=0.5, veps=4.0)
         self.chat_requested = False
@@ -158,7 +163,6 @@ class SplitHost(QWidget):
         self.dragging = False
         self._token: Optional[int] = None
         self.user_width = int(config.get("ui.chat_width", 0) or 0) if config is not None else 0
-        self.pane.hide()
 
     # -- derived geometry --------------------------------------------------------------------
     @property
@@ -191,8 +195,6 @@ class SplitHost(QWidget):
         if on == self.chat_requested:
             return
         self.chat_requested = on
-        if on:
-            self.pane.show()
         self._retarget(animated)
         self.chat_visibility_changed.emit(on)
 
@@ -300,17 +302,21 @@ class SplitHost(QWidget):
         w = self.spring.x
         stage, chat = split_rects(A, H, w)
         if self.compact:
-            # the pane slides over a stage that keeps its full size (no reflow of the eye)
+            # the chat covers a stage that keeps its full size (no reflow of the eye)
             self.stage.setGeometry(0, 0, A, H)
-            self.pane.setGeometry(chat.x(), 0, A, H)
+            pane_w = A
         else:
             self.stage.setGeometry(stage)
-            # prelaid at its open width and clipped by this widget while it slides in
-            pane_w = max(chat.width(), self.open_width()) if self.chat_requested else max(chat.width(), 1)
-            self.pane.setGeometry(chat.x() + 1, 0, max(1, pane_w - 1), H)
+            pane_w = max(chat.width(), self.open_width())
+        # the viewport is the visible part [A - w, A); the 1 px divider is its first column
+        inset = 0 if self.compact else 1
+        self.viewport.setGeometry(chat.x() + inset, 0, max(0, chat.width() - inset), H)
+        self.pane.setGeometry(chat.width() - pane_w, 0, max(1, pane_w - inset), H)
         visible = chat.width() > 0
-        if self.pane.isVisible() != visible:
-            self.pane.setVisible(visible)
+        if self.viewport.isVisible() != visible:
+            self.viewport.setVisible(visible)
+            if visible:
+                self.viewport.raise_()
         hit = T.layout.divider_hit
         show_divider = visible and not self.compact
         self.divider.setGeometry(chat.x() - hit // 2, 0, hit, H)

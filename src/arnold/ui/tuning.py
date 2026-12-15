@@ -51,8 +51,8 @@ class Eye:
     alpha_gain: float = 0.61
     alpha_bins: int = 3               # gently varied per-sample weights, batched
     alpha_jitter: float = 0.14        # +/- relative weight variation between bins
-    point_size: float = 1.15          # logical px (cosmetic pen)
-    mesh_gain: float = 1.0            # overall shell brightness
+    point_size: float = 1.0           # px (cosmetic pen). Keep <= 1.0: Qt's fast point path; 1.15 is ~40x slower
+    mesh_gain: float = 1.7            # overall shell brightness (1 px points need more alpha than 1.15 px)
     inner_falloff: float = 0.55       # strength of the soft dark falloff just inside the mesh
     # colours (sRGB hex; blended in linear light)
     mesh_dark: str = "#38516B"

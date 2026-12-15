@@ -5,7 +5,10 @@ A local-first personal AI assistant for Windows. Arnold can:
   choose;
 - download and manage GGUF models from Hugging Face;
 - carry out browser tasks you authorise, in an isolated browser, with a fast decision model
-  (Laya) handling the easy steps and your reasoning model the rest.
+  (Laya) handling the easy steps and your reasoning model the rest;
+- talk: local speech recognition (faster-whisper) and speech synthesis (Kokoro-82M), with the
+  streamed reply brightening in step with the voice and an animated eye that shows what Arnold
+  is doing (`docs/UI.md`).
 
 Nothing goes to a remote provider unless you selected it.
 
@@ -21,13 +24,16 @@ The first time (from the repository root, with Python 3.14 at `C:\Python314`):
 C:\Python314\python.exe -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements\app.txt
 .venv\Scripts\python.exe scripts\setup_runtimes.py --all      # llama.cpp, browser worker, Laya runtime (~4 GB)
+.venv\Scripts\python.exe scripts\setup_runtimes.py --voice    # optional: voice runtime + pinned models (~0.9 GB, CPU)
 .venv\Scripts\python.exe scripts\setup_runtimes.py --check    # what is installed
 ```
 
 Then, in the app:
-1. **Models → Discover**: download a GGUF model, then use it in Chat.
-2. **Settings → Decision model → Download / Start** for the fast browser decisions.
-3. **Settings → Reasoning → API profiles** if you want an API model; keys can be remembered in
+1. **Models → Discover**: download a GGUF model, then use it in Chat. Arnold loads it again at the
+   next start and greets you (both can be turned off in Settings → General).
+2. **Settings → Voice & appearance → Start voice** (after `--voice` above) to talk to Arnold.
+3. **Settings → Decision model → Download / Start** for the fast browser decisions.
+4. **Settings → Reasoning → API profiles** if you want an API model; keys can be remembered in
    the Windows Credential Manager.
 
 ## Where things are
@@ -36,19 +42,22 @@ Then, in the app:
 |---|---|
 | settings, library, chats, tasks, logs, `.Brain/arnold.brain` (identity) | `%LOCALAPPDATA%\Arnold` |
 | model weights | the standard Hugging Face cache (`%USERPROFILE%\.cache\huggingface\hub`) |
-| runtimes (llama.cpp, `venv-browser`, `venv-laya`) | `runtimes\` (Git-ignored) |
+| runtimes (llama.cpp, `venv-browser`, `venv-laya`, `venv-voice`) | `runtimes\` (Git-ignored) |
+| interface tuning overrides (optional) | `%LOCALAPPDATA%\Arnold\ui_tuning.json` (see `docs/UI.md`) |
 | API keys | Windows Credential Manager, only if you tick "Remember", otherwise memory only |
 
 ## Develop
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements\dev.txt
-.venv\Scripts\python.exe -m pytest tests -q                       # 322 tests, ~65 s
+.venv\Scripts\python.exe -m pytest tests -q                       # 417 tests, ~2.5 min
+.venv\Scripts\python.exe -I scripts\ui_snapshots.py <out-folder>  # UI states + motion sheets, offscreen
 .venv\Scripts\python.exe scripts\benchmark_browser.py --model <path-to.gguf> --decision --repeats 3
 .venv\Scripts\python.exe scripts\gui_acceptance.py main           # real models; then: ... reopen
 ```
 
-Read next: `docs/ARCHITECTURE.md` (how it works), `docs/UPSTREAMS.md` (third-party components,
+Read next: `docs/ARCHITECTURE.md` (how it works), `docs/UI.md` (interface, shortcuts, tuning),
+`docs/UPSTREAMS.md` (third-party components,
 pinned versions, licences), `docs/PHASE1_ACCEPTANCE.md` (measured results), `docs/STATUS.md`,
 `AGENTS.md` / `CLAUDE.md` (rules for contributors and coding agents). `HANDOFF.md` is the
 original project brief, kept as history.

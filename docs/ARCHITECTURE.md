@@ -1,4 +1,4 @@
-# Arnold architecture (Phase 1)
+# Arnold architecture
 
 Arnold is a local-first desktop assistant: a PySide6 application that chats with a
 local model (llama.cpp) or an OpenAI-compatible API, and runs browser tasks with a
@@ -13,6 +13,7 @@ GUI process (.venv, Python 3.14, PySide6)
 ├── llama-server.exe            runtimes/llama.cpp/b12977-win-cuda-13.5-x64   (System 2, local)
 ├── browser worker              runtimes/venv-browser  (browser-use 0.13.14) ── Chromium (Playwright build)
 ├── decision server             runtimes/venv-laya     (laya 0.6.0, torch cu130)  (System 1)
+├── voice worker                runtimes/venv-voice    (faster-whisper small + Kokoro-82M ONNX, CPU)
 └── Hugging Face helper         .venv  (hub_cli.py: search / repo / download / snapshot)
 ```
 
@@ -37,7 +38,8 @@ GUI process (.venv, Python 3.14, PySide6)
 | `models/` | HF discovery helpers + helper process, download manager, model registry, GGUF reader, compatibility, llama-server runtime | |
 | `browser/` | `policy.py` (shared), `controller.py` (GUI side), `worker/` (runs in venv-browser) | the worker never imports Qt |
 | `decision/` | Laya request format, decision server (venv-laya), GUI-side runtime | the server never imports Qt |
-| `ui/` | main window, Chat, Models, Browser and Settings pages, theme, widgets | pages render state; logic lives in services |
+| `voice/` | pinned speech models, the voice worker (runs in venv-voice), sentence segmenter, levels, playback clock, mic capture, `VoiceService`, `SpeechDirector` | the worker never imports Qt |
+| `ui/` | main window and chrome, Home (eye stage + chat split), Memory, Models, Browser, Settings and Logs pages, motion system, eye, tuning, theme, widgets | pages render state; logic lives in services. See "Interface" below and `docs/UI.md` |
 | `services.py` | composition root: builds every long-lived service once | dependency injection by constructor |
 | `chat.py` | the chat core (`ChatSession`) | Chat page renders it |
 
@@ -59,6 +61,7 @@ for heavy work, `core/background.run_in_background` for the few blocking calls
 | `tasks.json` | browser tasks shared by Chat and the Browser page |
 | `browser/` | temporary isolated browser profiles (deleted when a session stops) |
 | `logs/arnold.log` | rotating log, every record passes the redaction filter |
+| `ui_tuning.json` | optional overrides of the interface tunables (`ui/tuning.py`); absent by default |
 
 API keys live only in memory or, if the user opts in per profile, in the OS
 credential store (`keyring`), one entry per profile **and host**; a key is never
@@ -93,7 +96,12 @@ structured progress/verify events, cancel deletes only that attempt's partial
 file, retry) → registry (only verified, parseable GGUF files) → load
 (`LlamaServer`: loopback, per-launch key, `--offline`, no web UI, readiness =
 `/health` + `/v1/models` lists our alias + `/props` n_ctx; failure diagnosis
-from the log) → chat. Models are never loaded automatically at start-up.
+from the log) → chat. At start-up Arnold loads the last local model it used
+(`general.autoload_model`, on by default, off in Settings → General); it never loads a model that
+was not already chosen, and an API profile is never contacted at start-up. When the reasoning
+model becomes usable Arnold greets once (`general.greet_on_start`): a local model writes the
+greeting itself (and it is not replayed as context); with an API profile or reasoning disabled the
+greeting is a fixed line, so no paid request is made just to say hello.
 
 ## Browser tasks
 
@@ -147,10 +155,62 @@ validation, size limits, no request logging). `decision/laya_format.py`
 reproduces the checkpoint's training request format (adapted from the
 checkpoint's reviewed `laya_browser.py`, Apache-2.0).
 
+## Voice
+
+```
+reply tokens ──► SpeechSegmenter (whole sentences; code, diagrams and URLs are not spoken)
+          ──► voice worker "speak" (Kokoro-82M) ──► PCM chunks ──► AudioPlayer (QAudioSink)
+                                   heard offset = processed samples − device latency
+          ──► SpeechDirector.heard_until(message) ──► chat raises text from 50 % to 100 %
+          ──► SpeechDirector.level_at(t) (RMS of what is being heard now) ──► eye light
+mic ──► MicRecorder (one utterance, 16 kHz) ──► worker "transcribe" (faster-whisper small, VAD)
+    ──► exactly one user message
+```
+
+* `VoiceService` owns the worker (same child-process rules as the others) and reports
+  "not installed" / "models missing" / "ready" / errors; it never pretends to speak. Without a
+  ready voice, replies appear at full opacity and the eye uses its idle light.
+* The playback clock is the audio device's, not a timer: highlight and light follow what is
+  actually audible, and Stop / a new turn invalidates the utterance at once (queued synthesis is
+  cancelled, late audio of an old utterance is discarded).
+* Models are pinned by revision and verified file by file (`voice/models.py`); they are
+  downloaded only by `scripts/setup_runtimes.py --voice`, never at run time. Both run on the CPU so the GPU stays with
+  llama-server. Recognition of a short phrase measured ~2.9 s on this machine (CPU, int8).
+
+## Interface (`ui/`)
+
+The specification is `UI Kit/ARNOLD_UI.md` (kept outside Git with its reference images); the
+working guide with every tunable is `docs/UI.md`.
+
+* **Motion** (`ui/motion.py`): every animated value is a function of time on one clock
+  (`motion.clock`), evaluated per frame by one `FrameDriver` that runs only while something
+  moves. Springs (`SpringTrack`) are retargetable from the displayed value and velocity, so a
+  change of mind never jumps; `Follower` integrates on an absolute 1 ms grid, which makes the
+  result identical at 30, 60, 120 or 144 Hz and after a stall. Reduced motion replaces movement
+  with short fades.
+* **Eye** (`ui/eye/`): `geometry.py` (sizes from the stage, point mesh), `choreography.py`
+  (states: hollow → usable → turn / focus / glances / phase / voice / idle, all pure and
+  deterministic per turn), `renderer.py` (point mesh, halos, light, dithered atmosphere).
+  `ui/stage.py` composes the eye with diagram hand-off (`ui/graphic.py`), where the eye point
+  and shell fade while the light moves to the bottom-right corner; there is never more than one
+  light.
+* **Layout** (`ui/layout_host.py`): one spring width drives the chat pane, the stage and the eye
+  centre; a draggable divider with keyboard steps; compact mode below 661 px with hysteresis;
+  only the final width is persisted (`ui.chat_width`).
+* **Activity** (`ui/activity.py`): the only place that maps service state (model loading, chat
+  busy, phases, speech, listening, errors) to eye events and status text. Pages and the eye
+  don't read each other's state.
+* **Chrome** (`ui/chrome.py`, `ui/winframe.py`): frameless window that keeps native Windows
+  behaviour (resize borders, snap, shadow, rounded corners, caption drag over empty header
+  space) via `WM_NCCALCSIZE`/`WM_NCHITTEST`; a native title bar can be chosen in Settings.
+
 ## Tests
 
-`tests/` (305 tests) run against temporary data dirs, an empty HF cache, no
-runtimes and fake child processes (`tests/fakes/`), plus a real-browser
-integration test on the local fixture site (`tests/fixtures/site`) when the
-browser runtime is installed. Real models are exercised only by the
-user-triggered `scripts/benchmark_browser.py`.
+`tests/` (417 tests) run against temporary data dirs, an empty HF cache, no
+runtimes and fake child processes (`tests/fakes/`, including a fake voice worker and a fake
+audio output), plus a real-browser integration test on the local fixture site
+(`tests/fixtures/site`) when the browser runtime is installed. Motion, eye and layout tests
+drive the clock directly and check exact values from the specification. Real models are
+exercised only by the user-triggered `scripts/benchmark_browser.py` and
+`scripts/gui_acceptance.py`; `scripts/ui_snapshots.py` renders the states and motion contact
+sheets offscreen.

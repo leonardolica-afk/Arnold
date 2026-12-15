@@ -188,8 +188,10 @@ class EyeRenderer:
         p = QPainter(img)
         g = QRadialGradient(QPointF(rad, rad), rad)
         center = linear(e.atmosphere_center)
-        for stop, alpha in ((0.0, 1.0), (0.18, 0.85), (0.45, 0.42), (0.75, 0.12), (1.0, 0.0)):
-            g.setColorAt(stop, qcolor(center, alpha))
+        for i in range(25):                       # smooth falloff, densely sampled (no Mach bands)
+            s = i / 24
+            alpha = math.exp(-((s / 0.42) ** 2)) * (1.0 - smoothstep(0.7, 1.0, s))
+            g.setColorAt(s, qcolor(center, alpha))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(g)
         p.drawEllipse(QPointF(rad, rad), rad, rad)

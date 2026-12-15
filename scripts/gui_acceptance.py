@@ -38,6 +38,7 @@ if PHASE == "main" and DATA.exists():
 SHOTS.mkdir(parents=True, exist_ok=True)
 os.environ["ARNOLD_DATA_DIR"] = str(DATA)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("ARNOLD_AUDIO_OUTPUT", "fake")      # replies may be voiced; never play them here
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 if PHASE == "reopen":
     os.environ["HF_ENDPOINT"] = "http://127.0.0.1:9"   # nothing listens there: Hugging Face is "down"
@@ -156,6 +157,7 @@ services.start(scan_cache=True)
 win = MainWindow(services)
 win.resize(1280, 820)
 win.show()
+win.show_page("chat")          # the chat pane opens beside Arnold's stage
 wait_until(lambda: scan_done, 60)
 pump(1.0)
 
@@ -278,10 +280,9 @@ else:
           any("teal" in m.get("content", "").lower() for m in conv.messages), f"{len(conv.messages)} messages")
     check("library restored without network", entry_key(ARGS.model_a) is not None,
           [e.get("filename") for e in services.registry.entries()])
-    check("Load button offered for the selected local model", win.chat.btn_load.isVisible(),
-          win.chat.status_detail.text())
+    check("the last local model starts loading by itself (general.autoload_model)",
+          services.runtime.state in ("starting", "loading", "ready"), services.runtime.state)
     shot("reopen-start")
-    win.chat.btn_load.click()
     ok, secs = wait_ready()
     check("model loads with Hugging Face unreachable", ok, f"wall {secs}s, {services.runtime.load_seconds}s")
     m = chat_turn("Without any preamble: what is my favourite colour? One word.")

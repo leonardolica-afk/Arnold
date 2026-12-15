@@ -1,5 +1,34 @@
 # Status
 
+## Checkpoint 2026-12-15 (night): UI/UX redesign + voice
+
+**Status: acceptance pending** (branch `ui-redesign`, local, on top of `core-memory`). Spec:
+`UI Kit/ARNOLD_UI.md` (not in Git). Guide: `docs/UI.md`.
+
+| area | state |
+|---|---|
+| Motion system (one clock, retargetable springs, frame-rate independent, reduced motion) | completed; exact-value tests at 30/60/120/144 Hz and after stalls |
+| Eye (hollow → ready → red thinking, focus, glances, phases, voice light, idle) | completed; contact sheet rendered at exact timestamps |
+| Diagram hand-off (eye fades, light to the corner, never two lights, reversible) | completed |
+| Home: stage + chat split (one spring width, divider, keyboard, compact mode) | completed |
+| Frameless window with native resize/caption/maximise | completed on the real Windows frame; snap flyout not supported, Win+Z / edge snapping not checked |
+| Memory and Logs pages, Voice & appearance settings | completed |
+| Personality (TARS-like default persona, short replies unless asked), autoload, greeting on open | completed with fixtures; **real-model greeting not run** |
+| Voice: faster-whisper small + Kokoro-82M in `runtimes/venv-voice`, text 50 % → 100 % with the heard audio, light from real amplitude | runtime installed and models verified; recognition measured ~2.9 s; **spoken reply in the GUI with real models not run** |
+| Tests | 417 passed (see the final run below) |
+
+Downloads in this pass: ~120 MB of Python packages (venv-voice) + ~785 MB of pinned voice models.
+Licence note: the voice runtime pulls in GPL-3.0+ phonemizer/espeak-ng, isolated in its own process
+(`docs/UPSTREAMS.md`).
+
+Manual checks (you, at the machine):
+1. `main.py`: Arnold autoloads your last model and greets; the eye goes hollow → white → red → white.
+2. Settings → Voice & appearance → Start voice; ask something by voice (Ctrl+Space) and listen:
+   the text should brighten with the speech and the light follow the voice. If the light leads the
+   sound, raise `voice.output_latency_ms` in `ui_tuning.json`.
+3. Window: drag to screen edges, Win+Z, maximise/restore, high-DPI monitor if you have one.
+4. `scripts\gui_acceptance.py main` then `reopen` (updated for autoload).
+
 ## Checkpoint 2026-12-15 (later): roadmap Step 1, memory store
 
 **Status: completed** (branch `core-memory`, local, on top of `phase1-recovery`). Roadmap: plan file
