@@ -1,5 +1,29 @@
 # Status
 
+## Checkpoint 2026-12-15 (later): roadmap Step 1, memory store
+
+**Status: completed** (branch `core-memory`, local, on top of `phase1-recovery`). Roadmap: plan file
+"Arnold: from Phase 1 to the core" (steps 0–7); Step 0 (your Phase 1 manual checks) is still open.
+
+- New `src/arnold/core/memory.py`: `.Brain/arnold.db` (SQLite, WAL, schema v1). It holds:
+  - `events`: append-only, enforced by a trigger;
+  - `memories`: with status, sensitivity, origin and superseding, linked to their source events
+    through `memory_sources`;
+  - FTS5 indexes on both, with input sanitised so typed text can't act as search syntax.
+- Wiring:
+  - `ChatSession` records each message when it reaches a final state, including the model that
+    answered and whether the reply was stopped or unsent.
+  - `Services` records tasks when created and when final, and imports existing conversations and
+    tasks once at start.
+  - Deleting a conversation forgets its events and any memory derived only from them.
+  - Diagnostics shows the memory statistics.
+- Fix: a background result arriving after shutdown no longer prints a traceback (`core/background.py`).
+- Deliberately deferred: the `claims` table (Step 5) and any use of memory in prompts (Step 2).
+- Tests: 322 passed (17 new in `tests/test_memory.py`). Real-model GUI acceptance 22/22 + 7/7. The
+  resulting database contains the real session: two models across a swap, a stopped reply, a browser
+  task and its result, and a turn after an offline restart.
+- Manual check: none beyond Step 0.
+
 ## Checkpoint 2026-12-15: Phase 1 recovery pass
 
 **Status: acceptance pending.** Code is implemented and verified by automated tests, a scripted

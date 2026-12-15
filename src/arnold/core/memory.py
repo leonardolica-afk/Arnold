@@ -1,0 +1,352 @@
+"""Arnold's long-term memory: an append-only event log plus derived memories (``.Brain/arnold.db``).
+
+Layers
+  events     what happened, in order: messages you sent, replies Arnold gave (and with which
+             model), browser tasks. Append-only: an event is never edited. It can only be
+             *forgotten* (deleted) when you delete the conversation it belongs to.
+  memories   short statements derived from events (episodic / semantic / procedural), each
+             linked to the events it came from (provenance), with a status
+             (proposed → accepted / rejected, or superseded by a newer version) and a
+             sensitivity label. Nothing becomes an accepted memory without review.
+
+Both layers are full-text indexed (SQLite FTS5). The database lives next to the identity file
+(``.Brain/arnold.brain``) so the ``.Brain`` folder holds identity *and* memory, independent of
+any model. Standard library only (``sqlite3``), WAL journal, schema versioned with
+``PRAGMA user_version``.
+
+Privacy: this store never decides what is sent to a model; the caller (recall, Step 2) applies
+the same gate as the private profile.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import logging
+import re
+import sqlite3
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+from .paths import data_dir
+
+log = logging.getLogger(__name__)
+
+SCHEMA_VERSION = 1
+MEMORY_KINDS = ("episodic", "semantic", "procedural")
+MEMORY_STATUSES = ("proposed", "accepted", "rejected", "superseded")
+SENSITIVITIES = ("private", "shareable")
+FINAL_TASK_STATES = ("succeeded", "failed", "cancelled", "rejected")
+
+_SCHEMA_V1 = """
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE events (
+    id              INTEGER PRIMARY KEY,
+    ts              TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    source          TEXT NOT NULL,
+    conversation_id TEXT NOT NULL DEFAULT '',
+    ref             TEXT NOT NULL DEFAULT '',
+    text            TEXT NOT NULL DEFAULT '',
+    payload         TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX events_ts ON events(ts);
+CREATE INDEX events_conversation ON events(conversation_id, ts);
+CREATE UNIQUE INDEX events_ref ON events(kind, ref) WHERE ref <> '';
+CREATE TRIGGER events_append_only BEFORE UPDATE ON events
+BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
+
+CREATE VIRTUAL TABLE events_fts USING fts5(text, content='events', content_rowid='id',
+                                          tokenize='unicode61 remove_diacritics 2');
+CREATE TRIGGER events_fts_insert AFTER INSERT ON events
+BEGIN INSERT INTO events_fts(rowid, text) VALUES (new.id, new.text); END;
+CREATE TRIGGER events_fts_delete AFTER DELETE ON events
+BEGIN INSERT INTO events_fts(events_fts, rowid, text) VALUES ('delete', old.id, old.text); END;
+
+CREATE TABLE memories (
+    id          INTEGER PRIMARY KEY,
+    created     TEXT NOT NULL,
+    updated     TEXT NOT NULL,
+    kind        TEXT NOT NULL CHECK (kind IN ('episodic', 'semantic', 'procedural')),
+    text        TEXT NOT NULL CHECK (length(trim(text)) > 0),
+    status      TEXT NOT NULL CHECK (status IN ('proposed', 'accepted', 'rejected', 'superseded')),
+    sensitivity TEXT NOT NULL DEFAULT 'private' CHECK (sensitivity IN ('private', 'shareable')),
+    origin      TEXT NOT NULL DEFAULT 'user',
+    supersedes  INTEGER REFERENCES memories(id) ON DELETE SET NULL
+);
+CREATE INDEX memories_status ON memories(status);
+
+CREATE TABLE memory_sources (
+    memory_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+    event_id  INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    PRIMARY KEY (memory_id, event_id)
+);
+CREATE INDEX memory_sources_event ON memory_sources(event_id);
+
+CREATE VIRTUAL TABLE memories_fts USING fts5(text, content='memories', content_rowid='id',
+                                            tokenize='unicode61 remove_diacritics 2');
+CREATE TRIGGER memories_fts_insert AFTER INSERT ON memories
+BEGIN INSERT INTO memories_fts(rowid, text) VALUES (new.id, new.text); END;
+CREATE TRIGGER memories_fts_delete AFTER DELETE ON memories
+BEGIN INSERT INTO memories_fts(memories_fts, rowid, text) VALUES ('delete', old.id, old.text); END;
+CREATE TRIGGER memories_fts_update AFTER UPDATE OF text ON memories
+BEGIN
+    INSERT INTO memories_fts(memories_fts, rowid, text) VALUES ('delete', old.id, old.text);
+    INSERT INTO memories_fts(rowid, text) VALUES (new.id, new.text);
+END;
+"""
+
+
+def now() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat()
+
+
+def fts_query(text: str) -> str:
+    """Turn free text into a safe FTS5 query: any word may match (ranked by BM25).
+
+    User text can contain FTS syntax (quotes, ``*``, ``-``, ``NEAR``…); every word is quoted, so
+    nothing the user types is interpreted as an operator."""
+    words = [w for w in re.findall(r"\w+", (text or "").lower()) if len(w) > 1]
+    return " OR ".join(f'"{w}"' for w in dict.fromkeys(words))
+
+
+def message_event(message: dict) -> Optional[tuple[str, str, dict]]:
+    """``(kind, text, payload)`` for a chat message in a final state, or ``None`` if it is not an event.
+
+    Shared by live recording and the import of existing conversations, so both produce the same log."""
+    role, status = message.get("role"), message.get("status", "ok")
+    content = message.get("content") or ""
+    if role == "user":
+        if status in ("pending",):
+            return None
+        return "chat.user", content, {"status": status}
+    if role == "assistant":
+        if status == "browser_result":
+            return "chat.browser_result", content, {"task_id": message.get("task_id", "")}
+        if status in ("ok", "stopped"):
+            return "chat.assistant", content, {"status": status, "backend": message.get("backend", ""),
+                                               "endpoint_kind": message.get("endpoint_kind", "")}
+        if status == "error":
+            return "chat.assistant", "", {"status": status, "error_kind": message.get("error_kind", ""),
+                                          "backend": message.get("backend", "")}
+        return None    # still streaming
+    if role == "task":
+        return "chat.task", content, {"task_id": message.get("task_id", ""), "plan": message.get("plan", "")}
+    return None        # notices are UI hints, not events
+
+
+class MemoryStore:
+    def __init__(self, path: Optional[Path] = None) -> None:
+        self.path = path or (data_dir() / ".Brain" / "arnold.db")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(str(self.path))
+        self._db.row_factory = sqlite3.Row
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA foreign_keys=ON")
+        self._db.execute("PRAGMA synchronous=NORMAL")
+        self._migrate()
+
+    # -- schema ---------------------------------------------------------------------------
+    def _migrate(self) -> None:
+        version = self._db.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            raise RuntimeError(f"{self.path.name} was written by a newer Arnold (schema {version}).")
+        if version < 1:
+            # one transaction: either the whole schema exists afterwards or none of it
+            self._db.executescript("BEGIN;" + _SCHEMA_V1 + "PRAGMA user_version = 1; COMMIT;")
+        # later versions: `if version < 2: ...`
+
+    @property
+    def schema_version(self) -> int:
+        return int(self._db.execute("PRAGMA user_version").fetchone()[0])
+
+    def close(self) -> None:
+        try:
+            self._db.close()
+        except sqlite3.Error:
+            pass
+
+    def _meta(self, key: str) -> Optional[str]:
+        row = self._db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def _set_meta(self, key: str, value: str) -> None:
+        with self._db:
+            self._db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (key, value))
+
+    # -- events ---------------------------------------------------------------------------
+    def append_event(self, kind: str, text: str = "", *, source: str = "chat", conversation_id: str = "",
+                     ref: str = "", payload: Optional[dict] = None, ts: Optional[str] = None) -> Optional[int]:
+        """Append one event. With a ``ref`` the same (kind, ref) is recorded once (``None`` if it exists)."""
+        with self._db:
+            cur = self._db.execute(
+                "INSERT OR IGNORE INTO events(ts, kind, source, conversation_id, ref, text, payload) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (ts or now(), kind, source, conversation_id or "", ref or "", text or "",
+                 json.dumps(payload or {}, ensure_ascii=False)))
+        return cur.lastrowid if cur.rowcount else None
+
+    def record_message(self, message: dict, conversation_id: str, source: str = "chat") -> Optional[int]:
+        shaped = message_event(message)
+        if shaped is None:
+            return None
+        kind, text, payload = shaped
+        return self.append_event(kind, text, source=source, conversation_id=conversation_id,
+                                 ref=message.get("id", ""), payload=payload, ts=message.get("ts"))
+
+    def record_task(self, task: dict, source: str = "browser") -> list[int]:
+        """Record a task's creation and, once it is final, its outcome (each only once)."""
+        ids = []
+        created = self.append_event("task.created", task.get("goal", ""), source=task.get("origin") or source,
+                                    conversation_id=task.get("conversation_id", ""), ref=task["id"],
+                                    payload={"start_url": task.get("start_url", "")}, ts=task.get("created"))
+        if created:
+            ids.append(created)
+        if task.get("status") in FINAL_TASK_STATES:
+            outcome = task.get("result") or task.get("error") or ""
+            finished = self.append_event(
+                "task.finished", f"{task.get('goal', '')}\n{outcome}".strip(), source=task.get("origin") or source,
+                conversation_id=task.get("conversation_id", ""), ref=task["id"], ts=task.get("updated"),
+                payload={"status": task["status"], "router": task.get("router", ""),
+                         "steps": (task.get("metrics") or {}).get("steps")})
+            if finished:
+                ids.append(finished)
+        return ids
+
+    @staticmethod
+    def _event(row: sqlite3.Row) -> dict:
+        event = dict(row)
+        event["payload"] = json.loads(event.get("payload") or "{}")
+        return event
+
+    def events(self, *, conversation_id: Optional[str] = None, kinds: Iterable[str] = (), since: str = "",
+               limit: int = 500) -> list[dict]:
+        """Events oldest first (the most recent ``limit`` of them)."""
+        where, args = [], []
+        if conversation_id is not None:
+            where.append("conversation_id = ?")
+            args.append(conversation_id)
+        kinds = list(kinds)
+        if kinds:
+            where.append(f"kind IN ({','.join('?' * len(kinds))})")
+            args += kinds
+        if since:
+            where.append("ts >= ?")
+            args.append(since)
+        sql = "SELECT * FROM events" + (f" WHERE {' AND '.join(where)}" if where else "")
+        rows = self._db.execute(f"SELECT * FROM ({sql} ORDER BY ts DESC, id DESC LIMIT ?) ORDER BY ts, id",
+                                (*args, int(limit))).fetchall()
+        return [self._event(r) for r in rows]
+
+    def search_events(self, query: str, limit: int = 20) -> list[dict]:
+        match = fts_query(query)
+        if not match:
+            return []
+        rows = self._db.execute(
+            "SELECT events.*, bm25(events_fts) AS score FROM events_fts JOIN events ON events.id = events_fts.rowid "
+            "WHERE events_fts MATCH ? ORDER BY score LIMIT ?", (match, int(limit))).fetchall()
+        return [self._event(r) for r in rows]
+
+    # -- memories ---------------------------------------------------------------------------
+    def add_memory(self, text: str, kind: str = "semantic", *, sources: Iterable[int] = (),
+                   status: str = "proposed", sensitivity: str = "private", origin: str = "user",
+                   supersedes: Optional[int] = None) -> int:
+        if kind not in MEMORY_KINDS or status not in MEMORY_STATUSES or sensitivity not in SENSITIVITIES:
+            raise ValueError("invalid kind, status or sensitivity")
+        stamp = now()
+        with self._db:
+            cur = self._db.execute(
+                "INSERT INTO memories(created, updated, kind, text, status, sensitivity, origin, supersedes) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (stamp, stamp, kind, text.strip(), status, sensitivity, origin, supersedes))
+            memory_id = int(cur.lastrowid)
+            self._db.executemany("INSERT OR IGNORE INTO memory_sources(memory_id, event_id) VALUES (?, ?)",
+                                 [(memory_id, int(e)) for e in sources])
+            if supersedes is not None:
+                self._db.execute("UPDATE memories SET status = 'superseded', updated = ? WHERE id = ?",
+                                 (stamp, supersedes))
+        return memory_id
+
+    def set_memory_status(self, memory_id: int, status: str) -> None:
+        if status not in MEMORY_STATUSES:
+            raise ValueError(f"invalid status {status!r}")
+        with self._db:
+            self._db.execute("UPDATE memories SET status = ?, updated = ? WHERE id = ?", (status, now(), memory_id))
+
+    def edit_memory(self, memory_id: int, text: str) -> None:
+        with self._db:
+            self._db.execute("UPDATE memories SET text = ?, updated = ? WHERE id = ?", (text.strip(), now(), memory_id))
+
+    def memory(self, memory_id: int) -> Optional[dict]:
+        row = self._db.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        result["sources"] = [r[0] for r in self._db.execute(
+            "SELECT event_id FROM memory_sources WHERE memory_id = ? ORDER BY event_id", (memory_id,))]
+        return result
+
+    def memories(self, statuses: Iterable[str] = ("accepted",), limit: int = 500) -> list[dict]:
+        statuses = list(statuses)
+        rows = self._db.execute(
+            f"SELECT * FROM memories WHERE status IN ({','.join('?' * len(statuses))}) ORDER BY updated DESC, id DESC "
+            "LIMIT ?", (*statuses, int(limit))).fetchall()
+        return [dict(r) for r in rows]
+
+    def search_memories(self, query: str, statuses: Iterable[str] = ("accepted",), limit: int = 20) -> list[dict]:
+        match = fts_query(query)
+        statuses = list(statuses)
+        if not match or not statuses:
+            return []
+        rows = self._db.execute(
+            "SELECT memories.*, bm25(memories_fts) AS score FROM memories_fts "
+            "JOIN memories ON memories.id = memories_fts.rowid "
+            f"WHERE memories_fts MATCH ? AND memories.status IN ({','.join('?' * len(statuses))}) "
+            "ORDER BY score LIMIT ?", (match, *statuses, int(limit))).fetchall()
+        return [dict(r) for r in rows]
+
+    # -- forgetting ---------------------------------------------------------------------------
+    def forget_conversation(self, conversation_id: str) -> tuple[int, int]:
+        """Delete a conversation's events and the memories that came *only* from them.
+
+        Returns ``(events_removed, memories_removed)``. Memories that also have other sources keep
+        those sources and stay."""
+        if not conversation_id:
+            return 0, 0
+        with self._db:
+            orphaned = [r[0] for r in self._db.execute(
+                "SELECT ms.memory_id FROM memory_sources ms JOIN events e ON e.id = ms.event_id "
+                "GROUP BY ms.memory_id "
+                "HAVING SUM(e.conversation_id = ?) = COUNT(*)", (conversation_id,))]
+            if orphaned:
+                self._db.execute(f"DELETE FROM memories WHERE id IN ({','.join('?' * len(orphaned))})", orphaned)
+            cur = self._db.execute("DELETE FROM events WHERE conversation_id = ?", (conversation_id,))
+        return cur.rowcount, len(orphaned)
+
+    # -- one-time import --------------------------------------------------------------------
+    def import_existing(self, conversations, tasks) -> dict:
+        """Copy conversations and tasks recorded before the memory store existed (once)."""
+        if self._meta("import.v1"):
+            return {"conversations": 0, "events": 0, "skipped": True}
+        imported_conversations = imported_events = 0
+        for item in conversations.list():
+            conv = conversations.load(item["id"])
+            if conv is None:
+                continue
+            imported_conversations += 1
+            for message in conv.messages:
+                if self.record_message(message, conv.id, source="import"):
+                    imported_events += 1
+        for task in reversed(tasks.recent(10_000)):
+            imported_events += len(self.record_task(task, source="import"))
+        self._set_meta("import.v1", now())
+        log.info("memory: imported %d conversations, %d events", imported_conversations, imported_events)
+        return {"conversations": imported_conversations, "events": imported_events, "skipped": False}
+
+    def stats(self) -> dict:
+        one = lambda sql: self._db.execute(sql).fetchone()[0]  # noqa: E731
+        return {"events": one("SELECT COUNT(*) FROM events"),
+                "memories": one("SELECT COUNT(*) FROM memories"),
+                "accepted_memories": one("SELECT COUNT(*) FROM memories WHERE status = 'accepted'"),
+                "first_event": one("SELECT MIN(ts) FROM events"), "last_event": one("SELECT MAX(ts) FROM events"),
+                "schema": self.schema_version, "path": str(self.path)}

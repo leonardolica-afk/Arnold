@@ -53,6 +53,7 @@ for heavy work, `core/background.run_in_background` for the few blocking calls
 |---|---|
 | `config.json` | every preference, one store (`ConfigStore`), atomic writes, invalid values replaced by defaults; **no secrets** |
 | `.Brain/arnold.brain` | identity, persona dials, and what the user chose to tell Arnold; never written automatically |
+| `.Brain/arnold.db` | long-term memory (SQLite, `core/memory.py`): append-only event log of chat turns (with the model that answered) and browser tasks, plus reviewed memories with provenance; FTS5-indexed. Deleting a conversation forgets its events and the memories derived only from them. Not yet used for recall (roadmap Step 2) |
 | `models.json` | the local model library (pinned repo@commit:file, verified flag, GGUF metadata) |
 | `conversations/*.json` | chat history |
 | `tasks.json` | browser tasks shared by Chat and the Browser page |

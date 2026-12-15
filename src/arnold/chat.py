@@ -32,6 +32,7 @@ class ChatSession(QObject):
         self.s = services
         self.store: ConversationStore = services.conversations
         self.client = ChatClient(self)
+        self.memory = getattr(services, "memory", None)   # long-term event log (core/memory.py), optional
         self._request: Optional[ChatRequest] = None
         self._assistant_id = ""
         self._user_id = ""
@@ -64,8 +65,22 @@ class ChatSession(QObject):
     def delete_current(self) -> None:
         self.stop()
         self.store.delete(self.conversation.id)
+        if self.memory is not None:
+            try:
+                self.memory.forget_conversation(self.conversation.id)   # deleting means forgetting
+            except Exception:  # noqa: BLE001 - logged; the conversation file is gone either way
+                log.exception("could not forget the conversation's events")
         self.conversation = Conversation()
         self.conversation_changed.emit()
+
+    def _remember(self, message: dict, conversation: Optional[Conversation] = None) -> None:
+        """Append a message that reached its final state to the event log (never breaks the chat)."""
+        if self.memory is None or message is None:
+            return
+        try:
+            self.memory.record_message(message, (conversation or self.conversation).id)
+        except Exception:  # noqa: BLE001
+            log.exception("could not record a chat event")
 
     def _save(self) -> None:
         self.store.save(self.conversation)
@@ -82,6 +97,7 @@ class ChatSession(QObject):
         except EndpointUnavailable as exc:
             msg = self.conversation.add("user", text, status="unsent")
             self.message_added.emit(msg)
+            self._remember(msg)
             note = self.conversation.add("notice", exc.message, status="error")
             self.message_added.emit(note)
             self._save()
@@ -159,6 +175,8 @@ class ChatSession(QObject):
                 if user is not None:
                     user["status"] = "failed"
             self.message_updated.emit(message["id"])
+            self._remember(user)
+            self._remember(message)
         self._save()
         self.busy_changed.emit(False)
 
@@ -178,6 +196,7 @@ class ChatSession(QObject):
                 + (" + local test sites" if cfg.get("browser.allow_loopback") else ""))
         msg = self.conversation.add("task", goal, status="proposed", task_id=task["id"], plan=plan)
         self.message_added.emit(msg)
+        self._remember(msg)
         self._save()
         return task
 
@@ -203,6 +222,7 @@ class ChatSession(QObject):
                     text = f"Browser task {task['status']}: {task.get('error') or 'no details'}"
                 msg = conv.add("assistant", text, status="browser_result", task_id=task_id,
                                backend="Browser")
+                self._remember(msg, conv)
                 if conv is self.conversation:
                     self.message_added.emit(msg)
         self.store.save(conv)

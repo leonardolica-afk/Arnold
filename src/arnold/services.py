@@ -22,6 +22,7 @@ from .core.conversations import ConversationStore
 from .core.credentials import CredentialStore
 from .core.hardware import HardwareInfo, probe
 from .core.identity import Brain
+from .core.memory import MemoryStore
 from .core.paths import data_dir_is_default
 from .core.tasks import TaskStore
 from .models.downloads import DownloadManager
@@ -44,6 +45,8 @@ class Services(QObject):
         self.brain = Brain()
         self.conversations = ConversationStore()
         self.tasks = TaskStore(parent=self)
+        self.memory = MemoryStore()        # .Brain/arnold.db: append-only event log + reviewed memories
+        self.tasks.changed.connect(self._record_task)
         self.registry = ModelRegistry(parent=self)
         self.downloads = DownloadManager(self.registry, cache_dir=self.config.get("downloads.cache_dir", ""),
                                          verify_sha256=bool(self.config.get("downloads.verify_sha256", True)),
@@ -69,12 +72,28 @@ class Services(QObject):
         if migrate_legacy is None:
             migrate_legacy = data_dir_is_default()
         notes = migrate_legacy_qsettings(self.config, self.credentials) if migrate_legacy else []
+        try:
+            result = self.memory.import_existing(self.conversations, self.tasks)
+            if not result["skipped"]:
+                notes.append(f"Memory: imported {result['events']} events from {result['conversations']} conversations")
+        except Exception:  # noqa: BLE001 - the app works without the import; it is retried next start
+            log.exception("memory import failed")
         run_in_background(probe, self._on_hardware, lambda err: log.warning("hardware probe failed: %s", err))
         if scan_cache:
             self.rescan_library()
         if self.config.get("decision.enabled") and self.config.get("decision.autostart"):
             self.decision.start()
         return notes
+
+    def _record_task(self, task_id: str) -> None:
+        """Tasks enter the event log when created and once more when final (deduplicated by the store)."""
+        task = self.tasks.get(task_id)
+        if task is None or self._shut_down:
+            return
+        try:
+            self.memory.record_task(task)
+        except Exception:  # noqa: BLE001 - memory problems never break task handling
+            log.exception("could not record a task event")
 
     def _on_hardware(self, info: HardwareInfo) -> None:
         self.hardware = info
@@ -159,3 +178,4 @@ class Services(QObject):
         self.hub.shutdown()
         self._pending_load = None
         self.runtime.shutdown()
+        self.memory.close()

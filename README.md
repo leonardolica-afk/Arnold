@@ -1,4 +1,4 @@
-# Arnold
+﻿# Arnold
 
 A local-first personal AI assistant for Windows. Arnold can:
 - chat with a model running on your own GPU (llama.cpp) or with an OpenAI-compatible API you
@@ -25,9 +25,9 @@ C:\Python314\python.exe -m venv .venv
 ```
 
 Then, in the app:
-1. **Models → Discover**: download a GGUF model, then use it in Chat.
-2. **Settings → Decision model → Download / Start** for the fast browser decisions.
-3. **Settings → Reasoning → API profiles** if you want an API model; keys can be remembered in
+1. **Models â†’ Discover**: download a GGUF model, then use it in Chat.
+2. **Settings â†’ Decision model â†’ Download / Start** for the fast browser decisions.
+3. **Settings â†’ Reasoning â†’ API profiles** if you want an API model; keys can be remembered in
    the Windows Credential Manager.
 
 ## Where things are
@@ -43,7 +43,7 @@ Then, in the app:
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements\dev.txt
-.venv\Scripts\python.exe -m pytest tests -q                       # 305 tests, ~65 s
+.venv\Scripts\python.exe -m pytest tests -q                       # 322 tests, ~65 s
 .venv\Scripts\python.exe scripts\benchmark_browser.py --model <path-to.gguf> --decision --repeats 3
 .venv\Scripts\python.exe scripts\gui_acceptance.py main           # real models; then: ... reopen
 ```

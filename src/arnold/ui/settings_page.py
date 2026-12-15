@@ -667,6 +667,7 @@ class SettingsPage(QWidget):
                          "checkpoint": str(d.snapshot_dir() or "")},
             "browser": {"session": b.session_state, "error": b.error, "available": b.availability()},
             "credential_store": s.credentials.backend_description,
+            "memory": s.memory.stats() if getattr(s, "memory", None) is not None else None,
             "library": [{k: e.get(k) for k in ("repo_id", "filename", "size", "verified", "architecture",
                                                 "missing")} for e in s.registry.entries()],
             "config": cfg,

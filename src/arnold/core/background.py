@@ -34,9 +34,18 @@ class _Job(QRunnable):
             result = self._fn()
         except Exception as exc:  # reported, never swallowed
             log.exception("background job failed")
-            self._relay.failed.emit(f"{type(exc).__name__}: {exc}")
+            self._deliver(self._relay.failed, f"{type(exc).__name__}: {exc}")
         else:
-            self._relay.done.emit(result)
+            self._deliver(self._relay.done, result)
+
+    @staticmethod
+    def _deliver(signal, value) -> None:
+        try:
+            signal.emit(value)
+        except RuntimeError:
+            # The application is shutting down and the receiver is gone (e.g. the window was closed
+            # while the hardware probe was still running): nobody wants this result any more.
+            log.debug("background result dropped: receiver deleted during shutdown")
 
 
 def run_in_background(fn: Callable[[], Any],
