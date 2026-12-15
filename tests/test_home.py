@@ -50,6 +50,7 @@ def test_chat_toggle_and_escape_order(qapp, home):
     assert wait_until(qapp, lambda: window.home.spring.at_rest, 3)
     assert window.chat.width() > 290 and window.stage.width() + window.home.chat_rect().width() == window.home.width()
     assert window.stage.show_diagram({"title": "t", "root": "r", "branches": ["a", "b"]})
+    assert wait_until(qapp, lambda: window.stage.graphic_visible, 2)      # shown once the host has rendered
     window.stage.setFocus()
     window._escape()                                            # graphic first ...
     assert not window.stage.graphic_visible and window.home.chat_open
@@ -62,7 +63,10 @@ def test_a_reply_with_a_diagram_opens_it_on_the_stage(qapp, home):
     message = services.chat.conversation.add(
         "assistant", 'Here.\n```diagram\n{"title": "Plan", "root": "Me", "branches": ["A", "B"]}\n```')
     window.activity._maybe_show_diagram(message)
-    assert window.stage.graphic_visible and window.stage.graphic.diagram.title == "Plan"
+    assert wait_until(qapp, lambda: window.stage.graphic_visible, 2)
+    spec = window.stage.owner["spec"]                            # an older diagram block, as a v1 graph
+    assert spec["kind"] == "graph" and spec["title"] == "Plan"
+    assert {n["label"] for n in spec["nodes"]} == {"Me", "A", "B"}
 
 
 def test_rail_navigation_keeps_home_alive(qapp, home):

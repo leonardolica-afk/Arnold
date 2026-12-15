@@ -45,6 +45,9 @@ DEFAULTS: dict[str, Any] = {
         "chat_width": 0,                  # user-chosen open width of the chat pane (0 = default)
         "native_title_bar": False,        # escape hatch: use the standard Windows frame
     },
+    "visual": {
+        "mode": "request",                # off | request | auto: interactive visual answers
+    },
     "voice": {
         "output": True,                   # speak replies (Kokoro, local)
         "input": True,                    # microphone + speech recognition (Whisper, local)
@@ -270,6 +273,8 @@ class ConfigStore:
         if u["reduced_motion"] not in ("system", "on", "off"):
             u["reduced_motion"] = "system"
         u["chat_width"] = min(4000, max(0, int(u["chat_width"])))
+        if self._data["visual"]["mode"] not in ("off", "request", "auto"):
+            self._data["visual"]["mode"] = "request"
         v = self._data["voice"]
         v["speed"] = min(1.6, max(0.6, float(v["speed"])))
         v["volume"] = min(1.5, max(0.0, float(v["volume"])))

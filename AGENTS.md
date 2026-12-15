@@ -34,8 +34,10 @@ Each step must end with:
   `models/` (HF helper, downloads, registry, llama-server runtime), `browser/` (policy, controller,
   `worker/` running in `runtimes/venv-browser`), `decision/` (Laya server in `runtimes/venv-laya`),
   `voice/` (speech worker in `runtimes/venv-voice`, segmenter, playback clock, `SpeechDirector`),
+  `visual/` (visual answers: schema + validator, intent, chart data, planner, structured pass,
+  built page in `visual/assets/`),
   `ui/` (since the redesign: `motion.py`, `tuning.py`, `eye/`, `stage.py`, `layout_host.py`,
-  `activity.py`, `chrome.py`, `winframe.py`, pages).
+  `activity.py`, `chrome.py`, `winframe.py`, `visual_host.py`, `visual_controller.py`, pages).
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:
   `docs/UI.md` (design spec: `UI Kit/ARNOLD_UI.md`, not in Git). Third-party pins: `docs/UPSTREAMS.md`.
 
@@ -45,8 +47,11 @@ Each step must end with:
   `.venv\Scripts\python.exe -m pytest tests -q`
 - User-triggered, real models: `scripts\benchmark_browser.py`, `scripts\gui_acceptance.py`
 - Runtimes: `scripts\setup_runtimes.py --check | --llama | --browser | --laya | --voice` (pinned, digest-checked)
-- UI: `main.py --ui-demo` (demo diagram on the stage); `scripts\ui_snapshots.py <out>` (offscreen states +
-  motion contact sheets, temporary data dir)
+- UI: `main.py --visual-demo graph|chart|orbit` (developer-only fixture visual; `--ui-demo` = graph);
+  `scripts\ui_snapshots.py <out>` (offscreen states + motion contact sheets, temporary data dir;
+  `QT_QPA_PLATFORM=windows` for the real GPU path)
+- Visual page: `scripts\build_visual_stage.py` (from `Visualization Kit/Arnold_Visuals.html`, pinned by
+  SHA-256; never edit `src/arnold/visual/assets/stage.html` by hand)
 
 ### Invariants (do not break)
 - No silent fallback: a local conversation or browser task never goes to an API instead.
@@ -58,3 +63,8 @@ Each step must end with:
 - UI motion reads time only from `motion.clock` and evaluates values per frame; no free-running timers
   for animation, no repaint loop at rest. The voice never pretends: without real playback nothing is
   highlighted as spoken and the eye does not "talk".
+- Visual answers: only data validated by `visual.spec.checked_proposal` reaches the page (never code,
+  options, URLs or paths); charts are built only from the user's numbers or labelled illustrative;
+  the page never receives chat history, memory, credentials or files; clicks never call a model;
+  the eye hands off only after `rendered` for the current revision; no JSON or bracketed context
+  notes in the transcript or the voice; fixtures are never shown in normal use.

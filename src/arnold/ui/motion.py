@@ -184,16 +184,22 @@ class GestureTrack:
         self._segments = []
         self._rest = value
 
-    def go(self, now: float, target: float, duration_s: float, curve=GESTURE, owner: int = 0) -> None:
-        self.sequence(now, [(target, duration_s, curve)], owner=owner)
+    def go(self, now: float, target: float, duration_s: float, curve=GESTURE, owner: int = 0,
+           reverse_carry: float = 1.0) -> None:
+        self.sequence(now, [(target, duration_s, curve)], owner=owner, reverse_carry=reverse_carry)
 
-    def sequence(self, now: float, steps, owner: int = 0, start_delay: float = 0.0) -> None:
+    def sequence(self, now: float, steps, owner: int = 0, start_delay: float = 0.0,
+                 reverse_carry: float = 1.0) -> None:
         """Replace the future with ``steps`` = [(target, duration_s, curve), ...].
 
         A step whose curve is None is a hold. The first moving step starts from the value
-        displayed at ``now`` and keeps its velocity."""
+        displayed at ``now`` and keeps its velocity. ``reverse_carry`` scales a velocity that points
+        away from the new target (a change of mind): 1 keeps it all, 0 turns back at once."""
         x0 = self.value(now)
         v0 = self.velocity(now) if self._segments else 0.0
+        first_target = next((float(s[0]) for s in steps if s[2] is not None), x0)
+        if v0 * (first_target - x0) < 0:
+            v0 *= max(0.0, min(1.0, reverse_carry))
         segs: list[_Segment] = []
         t = now
         if start_delay > 0:

@@ -1,0 +1,83 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Arnold visual answer v1",
+  "description": "The only content the visual stage accepts: data, never code, options, URLs or file paths. Mirrors the validator compiled into the stage page (Visualization Kit); arnold/visual/spec.py enforces it plus graph/chart consistency before anything is shown.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "version": {"const": 1},
+        "title": {"type": "string", "minLength": 1, "maxLength": 72, "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"},
+        "summary": {"type": "string", "minLength": 1, "maxLength": 210, "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"},
+        "kind": {"const": "graph"},
+        "nodes": {
+          "type": "array", "minItems": 2, "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$"},
+              "label": {"type": "string", "minLength": 1, "maxLength": 30, "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"},
+              "detail": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"}
+            },
+            "required": ["id", "label", "detail"],
+            "additionalProperties": false
+          }
+        },
+        "edges": {
+          "type": "array", "minItems": 1, "maxItems": 36,
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$"},
+              "target": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$"}
+            },
+            "required": ["source", "target"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["version", "title", "summary", "kind", "nodes", "edges"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {"const": 1},
+        "title": {"type": "string", "minLength": 1, "maxLength": 72, "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"},
+        "summary": {"type": "string", "minLength": 1, "maxLength": 210, "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"},
+        "kind": {"const": "chart"},
+        "style": {"enum": ["line", "bar"]},
+        "source": {"type": "string", "minLength": 1, "maxLength": 96, "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"},
+        "illustrative": {"type": "boolean"},
+        "unit": {"type": "string", "minLength": 1, "maxLength": 16, "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"},
+        "points": {
+          "type": "array", "minItems": 2, "maxItems": 120,
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {"type": "string", "minLength": 1, "maxLength": 24, "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"},
+              "value": {"type": "number", "minimum": -1e12, "maximum": 1e12}
+            },
+            "required": ["label", "value"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["version", "title", "summary", "kind", "style", "source", "illustrative", "unit", "points"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {"const": 1},
+        "title": {"type": "string", "minLength": 1, "maxLength": 72, "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"},
+        "summary": {"type": "string", "minLength": 1, "maxLength": 210, "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"},
+        "kind": {"const": "orbit"},
+        "speed": {"type": "number", "minimum": 0.65, "maximum": 1.35},
+        "gravity": {"type": "number", "minimum": 0.65, "maximum": 1.5}
+      },
+      "required": ["version", "title", "summary", "kind", "speed", "gravity"],
+      "additionalProperties": false
+    }
+  ]
+}

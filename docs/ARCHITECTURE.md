@@ -14,7 +14,8 @@ GUI process (.venv, Python 3.14, PySide6)
 ├── browser worker              runtimes/venv-browser  (browser-use 0.13.14) ── Chromium (Playwright build)
 ├── decision server             runtimes/venv-laya     (laya 0.6.0, torch cu130)  (System 1)
 ├── voice worker                runtimes/venv-voice    (faster-whisper small + Kokoro-82M ONNX, CPU)
-└── Hugging Face helper         .venv  (hub_cli.py: search / repo / download / snapshot)
+├── Hugging Face helper         .venv  (hub_cli.py: search / repo / download / snapshot)
+└── QtWebEngineProcess          the visual answers page (Chromium, its own sandbox; only when a visual is shown)
 ```
 
 * Every child is started with an argument **list** (no shell), a **sanitised
@@ -39,7 +40,8 @@ GUI process (.venv, Python 3.14, PySide6)
 | `browser/` | `policy.py` (shared), `controller.py` (GUI side), `worker/` (runs in venv-browser) | the worker never imports Qt |
 | `decision/` | Laya request format, decision server (venv-laya), GUI-side runtime | the server never imports Qt |
 | `voice/` | pinned speech models, the voice worker (runs in venv-voice), sentence segmenter, levels, playback clock, mic capture, `VoiceService`, `SpeechDirector` | the worker never imports Qt |
-| `ui/` | main window and chrome, Home (eye stage + chat split), Memory, Models, Browser, Settings and Logs pages, motion system, eye, tuning, theme, widgets | pages render state; logic lives in services. See "Interface" below and `docs/UI.md` |
+| `visual/` | visual answers: the v1 schema and validator (`spec.py`), intent reading (`intent.py`), chart data from the user's own numbers (`data.py`), the per-turn plan (`planner.py`), the bounded structured pass (`composer.py`), and the built page (`assets/stage.html`) | no widgets; see "Visual answers" below |
+| `ui/` | main window and chrome, Home (eye stage + chat split), Memory, Models, Browser, Settings and Logs pages, motion system, eye, tuning, theme, widgets, `visual_host.py` (the isolated web view) and `visual_controller.py` | pages render state; logic lives in services. See "Interface" below and `docs/UI.md` |
 | `services.py` | composition root: builds every long-lived service once | dependency injection by constructor |
 | `chat.py` | the chat core (`ChatSession`) | Chat page renders it |
 
@@ -57,7 +59,7 @@ for heavy work, `core/background.run_in_background` for the few blocking calls
 | `.Brain/arnold.brain` | identity, persona dials, and what the user chose to tell Arnold; never written automatically |
 | `.Brain/arnold.db` | long-term memory (SQLite, `core/memory.py`): append-only event log of chat turns (with the model that answered) and browser tasks, plus reviewed memories with provenance; FTS5-indexed. Deleting a conversation forgets its events and the memories derived only from them. Not yet used for recall (roadmap Step 2) |
 | `models.json` | the local model library (pinned repo@commit:file, verified flag, GGUF metadata) |
-| `conversations/*.json` | chat history |
+| `conversations/*.json` | chat history; a visual answer is stored inside its assistant message (`visual`: id, revision, validated spec, origin) and goes with it when the conversation is deleted |
 | `tasks.json` | browser tasks shared by Chat and the Browser page |
 | `browser/` | temporary isolated browser profiles (deleted when a session stops) |
 | `logs/arnold.log` | rotating log, every record passes the redaction filter |
@@ -191,9 +193,9 @@ working guide with every tunable is `docs/UI.md`.
 * **Eye** (`ui/eye/`): `geometry.py` (sizes from the stage, point mesh), `choreography.py`
   (states: hollow → usable → turn / focus / glances / phase / voice / idle, all pure and
   deterministic per turn), `renderer.py` (point mesh, halos, light, dithered atmosphere).
-  `ui/stage.py` composes the eye with diagram hand-off (`ui/graphic.py`), where the eye point
-  and shell fade while the light moves to the bottom-right corner; there is never more than one
-  light.
+  `ui/stage.py` composes the eye with the visual hand-off (one reversible progress value, 400 ms):
+  the eye point and shell fade while a single native light appears 36 px inside the stage's
+  lower-right corner; there is never more than one light, and the page draws none.
 * **Layout** (`ui/layout_host.py`): one spring width drives the chat pane, the stage and the eye
   centre; a draggable divider with keyboard steps; compact mode below 661 px with hysteresis;
   only the final width is persisted (`ui.chat_width`).
@@ -204,13 +206,63 @@ working guide with every tunable is `docs/UI.md`.
   behaviour (resize borders, snap, shadow, rounded corners, caption drag over empty header
   space) via `WM_NCCALCSIZE`/`WM_NCHITTEST`; a native title bar can be chosen in Settings.
 
+## Visual answers (`visual/`, `ui/visual_host.py`, `ui/visual_controller.py`)
+
+Arnold can answer with an interactive diagram (graph), a chart (line or bars) or an orbit
+simulation beside its words. Setting `visual.mode`: `request` (default: only when asked, e.g.
+"show me…", "help me visualize…", "plot…"), `auto` (also when a picture really helps), `off`.
+
+* **One turn, three channels.** The reply text streams and is spoken as before; the visual is a
+  separate validated JSON spec attached to the same assistant message. No JSON, tool arguments or
+  bracketed context notes ever reach the transcript or the voice.
+* **Who decides what** (`planner.plan`): edits of the visual on screen ("as bars", "keep gravity
+  the same and change speed to 1.15") are applied locally with zero inference; charts are built
+  in Python only from numbers the user wrote (`data.series`; units kept, nothing invented,
+  > 120 points refused rather than truncated; illustrative examples only when the user asks for
+  one, labelled as such); orbits come from a fixed template; graphs come from one bounded
+  structured pass of the **same** reasoning endpoint after the answer has finished (answer
+  latency unchanged): `response_format` json_schema with the selected branch only, a plain retry
+  if the backend refuses that, at most one repair, then a short "visual not shown" notice. There
+  is no hard-coded model and no fallback to another provider. `auto` mode with an API endpoint
+  makes no extra graph request (cost); greetings, facts, translations and code never get one.
+* **Validation** (`spec.checked_proposal`, also re-run on every stored visual before it is shown):
+  the v1 schema (`visual/visual.schema.json`) plus unknown keys, duplicate ids, dangling edges,
+  self-loops, non-finite numbers, markup, control characters, URLs and a 64 KB limit. The page
+  validates again with its own compiled schema. Only data crosses: never code, chart options,
+  shaders, paths, URLs or callbacks.
+* **The page** (`visual/assets/stage.html`, built by `scripts/build_visual_stage.py` from the
+  pinned Visualization Kit bundle: ECharts 6.1 SVG, Cytoscape 3.35, Three r187 with a Canvas 2D
+  fallback, ajv 8.20). `VisualHost` shows it in a `QWebEngineView` over the stage with a
+  transparent background, an off-the-record profile of its own, a request interceptor that
+  allows exactly the stage file, no navigation after the first load, no windows, downloads,
+  permissions, clipboard, storage or audio, the page's strict CSP (`connect-src 'none'`), and
+  Chromium's normal sandbox. A web view is not a security boundary by itself; the boundary is
+  that the page receives only validated data and can send back only three event types, each
+  type-, size- and revision-checked by the host. It never sees chat history, memory, the
+  browser runtime, models, credentials or files.
+* **Life cycle**: every request has a revision; the stage hands off only after `rendered` for
+  the current revision (the eye never fades into a blank page); a failure or crash keeps the last
+  usable view and the text answer. A closed visual is disposed in the page and the page frozen;
+  hidden pages are frozen; the view is deleted in WebEngine's order at shutdown.
+* **Conversation** (`VisualController`): a "Show visual" chip on the message reopens it from the
+  saved spec (also after a restart, offline, no model). Switching conversations closes a visual
+  from another one. A follow-up that refers to the visual ("what happens at this step?") first
+  queries a fresh snapshot of the page (selection, slider values; 400 ms limit, discarded on
+  timeout or owner change) and sends only that verified context with the turn; clicks alone never
+  reach a model. The item a follow-up asked about is highlighted when the answer arrives; while
+  the answer is spoken, items are highlighted as the real playback reaches the words naming them
+  (`SpeechDirector.heard_until`), never on invented timing.
+
 ## Tests
 
-`tests/` (417 tests) run against temporary data dirs, an empty HF cache, no
+`tests/` (462 tests) run against temporary data dirs, an empty HF cache, no
 runtimes and fake child processes (`tests/fakes/`, including a fake voice worker and a fake
 audio output), plus a real-browser integration test on the local fixture site
 (`tests/fixtures/site`) when the browser runtime is installed. Motion, eye and layout tests
-drive the clock directly and check exact values from the specification. Real models are
+drive the clock directly and check exact values from the specification. Visual answers use a
+fake host with the page's interface (`tests/fakes/fake_visual_host.py`), except the tests marked
+`webengine`, which drive the real page offscreen with software rendering. Any exception raised
+inside a Qt callback fails the test (`tests/conftest.py`). Real models are
 exercised only by the user-triggered `scripts/benchmark_browser.py` and
 `scripts/gui_acceptance.py`; `scripts/ui_snapshots.py` renders the states and motion contact
 sheets offscreen.

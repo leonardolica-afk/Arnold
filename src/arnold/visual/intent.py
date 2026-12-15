@@ -1,0 +1,94 @@
+"""What the user is asking for, visually (pure, English and Portuguese).
+
+``read(text)`` returns an :class:`Intent`: whether a visual was explicitly requested, which kind
+fits ("graph" for connections and processes, "chart" for numbers, "orbit" for orbital motion),
+a requested chart style, whether the message points at something selected ("this step"), and
+which edits of the current visual it asks for (bars/line, orbit speed/gravity, keep one fixed).
+Deliberately conservative: when unsure it reports nothing and the normal answer stands.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Optional
+
+_F = re.I | re.U
+
+EXPLICIT = re.compile(
+    r"\b(show me|help me (?:to )?visuali[sz]e|visuali[sz]e|draw|sketch|diagram|flow ?chart|mind ?map|map (?:it )?out|"
+    r"illustrate|plot|chart|graph (?:of|showing|this|it|these|that)|(?:a|the) graph\b|simulat(?:e|ion)|"
+    r"let me (?:experiment|play)|interactive|"
+    r"me mostr[ae]|mostr[ae]|visualiz[ae]r?|desenh[ae]|diagrama|fluxograma|mapa mental|ilustr[ae]|"
+    r"plot[ae]r?|gr[aá]fico|simul[ae]|simula[cç][aã]o|quero experimentar)\b", _F)
+ORBIT = re.compile(r"\b(orbit\w*|satellite\w*|kepler|[oó]rbita\w*|sat[eé]lite\w*)\b", _F)
+CHART = re.compile(r"\b(plot\w*|chart|bar ?chart|line ?chart|bars|histogram|trend|over time|gr[aá]fico|barras|"
+                   r"tend[eê]ncia|plot[ae]r?)\b", _F)
+GRAPH = re.compile(r"\b(diagram|flow ?chart|mind ?map|map|flow|pipeline|architecture|steps?|process|stages?|"
+                   r"how (?:does|do|is|are)\b.*\b(?:work|made|built|become|connect)\w*|relationship|connect\w*|"
+                   r"diagrama|fluxo\w*|mapa|arquitetura|etapas?|processo|passos?|como funciona)\b", _F)
+EXAMPLE = re.compile(r"\b(example|for instance|illustrative|sample|exemplo|ilustrativ\w*|fict[ií]ci\w*)\b", _F)
+BAR = re.compile(r"\b(bars?|bar (?:chart|graph)|columns?|barras?|colunas?)\b", _F)
+LINE = re.compile(r"\b(line (?:chart|graph)|as a line|to a line|lines?|linha)\b", _F)
+DEICTIC = re.compile(
+    r"\b(?:this|that|the selected|selected)\s+(?:step|node|part|point|one|stage|item|bar|value|box|component|"
+    r"planet|satellite|path|orbit|mark|category)\b|\bexplain (?:this|that|it)\b|"
+    r"\bwhat(?:'s| is)\s+(?:this|that)\s*\??\s*$|\bwhat (?:happens|does it do|is going on)\s+(?:here|there)\b|\bselected\b\??\s*$|"
+    r"\bn?(?:es[st][ea]|aquel[ae]|ess[ae])\s+(?:passo|etapa|ponto|parte|item|n[oó]|barra|valor|componente|caminho)\b|"
+    r"\bexpli(?:que|ca) (?:isso|isto|aqui)\b|\bo que (?:[eé]|acontece|faz)\b[^?]{0,30}\b(?:isso|isto|aqui)\b", _F)
+GRAPH_EDIT = re.compile(r"\b(add|remove|delete|drop|rename|simplify|expand|split|merge|break down|more detail|"
+                        r"adicion\w+|remov\w+|apag\w+|renome\w+|simplifi\w+|expand\w+|detalh\w+)\b", _F)
+_NUM = r"(-?\d+(?:[.,]\d+)?)"
+SPEED = re.compile(r"\b(?:speed|velocity|velocidade)\b(?:(?!gravit|gravidade)\D){0,24}?" + _NUM, _F)
+GRAVITY = re.compile(r"\b(?:gravity|gravitational|gravidade)\b(?:(?!speed|velocity|velocidade)\D){0,24}?" + _NUM, _F)
+KEEP_SPEED = re.compile(r"\b(?:keep|leave|mant[eé]\w*)\s+(?:the\s+|a\s+|o\s+)?(?:speed|velocidade)\b|"
+                        r"\b(?:speed|velocidade)\b[^.;]{0,16}\b(?:the same|unchanged|as is|igual|mesma)\b", _F)
+KEEP_GRAVITY = re.compile(r"\b(?:keep|leave|mant[eé]\w*)\s+(?:the\s+|a\s+|o\s+)?(?:gravity|gravidade)\b|"
+                          r"\b(?:gravity|gravidade)\b[^.;]{0,16}\b(?:the same|unchanged|as is|igual|mesma)\b", _F)
+
+
+@dataclass
+class Intent:
+    explicit: bool = False               # the user asked for a visual
+    kind: Optional[str] = None           # graph | chart | orbit | None (no clear fit)
+    style: Optional[str] = None          # line | bar, when named
+    example: bool = False                # an illustrative example is wanted
+    deictic: bool = False                # refers to the current selection
+    graph_edit: bool = False             # change the current diagram
+    speed: Optional[float] = None        # orbit values named in the message
+    gravity: Optional[float] = None
+    keep: set = field(default_factory=set)   # parameters the user wants unchanged
+
+
+def _number(text: str) -> Optional[float]:
+    try:
+        return float(text.replace(",", "."))
+    except ValueError:
+        return None
+
+
+def read(text: str) -> Intent:
+    text = text or ""
+    it = Intent()
+    it.explicit = bool(EXPLICIT.search(text))
+    if ORBIT.search(text):
+        it.kind = "orbit"
+    elif CHART.search(text):
+        it.kind = "chart"
+    elif GRAPH.search(text):
+        it.kind = "graph"
+    if BAR.search(text):
+        it.style = "bar"
+    elif LINE.search(text):
+        it.style = "line"
+    it.example = bool(EXAMPLE.search(text))
+    it.deictic = bool(DEICTIC.search(text))
+    it.graph_edit = bool(GRAPH_EDIT.search(text))
+    m = SPEED.search(text)
+    it.speed = _number(m.group(1)) if m else None
+    m = GRAVITY.search(text)
+    it.gravity = _number(m.group(1)) if m else None
+    if KEEP_SPEED.search(text):
+        it.keep.add("speed")
+    if KEEP_GRAVITY.search(text):
+        it.keep.add("gravity")
+    return it

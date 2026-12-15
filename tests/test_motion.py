@@ -67,6 +67,26 @@ def test_reversal_starts_from_the_displayed_value_with_live_velocity():
     assert spring.at_rest and spring.x == 0.0     # exact endpoint, once
 
 
+def test_gesture_reversal_can_limit_carried_momentum():
+    def close_at(t0, carry):
+        track = M.GestureTrack(0.0)
+        track.go(0.0, 1.0, 0.4)
+        shown = track.value(t0)
+        track.go(t0, 0.0, 0.4, reverse_carry=carry)
+        samples = [track.value(t0 + i / 240) for i in range(97)]
+        return shown, samples
+
+    shown, full = close_at(0.14, 1.0)
+    assert full[0] == pytest.approx(shown, abs=1e-9) and max(full) > shown + 0.2   # unchanged default
+    shown, damped = close_at(0.14, 0.25)
+    assert damped[0] == pytest.approx(shown, abs=1e-9)                              # still no jump
+    assert shown < max(damped) < shown + 0.08 and damped[-1] == 0.0
+    track = M.GestureTrack(0.0)                    # a velocity toward the new target is never damped
+    track.go(0.0, 1.0, 0.4)
+    track.go(0.1, 0.8, 0.4, reverse_carry=0.0)
+    assert track.velocity(0.1 + 0.01) > 0
+
+
 def test_take_over_replaces_the_spring_without_a_jump():
     spring = M.SpringTrack(0.0, 0.32)
     spring.advance(0.0)

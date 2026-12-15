@@ -30,6 +30,8 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["ARNOLD_AUDIO_OUTPUT"] = "fake"     # never open the real speaker from a test
+# Offscreen Chromium has no usable GPU context; software rendering (and the orbit's Canvas 2D fallback).
+os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu"
 
 from helpers import FakeKeyring  # noqa: E402
 
@@ -37,6 +39,8 @@ from helpers import FakeKeyring  # noqa: E402
 def pytest_configure(config) -> None:
     config.addinivalue_line("markers", "integration: uses a real runtime installed under runtimes/ "
                                        "(skipped, with the reason, when it is not installed)")
+    config.addinivalue_line("markers", "webengine: drives the real visual stage page in Qt WebEngine "
+                                       "(other tests use a fake host with the same interface)")
 
 
 @pytest.fixture(autouse=True)
@@ -46,10 +50,44 @@ def isolated_data_dir(tmp_path, monkeypatch) -> Path:
     return path
 
 
+@pytest.fixture(autouse=True)
+def fail_on_slot_exceptions(request):
+    """An exception raised inside a Qt slot or callback is only printed by Qt (through
+    ``sys.excepthook``) and the test would pass anyway; record it and fail the test instead."""
+    import traceback
+
+    caught: list = []
+    previous = sys.excepthook
+
+    def hook(kind, value, tb):
+        caught.append("".join(traceback.format_exception(kind, value, tb)))
+        previous(kind, value, tb)
+
+    sys.excepthook = hook
+    yield
+    sys.excepthook = previous
+    if caught:
+        pytest.fail("exception raised inside a Qt callback during the test:\n" + caught[0], pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def visual_host_kind(request, monkeypatch):
+    """The stage uses a fake visual host unless the test is marked ``webengine``."""
+    if request.node.get_closest_marker("webengine") is None:
+        from fakes.fake_visual_host import FakeVisualHost
+        from arnold.ui import stage
+
+        monkeypatch.setattr(stage.Stage, "host_factory", FakeVisualHost)
+    yield
+
+
 @pytest.fixture(scope="session")
 def qapp():
+    from PySide6.QtCore import QCoreApplication, Qt
     from PySide6.QtWidgets import QApplication
 
+    if QApplication.instance() is None:
+        QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication.instance() or QApplication([])
     yield app
 

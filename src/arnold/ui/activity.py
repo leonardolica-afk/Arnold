@@ -33,6 +33,7 @@ class ActivityAdapter(QObject):
         self._greeted = False
         self._turn_message = ""
         self._error = ""
+        self.offer_visual = None             # set by the window: VisualController.offer_reply
         self.eye.level_at = self.director.level_at
         self.eye.muted = bool(services.config.get("voice.muted", False))
         self._apply_reduced_motion()
@@ -41,6 +42,8 @@ class ActivityAdapter(QObject):
         chat.busy_changed.connect(self._on_busy)
         chat.phase.connect(lambda: self._eye(lambda now: self.eye.on_phase(now)))
         chat.message_added.connect(self._on_message_added)
+        self.drawing = False
+        chat.visual_busy.connect(self._on_drawing)
         d = self.director
         d.speech_started.connect(self._on_speech_started)
         d.speech_finished.connect(self._on_speech_finished)
@@ -123,9 +126,10 @@ class ActivityAdapter(QObject):
         self._update_status()
 
     def _maybe_show_diagram(self, message: dict) -> None:
-        found = mdlite.extract_diagrams(message.get("content", ""))
-        if found:
-            self.stage.show_diagram(found[-1], message["id"])
+        """A finished reply that still carries an older ```diagram block: offered like an automatic
+        visual (the window's ``VisualController.offer_reply`` decides; nothing without it)."""
+        if self.offer_visual is not None and mdlite.extract_diagrams(message.get("content", "")):
+            self.offer_visual(message)
 
     def _on_speech_started(self, _playback_id: int, has_levels: bool) -> None:
         self._eye(lambda now: self.eye.on_speech_start(now, has_levels))
@@ -159,6 +163,10 @@ class ActivityAdapter(QObject):
                 self._update_status()
         return clear
 
+    def _on_drawing(self, busy: bool) -> None:
+        self.drawing = busy
+        self._update_status()
+
     # -- controls --------------------------------------------------------------------------------------
     def toggle_listening(self) -> None:
         self.director.toggle_listening()
@@ -174,7 +182,7 @@ class ActivityAdapter(QObject):
 
     @property
     def stoppable(self) -> bool:
-        return bool(self.s.chat.busy or self.director.active or self.director.listening)
+        return bool(self.s.chat.busy or self.director.active or self.director.listening or self.drawing)
 
     # -- the header's truthful status -----------------------------------------------------------------
     def status_text(self) -> tuple[str, str, str]:
@@ -207,6 +215,8 @@ class ActivityAdapter(QObject):
             activity = "Speaking"
         elif s.chat.busy:
             activity = "Writing"
+        elif self.drawing:
+            activity = "Drawing"
         else:
             activity = self._error
         return status, color, activity
@@ -220,7 +230,8 @@ class ActivityAdapter(QObject):
         stoppable = self.stoppable
         self.header.stop.setVisible(stoppable)
         self.header.mic.setVisible(not stoppable or self.director.listening)
-        self.stage.setAccessibleDescription(activity or status)
+        if not self.stage.graphic_visible:            # a visual describes itself (Stage)
+            self.stage.setAccessibleDescription(activity or status)
 
 
 def describe_reduced_motion() -> str:

@@ -1,5 +1,47 @@
 # Status
 
+## Checkpoint 2026-12-15 (late night): visual answers (Visualization Kit)
+
+**Status: fixture-complete, real-model acceptance pending** (branch `visual-answers`, local, on top
+of `ui-redesign`). Instructions: `Visualization Kit/CLAUDE_START.md` (not in Git). The kit held only
+that file and the preview bundle `Arnold_Visuals.html`; the README, STYLE.md, host adapters,
+schema file, screenshots, tests and lockfile it mentions were not in the folder, so Arnold's host,
+schema file, validator and tests were written here from the bundle's own API and embedded schema.
+
+| area | state |
+|---|---|
+| Built page (ECharts SVG, Cytoscape, Three + Canvas 2D fallback, ajv), offline, pinned, notices | completed; `scripts/build_visual_stage.py`; renders on the real platform (WebGL) and offscreen (fallback) |
+| Isolated host (own profile, one allowed URL, no navigation/windows/downloads/permissions/audio, CSP, revision-checked narrow channel) | completed; 9 real-WebEngine tests incl. forged events, blocked fetch/file/navigation, crash recovery |
+| v1 schema + `checked_proposal` (unknown keys, ids, edges, numbers, markup, URLs, size) | completed |
+| Planner: graph / line / bars / orbit selection, Off / On request / Auto, EN + PT | completed with fixtures |
+| Charts from the user's numbers only (units, illustrative only on request, > 120 refused) | completed; "A 84, B 91, C 126, D 145" in seconds checked end to end |
+| Graph structured pass (json_schema branch, plain retry, one repair, notice) | completed against the scripted fake server; **no live model run** |
+| Local edits with zero inference (as bars, speed/gravity with "keep") | completed |
+| Follow-ups with a fresh snapshot, focus of the asked item, voice-timed highlights | completed with fixtures and a stub director; **not heard with real speech yet** |
+| Stage hand-off (rendered-gated, reversible, one light, reduced motion), chip reopen, restart reopen | completed; contact sheet on the real platform |
+| Tests | 462 passed (`test_visual_spec` 13, `test_visual_chat` 9, `test_visual_ui` 14, `test_visual_host` 9) |
+
+Also fixed while checking the rendered result: the chat bubble crashed on every assistant message
+(`drawing` used before it was set) and the "Show visual" chip was never shown; both were hidden
+because exceptions inside Qt callbacks did not fail tests; `tests/conftest.py` now fails them.
+A reversed hand-off overshot by up to +0.28 (`graphic.reverse_carry`); WebEngine crashed at exit
+(objects left to interpreter shutdown; now deleted in order); the orbit canvas showed a faint seam.
+Removed tests: two painter-renderer tests (`ui/graphic.py` was retired), replaced by legacy-diagram
+conversion and page-failure tests.
+
+Measured (real platform, fixtures): first visual ~0.6 s with a one-time ~0.35 s interface pause
+(WebEngine start); then 30–70 ms per visual, no stall above 23 ms; memory flat after warm-up over
+150 switches (`docs/UI.md`). No download in this pass.
+
+Manual checks (you, at the machine, with a model loaded):
+1. "Show me how voice input becomes an answer." → a diagram after the answer; select a node, ask
+   "What happens at this step?" (the answer should be about that node and highlight it).
+2. "Plot these render times in seconds. A 84, B 91, C 126, D 145." → check values/units, then
+   "as bars".
+3. "Show me an orbit." → sliders, then "keep gravity the same and change speed to 1.15".
+4. With voice on: a reply about the visual should highlight items as they are spoken.
+5. `main.py --visual-demo orbit` for a quick look without a model.
+
 ## Checkpoint 2026-12-15 (night): UI/UX redesign + voice
 
 **Status: acceptance pending** (branch `ui-redesign`, local, on top of `core-memory`). Spec:

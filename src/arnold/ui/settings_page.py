@@ -181,6 +181,15 @@ class SettingsPage(QWidget):
         form.addRow("", label("Install with: python scripts/setup_runtimes.py --voice (about 0.9 GB: Python "
                               "packages + Whisper small + Kokoro-82M, digests pinned).", "faint", selectable=True))
         page.add(box)
+        box, form = _group("Visual answers")
+        form.addRow("Show visuals", self._bind_combo(
+            QComboBox(), "visual.mode", [("request", "When I ask (\"show me\", \"plot\", \"visualize\")"),
+                                         ("auto", "Automatically, when a picture really helps"), ("off", "Off")]))
+        form.addRow("", label("Diagrams, charts of the numbers you give and an orbit simulation, drawn locally "
+                              "beside the stage. A diagram costs one extra short request to your reasoning model "
+                              "after the answer (with an API profile: only when you ask). Charts use only the "
+                              "values you typed; changing a chart or the orbit needs no model at all.", "faint"))
+        page.add(box)
         box, form = _group("Appearance and motion")
         form.addRow("Reduce motion", self._bind_combo(
             QComboBox(), "ui.reduced_motion", [("system", "Follow Windows (Animation effects)"), ("on", "On"),

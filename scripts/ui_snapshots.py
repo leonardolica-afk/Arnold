@@ -4,21 +4,28 @@
 
 Writes, for comparison with ``UI Kit/Arnold_States.png`` and the motion film:
     <size>_1_hollow.png ... <size>_8_memory.png   the reference states (launch, ready, thinking,
-                                                  glance, chat, diagram, settings, memory)
+                                                  glance, chat, visuals, settings, memory)
+    <size>_6a..6e_visual_*.png                     graph with chat, graph, chart, bars, orbit
     sheet_eye_timeline.png                         launch -> turn -> glance -> voice -> idle, exact times
-    sheet_graphic_handoff.png                      eye -> diagram -> reversal mid-close
+    sheet_graphic_handoff.png                      eye -> visual -> reversal mid-close
     sheet_chat_open.png                            one width drives stage, eye and chat
 A temporary data folder and an empty runtimes folder are used: nothing of yours is read or
 written, no model is loaded and no sound is played. Frames of the sheets are rendered at exact
 timestamps by driving the shared motion clock (every animated value is a function of time).
+Visuals are the Visualization Kit fixtures (``tests/fixtures/visual``) drawn by the real visual
+page; it renders asynchronously, so the script waits in real time for ``rendered`` while the
+motion clock stays frozen. Offscreen, Chromium runs without the GPU (WebGL 2 is then unavailable
+and the orbit uses its Canvas 2D fallback); set ``QT_QPA_PLATFORM=windows`` for the real platform.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,18 +40,28 @@ os.environ.update(ARNOLD_DATA_DIR=str(TMP / "data"), ARNOLD_RUNTIMES_DIR=str(TMP
                   HF_HUB_CACHE=str(TMP / "hf"), HF_HUB_OFFLINE="1", ARNOLD_AUDIO_OUTPUT="fake")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+if os.environ["QT_QPA_PLATFORM"] == "offscreen":
+    os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")   # no GPU context offscreen
 sys.path.insert(0, str(ROOT / "src"))
 
-from PySide6.QtCore import QRect, QRectF, Qt  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEventLoop, QRect, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
 app = QApplication([])
 from arnold.core.credentials import CredentialStore  # noqa: E402
 from arnold.services import Services  # noqa: E402
 from arnold.ui import motion, theme  # noqa: E402
-from arnold.ui.graphic import project_map  # noqa: E402
 from arnold.ui.main_window import MainWindow  # noqa: E402
+from arnold.visual.data import chart_spec, series  # noqa: E402
+from arnold.visual.spec import checked_proposal  # noqa: E402
+
+FIXTURES = ROOT / "tests" / "fixtures" / "visual"
+
+
+def fixture(kind: str) -> dict:
+    return checked_proposal(json.loads((FIXTURES / f"{kind}.json").read_text(encoding="utf-8")))
 
 
 class MemoryKeyring:
@@ -88,8 +105,36 @@ settle(20)
 stage, eye = win.stage, win.stage.eye
 
 
+def real_wait(predicate, seconds: float = 30.0) -> bool:
+    """Real time passes (the page renders), the motion clock does not."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 20)
+        if predicate():
+            return True
+        time.sleep(0.005)
+    return bool(predicate())
+
+
+def web_settle(seconds: float = 0.25) -> None:
+    """Let the page repaint at the opacity the frozen clock implies before a grab."""
+    settle()
+    real_wait(lambda: False, seconds)
+    settle()
+
+
+def show(spec: dict, visual_id: str) -> None:
+    owner = {"conversation_id": "snapshots", "message_id": f"m-{visual_id}", "visual_id": visual_id, "rev": 1}
+    if not stage.show_visual(spec, owner):
+        raise SystemExit("the visual page is not available (Qt WebEngine missing?)")
+    if not real_wait(lambda: stage.owner is not None and stage.owner.get("visual_id") == visual_id):
+        raise SystemExit(f"the visual {visual_id!r} did not render")
+
+
 def save(name: str) -> None:
     settle()
+    if stage.host is not None and stage.owner is not None:
+        web_settle(0.9)                            # past the page's own crossfade between visuals
     win.grab().save(str(OUT / f"{tag}_{name}.png"))
 
 
@@ -116,14 +161,25 @@ win.show_page("chat", animated=False)
 win.home.spring.jump(win.home.target_width(), motion.clock())
 win.home._apply()
 save("5_chat")
-stage.show_diagram(project_map(), "demo")
+show(fixture("graph"), "graph")
 at(5.0)
-save("6_diagram")
-stage.close_graphic()
-at(6.0)
+save("6a_visual_graph_chat")
 win.close_chat()
 win.home.spring.jump(0.0, motion.clock())
 win.home._apply()
+save("6b_visual_graph")
+request = "Plot these render times in seconds. A 84, B 91, C 126, D 145."   # acceptance case 2, parsed locally
+show(checked_proposal(chart_spec(series(request))), "chart")
+at(5.5)
+save("6c_visual_chart_line")
+show(checked_proposal(chart_spec(series(request, "bar"))), "chart-bars")
+at(6.0)
+save("6d_visual_chart_bars")
+show(fixture("orbit"), "orbit")
+at(6.5)
+save("6e_visual_orbit")
+stage.close_graphic()
+at(7.5)
 win.show_page("settings", animated=False)
 save("7_settings")
 win.show_page("memory", animated=False)
@@ -200,22 +256,27 @@ at(speak + 1.8)
 frames.append(("audio done: idle floor", grab_stage()))
 sheet("sheet_eye_timeline.png", frames, 7, 1.0, crop)
 
+def grab_handoff() -> QImage:
+    web_settle()
+    return grab_stage()
+
+
 t0 = speak + 4.0
 at(t0)
-stage.show_diagram(project_map(), "demo")
+show(fixture("graph"), "handoff")                  # the handoff starts once the page has rendered
 frames = []
 for dt in (0.0, 0.08, 0.16, 0.24, 0.32, 0.40):
     at(t0 + dt)
-    frames.append((f"show +{int(dt * 1000)} ms  p={stage.p.value(motion.clock()):.2f}", grab_stage()))
+    frames.append((f"show +{int(dt * 1000)} ms  p={stage.p.value(motion.clock()):.2f}", grab_handoff()))
 at(t0 + 0.6)
 stage.close_graphic()
 at(t0 + 0.7)
-frames.append(("close +100 ms", grab_stage()))
+frames.append((f"close +100 ms  p={stage.p.value(motion.clock()):.2f}", grab_handoff()))
 at(t0 + 0.75)
-stage.show_diagram(project_map(), "demo")          # a change of mind mid-close continues from the live value
+show(fixture("graph"), "handoff")                  # a change of mind mid-close continues from the live value
 for dt in (0.0, 0.1, 0.3):
     at(t0 + 0.75 + dt)
-    frames.append((f"reversed +{int(dt * 1000)} ms  p={stage.p.value(motion.clock()):.2f}", grab_stage()))
+    frames.append((f"reversed +{int(dt * 1000)} ms  p={stage.p.value(motion.clock()):.2f}", grab_handoff()))
 sheet("sheet_graphic_handoff.png", frames, 5, 0.32)
 
 t1 = t0 + 2.0

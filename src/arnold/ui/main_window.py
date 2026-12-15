@@ -35,6 +35,7 @@ from .pages import PageStack
 from .settings_page import SettingsPage
 from .stage import Stage
 from .tuning import T
+from .visual_controller import VisualController
 
 NAV = [("home", "home", "Home"), ("memory", "memory", "Memory"), ("models", "models", "Models"),
        ("browser", "browser", "Browser"), ("settings", "settings", "Settings")]
@@ -97,6 +98,9 @@ class MainWindow(QMainWindow):
         self.header.status_clicked.connect(self._show_status_panel)
 
         self.activity = ActivityAdapter(services, self.stage, self.header, self.chat, self)
+        self.visuals = VisualController(services, self.stage, self.chat, self)
+        self.chat.submit = self.visuals.submit
+        self.activity.offer_visual = self.visuals.offer_reply
 
         # wiring
         self.rail.selected.connect(self.show_page)
@@ -106,8 +110,9 @@ class MainWindow(QMainWindow):
         self.chat.close_requested.connect(self.close_chat)
         self.chat.open_browser.connect(self._open_task)
         self.chat.open_models.connect(lambda: self.show_page("models"))
-        self.chat.diagram_requested.connect(self._show_diagram)
-        self.stage.graphic_failed.connect(lambda msg: self.header.activity.setText(f"Diagram not shown: {msg}"))
+        self.chat.visual_requested.connect(self._show_visual)
+        self.stage.graphic_failed.connect(lambda msg: self.header.activity.setText(f"Visual not shown: {msg}"))
+        self.stage.graphic_shown.connect(self._on_visual_shown)
         self.models.use_in_chat.connect(lambda: self.show_page("chat"))
         if use_custom_frame:
             self.header.btn_min.clicked.connect(self.showMinimized)
@@ -186,15 +191,28 @@ class MainWindow(QMainWindow):
         self.browser.show_task(task_id)
         self.show_page("browser")
 
-    def _show_diagram(self, spec: dict, message_id: str) -> None:
-        if self.stage.show_diagram(spec, message_id) and self.home.compact:
+    def _show_visual(self, message_id: str) -> None:
+        self.visuals.open_message(message_id)
+
+    def _on_visual_shown(self, _owner: dict) -> None:
+        if self.home.compact and self.home.chat_open:
             self.close_chat()                      # compact: the stage takes the view
 
-    def show_demo_diagram(self) -> None:
-        """``--ui-demo``: the Project map fixture (no model involved)."""
-        from .graphic import project_map
+    def show_demo_visual(self, kind: str = "graph") -> bool:
+        """Developer-only (``--visual-demo``): a Visualization Kit fixture from ``tests/fixtures/visual``.
+        Never used in normal sessions; the fixtures are not part of the application."""
+        import json
+        from pathlib import Path
 
-        self.stage.show_diagram(project_map(), "demo")
+        from ..visual.spec import VisualError, checked_proposal
+
+        path = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "visual" / f"{kind}.json"
+        try:
+            spec = checked_proposal(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, VisualError) as exc:
+            self.header.activity.setText(f"Demo visual unavailable: {exc}")
+            return False
+        return self.stage.show_visual(spec, {"visual_id": "demo", "message_id": f"demo-{kind}", "rev": 1})
 
     def request_greeting(self) -> None:
         self.activity.request_greeting()
@@ -279,5 +297,7 @@ class MainWindow(QMainWindow):
         if not self._closing:
             self._closing = True
             tuning.unsubscribe(self._on_tuning)
+            if self.stage.host is not None:
+                self.stage.host.shutdown()          # the visual page goes before Qt tears down WebEngine
             self.s.shutdown()
         event.accept()

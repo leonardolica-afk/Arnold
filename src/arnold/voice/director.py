@@ -66,6 +66,9 @@ class SpeechDirector(QObject):
         self._transcribe_id = ""
         self._handled_transcripts: set[str] = set()
         self._queued_text = ""
+        # How a transcript becomes a turn; the UI replaces it so spoken follow-ups get the same
+        # visual context as typed ones (arnold.ui.visual_controller).
+        self.submit = lambda text, via: self.chat.send(text, via=via)
         self.chat.busy_changed.connect(self._on_busy)
         self.chat.message_added.connect(self._on_message_added)
         self.chat.message_updated.connect(self._on_message_updated)
@@ -266,9 +269,9 @@ class SpeechDirector(QObject):
             self._queued_text = text
             self.chat.stop()
             return
-        self.chat.send(text, via="voice")
+        self.submit(text, "voice")
 
     def _on_busy(self, busy: bool) -> None:
         if not busy and self._queued_text:
             text, self._queued_text = self._queued_text, ""
-            self.chat.send(text, via="voice")
+            self.submit(text, "voice")

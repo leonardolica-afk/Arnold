@@ -1,0 +1,213 @@
+"""The real visual page in Qt WebEngine (offscreen, software rendering: ``--disable-gpu``).
+
+These run the built ``stage.html`` with the bundled renderers; nothing reaches the network (the
+page's CSP and the host's request interceptor both refuse it). With the GPU disabled WebGL 2 is
+unavailable, so the orbit uses its Canvas 2D fallback here.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from helpers import pump, wait_until
+
+pytestmark = pytest.mark.webengine
+
+FIX = Path(__file__).parent / "fixtures" / "visual"
+
+
+def fixture(kind: str) -> dict:
+    return json.loads((FIX / f"{kind}.json").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def env(qapp):
+    from PySide6.QtWidgets import QWidget
+
+    from arnold.ui.visual_host import VisualHost, available
+
+    if not available():
+        pytest.skip("Qt WebEngine or the built stage page is not available")
+    parent = QWidget()
+    parent.resize(900, 600)
+    parent.show()
+    host = VisualHost(parent)
+    log = {"rendered": [], "failed": [], "selected": [], "changed": [], "closed": 0, "snap": []}
+    host.rendered.connect(lambda r: log["rendered"].append(r))
+    host.failed.connect(lambda r, m: log["failed"].append((r, m)))
+    host.selected.connect(lambda r, i: log["selected"].append((r, i)))
+    host.changed.connect(lambda r, v: log["changed"].append((r, v)))
+    host.close_requested.connect(lambda: log.__setitem__("closed", log["closed"] + 1))
+    host.snapshot_ready.connect(lambda q, s: log["snap"].append((q, s)))
+    yield host, log
+    host.shutdown()
+    parent.close()
+    parent.deleteLater()
+    pump(qapp, 0.2)
+
+
+def js(qapp, host, code: str, timeout: float = 5.0):
+    box = {}
+    host.page.runJavaScript(code, 0, lambda value: box.setdefault("v", value))
+    assert wait_until(qapp, lambda: "v" in box, timeout), code
+    return box["v"]
+
+
+def show(qapp, host, log, spec, timeout: float = 30.0) -> int:
+    rev = host.present(spec)
+    assert rev
+    assert wait_until(qapp, lambda: rev in log["rendered"] or any(r == rev for r, _ in log["failed"]), timeout)
+    assert rev in log["rendered"], log["failed"]
+    return rev
+
+
+def dispatch(qapp, host, detail: dict) -> None:
+    js(qapp, host, "window.dispatchEvent(new CustomEvent('arnold-viz', {detail: %s})); true" % json.dumps(detail))
+    pump(qapp, 0.15)
+
+
+def test_each_renderer_draws_its_fixture(qapp, env):
+    host, log = env
+    rev = show(qapp, host, log, fixture("graph"))
+    assert host.shown_revision == rev
+    assert js(qapp, host, "!!document.querySelector('canvas')")                        # Cytoscape
+    assert "How Arnold explains an idea" in js(qapp, host, "document.body.innerText")
+    assert host.focus_item("check")                                                   # labels live on the canvas;
+    pump(qapp, 0.3)                                                                   # the detail pane names it
+    assert "Validation" in js(qapp, host, "document.body.innerText")
+    rev = show(qapp, host, log, fixture("chart"))
+    assert js(qapp, host, "document.querySelectorAll('svg').length") > 0              # ECharts, SVG renderer
+    text = js(qapp, host, "document.body.innerText")
+    assert "Render time by shot" in text and "Sample sequence" in text
+    rev = show(qapp, host, log, fixture("orbit"))
+    assert js(qapp, host, "document.querySelectorAll('input.av-orbit-range').length") == 2
+    assert host.shown_revision == rev and log["failed"] == []
+
+
+def test_only_the_current_revision_is_reported(qapp, env):
+    host, log = env
+    show(qapp, host, log, fixture("graph"))
+    first = host.present(fixture("chart"))
+    second = host.present(fixture("orbit"))                        # supersedes before the chart is drawn
+    assert wait_until(qapp, lambda: second in log["rendered"], 15)
+    pump(qapp, 0.3)
+    assert first not in log["rendered"] and host.shown_revision == second
+
+
+def test_the_page_refuses_what_python_would_refuse(qapp, env):
+    host, log = env
+    good = show(qapp, host, log, fixture("graph"))
+    bad = fixture("graph")
+    bad["nodes"].append(dict(bad["nodes"][0]))                     # duplicate id, bypassing Python checks
+    rev = host.present(bad)
+    assert wait_until(qapp, lambda: any(r == rev for r, _ in log["failed"]), 10)
+    assert rev not in log["rendered"] and host.shown_revision == good   # the last usable view stays
+
+
+def test_events_are_verified_before_anyone_sees_them(qapp, env):
+    host, log = env
+    rev = show(qapp, host, log, fixture("graph"))
+    dispatch(qapp, host, {"type": "select", "id": "nope"})          # not in this graph
+    dispatch(qapp, host, {"type": "select", "id": "<img src=x>"})
+    dispatch(qapp, host, {"type": "steal", "id": "check"})
+    dispatch(qapp, host, {"type": "change", "speed": 1.2, "gravity": 1.1})   # not an orbit
+    assert log["selected"] == [] and log["changed"] == []
+    dispatch(qapp, host, {"type": "select", "id": "check"})
+    assert log["selected"] == [(rev, "check")]
+    # a script that talks to the channel directly cannot forge another revision
+    js(qapp, host, "new QWebChannel(qt.webChannelTransport, function (c) {"
+                   " c.objects.arnoldHost.event(JSON.stringify({rev: 999, type: 'close'}));"
+                   " c.objects.arnoldHost.event('x'.repeat(5000)); }); true")
+    pump(qapp, 0.3)
+    assert log["closed"] == 0
+    dispatch(qapp, host, {"type": "close"})
+    assert log["closed"] == 1
+
+
+def test_snapshots_report_the_live_selection(qapp, env):
+    host, log = env
+    rev = show(qapp, host, log, fixture("graph"))
+    req = host.request_snapshot(2000)
+    assert wait_until(qapp, lambda: log["snap"], 5)
+    assert log["snap"][-1] == (req, {"revision": rev, "kind": "graph", "selected": None})
+    assert host.focus_item("check") and not host.focus_item("missing")
+    pump(qapp, 0.3)
+    req = host.request_snapshot(2000)
+    assert wait_until(qapp, lambda: log["snap"][-1][0] == req, 5)
+    assert log["snap"][-1][1]["selected"] == "check"
+    host.reset_view()                                               # the page's Reset emits no event...
+    pump(qapp, 0.3)
+    req = host.request_snapshot(2000)
+    assert wait_until(qapp, lambda: log["snap"][-1][0] == req, 5)
+    assert log["snap"][-1][1]["selected"] is None                   # ...but a fresh snapshot knows
+
+
+def test_orbit_fallback_sliders_report_both_values(qapp, env):
+    host, log = env
+    rev = show(qapp, host, log, fixture("orbit"))
+    assert js(qapp, host, "document.querySelector('[data-fallback]') ? "
+                          "document.querySelector('[data-fallback]').dataset.fallback : ''") == "canvas"
+    js(qapp, host, """(function () {
+        var r = document.querySelectorAll('input.av-orbit-range');
+        function set(el, v) { el.value = String(v); el.dispatchEvent(new Event('input', {bubbles: true}));
+                              el.dispatchEvent(new Event('change', {bubbles: true})); }
+        set(r[0], 1.2); set(r[1], 0.8); return r.length; })()""")
+    assert wait_until(qapp, lambda: len(log["changed"]) >= 2, 5)
+    assert log["changed"][-1] == (rev, {"speed": 1.2, "gravity": 0.8})
+    req = host.request_snapshot(2000)
+    assert wait_until(qapp, lambda: log["snap"] and log["snap"][-1][0] == req, 5)
+    snap = log["snap"][-1][1]
+    assert (snap["speed"], snap["gravity"], snap["kind"]) == (1.2, 0.8, "orbit")
+
+
+def test_no_network_no_files_no_navigation(qapp, env):
+    host, log = env
+    show(qapp, host, log, fixture("graph"))
+    url = host.page.url().toString()
+    js(qapp, host, "window.__r = 'pending'; fetch('http://127.0.0.1:9/x').then("
+                   "function () { window.__r = 'reached'; }, function () { window.__r = 'blocked'; }); true")
+    assert wait_until(qapp, lambda: js(qapp, host, "window.__r") != "pending", 5)
+    assert js(qapp, host, "window.__r") == "blocked"
+    js(qapp, host, "window.__f = 'pending'; fetch('file:///C:/Windows/win.ini').then("
+                   "function () { window.__f = 'reached'; }, function () { window.__f = 'blocked'; }); true")
+    assert wait_until(qapp, lambda: js(qapp, host, "window.__f") != "pending", 5)
+    assert js(qapp, host, "window.__f") == "blocked"
+    assert js(qapp, host, "window.open('about:blank') === null")
+    js(qapp, host, "location.href = 'http://127.0.0.1:9/'; true")
+    pump(qapp, 0.5)
+    assert host.page.url().toString() == url
+    assert js(qapp, host, "typeof window.ArnoldViz.present") == "function"   # still the same page
+
+
+def test_a_lost_renderer_is_replaced_on_the_next_visual(qapp, env):
+    from PySide6.QtWebEngineCore import QWebEnginePage
+
+    host, log = env
+    show(qapp, host, log, fixture("graph"))
+    profile = host.profile
+    crashed = []
+    host.crashed.connect(crashed.append)
+    host._on_terminated(QWebEnginePage.RenderProcessTerminationStatus.CrashedTerminationStatus, 1)
+    assert crashed and host.view is None and host.shown_revision == 0
+    rev = show(qapp, host, log, fixture("chart"))
+    assert host.shown_revision == rev and host.profile is profile    # same isolated profile, new page
+
+
+def test_suspend_resume_and_dispose(qapp, env):
+    from PySide6.QtWebEngineCore import QWebEnginePage
+
+    host, log = env
+    show(qapp, host, log, fixture("chart"))
+    host.suspend()
+    assert not host.view.isVisible()
+    assert host.page.lifecycleState() == QWebEnginePage.LifecycleState.Frozen
+    host.resume()
+    assert host.view.isVisible() and host.page.lifecycleState() == QWebEnginePage.LifecycleState.Active
+    host.dispose_current()
+    assert host.shown_revision == 0 and host.request_snapshot() == 0
+    dispatch(qapp, host, {"type": "close"})                          # nothing is shown: ignored
+    assert log["closed"] == 0
+    rev = show(qapp, host, log, fixture("graph"))                    # the same page draws again
+    assert host.shown_revision == rev

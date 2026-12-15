@@ -18,9 +18,19 @@ def main(argv: list[str] | None = None) -> int:
     logsetup.configure()
     log = logging.getLogger("arnold")
     args = list(sys.argv if argv is None else argv)
-    demo = "--ui-demo" in args          # show the Project map fixture on the stage (no model involved)
+    # Developer-only: show a Visualization Kit fixture on the stage (graph | chart | orbit; no model
+    # involved). ``--ui-demo`` is the older spelling of ``--visual-demo graph``.
+    demo = ""
+    if "--ui-demo" in args:
+        demo = "graph"
+    if "--visual-demo" in args:
+        i = args.index("--visual-demo")
+        demo = args[i + 1] if i + 1 < len(args) and args[i + 1] in ("graph", "chart", "orbit") else "graph"
+        del args[i:i + (2 if i + 1 < len(args) and args[i + 1] == demo else 1)]
     args = [a for a in args if a != "--ui-demo"]
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    # Qt WebEngine (visual answers) shares the GL context with the widgets; must precede QApplication.
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(args)
     app.setApplicationName("Arnold")
     app.setOrganizationName("Arnold")
@@ -39,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     window.show()
     window.request_greeting()          # Arnold speaks first, once it is usable
     if demo:
-        window.show_demo_diagram()
+        window.show_demo_visual(demo)
     code = app.exec()
     services.shutdown()  # idempotent; covers exits that bypass closeEvent
     return code

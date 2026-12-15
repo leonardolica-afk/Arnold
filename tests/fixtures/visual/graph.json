@@ -1,0 +1,69 @@
+{
+ "version": 1,
+ "kind": "graph",
+ "title": "How Arnold explains an idea",
+ "summary": "One question can produce a spoken answer and an interactive diagram. Select a step to explore its role.",
+ "nodes": [
+  {
+   "id": "input",
+   "label": "Question",
+   "detail": "A typed prompt or a confirmed voice transcript starts a single conversation turn."
+  },
+  {
+   "id": "model",
+   "label": "Reasoning model",
+   "detail": "Chooses a useful explanation and can propose a chart, a diagram or an orbit."
+  },
+  {
+   "id": "text",
+   "label": "Answer",
+   "detail": "The explanation stays in chat even when the visual is closed."
+  },
+  {
+   "id": "spec",
+   "label": "Visual specification",
+   "detail": "A compact JSON object describes the content. It carries no executable code."
+  },
+  {
+   "id": "check",
+   "label": "Validation",
+   "detail": "Checks the shape of the request, bounds, labels and relationships before drawing."
+  },
+  {
+   "id": "view",
+   "label": "Interactive view",
+   "detail": "Local drawing libraries turn the approved data into a graphic you can explore."
+  },
+  {
+   "id": "voice",
+   "label": "Voice",
+   "detail": "When speech is available, its playback level drives the small light beside the graphic."
+  }
+ ],
+ "edges": [
+  {
+   "source": "input",
+   "target": "model"
+  },
+  {
+   "source": "model",
+   "target": "text"
+  },
+  {
+   "source": "model",
+   "target": "spec"
+  },
+  {
+   "source": "text",
+   "target": "voice"
+  },
+  {
+   "source": "spec",
+   "target": "check"
+  },
+  {
+   "source": "check",
+   "target": "view"
+  }
+ ]
+}

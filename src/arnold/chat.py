@@ -16,8 +16,17 @@ from .core.conversations import Conversation, ConversationStore
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
+from .visual import planner
+from .visual.composer import VisualComposer
+from .visual.spec import VisualError, checked_proposal, item_ids
 
 log = logging.getLogger(__name__)
+
+
+def _visual_record(spec: dict, origin: str, visual_id: str = "", rev: int = 1) -> dict:
+    import uuid
+
+    return {"id": visual_id or uuid.uuid4().hex[:10], "rev": rev, "spec": spec, "origin": origin}
 
 
 class ChatSession(QObject):
@@ -27,6 +36,8 @@ class ChatSession(QObject):
     busy_changed = Signal(bool)
     notice = Signal(str)
     phase = Signal()                       # a meaningful new phase (reasoning finished, answer begins)
+    visual_ready = Signal(str, str, bool)  # conversation id, message id, open it now (explicit request)
+    visual_busy = Signal(bool)             # the structured visual pass is running
 
     def __init__(self, services, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -38,6 +49,11 @@ class ChatSession(QObject):
         self._reasoned = False
         self._assistant_id = ""
         self._user_id = ""
+        self.composer = VisualComposer(self.client, self)
+        self.composer.done.connect(self._on_visual_done)
+        self.composer.failed.connect(self._on_visual_failed)
+        self._turn_plan: Optional[tuple] = None          # (plan, question, current, endpoint) of the running turn
+        self._visual_job: Optional[dict] = None
         last = self.s.config.get("general.last_conversation", "") if hasattr(self.s, "config") else ""
         self.conversation = (self.store.load(last) if last else None) or Conversation()
         services.tasks.changed.connect(self._on_task_changed)
@@ -94,27 +110,103 @@ class ChatSession(QObject):
         voice = getattr(self.s, "voice", None)
         return bool(voice is not None and voice.output_enabled)
 
-    def send(self, text: str, via: str = "") -> bool:
+    # -- visuals ---------------------------------------------------------------
+    @property
+    def visual_mode(self) -> str:
+        mode = self.s.config.get("visual.mode", "request") if hasattr(self.s, "config") else "request"
+        return mode if mode in planner.MODES else "request"
+
+    def verified_visual(self, context: Optional[dict]) -> Optional[dict]:
+        """The visual on screen as reported by the UI, checked against what this conversation stored.
+
+        ``context`` = {conversation_id, message_id, visual_id, rev, selected, speed, gravity}. A
+        context from another conversation, a message without that visual revision, or a selection
+        that is not an item of that spec is discarded (never reinterpreted against a newer visual).
+        """
+        if not isinstance(context, dict) or context.get("conversation_id") != self.conversation.id:
+            return None
+        message = self.conversation.find(str(context.get("message_id", "")))
+        record = (message or {}).get("visual")
+        if not isinstance(record, dict) or record.get("id") != context.get("visual_id") or \
+                record.get("rev") != context.get("rev"):
+            return None
+        try:
+            spec = checked_proposal(record.get("spec"))
+        except VisualError:
+            return None
+        selected = context.get("selected")
+        current = {"spec": spec, "message_id": message["id"], "visual_id": record["id"], "rev": record["rev"],
+                   "selected": selected if isinstance(selected, str) and selected in item_ids(spec) else None}
+        if spec["kind"] == "orbit":
+            for key, lo, hi in (("speed", 0.65, 1.35), ("gravity", 0.65, 1.5)):
+                v = context.get(key)
+                ok = isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi
+                current[key] = float(v) if ok else None
+        return current
+
+    def latest_visual(self) -> Optional[tuple[dict, dict]]:
+        """(message, record) of the newest visual in this conversation."""
+        for message in reversed(self.conversation.messages):
+            if isinstance(message.get("visual"), dict):
+                return message, message["visual"]
+        return None
+
+    def _local_turn(self, text: str, plan, current: Optional[dict], extra: dict) -> bool:
+        """A visual edit or a visual without a model: answered here, no inference at all."""
+        user = self.conversation.add("user", text, status="ok", **extra)
+        self.message_added.emit(user)
+        reply = plan.reply or ("Here it is." if plan.spec else "")
+        meta = {}
+        if plan.spec is not None:
+            if plan.edit_of and current is not None:
+                meta["visual"] = _visual_record(plan.spec, "edit", current["visual_id"], current["rev"] + 1)
+            else:
+                meta["visual"] = _visual_record(plan.spec, "your values" if plan.kind == "chart" else "template")
+        assistant = self.conversation.add("assistant", reply, status="ok", backend="Arnold (local)",
+                                          kind="visual_edit" if plan.edit_of else "visual", **meta)
+        self.message_added.emit(assistant)
+        self._remember(user)
+        self._remember(assistant)
+        self._save()
+        if "visual" in meta:
+            self.visual_ready.emit(self.conversation.id, assistant["id"], True)
+        return True
+
+    def send(self, text: str, via: str = "", visual: Optional[dict] = None) -> bool:
         text = (text or "").strip()
         if not text or self.busy:
             return False
+        self.composer.cancel()                       # a new turn supersedes a visual still being drawn
+        self._end_visual_job()
         extra = {"via": via} if via else {}
+        current = self.verified_visual(visual)
         try:
             endpoint = resolve(self.s.config, self.s.credentials, self.s.runtime)
         except EndpointUnavailable as exc:
+            endpoint, unavailable = None, exc
+        plan = planner.plan(text, self.visual_mode, current, endpoint.kind if endpoint else "none")
+        if plan.action in ("edit", "reject"):
+            return self._local_turn(text, plan, current, extra)
+        if endpoint is None:
+            if plan.action == "show":                # a visual built from the user's values needs no model
+                plan.reply = ("Here it is. Reasoning is off, so that's all I can add." if plan.kind == "chart"
+                              else "Here it is. Reasoning is off, so you'll have to explore it yourself.")
+                return self._local_turn(text, plan, None, extra)
             msg = self.conversation.add("user", text, status="unsent", **extra)
             self.message_added.emit(msg)
             self._remember(msg)
-            note = self.conversation.add("notice", exc.message, status="error")
+            note = self.conversation.add("notice", unavailable.message, status="error")
             self.message_added.emit(note)
             self._save()
             return False
         include_private = endpoint.kind == "local" or bool(self.s.config.get("privacy.share_profile_with_api"))
-        system = self.s.brain.system_prompt(include_private=include_private, spoken=self._spoken())
+        system = self.s.brain.system_prompt(include_private=include_private, spoken=self._spoken(),
+                                            diagrams=self.visual_mode != "off")
         max_tokens = int(self.s.config.get("reasoning.max_tokens", 1024))
         reserve = min(max_tokens, max(256, endpoint.context_tokens // 4))
+        prompt = f"{text}\n\n{plan.note}" if plan.note else text   # the note reaches the model only
         try:
-            messages, dropped = fit_messages(system, self.conversation.context_messages(), text,
+            messages, dropped = fit_messages(system, self.conversation.context_messages(), prompt,
                                              endpoint.context_tokens, reserve)
         except ContextTooSmall as exc:
             note = self.conversation.add("notice", str(exc), status="error")
@@ -122,12 +214,79 @@ class ChatSession(QObject):
             return False
         user = self.conversation.add("user", text, status="pending", **extra)
         self.message_added.emit(user)
+        meta = {}
+        if plan.action == "show":
+            meta["visual"] = _visual_record(plan.spec, "your values" if plan.kind == "chart" else "template")
+        if plan.focus and current is not None:
+            meta["visual_focus"] = {"message_id": current["message_id"], "visual_id": current["visual_id"],
+                                    "rev": current["rev"], "item": plan.focus}
         assistant = self.conversation.add("assistant", "", status="streaming", backend=endpoint.label,
-                                          endpoint_kind=endpoint.kind, dropped_context=dropped)
+                                          endpoint_kind=endpoint.kind, dropped_context=dropped, **meta)
         self.message_added.emit(assistant)
         self._user_id, self._assistant_id = user["id"], assistant["id"]
+        self._turn_plan = (plan, text, current, endpoint)
         self._start_request(endpoint, messages, max_tokens)
+        if "visual" in meta:                         # complete and validated: it may appear while Arnold talks
+            self.visual_ready.emit(self.conversation.id, assistant["id"], plan.explicit)
         return True
+
+    def _after_answer(self, message: dict) -> None:
+        """The answer finished: start the structured visual pass when the plan calls for one."""
+        turn, self._turn_plan = self._turn_plan, None
+        if turn is None or message.get("status") != "ok":
+            return
+        plan, question, current, endpoint = turn
+        if plan.action == "maybe":
+            if not planner.worth_a_diagram(question, message.get("content", "")):
+                return
+        elif plan.action != "pass":
+            return
+        self._visual_job = {"conversation_id": self.conversation.id, "message_id": message["id"], "plan": plan,
+                            "current": current}
+        self.visual_busy.emit(True)
+        from .visual.data import looks_portuguese
+
+        self.composer.start(message["id"], endpoint, plan.kind or "graph", question, message.get("content", ""),
+                            base=current["spec"] if plan.edit_of and current else None,
+                            illustrative=plan.illustrative, portuguese=looks_portuguese(question))
+
+    def _end_visual_job(self) -> Optional[dict]:
+        job, self._visual_job = self._visual_job, None
+        if job is not None:
+            self.visual_busy.emit(False)
+        return job
+
+    def _on_visual_done(self, token: str, spec: dict) -> None:
+        job = self._visual_job
+        if job is None or job["message_id"] != token:
+            return                                   # stale: another turn or conversation took over
+        self._end_visual_job()
+        conv = self.conversation if job["conversation_id"] == self.conversation.id else \
+            self.store.load(job["conversation_id"])
+        message = conv.find(token) if conv is not None else None
+        if message is None:
+            return
+        plan, current = job["plan"], job["current"]
+        if plan.edit_of and current is not None:
+            message["visual"] = _visual_record(spec, "edit", current["visual_id"], current["rev"] + 1)
+        else:
+            message["visual"] = _visual_record(spec, "illustrative" if plan.illustrative else "model")
+        self.store.save(conv)
+        if conv is self.conversation:
+            self.message_updated.emit(message["id"])
+            self.visual_ready.emit(conv.id, message["id"], plan.explicit)
+
+    def _on_visual_failed(self, token: str, reason: str) -> None:
+        job = self._visual_job
+        if job is None or job["message_id"] != token:
+            return
+        self._end_visual_job()
+        log.info("visual not shown: %s", reason)
+        if job["plan"].explicit and job["conversation_id"] == self.conversation.id:
+            note = self.conversation.add("notice", f"I couldn't draw that one ({reason.rstrip('.')}). "
+                                                   "The answer above still stands.", status="error")
+            self.message_added.emit(note)
+            self._save()
 
     def _start_request(self, endpoint, messages: list[dict], max_tokens: int) -> None:
         stream = bool(self.s.config.get("reasoning.stream", True))
@@ -220,6 +379,8 @@ class ChatSession(QObject):
     def stop(self) -> None:
         if self._request is not None:
             self._request.cancel()
+        self.composer.cancel()
+        self._end_visual_job()
 
     def _on_delta(self, request: ChatRequest, chunk: str) -> None:
         if request is not self._request:
@@ -269,6 +430,10 @@ class ChatSession(QObject):
             self._remember(message)
         self._save()
         self.busy_changed.emit(False)
+        if message is not None:
+            self._after_answer(message)
+        else:
+            self._turn_plan = None
 
     # -- browser tasks ---------------------------------------------------------
     def propose_browser_task(self, goal: str, start_url: str = "") -> Optional[dict]:

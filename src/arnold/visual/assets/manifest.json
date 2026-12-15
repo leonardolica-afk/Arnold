@@ -1,0 +1,13 @@
+{
+  "source": "Arnold_Visuals.html",
+  "source_sha256": "132c8a7b369c03b3232d4a62c6aa15d5d33da7341e89cbb0f98b91260139be7c",
+  "stage_sha256": "9fbbf3da44118b0f059f853c6b6f63b274073192be80abe532dec80e7d8745bf",
+  "script_csp_hash": "sha256-fP2Sg5bb+G4v0+aWPiIprSkI76m/18/d0EjQxV66lzY=",
+  "libraries": {
+    "echarts": "6.1.0",
+    "zrender": "6.1.0",
+    "cytoscape": "3.35.1",
+    "three": "0.187.0",
+    "ajv": "8.20.0"
+  }
+}

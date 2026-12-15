@@ -149,6 +149,7 @@ class Voice:
 @dataclass
 class Graphic:
     handoff_ms: float = 400
+    reverse_carry: float = 0.25     # momentum kept when a handoff is reversed (close mid-appearance)
     corner_inset: float = 36.0
     corner_core: float = 5.0
     corner_halo: float = 21.0

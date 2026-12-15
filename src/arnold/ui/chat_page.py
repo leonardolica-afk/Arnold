@@ -172,6 +172,7 @@ class MessageBubble(QFrame):
         self._assistant_name = assistant_name
         self._buttons: list = []
         self._rendered = None
+        self.drawing = False             # a visual for this answer is being prepared
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -186,7 +187,7 @@ class MessageBubble(QFrame):
         self.body.setOpenExternalLinks(False)
         self.body.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self.footer = label("", "faint")
-        self.chip = _Chip("Show diagram")
+        self.chip = _Chip("Show visual")
         self.chip.hide()
         self.chip.clicked.connect(lambda: self.show_diagram.emit(self.message_id))
         box.addWidget(self.header)
@@ -230,6 +231,7 @@ class MessageBubble(QFrame):
         when = message.get("ts", "")[11:16]
         backend = message.get("backend", "")
         content = message.get("content", "")
+        has_visual = False
         if role == "assistant":
             name = self._assistant_name
             bits = [name, when] + ([backend] if backend else [])
@@ -244,7 +246,7 @@ class MessageBubble(QFrame):
                                       f'{mdlite.render(content, None, theme.ERROR_TEXT)}</span>')
                 else:
                     self.body.setText(mdlite.render(content, heard, theme.TEXT, T.text.unspoken_alpha))
-            self.chip.setVisible(status != "streaming" and bool(mdlite.extract_diagrams(content)))
+            has_visual = isinstance(message.get("visual"), dict) or bool(mdlite.extract_diagrams(content))
         elif role == "task":
             self.header.setText(f"{SENDER_NAMES['task']}  ·  {when}")
             self.body.setText(f"**Goal:** {content}" + (f"\n\n{message['plan']}" if message.get("plan") else ""))
@@ -260,6 +262,8 @@ class MessageBubble(QFrame):
         if role == "assistant":
             if status == "streaming" and content:
                 footer.append("writing…")
+            if self.drawing:
+                footer.append("drawing a visual…")
             elif status == "stopped":
                 footer.append("stopped by you (partial answer, not used as context)")
             elif status == "error":
@@ -283,6 +287,7 @@ class MessageBubble(QFrame):
             footer.append(f"status: {status}")
         self.footer.setText("  ·  ".join(footer))
         self.footer.setVisible(bool(footer))
+        self.chip.setVisible(has_visual and status not in ("streaming", "error"))   # "Show visual": reopen, no model
         if role == "user":
             self.footer.setAlignment(Qt.AlignmentFlag.AlignRight)
         if role == "task":
@@ -327,7 +332,7 @@ class ChatPage(QWidget):
     open_browser = Signal(str)   # task id
     open_models = Signal()
     close_requested = Signal()
-    diagram_requested = Signal(dict, str)    # spec, message id
+    visual_requested = Signal(str)           # message id ("Show visual")
     mic_requested = Signal()
 
     def __init__(self, services) -> None:
@@ -347,6 +352,8 @@ class ChatPage(QWidget):
         self._heard_timer.setInterval(45)
         self._heard_timer.timeout.connect(self._update_heard)
         self._heard_last: dict[str, Optional[int]] = {}
+        self.submit = self.session.send      # replaced by the VisualController (adds visual context)
+        self._drawing = ""
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(20, 14, 18, 16)
@@ -442,6 +449,7 @@ class ChatPage(QWidget):
         self.session.message_added.connect(self._add_message)
         self.session.message_updated.connect(self._mark_dirty)
         self.session.busy_changed.connect(self._on_busy)
+        self.session.visual_busy.connect(self._on_drawing)
         self.s.runtime.state_changed.connect(lambda _s: self.refresh_backend())
         self.s.registry.changed.connect(self.refresh_backend)
         self.s.config.subscribe(self._on_config)
@@ -636,9 +644,7 @@ class ChatPage(QWidget):
         message = self.session.conversation.find(message_id)
         if message is None:
             return
-        found = mdlite.extract_diagrams(message.get("content", ""))
-        if found:
-            self.diagram_requested.emit(found[-1], message_id)
+        self.visual_requested.emit(message_id)
 
     # -- actions ------------------------------------------------------------------------------------------
     def _send(self) -> None:
@@ -649,7 +655,7 @@ class ChatPage(QWidget):
             return
         self.input.clear()
         self._follow = True
-        self.session.send(text)
+        self.submit(text)
 
     def _stop(self) -> None:
         self.session.stop()
@@ -670,6 +676,16 @@ class ChatPage(QWidget):
         if not busy:
             self._flush()
             self.jump.hide()
+
+    def _on_drawing(self, busy: bool) -> None:
+        job = getattr(self.session, "_visual_job", None)
+        message_id = job["message_id"] if busy and job else self._drawing
+        self._drawing = message_id if busy else ""
+        bubble = self._bubbles.get(message_id)
+        if bubble is not None:
+            bubble.drawing = busy
+            self._mark_dirty(message_id)
+            bubble._rendered = None
 
     def _new_chat(self) -> None:
         self.session.new_conversation()

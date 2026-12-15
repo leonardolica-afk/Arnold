@@ -8,7 +8,11 @@ A local-first personal AI assistant for Windows. Arnold can:
   (Laya) handling the easy steps and your reasoning model the rest;
 - talk: local speech recognition (faster-whisper) and speech synthesis (Kokoro-82M), with the
   streamed reply brightening in step with the voice and an animated eye that shows what Arnold
-  is doing (`docs/UI.md`).
+  is doing (`docs/UI.md`);
+- answer with interactive visuals beside its words when you ask ("show me…", "plot these…"):
+  relationship diagrams, charts of the numbers you give, and an orbit simulation you can change
+  by talking to it. Everything is drawn offline from validated data (`docs/ARCHITECTURE.md`,
+  "Visual answers").
 
 Nothing goes to a remote provider unless you selected it.
 
@@ -50,8 +54,10 @@ Then, in the app:
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements\dev.txt
-.venv\Scripts\python.exe -m pytest tests -q                       # 417 tests, ~2.5 min
+.venv\Scripts\python.exe -m pytest tests -q                       # 462 tests, ~4 min
 .venv\Scripts\python.exe -I scripts\ui_snapshots.py <out-folder>  # UI states + motion sheets, offscreen
+.venv\Scripts\python.exe -I scripts\build_visual_stage.py         # rebuild the visual page from the Visualization Kit
+.venv\Scripts\python.exe main.py --visual-demo graph              # developer only: a fixture visual (graph|chart|orbit)
 .venv\Scripts\python.exe scripts\benchmark_browser.py --model <path-to.gguf> --decision --repeats 3
 .venv\Scripts\python.exe scripts\gui_acceptance.py main           # real models; then: ... reopen
 ```

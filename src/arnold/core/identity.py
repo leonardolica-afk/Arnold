@@ -147,11 +147,10 @@ class Brain:
             lines.append("Your replies are read aloud by a voice, so write for the ear: plain sentences, no "
                          "markdown, emoji or raw URLs unless the user asks for written detail.")
         if diagrams:
-            lines.append('Only when the user asks to see how things relate (or a picture clearly beats words), '
-                         'you may add one fenced block tagged diagram containing JSON like {"title": "...", '
-                         '"root": "...", "branches": [{"label": "...", "leaves": ["...", "..."]}]} '
-                         '(2-6 branches, up to 6 short leaves each). It is drawn on screen; keep your '
-                         'sentences short and do not describe the JSON.')
+            lines.append("Your screen can show interactive visuals beside your words (a diagram, a chart of the "
+                         "user's own numbers, an orbit simulation); Arnold draws them separately from your reply. "
+                         "Never write JSON, diagram code or chart data in a reply. Notes in square brackets at "
+                         "the end of a user message describe what is on screen; use them, never quote them.")
         if include_private:
             about = []
             if user["name"]:

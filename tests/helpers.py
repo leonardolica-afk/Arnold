@@ -100,6 +100,7 @@ class FakeOpenAI:
         self.requests: list[dict] = []
         self.behaviour = "ok"
         self.reply = "Hello from the fake model."
+        self.script: list = []        # optional per-request replies (see do_POST)
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -125,6 +126,20 @@ class FakeOpenAI:
                 outer.requests.append({"method": "POST", "path": self.path, "headers": dict(self.headers),
                                        "payload": payload})
                 mode = outer.behaviour
+                reply = outer.reply
+                if outer.script:                     # per-request replies: text, or an HTTP status code
+                    step = outer.script.pop(0)
+                    if isinstance(step, int):
+                        return self._send(step, b'{"error": {"message": "scripted failure"}}')
+                    if isinstance(step, tuple) and step[0] == "delay":        # ("delay", seconds, reply)
+                        time.sleep(step[1])
+                        step = step[2]
+                    if isinstance(step, tuple) and step[0] == "needs_plain":   # 400 only for response_format
+                        if "response_format" in payload:
+                            outer.script.insert(0, step)
+                            return self._send(400, b'{"error": {"message": "response_format not supported"}}')
+                        step = step[1]
+                    reply = step
                 try:
                     if mode == "http401":
                         return self._send(401, b'{"error": {"message": "bad key"}}')
@@ -135,15 +150,15 @@ class FakeOpenAI:
                     if mode == "malformed":
                         return self._send(200, b'{"choices": []}')
                     if payload.get("stream"):
-                        return self._stream(mode)
-                    body = {"choices": [{"message": {"role": "assistant", "content": outer.reply},
+                        return self._stream(mode, reply)
+                    body = {"choices": [{"message": {"role": "assistant", "content": reply},
                                          "finish_reason": "stop"}],
                             "usage": {"completion_tokens": 7, "total_tokens": 20}}
                     self._send(200, json.dumps(body).encode())
                 except (ConnectionError, OSError):
                     pass
 
-            def _stream(self, mode: str) -> None:
+            def _stream(self, mode: str, reply: str) -> None:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Connection", "close")
@@ -156,7 +171,7 @@ class FakeOpenAI:
                     self.wfile.write(b'data: {"error": {"message": "model crashed"}}\n\n')
                     self.wfile.flush()
                     return
-                words = outer.reply.split(" ")
+                words = reply.split(" ")
                 for i, word in enumerate(words):
                     chunk = {"choices": [{"delta": {"content": (" " if i else "") + word}}]}
                     self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())

@@ -1,0 +1,8 @@
+{
+ "version": 1,
+ "kind": "orbit",
+ "title": "What keeps a satellite in orbit?",
+ "summary": "Change the launch speed or gravitational strength to explore the path. Drag to rotate the view.",
+ "speed": 1,
+ "gravity": 1
+}

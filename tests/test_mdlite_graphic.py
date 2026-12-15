@@ -46,58 +46,41 @@ def test_lists_and_code():
     assert html.count("<li") == 2 and "&lt;x&gt;" in html and "<pre" in html
 
 
-def test_diagram_parsing_validates_untrusted_specs(qapp):
-    from arnold.ui import graphic as G
+def test_older_diagram_blocks_become_validated_graphs():
+    from arnold.visual.spec import VisualError, from_legacy_diagram
 
-    d = G.parse({"title": "T", "root": "Arnold", "branches": [{"label": "Voice", "leaves": ["a", "b", 3]}, "Memory"]})
-    assert d.root == "Arnold" and d.branches == [("Voice", ["a", "b"]), ("Memory", [])]
-    long = G.parse({"title": "x" * 200, "root": "r", "branches": ["b"] * 20})
-    assert len(long.title) == G.MAX_TEXT and len(long.branches) == G.MAX_BRANCHES
+    g = from_legacy_diagram({"title": "T", "root": "Arnold",
+                             "branches": [{"label": "Voice", "leaves": ["a", "b", 3]}, "Memory"]})
+    labels = {n["id"]: n["label"] for n in g["nodes"]}
+    assert labels["root"] == "Arnold" and set(labels.values()) == {"Arnold", "Voice", "a", "b", "Memory"}
+    assert {(e["source"], e["target"]) for e in g["edges"]} == {("root", "b0"), ("b0", "b0l0"), ("b0", "b0l1"),
+                                                                 ("root", "b1")}
+    big = from_legacy_diagram({"title": "x" * 200, "root": "r", "branches": [{"label": f"b{i}", "leaves": ["l"] * 9}
+                                                                              for i in range(20)]})
+    assert len(big["title"]) == 72 and len(big["nodes"]) <= 20 and len(big["edges"]) <= 36
     for bad in (None, [], {"title": "t", "root": "r"}, {"title": "t", "root": "r", "branches": [{"x": 1}]},
-                {"title": 5, "root": "r", "branches": ["b"]}):
-        with pytest.raises(G.DiagramError):
-            G.parse(bad)
-
-
-def test_layout_and_fit_keep_the_diagram_inside_the_target(qapp):
-    from PySide6.QtCore import QPointF, QRectF
-
-    from arnold.ui import graphic as G
-
-    view = G.GraphicView(G.project_map())
-    target = QRectF(20, 64, 900, 600)
-    view.fit(target)
-    b = view.layout.bounds
-    c = target.center()
-    # map the content bounds to the screen the way paint() does: they land inside the target
-    left = (b.left() - view.offset.x()) * view.scale + c.x()
-    right = (b.right() - view.offset.x()) * view.scale + c.x()
-    top = (b.top() - view.offset.y()) * view.scale + c.y()
-    bottom = (b.bottom() - view.offset.y()) * view.scale + c.y()
-    assert target.left() - 1 <= left and right <= target.right() + 1
-    assert target.top() - 1 <= top and bottom <= target.bottom() + 1
-    labels = {n.text for n in view.layout.nodes}
-    assert {"Arnold", "Voice", "Memory", "Models", "Browser"} <= labels
-    # zoom keeps the point under the cursor fixed
-    anchor = QPointF(300, 300)
-    before = view.to_content(anchor)
-    view.zoom(1.5, anchor)
-    after = view.to_content(anchor)
-    assert (before.x(), before.y()) == pytest.approx((after.x(), after.y()), abs=1e-9)
-    assert "Arnold" in G.describe(view.diagram)
+                {"title": "t", "root": "<b>", "branches": ["b"]}):
+        with pytest.raises(VisualError):
+            from_legacy_diagram(bad)
 
 
 def test_stage_failure_keeps_the_current_view(qapp):
     from arnold.ui.stage import Stage
+    from helpers import wait_until
 
     stage = Stage(seed=1)
     stage.resize(900, 700)
+    stage.show()
     errors = []
     stage.graphic_failed.connect(errors.append)
     assert stage.show_diagram({"title": "ok", "root": "r", "branches": ["a"]}, "m1")
-    first = stage.graphic
-    assert not stage.show_diagram({"title": "broken"}, "m2")
-    assert errors and stage.graphic is first and stage.graphic_visible
+    assert wait_until(qapp, lambda: stage.graphic_visible, 2)
+    first = stage.owner
+    assert not stage.show_diagram({"title": "broken"}, "m2")             # invalid before reaching the page
+    stage.host.fail_next = "Duplicate node"                              # rejected by the page itself
+    assert stage.show_diagram({"title": "ok2", "root": "r", "branches": ["b"]}, "m3")
+    assert wait_until(qapp, lambda: len(errors) == 2, 2)
+    assert stage.owner is first and stage.graphic_visible and not stage.preparing
     stage.close_graphic()
     assert not stage.graphic_visible
     stage.close()
