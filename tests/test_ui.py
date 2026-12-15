@@ -69,6 +69,7 @@ def test_library_models_appear_in_the_selector_with_a_load_button(qapp, app_wind
     assert "Local · Tiny-Q4_K_M" in items
     services.config.set("reasoning.mode", "local")
     services.config.set("reasoning.local.model_key", entry["key"])
+    window.show_page("chat")                       # the chat pane opens beside Arnold's stage
     pump(qapp, 0.1)
     assert window.chat.btn_load.isVisible() and "Tiny-Q4_K_M is not loaded" in window.chat.status_detail.text()
 

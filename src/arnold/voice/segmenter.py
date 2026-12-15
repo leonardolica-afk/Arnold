@@ -75,6 +75,17 @@ class SpeechSegmenter:
                 self.in_fence = False
                 continue
             fence = _FENCE.search(text, self.pos)
+            if fence is not None and fence.start() <= self.pos:
+                # a fence opens right here: skip its opening line, then its body (never spoken)
+                line_end = text.find("\n", fence.end())
+                if line_end < 0:
+                    if not final:
+                        break
+                    self.pos = len(text)
+                    break
+                self.pos = line_end + 1
+                self.in_fence = True
+                continue
             limit = fence.start() if fence else len(text)
             cut = self._boundary(text, self.pos, limit, final or fence is not None)
             if cut is None:
@@ -84,16 +95,7 @@ class SpeechSegmenter:
             if said and any(ch.isalnum() for ch in said):
                 chunks.append(Chunk(self.count, self.pos, cut, said))
                 self.count += 1
-            self.pos = cut
-            if fence is not None and self.pos >= fence.start():
-                self.in_fence = True
-                line_end = text.find("\n", fence.end())
-                if line_end < 0:
-                    if not final:
-                        break
-                    self.pos = len(text)
-                else:
-                    self.pos = line_end + 1
+            self.pos = cut          # a fence starting here is skipped by the branch above
         return chunks
 
     def _boundary(self, text: str, start: int, limit: int, closed: bool):

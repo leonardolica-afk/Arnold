@@ -86,7 +86,7 @@ class Light:
     thinking: float = 0.52
     voice_gain: float = 0.66          # brightness = idle + voice_gain * envelope
     halo_gain: float = 0.85           # halo opacity at intensity 1
-    red_spill: float = 0.55           # warm spill on the mesh and opening at full red
+    red_spill: float = 0.9            # warm spill on the mesh and opening at full red
     red_drift: float = 0.0            # +/- relative luminance drift in long red holds (ships off)
 
 

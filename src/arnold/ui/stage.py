@@ -245,7 +245,7 @@ class Stage(QWidget):
         ch = self.channels(now)
         self.eye.eye_visible = ch["p"] < 0.5
         pose = self.eye.sample(now)
-        self.renderer.paint_atmosphere(painter, center, dims, dpr)
+        self.renderer.paint_atmosphere(painter, center, dims, dpr, QRectF(event.rect()))
         if ch["shell"] > 0.002 or ch["eye_point"] > 0.002:
             self.renderer.paint_eye(painter, center, dims, pose, dpr, shell_alpha=ch["shell"],
                                     point_alpha=ch["eye_point"])

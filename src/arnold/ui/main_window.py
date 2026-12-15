@@ -1,90 +1,130 @@
-"""Main window: navigation (Chat · Models · Browser · Settings) and a status bar.
+"""Main window: header, navigation rail, and the pages (Home = Arnold's stage + chat).
 
-Pages are created once and kept alive; switching pages never stops a stream,
-a download or a browser task. Closing the window shuts every owned child
-process down through :meth:`Services.shutdown`.
+Pages are created once and kept alive; switching pages never stops a stream, a download,
+a recording or a browser task. Closing the window shuts every owned child process down
+through :meth:`Services.shutdown`.
+
+Layout (ARNOLD_UI.md section 02)::
+
+    +---------------------------------------------------------------+
+    | mark Arnold  ● Ready · model            Writing   mic chat _ □ x|  header (56 px)
+    +------+--------------------------------------+-----------------+
+    | Home |                                      | Chat            |
+    | Mem  |              ( eye )                 |                 |
+    | ...  |                                      | composer        |
+    +------+--------------------------------------+-----------------+
+     rail             stage (Home)                  chat pane (34 %)
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QByteArray, QTimer
-from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QMainWindow, QPushButton, QStackedWidget,
-                               QStatusBar, QVBoxLayout, QWidget)
+from PySide6.QtCore import QByteArray, QEvent, QPoint, Qt
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QVBoxLayout, QWidget
 
 from ..models.registry import display_name
+from . import tuning, winframe
+from .activity import ActivityAdapter
 from .browser_page import BrowserPage
 from .chat_page import ChatPage
+from .chrome import Header, NavRail, StatusPanel
+from .layout_host import SplitHost
+from .logs_page import LogsPage
+from .memory_page import MemoryPage
 from .models_page import ModelsPage
+from .pages import PageStack
 from .settings_page import SettingsPage
+from .stage import Stage
+from .tuning import T
 
-PAGES = ["chat", "models", "browser", "settings"]
-TITLES = {"chat": "Chat", "models": "Models", "browser": "Browser", "settings": "Settings"}
+NAV = [("home", "home", "Home"), ("memory", "memory", "Memory"), ("models", "models", "Models"),
+       ("browser", "browser", "Browser"), ("settings", "settings", "Settings")]
+NAV_BOTTOM = [("logs", "logs", "Logs")]
+PAGES = ["home", "memory", "models", "browser", "settings", "logs"]
+ALIASES = {"chat": "home"}
 
 
 class MainWindow(QMainWindow):
     def __init__(self, services) -> None:
         super().__init__()
         self.s = services
-        self.setWindowTitle("Arnold")
-        self.setMinimumSize(980, 640)
+        self.setWindowTitle(services.brain.name or "Arnold")
+        self.setMinimumSize(720, 520)
         self._closing = False
+        self._frame = None
+        use_custom_frame = winframe.supported() and not services.config.get("ui.native_title_bar", False)
+        if use_custom_frame:
+            self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
 
         root = QWidget()
-        layout = QHBoxLayout(root)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        nav = QWidget()
-        nav.setObjectName("nav")
-        nav.setFixedWidth(170)
-        nav_box = QVBoxLayout(nav)
-        nav_box.setContentsMargins(6, 14, 6, 10)
-        nav_box.setSpacing(2)
-        brand = QLabel(services.brain.name)
-        brand.setObjectName("brand")
-        nav_box.addWidget(brand)
-        self.group = QButtonGroup(self)
-        self.group.setExclusive(True)
-        self.buttons: dict[str, QPushButton] = {}
-        for name in PAGES:
-            b = QPushButton(TITLES[name])
-            b.setObjectName("navButton")
-            b.setCheckable(True)
-            b.clicked.connect(lambda _c=False, n=name: self.show_page(n))
-            self.group.addButton(b)
-            self.buttons[name] = b
-            nav_box.addWidget(b)
-        nav_box.addStretch(1)
-        layout.addWidget(nav)
+        root.setObjectName("root")
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.header = Header(services.brain.name or "Arnold", window_controls=use_custom_frame)
+        outer.addWidget(self.header)
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        self.rail = NavRail(NAV, NAV_BOTTOM)
+        self.rail.setFixedWidth(T.layout.rail_w)
+        body.addWidget(self.rail)
 
-        self.stack = QStackedWidget()
+        self.stage = Stage()
         self.chat = ChatPage(services)
+        self.home = SplitHost(self.stage, self.chat, services.config)
+        self.memory = MemoryPage(services)
         self.models = ModelsPage(services)
         self.browser = BrowserPage(services)
         self.settings = SettingsPage(services)
-        self.pages = {"chat": self.chat, "models": self.models, "browser": self.browser, "settings": self.settings}
+        self.logs = LogsPage(services)
+        self.stack = PageStack()
+        self.pages = {"home": self.home, "memory": self.memory, "models": self.models, "browser": self.browser,
+                      "settings": self.settings, "logs": self.logs}
         for name in PAGES:
             self.stack.addWidget(self.pages[name])
-        layout.addWidget(self.stack, 1)
+        self.pages["chat"] = self.home            # the chat lives on Home, beside the stage
+        body.addWidget(self.stack, 1)
+        outer.addLayout(body, 1)
         self.setCentralWidget(root)
 
-        status = QStatusBar()
-        self.status_reasoning = QLabel()
-        self.status_decision = QLabel()
-        self.status_browser = QLabel()
-        self.status_download = QLabel()
-        for w in (self.status_reasoning, self.status_decision, self.status_browser):
-            status.addWidget(w)
-        status.addPermanentWidget(self.status_download)
-        self.setStatusBar(status)
+        # status details (one truthful line per subsystem) behind the header status
+        self.status_panel = StatusPanel(self)
+        self.status_reasoning: QLabel = self.status_panel.reasoning
+        self.status_decision: QLabel = self.status_panel.decision
+        self.status_browser: QLabel = self.status_panel.browser
+        self.status_voice: QLabel = self.status_panel.voice
+        self.status_download: QLabel = self.status_panel.download
+        self.header.status_clicked.connect(self._show_status_panel)
 
+        self.activity = ActivityAdapter(services, self.stage, self.header, self.chat, self)
+
+        # wiring
+        self.rail.selected.connect(self.show_page)
+        self.header.chat.clicked.connect(self.toggle_chat)
+        self.home.chat_visibility_changed.connect(self._on_chat_visibility)
+        self.home.compact_changed.connect(self.chat.set_compact)
+        self.chat.close_requested.connect(self.close_chat)
         self.chat.open_browser.connect(self._open_task)
         self.chat.open_models.connect(lambda: self.show_page("models"))
+        self.chat.diagram_requested.connect(self._show_diagram)
+        self.stage.graphic_failed.connect(lambda msg: self.header.activity.setText(f"Diagram not shown: {msg}"))
         self.models.use_in_chat.connect(lambda: self.show_page("chat"))
+        if use_custom_frame:
+            self.header.btn_min.clicked.connect(self.showMinimized)
+            self.header.btn_max.clicked.connect(self._toggle_maximized)
+            self.header.btn_close.clicked.connect(self.close)
         for signal in (services.runtime.state_changed, services.decision.state_changed,
-                       services.browser.session_changed):
+                       services.browser.session_changed, services.voice.state_changed):
             signal.connect(lambda _s: self._refresh_status())
         services.downloads.job_changed.connect(lambda _j: self._refresh_status())
-        services.config.subscribe(lambda key: self._refresh_status() if key.startswith("reasoning.") else None)
+        services.config.subscribe(self._on_config)
+        tuning.subscribe(self._on_tuning)
+
+        QShortcut(QKeySequence("Ctrl+J"), self, activated=self.toggle_chat)
+        QShortcut(QKeySequence("Ctrl+Space"), self, activated=self.activity.toggle_listening)
+        QShortcut(QKeySequence("Ctrl+."), self, activated=self.activity.stop_all)
+        esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._escape)
+        esc.setContext(Qt.ShortcutContext.WindowShortcut)
         self._refresh_status()
 
         geometry = services.config.get("general.geometry", "")
@@ -92,16 +132,109 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(QByteArray.fromBase64(geometry.encode()))
         else:
             self.resize(1280, 820)
-        start = services.config.get("general.startup_page", "chat")
-        self.show_page(start if start in PAGES else "chat")
+        start = services.config.get("general.startup_page", "home")
+        start = ALIASES.get(start, start)
+        self.show_page(start if start in PAGES else "home", animated=False)
+        if use_custom_frame:
+            self._frame = winframe.NativeFrame(self, self._is_caption)
+            if not self._frame.install():
+                self.setWindowFlag(Qt.WindowType.FramelessWindowHint, False)
+                self._frame = None
 
-    def show_page(self, name: str) -> None:
-        self.stack.setCurrentWidget(self.pages[name])
-        self.buttons[name].setChecked(True)
+    # -- navigation ---------------------------------------------------------------------------
+    def show_page(self, name: str, animated: bool = True) -> None:
+        open_chat = name == "chat"
+        name = ALIASES.get(name, name)
+        page = self.pages[name]
+        self.stack.switch_to(page, animated=animated)
+        self.rail.select(name, animated=animated)
+        if open_chat:
+            self.open_chat()
+
+    def open_chat(self) -> None:
+        if self.stack.currentWidget() is not self.home:
+            self.show_page("home")
+        self.home.set_chat_open(True)
+        self.chat.input.setFocus()          # keyboard-opened chat: focus now, not after the reveal
+
+    def close_chat(self) -> None:
+        if self.home.chat_open:
+            self.home.set_chat_open(False)
+            self.stage.setFocus()
+
+    def toggle_chat(self) -> None:
+        if self.home.chat_open and self.stack.currentWidget() is self.home:
+            self.close_chat()
+        else:
+            self.open_chat()
+
+    def _on_chat_visibility(self, on: bool) -> None:
+        self.header.chat.setChecked(on)
+
+    def _escape(self) -> None:
+        """Escape closes the innermost thing: graphic, then chat (popups and dialogs close themselves)."""
+        if self.stage.graphic_visible and self.stack.currentWidget() is self.home and not (
+                self.home.chat_open and self.chat.isAncestorOf(self.focusWidget())):
+            self.stage.close_graphic()
+        elif self.home.chat_open and self.stack.currentWidget() is self.home:
+            if self.s.chat.busy and self.chat.isAncestorOf(self.focusWidget()):
+                self.activity.stop_all()
+            else:
+                self.close_chat()
 
     def _open_task(self, task_id: str) -> None:
         self.browser.show_task(task_id)
         self.show_page("browser")
+
+    def _show_diagram(self, spec: dict, message_id: str) -> None:
+        if self.stage.show_diagram(spec, message_id) and self.home.compact:
+            self.close_chat()                      # compact: the stage takes the view
+
+    def show_demo_diagram(self) -> None:
+        """``--ui-demo``: the Project map fixture (no model involved)."""
+        from .graphic import project_map
+
+        self.stage.show_diagram(project_map(), "demo")
+
+    def request_greeting(self) -> None:
+        self.activity.request_greeting()
+
+    # -- window chrome ------------------------------------------------------------------------------
+    def _is_caption(self, x: float, y: float) -> bool:
+        if y < 0 or y >= self.header.height():
+            return False
+        return not self.header.interactive_at(QPoint(int(x), int(y)))
+
+    def nativeEvent(self, event_type, message):  # noqa: N802 - Qt API
+        if self._frame is not None and bytes(event_type) == b"windows_generic_MSG":
+            result = self._frame.handle(message)
+            if result is not None:
+                return True, result
+        return super().nativeEvent(event_type, message)
+
+    def _toggle_maximized(self) -> None:
+        self.showNormal() if self.isMaximized() else self.showMaximized()
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and self._frame is not None:
+            self.header.btn_max.set_icon("restore" if self.isMaximized() else "maximize")
+            self.header.btn_max.setToolTip("Restore" if self.isMaximized() else "Maximize")
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        compact_rail = self.height() < T.layout.rail_compact_below
+        self.rail.set_compact(compact_rail)
+        self.rail.setFixedWidth(T.layout.rail_compact_w if compact_rail else T.layout.rail_w)
+
+    # -- status -------------------------------------------------------------------------------------
+    def _on_config(self, key: str) -> None:
+        if key.startswith("reasoning.") or key.startswith("voice."):
+            self._refresh_status()
+
+    def _on_tuning(self) -> None:
+        self.stage.tuning_changed()
+        self.home.update()
 
     def _refresh_status(self) -> None:
         s = self.s
@@ -118,18 +251,33 @@ class MainWindow(QMainWindow):
         self.status_reasoning.setText(text)
         self.status_decision.setText(f"Decision model: {s.decision.state.replace('_', ' ')}")
         self.status_browser.setText(f"Browser: {s.browser.session_state}")
+        self.status_voice.setText(f"Voice: {s.voice.describe()}")
         active = [j for j in s.downloads.jobs() if j.active]
         if active:
             j = active[0]
             pct = f"{j.fraction * 100:.0f}%" if j.fraction is not None else ""
             self.status_download.setText(f"Downloading {j.filename} {pct}")
         else:
-            self.status_download.setText("")
+            self.status_download.setText("No downloads running")
+
+    def _show_status_panel(self) -> None:
+        self._refresh_status()
+        stats = self.stage.paint_times[-120:]
+        if stats:
+            mean = 1000 * sum(stats) / len(stats)
+            self.status_panel.perf.setText(f"Stage paint {mean:.1f} ms average over the last {len(stats)} frames")
+        else:
+            self.status_panel.perf.setText("")
+        self.status_panel.adjustSize()
+        anchor = self.header.status_button
+        self.status_panel.move(anchor.mapToGlobal(QPoint(0, anchor.height() + 6)))
+        self.status_panel.show()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt API
         if self.s.config.get("general.remember_window"):
             self.s.config.set("general.geometry", bytes(self.saveGeometry().toBase64()).decode())
         if not self._closing:
             self._closing = True
+            tuning.unsubscribe(self._on_tuning)
             self.s.shutdown()
         event.accept()

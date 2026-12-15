@@ -280,31 +280,35 @@ class SpringTrack:
 
 
 class Follower:
-    """x' = (target(t) - x) / tau, integrated in fixed sub-steps from the last time to now."""
+    """x' = (target(t) - x) / tau, integrated in fixed 1 ms sub-steps on an absolute grid
+    (step n is at n ms), so the result never depends on when frames were sampled."""
 
     STEP = 0.001
 
     def __init__(self, value: float = 0.0, tau_s: float = 0.07) -> None:
         self.x = value
         self.tau = tau_s
-        self.t: Optional[float] = None
+        self.n: Optional[int] = None          # last integrated grid step
+
+    @property
+    def t(self) -> Optional[float]:
+        return None if self.n is None else self.n * self.STEP
 
     def advance(self, now: float, target: Callable[[float], float]) -> float:
-        if self.t is None or now - self.t > 1.0:     # first use or long suspension: no backlog
-            self.t = now
-            self.x = target(now)
+        n_now = math.floor(now / self.STEP + 1e-6)
+        if self.n is None or n_now - self.n > 1000:   # first use or long suspension: no backlog
+            self.n = n_now
+            self.x = target(n_now * self.STEP)
             return self.x
-        t = self.t
         k = 1.0 - math.exp(-self.STEP / max(self.tau, 1e-4))
-        while t + self.STEP <= now + 1e-12:
-            t += self.STEP
-            self.x += (target(t) - self.x) * k
-        self.t = t
+        while self.n < n_now:
+            self.n += 1
+            self.x += (target(self.n * self.STEP) - self.x) * k
         return self.x
 
     def reset(self, value: float, now: Optional[float] = None) -> None:
         self.x = value
-        self.t = now
+        self.n = None if now is None else math.floor(now / self.STEP + 1e-6)
 
 
 # -- voice envelope ------------------------------------------------------------------------

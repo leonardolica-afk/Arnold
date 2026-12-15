@@ -288,8 +288,8 @@ class EyeController:
         if self._env_t is None:
             self._env_t = now
             return self.envelope
-        if now - self._env_t > 1.0:            # suspended: no backlog of missed frames
-            self._env_t = now
+        if now - self._env_t > 1.0:            # suspended: integrate only the last second (no backlog;
+            self._env_t = now - 1.0            # long enough for any level to settle)
         step = 0.005
         t = self._env_t
         while t + step <= now + 1e-12:

@@ -19,6 +19,26 @@ from .animated import Anim, ms
 from .tuning import T
 
 
+_KEYBOARD_REASONS = (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason,
+                     Qt.FocusReason.ShortcutFocusReason)
+
+
+class _KeyboardFocus:
+    """Focus rings only for keyboard focus (a click or the start-up focus shows none)."""
+
+    _kb_focus = False
+
+    def focusInEvent(self, event) -> None:  # noqa: N802
+        self._kb_focus = event.reason() in _KEYBOARD_REASONS
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        self._kb_focus = False
+        super().focusOutEvent(event)
+        self.update()
+
+
 def _mixc(a: str | QColor, b: str | QColor, t: float) -> QColor:
     a, b = QColor(a), QColor(b)
     t = max(0.0, min(1.0, t))
@@ -26,7 +46,7 @@ def _mixc(a: str | QColor, b: str | QColor, t: float) -> QColor:
                            a.blueF() + (b.blueF() - a.blueF()) * t, a.alphaF() + (b.alphaF() - a.alphaF()) * t)
 
 
-class IconButton(QAbstractButton):
+class IconButton(_KeyboardFocus, QAbstractButton):
     """Stroke icon (+ optional label below) with hover/press feedback."""
 
     def __init__(self, icon_name: str, tooltip: str = "", label: str = "", size: QSize = QSize(36, 36),
@@ -97,7 +117,7 @@ class IconButton(QAbstractButton):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(bg)
             p.drawRoundedRect(r, 10, 10)
-        if self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus:
+        if self._kb_focus and self.hasFocus():
             pen = QPen(QColor(theme.FOCUS))
             pen.setWidthF(1.0)
             p.setPen(pen)
@@ -331,7 +351,7 @@ class _Mark(QWidget):
         icons.paint_mark(p, QRectF(2, 3, 26, 24), QColor(theme.TEXT))
 
 
-class _StatusButton(QAbstractButton):
+class _StatusButton(_KeyboardFocus, QAbstractButton):
     """'● Ready · model' — opens the status details (every subsystem, real states)."""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -374,7 +394,7 @@ class _StatusButton(QAbstractButton):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(bg)
             p.drawRoundedRect(QRectF(self.rect()).adjusted(0, 2, 0, -2), 8, 8)
-        if self.hasFocus():
+        if self._kb_focus and self.hasFocus():
             p.setPen(QPen(QColor(theme.FOCUS), 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 2.5, -0.5, -2.5), 8, 8)

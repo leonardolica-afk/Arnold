@@ -19,7 +19,7 @@ from functools import lru_cache
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF, QRadialGradient, QTransform
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen, QPolygonF, QRadialGradient, QTransform
 
 from ..motion import clamp, smoothstep
 from ..tuning import T
@@ -49,6 +49,33 @@ def mix(a: tuple, b: tuple, t: float) -> tuple:
 
 def qcolor(lin: tuple, alpha: float = 1.0) -> QColor:
     return QColor.fromRgbF(_to_srgb(lin[0]), _to_srgb(lin[1]), _to_srgb(lin[2]), clamp(alpha))
+
+
+_DITHER: dict = {}
+
+
+def dither_tile(size: int = 64) -> QImage:
+    """A fixed (seeded) noise tile: each pixel adds 0, 1 or 2 code values of light."""
+    if size not in _DITHER:
+        import random
+
+        rng = random.Random(7)
+        img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+        for y in range(size):
+            for x in range(size):
+                v = rng.choice((0, 1, 1, 2))
+                img.setPixel(x, y, (v << 24) | (v << 16) | (v << 8) | v)
+        _DITHER[size] = img
+    return _DITHER[size]
+
+
+def dither_pixmap(size: int = 64):
+    from PySide6.QtGui import QPixmap
+
+    key = ("pixmap", size)
+    if key not in _DITHER:
+        _DITHER[key] = QPixmap.fromImage(dither_tile(size))
+    return _DITHER[key]
 
 
 def tone_color(tone: float) -> tuple:
@@ -171,10 +198,15 @@ class EyeRenderer:
         return img
 
     # -- drawing ----------------------------------------------------------------------------
-    def paint_atmosphere(self, p: QPainter, center: QPointF, dims: G.Dimensions, dpr: float) -> None:
+    def paint_atmosphere(self, p: QPainter, center: QPointF, dims: G.Dimensions, dpr: float,
+                         region: Optional[QRectF] = None) -> None:
         img = self._atmosphere_image(dims.R, dpr)
         half = img.width() / dpr / 2
         p.drawImage(QPointF(center.x() - half, center.y() - half), img)
+        if region is not None:
+            # the wash spans ~10 code values over hundreds of pixels: dither the steps away
+            # (fixed tile anchored at the widget origin, so partial repaints line up)
+            p.fillRect(region, QBrush(dither_pixmap()))
 
     def paint_eye(self, p: QPainter, center: QPointF, dims: G.Dimensions, pose: EyePose, dpr: float,
                   shell_alpha: float = 1.0, point_alpha: float = 1.0) -> None:

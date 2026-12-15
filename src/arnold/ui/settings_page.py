@@ -25,8 +25,8 @@ from ..models.registry import default_hf_cache, display_name
 from ..models.runtime import resolve_server
 from .widgets import Pill, ScrollColumn, button, label, row
 
-SECTIONS = ["General", "Reasoning", "Decision model", "Browser", "Downloads & storage", "Identity & privacy",
-            "Diagnostics"]
+SECTIONS = ["General", "Voice & appearance", "Reasoning", "Decision model", "Browser", "Downloads & storage",
+            "Identity & privacy", "Diagnostics"]
 
 
 def _group(title: str) -> tuple[QGroupBox, QFormLayout]:
@@ -65,8 +65,8 @@ class SettingsPage(QWidget):
         left.addWidget(self.nav, 1)
         outer.addLayout(left)
         outer.addWidget(self.stack, 1)
-        for build in (self._general, self._reasoning, self._decision, self._browser, self._storage, self._identity,
-                      self._diagnostics):
+        for build in (self._general, self._voice, self._reasoning, self._decision, self._browser, self._storage,
+                      self._identity, self._diagnostics):
             page = ScrollColumn(spacing=12)
             page.body.setMaximumWidth(1100)  # forms stay readable on wide/maximized windows
             build(page)
@@ -123,9 +123,16 @@ class SettingsPage(QWidget):
         page.add(label("General", "subtitle"))
         box, form = _group("Start-up and window")
         start = self._bind_combo(QComboBox(), "general.startup_page",
-                                 [("chat", "Chat"), ("models", "Models"), ("browser", "Browser")])
+                                 [("chat", "Home (Arnold)"), ("models", "Models"), ("browser", "Browser")])
         form.addRow("Open on start", start)
         form.addRow("", self._bind_check(QCheckBox("Remember window size and position"), "general.remember_window"))
+        form.addRow("", self._bind_check(QCheckBox("Load the last local model at start-up"),
+                                         "general.autoload_model"))
+        form.addRow("", self._bind_check(QCheckBox("Arnold says hello when it opens"), "general.greet_on_start"))
+        gap = QSpinBox()
+        gap.setRange(1, 24 * 60)
+        gap.setSuffix(" min")
+        form.addRow("New conversation after", self._bind_spin(gap, "general.new_chat_after_min"))
         page.add(box)
         box, form = _group("Where Arnold keeps its data")
         form.addRow("Data folder", row(label(str(data_dir()), selectable=True, wrap=False),
@@ -135,6 +142,71 @@ class SettingsPage(QWidget):
                               "profiles). API keys are never stored here.", "faint"))
         form.addRow("Runtimes", label(str(runtimes_dir()), "faint", selectable=True))
         page.add(box)
+
+    # -- Voice & appearance --------------------------------------------------------------------
+    def _voice(self, page: ScrollColumn) -> None:
+        from ..voice import models as VM
+        from . import tuning
+
+        page.add(label("Voice & appearance", "subtitle"))
+        page.add(label("Speech runs on this computer: Whisper (faster-whisper, small) listens and Kokoro-82M speaks, "
+                       "in a separate worker process on the CPU. Nothing is sent anywhere.", "muted"))
+        box, form = _group("Voice")
+        self.voice_state = label("", "faint", selectable=True)
+        form.addRow("Status", self.voice_state)
+        self.s.voice.state_changed.connect(lambda _s: self._update_voice_state())
+        self._update_voice_state()
+        form.addRow("", self._bind_check(QCheckBox("Speak replies aloud"), "voice.output"))
+        form.addRow("", self._bind_check(QCheckBox("Listen with the microphone (Ctrl+Space)"), "voice.input"))
+        form.addRow("", self._bind_check(QCheckBox("Mute (keep the text highlight without sound)"), "voice.muted"))
+        english = [(k, f"{v[0]}") for k, v in VM.VOICES.items() if not k.startswith("p")]
+        portuguese = [(k, f"{v[0]}") for k, v in VM.VOICES.items() if k.startswith("p")]
+        form.addRow("Voice", self._bind_combo(QComboBox(), "voice.voice", english))
+        form.addRow("", self._bind_check(QCheckBox("Answer Portuguese text with a Portuguese voice"),
+                                         "voice.auto_language"))
+        form.addRow("Portuguese voice", self._bind_combo(QComboBox(), "voice.voice_pt", portuguese))
+        speed = QDoubleSpinBox()
+        speed.setRange(0.6, 1.6)
+        speed.setSingleStep(0.05)
+        form.addRow("Speaking rate", self._bind_spin(speed, "voice.speed"))
+        volume = QDoubleSpinBox()
+        volume.setRange(0.0, 1.0)
+        volume.setSingleStep(0.05)
+        form.addRow("Volume", self._bind_spin(volume, "voice.volume"))
+        form.addRow("Recognition language", self._bind_combo(
+            QComboBox(), "voice.stt_language", [("", "Detect automatically"), ("en", "English"),
+                                                ("pt", "Portuguese")]))
+        form.addRow("", row(button("Start voice", None, self._start_voice), button("Stop voice", None,
+                                                                                   self.s.voice.stop), None))
+        form.addRow("", label("Install with: python scripts/setup_runtimes.py --voice (about 0.9 GB: Python "
+                              "packages + Whisper small + Kokoro-82M, digests pinned).", "faint", selectable=True))
+        page.add(box)
+        box, form = _group("Appearance and motion")
+        form.addRow("Reduce motion", self._bind_combo(
+            QComboBox(), "ui.reduced_motion", [("system", "Follow Windows (Animation effects)"), ("on", "On"),
+                                               ("off", "Off")]))
+        form.addRow("", self._bind_check(QCheckBox("Use the standard Windows title bar (restart to apply)"),
+                                         "ui.native_title_bar"))
+        self.tuning_note = label(f"Fine-tuning file: {tuning.tuning_path()} (python -m arnold.ui.tuning prints "
+                                 "every value).", "faint", selectable=True)
+        form.addRow("Tuning", row(button("Reload tuning", None, self._reload_tuning), None))
+        form.addRow("", self.tuning_note)
+        page.add(box)
+
+    def _update_voice_state(self) -> None:
+        self.voice_state.setText(self.s.voice.describe())
+
+    def _start_voice(self) -> None:
+        ok, message = self.s.voice.start()
+        if not ok:
+            QMessageBox.information(self, "Voice", message)
+
+    def _reload_tuning(self) -> None:
+        from . import tuning
+
+        problems = tuning.reload()
+        self.tuning_note.setText("Tuning reloaded." if not problems else "Tuning reloaded with problems: "
+                                 + "; ".join(problems[:4]))
 
     # -- Reasoning ---------------------------------------------------------------------------
     def _reasoning(self, page: ScrollColumn) -> None:

@@ -1,88 +1,265 @@
-"""Chat page: one conversation with the selected reasoning backend.
+"""The chat pane (right of the stage): one conversation with the selected reasoning backend.
 
-Shows which backend answers (local model / API profile / disabled), streams
-replies with a Stop button, keeps conversation history, and hosts browser
-task proposals that the user authorizes here and watches on the Browser page.
-Errors are shown as errors; nothing here ever fabricates a reply.
+Shows which backend answers (local model / API profile / disabled), streams replies with a
+Stop control, keeps conversation history and hosts browser-task proposals that the user
+authorizes here. Errors are shown as errors; nothing here ever fabricates a reply.
+
+Streamed text appears as fast as tokens arrive at reduced opacity (``T.text.unspoken_alpha``)
+and rises to full opacity in step with the voice that speaks it (``SpeechDirector.heard_until``).
+Without a voice the text is simply shown at full opacity: nothing pretends to be spoken.
 """
 from __future__ import annotations
 
-import datetime as _dt
 from typing import Optional
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QKeyEvent
-from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QMenu, QMessageBox, QPlainTextEdit, QSizePolicy,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QKeyEvent, QPainter, QPen, QTextOption
+from PySide6.QtWidgets import (QComboBox, QFrame, QGraphicsEffect, QHBoxLayout, QLabel, QMenu, QMessageBox,
+                               QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget)
 
-from ..core import tasks as T
+from ..core import tasks as TS
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
-from . import theme
-from .widgets import Pill, ScrollColumn, button, clear_layout, label, row
+from . import mdlite, motion, theme
+from .animated import driver, ms, reduced_motion
+from .chrome import IconButton
+from .tuning import T
+from .widgets import Pill, ScrollColumn, button, clear_layout, label
 
-SENDER_NAMES = {"user": "You", "notice": "Arnold · notice", "task": "Browser task"}
+SENDER_NAMES = {"notice": "Notice", "task": "Browser task"}
+
+
+# -- small pieces ----------------------------------------------------------------------------------
+class RiseEffect(QGraphicsEffect):
+    """First appearance of a message: fade in while rising a few pixels (no layout change)."""
+
+    def __init__(self, widget: QWidget) -> None:
+        super().__init__(widget)
+        self.t = 0.0
+        self.lift = T.motion.message_lift
+
+    def boundingRectFor(self, rect: QRectF) -> QRectF:  # noqa: N802
+        return rect.adjusted(0, 0, 0, self.lift + 1)
+
+    def draw(self, painter: QPainter) -> None:
+        e = motion.RELEASE(self.t)
+        painter.save()
+        painter.setOpacity(e)
+        painter.translate(0, self.lift * (1.0 - e))
+        self.drawSource(painter)
+        painter.restore()
+
+
+def animate_in(widget: QWidget) -> None:
+    """Fade in with a small lift over ``T.motion.message_ms`` (skipped under reduced motion)."""
+    if reduced_motion():
+        return
+    effect = RiseEffect(widget)
+    widget.setGraphicsEffect(effect)
+    start = motion.clock()
+    duration = ms(T.motion.message_ms)
+    token = {"id": None}
+
+    def tick(now: float) -> bool:
+        try:
+            effect.t = min(1.0, (now - start) / max(duration, 1e-3))
+            effect.update()
+            if effect.t >= 1.0:
+                widget.setGraphicsEffect(None)           # nothing left to composite
+                busy = False
+            else:
+                busy = True
+        except RuntimeError:                             # deleted mid-flight
+            busy = False
+        if not busy:
+            driver().unregister(token["id"])
+        return busy
+
+    token["id"] = driver().register(tick)
+    driver().wake()
 
 
 class Composer(QPlainTextEdit):
     submit = Signal()
+    escape = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("composerInput")
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.document().contentsChanged.connect(self._fit)
+        self.setFont(theme.ui_font(14))
+        self._fit()
+
+    def _fit(self) -> None:
+        """Grow with the text up to 8 lines, then scroll."""
+        raw = int(self.document().size().height())       # lines, for a plain-text document layout
+        lines = max(1, min(8, raw))
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if raw > 8
+                                        else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        fm = self.fontMetrics()
+        self.setFixedHeight(int(lines * fm.lineSpacing() + 2 * self.document().documentMargin() + 6))
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt API
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not (
                 event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
             self.submit.emit()
             return
+        if event.key() == Qt.Key.Key_Escape:
+            self.escape.emit()
+            return
         super().keyPressEvent(event)
 
 
+class _ComposerFrame(QFrame):
+    """The rounded composer surface (focus ring follows the text field)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.focused = False
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setBrush(QColor(theme.INPUT))
+        p.setPen(QPen(QColor(theme.SELECTED_EDGE if self.focused else theme.HAIRLINE), 1.0))
+        p.drawRoundedRect(r, 14, 14)
+
+
+class _Chip(QLabel):
+    """A quiet clickable chip ("Show diagram")."""
+
+    clicked = Signal()
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setStyleSheet(f"QLabel {{ color: {theme.FOCUS}; border: 1px solid {theme.SELECTED_EDGE};"
+                           f" border-radius: 11px; padding: 2px 10px; font-size: 12px; }}"
+                           f" QLabel:hover {{ background: {theme.SELECTED}; }}")
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.clicked.emit()
+            return
+        super().keyPressEvent(e)
+
+
+# -- messages -----------------------------------------------------------------------------------------
 class MessageBubble(QFrame):
+    """One message. User: a right-aligned bubble. Arnold: unboxed text under a small name.
+    Notices and browser tasks: quiet cards with their actions."""
+
     authorize = Signal(str)
     reject = Signal(str)
     watch = Signal(str)
+    show_diagram = Signal(str)       # message id
 
     def __init__(self, message: dict, assistant_name: str) -> None:
         super().__init__()
         self.message_id = message["id"]
-        self.setProperty("role", "bubble")
-        self.setProperty("sender", message.get("role", "assistant"))
-        box = QVBoxLayout(self)
-        box.setContentsMargins(12, 8, 12, 10)
+        self.role = message.get("role", "assistant")
+        self.setProperty("role", "message")
+        self._assistant_name = assistant_name
+        self._buttons: list = []
+        self._rendered = None
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.surface = QFrame()
+        box = QVBoxLayout(self.surface)
         box.setSpacing(4)
         self.header = label("", "faint", wrap=False)
-        self.body = label("", selectable=True)
-        self.body.setTextFormat(Qt.TextFormat.MarkdownText)
+        self.body = QLabel("")
+        self.body.setWordWrap(True)
         self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
                                           Qt.TextInteractionFlag.LinksAccessibleByMouse)
         self.body.setOpenExternalLinks(False)
         self.body.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self.footer = label("", "faint")
+        self.chip = _Chip("Show diagram")
+        self.chip.hide()
+        self.chip.clicked.connect(lambda: self.show_diagram.emit(self.message_id))
         box.addWidget(self.header)
         box.addWidget(self.body)
+        box.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignLeft)
         box.addWidget(self.footer)
         self.actions = QHBoxLayout()
         self.actions.setSpacing(6)
         box.addLayout(self.actions)
-        self._assistant_name = assistant_name
-        self._buttons: list = []
+        if self.role == "user":
+            self.surface.setObjectName("userBubble")
+            self.surface.setStyleSheet(f"QFrame#userBubble {{ background: {theme.USER_BUBBLE}; "
+                                       f"border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: 14px; }}")
+            box.setContentsMargins(14, 9, 14, 10)
+            self.body.setTextFormat(Qt.TextFormat.PlainText)
+            self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.header.hide()
+            outer.addStretch(1)
+            outer.addWidget(self.surface, 0)
+            self.surface.setMaximumWidth(560)
+            self.surface.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Minimum)
+        elif self.role in ("notice", "task"):
+            self.surface.setObjectName("noticeCard")
+            edge = theme.HAIRLINE
+            self.surface.setStyleSheet(f"QFrame#noticeCard {{ background: {theme.RAISED}; "
+                                       f"border: 1px solid {edge}; border-radius: 12px; }}")
+            box.setContentsMargins(12, 9, 12, 10)
+            self.body.setTextFormat(Qt.TextFormat.MarkdownText)
+            outer.addWidget(self.surface, 1)
+        else:
+            box.setContentsMargins(2, 2, 2, 4)
+            self.body.setTextFormat(Qt.TextFormat.RichText)
+            self.body.setFont(theme.ui_font(15))
+            outer.addWidget(self.surface, 1)
         self.update_from(message)
 
-    def update_from(self, message: dict) -> None:
-        role = message.get("role", "assistant")
+    # the spoken highlight: None = everything at full opacity
+    def update_from(self, message: dict, heard: Optional[int] = None) -> None:
+        role = self.role
         status = message.get("status", "ok")
-        name = SENDER_NAMES.get(role, self._assistant_name)
         when = message.get("ts", "")[11:16]
         backend = message.get("backend", "")
-        self.header.setText(f"{name}  ·  {when}" + (f"  ·  {backend}" if backend and role == "assistant" else ""))
         content = message.get("content", "")
-        if role == "assistant" and status == "streaming" and not content:
-            content = "…"
-        if role == "task":
-            content = f"**Goal:** {content}" + (f"\n\n{message['plan']}" if message.get("plan") else "")
-        self.body.setText(content)
+        if role == "assistant":
+            name = self._assistant_name
+            bits = [name, when] + ([backend] if backend else [])
+            self.header.setText("  ·  ".join(b for b in bits if b))
+            key = (content, heard, status)
+            if key != self._rendered:
+                self._rendered = key
+                if status == "streaming" and not content:
+                    self.body.setText(f'<span style="color:{theme.MUTED}">…</span>')
+                elif status == "error":
+                    self.body.setText(f'<span style="color:{theme.ERROR_TEXT}">'
+                                      f'{mdlite.render(content, None, theme.ERROR_TEXT)}</span>')
+                else:
+                    self.body.setText(mdlite.render(content, heard, theme.TEXT, T.text.unspoken_alpha))
+            self.chip.setVisible(status != "streaming" and bool(mdlite.extract_diagrams(content)))
+        elif role == "task":
+            self.header.setText(f"{SENDER_NAMES['task']}  ·  {when}")
+            self.body.setText(f"**Goal:** {content}" + (f"\n\n{message['plan']}" if message.get("plan") else ""))
+        elif role == "notice":
+            self.header.setText(f"{SENDER_NAMES['notice']}  ·  {when}")
+            self.body.setText(content)
+            if status == "error":
+                self.surface.setStyleSheet(f"QFrame#noticeCard {{ background: {theme.ERROR_SURFACE}; "
+                                           f"border: 1px solid {theme.ERROR_EDGE}; border-radius: 12px; }}")
+        else:
+            self.body.setText(content)
         footer = []
         if role == "assistant":
-            if status == "streaming":
-                footer.append("generating…")
+            if status == "streaming" and content:
+                footer.append("writing…")
             elif status == "stopped":
                 footer.append("stopped by you (partial answer, not used as context)")
             elif status == "error":
@@ -97,93 +274,169 @@ class MessageBubble(QFrame):
                 footer.append("cut off at the max-token limit")
             if message.get("dropped_context"):
                 footer.append(f"{message['dropped_context']} older messages left out to fit the context window")
-        elif role == "user" and status in ("unsent", "failed"):
-            footer.append("not answered")
+        elif role == "user":
+            if status in ("unsent", "failed"):
+                footer.append("not answered")
+            if message.get("via") == "voice":
+                footer.append("spoken")
         elif role == "task":
             footer.append(f"status: {status}")
         self.footer.setText("  ·  ".join(footer))
         self.footer.setVisible(bool(footer))
-        clear_layout(self.actions)  # buttons and the trailing stretch (they used to pile up on every update)
-        self._buttons = []
+        if role == "user":
+            self.footer.setAlignment(Qt.AlignmentFlag.AlignRight)
         if role == "task":
+            clear_layout(self.actions)
+            self._buttons = []
             task_id = message.get("task_id", "")
-            if status == T.PROPOSED:
+            if status == TS.PROPOSED:
                 self._add_button("Authorize and run", "accent", lambda: self.authorize.emit(task_id))
                 self._add_button("Reject", None, lambda: self.reject.emit(task_id))
-            if status in (T.AUTHORIZED, T.RUNNING, T.SUCCEEDED, T.FAILED, T.CANCELLED):
+            if status in (TS.AUTHORIZED, TS.RUNNING, TS.SUCCEEDED, TS.FAILED, TS.CANCELLED):
                 self._add_button("Watch in Browser", "link", lambda: self.watch.emit(task_id))
             self.actions.addStretch(1)
+
+        if role == "user":
+            self._fit_bubble()
 
     def _add_button(self, text: str, variant: Optional[str], callback) -> None:
         b = button(text, variant, callback)
         self._buttons.append(b)
         self.actions.addWidget(b)
 
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.role == "user":
+            self._fit_bubble()
 
+    def _fit_bubble(self) -> None:
+        """A user bubble is as wide as its longest line, up to ~80 % of the pane."""
+        if self.width() <= 0:
+            return
+        m = self.surface.layout().contentsMargins()
+        limit = max(80, int(self.width() * 0.8) - m.left() - m.right())
+        fm = self.body.fontMetrics()
+        widest = max((fm.horizontalAdvance(line) for line in (self.body.text() or " ").split("\n")), default=0)
+        width = min(widest + 4, limit)
+        if self.body.width() != width:
+            self.body.setFixedWidth(width)
+
+
+# -- the pane -------------------------------------------------------------------------------------------
 class ChatPage(QWidget):
     open_browser = Signal(str)   # task id
     open_models = Signal()
+    close_requested = Signal()
+    diagram_requested = Signal(dict, str)    # spec, message id
+    mic_requested = Signal()
 
     def __init__(self, services) -> None:
         super().__init__()
-        self.setObjectName("page")
+        self.setObjectName("chatPane")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"QWidget#chatPane {{ background: {theme.CHAT}; }}")
         self.s = services
         self.session = services.chat
+        self.director = getattr(services, "speech", None)
         self._bubbles: dict[str, MessageBubble] = {}
         self._dirty: set[str] = set()
         self._render_timer = QTimer(self)
-        self._render_timer.setInterval(60)
+        self._render_timer.setInterval(40)
         self._render_timer.timeout.connect(self._flush)
+        self._heard_timer = QTimer(self)
+        self._heard_timer.setInterval(45)
+        self._heard_timer.timeout.connect(self._update_heard)
+        self._heard_last: dict[str, Optional[int]] = {}
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 16, 20, 14)
-        outer.setSpacing(10)
+        outer.setContentsMargins(20, 14, 18, 16)
+        outer.setSpacing(8)
 
-        # header: title, backend selector and status
+        # title row: Chat ........ history, new, close (back in compact mode)
+        self.btn_back = IconButton("back", "Back to Arnold (Esc)", size=QSize(32, 32))
+        self.btn_back.hide()
+        self.btn_back.clicked.connect(self.close_requested.emit)
+        self.title = QLabel("Chat")
+        self.title.setFont(theme.ui_font(20, QFont.Weight.Medium))
+        self.title.setStyleSheet(f"color: {theme.TEXT};")
+        self.btn_history = IconButton("history", "History", size=QSize(32, 32))
+        self.btn_history.clicked.connect(self._show_history)
+        self.btn_new = IconButton("plus", "New chat", size=QSize(32, 32))
+        self.btn_new.clicked.connect(self._new_chat)
+        self.btn_close = IconButton("close", "Close chat (Esc)", size=QSize(32, 32))
+        self.btn_close.clicked.connect(self.close_requested.emit)
+        top = QHBoxLayout()
+        top.setSpacing(4)
+        top.addWidget(self.btn_back)
+        top.addWidget(self.title)
+        top.addStretch(1)
+        for b in (self.btn_history, self.btn_new, self.btn_close):
+            top.addWidget(b)
+        outer.addLayout(top)
+
+        # backend row: selector, status, load
         self.selector = QComboBox()
-        self.selector.setMinimumWidth(260)
-        self.selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.selector.setMinimumWidth(150)
+        self.selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.selector.setMinimumContentsLength(14)
+        self.selector.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.selector.activated.connect(self._on_selector)
+        self.selector.setToolTip("Which model answers")
         self.status = Pill("", "idle")
-        self.btn_load = button("Load", "primary", self._load_selected,
-                               "Load the selected local model (it is not loaded automatically at start-up)")
+        self.btn_load = button("Load", "primary", self._load_selected, "Load the selected local model")
         self.btn_load.hide()
-        self.btn_new = button("New chat", None, self._new_chat)
-        self.btn_history = button("History", None, self._show_history)
-        self.title = label("Chat", "title", wrap=False)
-        outer.addLayout(row(self.title, None, label("Answering with:", "muted", wrap=False), self.selector,
-                            self.status, self.btn_load, self.btn_history, self.btn_new))
+        backend = QHBoxLayout()
+        backend.setSpacing(6)
+        backend.addWidget(self.selector, 1)
+        backend.addWidget(self.status)
+        backend.addWidget(self.btn_load)
+        outer.addLayout(backend)
         self.status_detail = label("", "faint")
         outer.addWidget(self.status_detail)
+        rule = QFrame()
+        rule.setFixedHeight(1)
+        rule.setStyleSheet(f"background: {theme.HAIRLINE_SOFT};")
+        outer.addWidget(rule)
 
-        self.transcript = ScrollColumn(spacing=10)
+        self.transcript = ScrollColumn(spacing=14)
+        self.transcript.setStyleSheet("QScrollArea { background: transparent; border: none; }"
+                                      " QWidget#scrollBody { background: transparent; }")
+        self.transcript.box.setContentsMargins(0, 8, 6, 8)
         outer.addWidget(self.transcript, 1)
-        self.empty_hint = label("", "muted")
-        self.empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.jump = _Chip("Jump to latest")
+        self.jump.hide()
+        self.jump.clicked.connect(lambda: self.transcript.scroll_to_bottom())
+        outer.addWidget(self.jump, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.transcript.verticalScrollBar().valueChanged.connect(self._on_scroll)
+        self.transcript.verticalScrollBar().rangeChanged.connect(self._on_range)
+        self._follow = True
 
-        # composer
+        # composer: [text ............ mic  browser  send/stop]
+        self.composer = _ComposerFrame()
+        comp = QHBoxLayout(self.composer)
+        comp.setContentsMargins(12, 6, 8, 6)
+        comp.setSpacing(4)
         self.input = Composer()
-        self.input.setPlaceholderText("Message Arnold…  (Enter to send, Shift+Enter for a new line)")
+        self.input.setPlaceholderText("Message Arnold…")
         self.input.setTabChangesFocus(True)
-        self.input.setMinimumHeight(64)
-        self.input.setMaximumHeight(160)
+        self.input.setStyleSheet(f"QPlainTextEdit {{ background: transparent; color: {theme.TEXT}; border: none; }}")
         self.input.submit.connect(self._send)
-        self.btn_send = button("Send", "primary", self._send)
-        self.btn_stop = button("Stop", "danger", self.session.stop)
+        self.input.escape.connect(self._on_escape)
+        self.input.installEventFilter(self)
+        self.btn_mic = IconButton("mic", "Talk (Ctrl+Space)", size=QSize(34, 34))
+        self.btn_mic.clicked.connect(self.mic_requested.emit)
+        self.btn_browse = IconButton("browser", "Run this message as a browser task (you authorize it first)",
+                                     size=QSize(34, 34))
+        self.btn_browse.clicked.connect(self._propose_task)
+        self.btn_send = IconButton("send", "Send (Enter)", size=QSize(34, 34))
+        self.btn_send.clicked.connect(self._send)
+        self.btn_stop = IconButton("stop", "Stop (Esc)", size=QSize(34, 34))
+        self.btn_stop.clicked.connect(self._stop)
         self.btn_stop.hide()
-        self.btn_browse = button("Run as browser task", None, self._propose_task,
-                                 "Turn this message into a browser task. You will be asked to authorize it.")
-        side = QVBoxLayout()
-        side.setSpacing(6)
-        side.addWidget(self.btn_send)
-        side.addWidget(self.btn_stop)
-        side.addWidget(self.btn_browse)
-        side.addStretch(1)
-        comp = QHBoxLayout()
-        comp.setSpacing(8)
-        comp.addWidget(self.input, 1)
-        comp.addLayout(side)
-        outer.addLayout(comp)
+        comp.addWidget(self.input, 1, Qt.AlignmentFlag.AlignVCenter)
+        for b in (self.btn_mic, self.btn_browse, self.btn_send, self.btn_stop):
+            comp.addWidget(b, 0, Qt.AlignmentFlag.AlignBottom)
+        outer.addWidget(self.composer)
 
         self.session.conversation_changed.connect(self._rebuild)
         self.session.message_added.connect(self._add_message)
@@ -192,10 +445,24 @@ class ChatPage(QWidget):
         self.s.runtime.state_changed.connect(lambda _s: self.refresh_backend())
         self.s.registry.changed.connect(self.refresh_backend)
         self.s.config.subscribe(self._on_config)
+        if self.director is not None:
+            self.director.heard_changed.connect(self._mark_dirty)
+            self.director.speech_started.connect(lambda *_: self._heard_timer.start())
         self.refresh_backend()
         self._rebuild()
 
-    # -- backend selector ---------------------------------------------------------
+    # -- compact mode ------------------------------------------------------------------------------
+    def set_compact(self, compact: bool) -> None:
+        self.btn_back.setVisible(compact)
+        self.btn_close.setVisible(not compact)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if obj is self.input and event.type() in (event.Type.FocusIn, event.Type.FocusOut):
+            self.composer.focused = self.input.hasFocus()
+            self.composer.update()
+        return super().eventFilter(obj, event)
+
+    # -- backend selector ---------------------------------------------------------------------------
     def _on_config(self, key: str) -> None:
         if key.startswith("reasoning.") or key.startswith("identity"):
             self.refresh_backend()
@@ -255,8 +522,10 @@ class ChatPage(QWidget):
                 self.status_detail.setText(f"{rt.error}  (Models → Downloaded to retry)")
             else:
                 self.status.set("Local · not loaded", "warn")
-                self.status_detail.setText(f"{name} is not loaded. Press Load (models are never loaded "
-                                           "automatically at start-up).")
+                auto = self.s.config.get("general.autoload_model", True)
+                self.status_detail.setText(
+                    f"{name} is not loaded. Press Load" + (" (the last model also loads at start-up; "
+                                                           "Settings → General)." if auto else "."))
         else:
             profile = self.s.config.active_api_profile()
             if profile:
@@ -285,30 +554,43 @@ class ChatPage(QWidget):
             cfg.set("reasoning.mode", "api")
         self.refresh_backend()
 
-    # -- transcript -----------------------------------------------------------------
+    # -- transcript ------------------------------------------------------------------------------------
+    def _heard(self, message_id: str) -> Optional[int]:
+        if self.director is None:
+            return None
+        return self.director.heard_until(message_id)
+
     def _rebuild(self) -> None:
         self.transcript.clear()
         self._bubbles.clear()
         conv = self.session.conversation
         if not conv.messages:
-            hint = label(f"Start a conversation with {self.s.brain.name}. Your chats are stored on this computer "
-                         "and can be reopened from History.", "muted")
+            hint = label(f"Talk or type to {self.s.brain.name}. Conversations stay on this computer and can be "
+                         "reopened from History.", "muted")
             hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.transcript.add(hint)
         for message in conv.messages:
-            self._add_message(message, scroll=False)
+            self._add_message(message, scroll=False, animate=False)
+        self._follow = True
         QTimer.singleShot(0, self.transcript.scroll_to_bottom)
 
-    def _add_message(self, message: dict, scroll: bool = True) -> None:
+    def _add_message(self, message: dict, scroll: bool = True, animate: bool = True) -> None:
         if not self._bubbles:
             self.transcript.clear()
         bubble = MessageBubble(message, self.s.brain.name)
         bubble.authorize.connect(self._authorize_task)
         bubble.reject.connect(self._reject_task)
         bubble.watch.connect(self.open_browser.emit)
+        bubble.show_diagram.connect(self._request_diagram)
+        if message.get("role") == "assistant":
+            heard = self._heard(message["id"])
+            if heard is not None:
+                bubble.update_from(message, heard)
         self._bubbles[message["id"]] = bubble
         self.transcript.add(bubble)
-        if scroll:
+        if animate and self.isVisible():
+            animate_in(bubble)          # first appearance only: never on rebuild or reopen
+        if scroll and self._follow:
             QTimer.singleShot(0, self.transcript.scroll_to_bottom)
 
     def _mark_dirty(self, message_id: str) -> None:
@@ -317,19 +599,48 @@ class ChatPage(QWidget):
             self._render_timer.start()
 
     def _flush(self) -> None:
-        bar = self.transcript.verticalScrollBar()
-        at_bottom = bar.value() >= bar.maximum() - 40
         for message_id in list(self._dirty):
             bubble = self._bubbles.get(message_id)
             message = self.session.conversation.find(message_id)
             if bubble is not None and message is not None:
-                bubble.update_from(message)
+                bubble.update_from(message, self._heard(message_id) if bubble.role == "assistant" else None)
         self._dirty.clear()
         self._render_timer.stop()
-        if at_bottom:
-            QTimer.singleShot(0, self.transcript.scroll_to_bottom)
 
-    # -- actions --------------------------------------------------------------------------
+    def _update_heard(self) -> None:
+        """While a reply is being spoken, raise its text to full opacity in step with the voice."""
+        d = self.director
+        if d is None or d.utterance is None or d.utterance.finished:
+            self._heard_timer.stop()
+            if d is not None and d.utterance is not None:
+                self._mark_dirty(d.utterance.message_id)
+            return
+        mid = d.utterance.message_id
+        heard = d.heard_until(mid)
+        if heard != self._heard_last.get(mid):
+            self._heard_last[mid] = heard
+            self._mark_dirty(mid)
+
+    def _on_scroll(self, value: int) -> None:
+        bar = self.transcript.verticalScrollBar()
+        self._follow = value >= bar.maximum() - T.layout.follow_tail_px
+        self.jump.setVisible(not self._follow and self.session.busy)
+
+    def _on_range(self, _lo: int, hi: int) -> None:
+        if self._follow:
+            self.transcript.verticalScrollBar().setValue(hi)
+        else:
+            self.jump.setVisible(self.session.busy)
+
+    def _request_diagram(self, message_id: str) -> None:
+        message = self.session.conversation.find(message_id)
+        if message is None:
+            return
+        found = mdlite.extract_diagrams(message.get("content", ""))
+        if found:
+            self.diagram_requested.emit(found[-1], message_id)
+
+    # -- actions ------------------------------------------------------------------------------------------
     def _send(self) -> None:
         if self.session.busy:
             return
@@ -337,7 +648,19 @@ class ChatPage(QWidget):
         if not text:
             return
         self.input.clear()
+        self._follow = True
         self.session.send(text)
+
+    def _stop(self) -> None:
+        self.session.stop()
+        if self.director is not None:
+            self.director.stop_speaking()
+
+    def _on_escape(self) -> None:
+        if self.session.busy or (self.director is not None and self.director.active):
+            self._stop()
+        else:
+            self.close_requested.emit()
 
     def _on_busy(self, busy: bool) -> None:
         self.btn_send.setVisible(not busy)
@@ -346,6 +669,7 @@ class ChatPage(QWidget):
         self.selector.setEnabled(not busy)
         if not busy:
             self._flush()
+            self.jump.hide()
 
     def _new_chat(self) -> None:
         self.session.new_conversation()
@@ -386,4 +710,4 @@ class ChatPage(QWidget):
         self.open_browser.emit(task_id)
 
     def _reject_task(self, task_id: str) -> None:
-        self.s.tasks.update(task_id, status=T.REJECTED, error="Rejected by the user.")
+        self.s.tasks.update(task_id, status=TS.REJECTED, error="Rejected by the user.")

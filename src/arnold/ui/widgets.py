@@ -89,6 +89,7 @@ class ScrollColumn(QScrollArea):
         while self.box.count() > 1:
             item = self.box.takeAt(0)
             if item.widget() is not None:
+                item.widget().hide()          # gone now, not when the deferred delete runs
                 item.widget().deleteLater()
 
     def scroll_to_bottom(self) -> None:

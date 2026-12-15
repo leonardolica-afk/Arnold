@@ -29,6 +29,7 @@ os.environ["HF_HUB_CACHE"] = str(_SESSION_TMP / "hf-cache")
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["ARNOLD_AUDIO_OUTPUT"] = "fake"     # never open the real speaker from a test
 
 from helpers import FakeKeyring  # noqa: E402
 

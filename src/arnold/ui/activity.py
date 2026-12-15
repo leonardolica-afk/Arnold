@@ -1,0 +1,227 @@
+"""Activity adapter: the one place where application state becomes visual intent.
+
+ARNOLD_UI.md section 08. Inputs are real events only (runtime readiness, an accepted turn,
+the first content after reasoning, the first audible voice frame, drained audio, recording,
+stop/cancel/failure); outputs are the eye's events, the header's truthful status line and
+the stop/mic controls. It never invents a backend state, never times a response and never
+keeps a second transcript.
+
+Priority: stop/cancel > playback > generation > listening > idle.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from PySide6.QtCore import QObject, QTimer
+
+from ..models.registry import display_name
+from . import mdlite, motion, theme
+from .animated import reduced_motion, set_reduced_motion, system_prefers_reduced_motion
+
+
+class ActivityAdapter(QObject):
+    def __init__(self, services, stage, header, chat_pane, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.s = services
+        self.stage = stage
+        self.eye = stage.eye
+        self.header = header
+        self.chat_pane = chat_pane
+        self.director = services.speech
+        self.transcribing = False
+        self.greet_on_ready = False
+        self._greeted = False
+        self._turn_message = ""
+        self._error = ""
+        self.eye.level_at = self.director.level_at
+        self.eye.muted = bool(services.config.get("voice.muted", False))
+        self._apply_reduced_motion()
+
+        chat = services.chat
+        chat.busy_changed.connect(self._on_busy)
+        chat.phase.connect(lambda: self._eye(lambda now: self.eye.on_phase(now)))
+        chat.message_added.connect(self._on_message_added)
+        d = self.director
+        d.speech_started.connect(self._on_speech_started)
+        d.speech_finished.connect(self._on_speech_finished)
+        d.listening_changed.connect(self._on_listening)
+        d.transcribing_changed.connect(self._on_transcribing)
+        d.voice_error.connect(self._on_voice_error)
+        services.runtime.state_changed.connect(lambda _s: self._refresh())
+        services.voice.state_changed.connect(lambda _s: self._refresh())
+        services.config.subscribe(self._on_config)
+        header.mic.clicked.connect(self.toggle_listening)
+        header.stop.clicked.connect(self.stop_all)
+        chat_pane.mic_requested.connect(self.toggle_listening)
+        self._usable_timer = QTimer(self)
+        self._usable_timer.setSingleShot(True)
+        self._usable_timer.timeout.connect(self._refresh)
+        self._usable_timer.start(260)      # the hollow shell is seen first, then the point is revealed
+        self._refresh()
+
+    # -- helpers ------------------------------------------------------------------------------
+    def _eye(self, fn) -> None:
+        fn(motion.clock())
+        self.stage.kick()
+
+    def _apply_reduced_motion(self) -> None:
+        pref = self.s.config.get("ui.reduced_motion", "system")
+        value = system_prefers_reduced_motion() if pref == "system" else pref == "on"
+        set_reduced_motion(value)
+        self.eye.set_reduced_motion(motion.clock(), value)
+        self.stage.kick()
+
+    def _on_config(self, key: str) -> None:
+        if key == "ui.reduced_motion":
+            self._apply_reduced_motion()
+        elif key == "voice.muted":
+            self.eye.muted = bool(self.s.config.get("voice.muted", False))
+        if key.startswith("reasoning.") or key.startswith("voice."):
+            self._refresh()
+
+    def _loading(self) -> bool:
+        return self.s.config.get("reasoning.mode") == "local" and self.s.runtime.state in ("starting", "loading")
+
+    # -- readiness and the greeting -------------------------------------------------------------
+    def _refresh(self) -> None:
+        if not self._usable_timer.isActive() and not self._loading() and not self.eye.usable:
+            self._eye(lambda now: self.eye.on_usable(now))
+            if self.greet_on_ready and not self._greeted:
+                self._greeted = True
+                self.s.greet_when_ready()
+        self._update_status()
+
+    def request_greeting(self) -> None:
+        """The application was opened by the user: Arnold speaks first once it is usable."""
+        self.greet_on_ready = True
+        if self.eye.usable and not self._greeted:
+            self._greeted = True
+            self.s.greet_when_ready()
+
+    # -- turns ----------------------------------------------------------------------------------------
+    def _on_message_added(self, message: dict) -> None:
+        if message.get("role") == "assistant" and message.get("status") == "streaming":
+            self._turn_message = message["id"]
+
+    def _on_busy(self, busy: bool) -> None:
+        now = motion.clock()
+        if busy:
+            self._error = ""
+            self.eye.on_turn(now, self._turn_message or str(now))
+        else:
+            message = self.s.chat.conversation.find(self._turn_message) if self._turn_message else None
+            status = (message or {}).get("status", "ok")
+            if status in ("stopped", "error"):
+                self.eye.on_stop(now)
+                if status == "error":
+                    self._error = "The request failed"
+            else:
+                self.eye.on_generation_done(now)
+                if message is not None:
+                    self._maybe_show_diagram(message)
+        self.stage.kick()
+        self._update_status()
+
+    def _maybe_show_diagram(self, message: dict) -> None:
+        found = mdlite.extract_diagrams(message.get("content", ""))
+        if found:
+            self.stage.show_diagram(found[-1], message["id"])
+
+    def _on_speech_started(self, _playback_id: int, has_levels: bool) -> None:
+        self._eye(lambda now: self.eye.on_speech_start(now, has_levels))
+        self._update_status()
+
+    def _on_speech_finished(self, _playback_id: int) -> None:
+        self._eye(lambda now: self.eye.on_speech_end(now))
+        self._update_status()
+
+    def _on_listening(self, on: bool) -> None:
+        self._eye(lambda now: self.eye.on_listening(now, on))
+        self.header.mic.active_tint = theme.FOCUS if on else None
+        self.header.mic.update()
+        self.chat_pane.btn_mic.active_tint = theme.FOCUS if on else None
+        self.chat_pane.btn_mic.update()
+        self._update_status()
+
+    def _on_transcribing(self, on: bool) -> None:
+        self.transcribing = on
+        self._update_status()
+
+    def _on_voice_error(self, message: str) -> None:
+        self._error = message
+        self._update_status()
+        QTimer.singleShot(6000, self._clear_error_if(message))
+
+    def _clear_error_if(self, message: str):
+        def clear() -> None:
+            if self._error == message:
+                self._error = ""
+                self._update_status()
+        return clear
+
+    # -- controls --------------------------------------------------------------------------------------
+    def toggle_listening(self) -> None:
+        self.director.toggle_listening()
+
+    def stop_all(self) -> None:
+        """Stop is immediate: generation, voice and recording, whatever is running."""
+        self.s.chat.stop()
+        self.director.stop_speaking()
+        if self.director.listening:
+            self.director.cancel_listening()
+        self._eye(lambda now: self.eye.on_stop(now))
+        self._update_status()
+
+    @property
+    def stoppable(self) -> bool:
+        return bool(self.s.chat.busy or self.director.active or self.director.listening)
+
+    # -- the header's truthful status -----------------------------------------------------------------
+    def status_text(self) -> tuple[str, str, str]:
+        """(status, colour, activity) from real state only."""
+        s = self.s
+        mode = s.config.get("reasoning.mode", "disabled")
+        rt = s.runtime
+        if mode == "local":
+            entry = s.registry.get(s.config.get("reasoning.local.model_key", ""))
+            name = display_name(rt.model) if rt.model else (display_name(entry) if entry else "no model")
+            if rt.state == "ready":
+                status, color = f"Ready · {name}", theme.CONNECTED
+            elif rt.state in ("starting", "loading"):
+                status, color = f"Loading {name}", theme.WARN
+            elif rt.state == "failed":
+                status, color = "Model failed to load", theme.ERROR_TEXT
+            else:
+                status, color = f"{name} not loaded", theme.FAINT
+        elif mode == "api":
+            profile = s.config.active_api_profile()
+            status, color = (f"Ready · API {profile['name']}", theme.CONNECTED) if profile else \
+                ("No API profile", theme.ERROR_TEXT)
+        else:
+            status, color = "Reasoning off", theme.FAINT
+        if self.director.listening:
+            activity = "Listening"
+        elif self.transcribing:
+            activity = "Transcribing"
+        elif self.director.speaking:
+            activity = "Speaking"
+        elif s.chat.busy:
+            activity = "Writing"
+        else:
+            activity = self._error
+        return status, color, activity
+
+    def _update_status(self) -> None:
+        status, color, activity = self.status_text()
+        self.header.status_button.set_status(status, color)
+        self.header.activity.setText(activity)
+        self.header.activity.setStyleSheet(
+            f"color: {theme.ERROR_TEXT if activity and activity == self._error else theme.MUTED}; font-size: 12px;")
+        stoppable = self.stoppable
+        self.header.stop.setVisible(stoppable)
+        self.header.mic.setVisible(not stoppable or self.director.listening)
+        self.stage.setAccessibleDescription(activity or status)
+
+
+def describe_reduced_motion() -> str:
+    return "on" if reduced_motion() else "off"
