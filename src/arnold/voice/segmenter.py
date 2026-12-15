@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from ..visual import claims
+
 _ABBREV = {"e.g", "i.e", "etc", "vs", "mr", "mrs", "ms", "dr", "sr", "jr", "st", "no", "fig", "approx", "ex",
            "sra", "srta", "pág", "obs", "aprox"}
 _END = re.compile(r"[.!?…]+[\"')\]]*(?=\s)|\n")
@@ -60,6 +62,7 @@ class SpeechSegmenter:
         self.in_fence = False
 
     def feed(self, text: str, final: bool = False) -> list[Chunk]:
+        text = claims.mask(text)        # imaginary "[Screen shows …]" blocks are never spoken (same offsets)
         chunks: list[Chunk] = []
         while self.pos < len(text):
             if self.in_fence:

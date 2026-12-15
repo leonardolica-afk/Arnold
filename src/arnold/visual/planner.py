@@ -30,6 +30,17 @@ from . import data, intent
 from .spec import describe, format_number, item_label
 
 MODES = ("off", "request", "auto")
+NOTE_PREFIX = "[Screen note: "
+
+
+def note(*parts: str) -> str:
+    """Every note to the model has this one form. A model that echoes it back writes a block
+    starting with "[Screen", which ``claims`` hides from the transcript, the voice and the history."""
+    return NOTE_PREFIX + " ".join(p.strip() for p in parts if p.strip()) + "]"
+
+
+GRAPH_NOTE = note("Arnold will draw a diagram of your explanation after you answer. Explain in a few clear steps; "
+                  "keep it short; do not mention the diagram or this note.")
 
 ORBIT_TEXT = {
     "en": ("What keeps a satellite in orbit?",
@@ -89,15 +100,15 @@ def _edit(text: str, it: intent.Intent, current: dict, pt: bool) -> Optional[Pla
         reply = (f"Velocidade {s}, gravidade {g}." if pt else f"Speed {s}, gravity {g}.")
         return Plan("edit", kind, new, reply=reply, edit_of=True)
     if kind == "graph" and it.graph_edit and not it.deictic:
-        return Plan("pass", "graph", note=_screen_note(current, pt) + (
-            " The diagram will be updated after your answer; reply in one short sentence." if not pt else
-            " O diagrama será atualizado depois da sua resposta; responda em uma frase curta."),
+        return Plan("pass", "graph", note=note(_on_screen(current), (
+            "The diagram will be updated after your answer; reply in one short sentence." if not pt else
+            "O diagrama será atualizado depois da sua resposta; responda em uma frase curta.")),
                     edit_of=True, explicit=True)
     return None
 
 
-def _screen_note(current: dict, pt: bool = False) -> str:
-    return f"[On screen now: {describe(current['spec'])}]"
+def _on_screen(current: dict) -> str:
+    return f"On screen now: {describe(current['spec'])}"
 
 
 def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: str = "local") -> Plan:
@@ -113,47 +124,48 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
             selected = current.get("selected")
             label, detail = item_label(current["spec"], selected) if selected else ("", "")
             if label:
-                note = (_screen_note(current, pt) + f" [The user selected \"{label}\": {detail} "
-                        "Answer about that item, briefly.]")
-                return Plan("none", current["spec"]["kind"], note=note, focus=selected)
-            return Plan("none", note=_screen_note(current, pt) + " [Nothing is selected in it.]")
+                return Plan("none", current["spec"]["kind"], focus=selected, note=note(
+                    _on_screen(current), f"The user selected \"{label}\": {detail} Answer about that item, briefly."))
+            return Plan("none", note=note(_on_screen(current), "Nothing is selected in it."))
     series = data.series(text, it.style)
     if it.explicit or (mode == "auto" and series is not None and it.kind == "chart"):
         if series is not None:
             if series.too_many:
-                return Plan("none", "chart", note=(
-                    "[The user sent more than 120 values; one chart shows at most 120 and nothing is cut silently. "
-                    "Say so and offer to plot them in parts or as a summary. Do not invent values.]"), explicit=True)
+                return Plan("none", "chart", explicit=True, note=note(
+                    "The user sent more than 120 values; one chart shows at most 120 and nothing is cut silently. "
+                    "Say so and offer to plot them in parts or as a summary. Do not invent values."))
             spec = data.chart_spec(series, pt)
-            note = (f"[A chart of the user's own values is on screen: {describe(spec)} Comment briefly on what "
-                    "it shows; do not list every value again and do not add numbers that are not there.]")
-            return Plan("show", "chart", spec, note=note, explicit=it.explicit)
+            return Plan("show", "chart", spec, explicit=it.explicit, note=note(
+                f"A chart of the user's own values is on screen: {describe(spec)} Comment briefly on what it "
+                "shows; do not list every value again and do not add numbers that are not there."))
         if it.kind == "orbit":
             speed = it.speed if _in_range(it.speed, 0.65, 1.35) else 1.0
             gravity = it.gravity if _in_range(it.gravity, 0.65, 1.5) else 1.0
             spec = orbit_spec(speed, gravity, pt)
-            note = ("[An interactive orbit simulation is on screen: a satellite around a central body, with launch "
-                    "speed and gravity sliders in normalized units (circular when speed squared equals gravity, escape "
-                    "at twice). Explain briefly and invite the user to change speed or gravity.]")
-            return Plan("show", "orbit", spec, note=note, explicit=True)
+            return Plan("show", "orbit", spec, explicit=True, note=note(
+                "An interactive orbit simulation is on screen: a satellite around a central body, with launch "
+                "speed and gravity sliders in normalized units (circular when speed squared equals gravity, escape "
+                "at twice). Explain briefly and invite the user to change speed or gravity."))
         if it.kind == "chart":
             if it.example:
-                return Plan("pass", "chart", illustrative=True, explicit=True, note=(
-                    "[An illustrative example chart will be drawn after your answer and labelled as illustrative. "
-                    "Keep the answer short.]"))
-            return Plan("none", "chart", explicit=True, note=(
-                "[The user asked for a chart but gave no values. Do not invent numbers: ask for the values "
-                "(for example \"A 84, B 91, C 126\") or offer a diagram of the idea instead.]"))
-        return Plan("pass", "graph", explicit=True, note=(
-            "[A diagram of your explanation will be drawn on screen after you answer. Explain in a few clear "
-            "steps; keep it short and do not describe the diagram itself.]"))
+                return Plan("pass", "chart", illustrative=True, explicit=True, note=note(
+                    "An illustrative example chart will be drawn after your answer and labelled as illustrative. "
+                    "Keep the answer short."))
+            return Plan("none", "chart", explicit=True, note=note(
+                "The user asked for a chart but gave no values. Do not invent numbers: ask for the values "
+                "(for example \"A 84, B 91, C 126\") or offer a diagram of the idea instead."))
+        return Plan("pass", "graph", explicit=True, note=GRAPH_NOTE)
+    if it.process and it.kind == "graph":
+        # "How does X work?" / "explain me how you work": asking for an explanation of a process is
+        # asking for its diagram too (both modes, any endpoint). Not forced over a visual on screen.
+        return Plan("pass", "graph", note=GRAPH_NOTE)
     if mode == "auto":
         if it.kind == "orbit" and ("?" in text or intent.GRAPH.search(text)):
             spec = orbit_spec(portuguese=pt)
-            return Plan("show", "orbit", spec, note=(
-                "[An interactive orbit simulation is on screen with speed and gravity sliders. Mention it briefly.]"))
-        if it.kind == "graph" and endpoint_kind == "local":
-            return Plan("maybe", "graph")
+            return Plan("show", "orbit", spec, note=note(
+                "An interactive orbit simulation is on screen with speed and gravity sliders. Mention it briefly."))
+        if it.kind == "graph":
+            return Plan("maybe", "graph")    # drawn only if the finished answer explains a structure
     return Plan()
 
 

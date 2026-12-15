@@ -146,11 +146,14 @@ class Brain:
         if spoken:
             lines.append("Your replies are read aloud by a voice, so write for the ear: plain sentences, no "
                          "markdown, emoji or raw URLs unless the user asks for written detail.")
+        # Words only: a small model told that "the screen can show visuals" starts describing imaginary
+        # pictures. What is really on screen arrives, per turn, as a note from the app.
+        lines.append("You answer in words only. You cannot draw, display or see pictures, and you never "
+                     "describe an image, diagram or screen that you imagine.")
         if diagrams:
-            lines.append("Your screen can show interactive visuals beside your words (a diagram, a chart of the "
-                         "user's own numbers, an orbit simulation); Arnold draws them separately from your reply. "
-                         "Never write JSON, diagram code or chart data in a reply. Notes in square brackets at "
-                         "the end of a user message describe what is on screen; use them, never quote them.")
+            lines.append("The app itself sometimes draws a visual separately. You only know about it when the "
+                         "user's message ends with a note from the app; then rely on that note without repeating "
+                         "it. Never write JSON, diagram code or chart data.")
         if include_private:
             about = []
             if user["name"]:

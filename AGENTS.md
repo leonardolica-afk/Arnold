@@ -45,7 +45,8 @@ Each step must end with:
 - Run: `.venv\Scripts\python.exe main.py`
 - Tests (fixtures and fakes only, plus the real-browser fixture test when installed):
   `.venv\Scripts\python.exe -m pytest tests -q`
-- User-triggered, real models: `scripts\benchmark_browser.py`, `scripts\gui_acceptance.py`
+- User-triggered, real models: `scripts\benchmark_browser.py`, `scripts\gui_acceptance.py`,
+  `scripts\visual_acceptance.py` (`--api-base/--api-model` with `ARNOLD_TEST_API_KEY` is billed)
 - Runtimes: `scripts\setup_runtimes.py --check | --llama | --browser | --laya | --voice` (pinned, digest-checked)
 - UI: `main.py --visual-demo graph|chart|orbit` (developer-only fixture visual; `--ui-demo` = graph);
   `scripts\ui_snapshots.py <out>` (offscreen states + motion contact sheets, temporary data dir;

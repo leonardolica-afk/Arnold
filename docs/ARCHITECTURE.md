@@ -209,12 +209,20 @@ working guide with every tunable is `docs/UI.md`.
 ## Visual answers (`visual/`, `ui/visual_host.py`, `ui/visual_controller.py`)
 
 Arnold can answer with an interactive diagram (graph), a chart (line or bars) or an orbit
-simulation beside its words. Setting `visual.mode`: `request` (default: only when asked, e.g.
-"show me…", "help me visualize…", "plot…"), `auto` (also when a picture really helps), `off`.
+simulation beside its words. Setting `visual.mode`: `request` (default: when asked, e.g.
+"show me…", "help me visualize…", "plot…", and for process questions such as "how does X work?",
+"explain how you work", "walk me through…", "como funciona…"), `auto` (also when a picture really
+helps), `off`. The same rules apply to a local model and an API profile; a diagram costs one extra
+request either way (billed on an API).
 
 * **One turn, three channels.** The reply text streams and is spoken as before; the visual is a
   separate validated JSON spec attached to the same assistant message. No JSON, tool arguments or
   bracketed context notes ever reach the transcript or the voice.
+* **The model only talks.** The system prompt always says the model answers in words only and
+  never describes a picture it imagines; visuals are known to it only through an app note
+  (`[Screen note: …]`, `planner.note`). Small models still sometimes write "[Screen shows …]" or
+  echo the note: `visual/claims.py` masks such blocks with same-length spaces (offsets kept) in
+  the chat view, the voice segmenter, history replay and the composer input, and the chat logs it.
 * **Who decides what** (`planner.plan`): edits of the visual on screen ("as bars", "keep gravity
   the same and change speed to 1.15") are applied locally with zero inference; charts are built
   in Python only from numbers the user wrote (`data.series`; units kept, nothing invented,
@@ -222,9 +230,13 @@ simulation beside its words. Setting `visual.mode`: `request` (default: only whe
   one, labelled as such); orbits come from a fixed template; graphs come from one bounded
   structured pass of the **same** reasoning endpoint after the answer has finished (answer
   latency unchanged): `response_format` json_schema with the selected branch only, a plain retry
-  if the backend refuses that, at most one repair, then a short "visual not shown" notice. There
-  is no hard-coded model and no fallback to another provider. `auto` mode with an API endpoint
-  makes no extra graph request (cost); greetings, facts, translations and code never get one.
+  if the backend refuses that or answers with a protocol/server error, at most one repair, then a
+  short "visual not shown" notice. The reply is read the same way whichever model wrote it
+  (`composer.extract_json` skips `<think>` blocks, fences and prose; `normalize_graph` accepts
+  common aliases such as name/links/from/to and edge pairs, makes ids unique, clips long text at
+  word boundaries) before the strict validator runs; more than 20 nodes is repaired, never cut.
+  There is no hard-coded model and no fallback to another provider. Greetings, facts,
+  translations and code never get a graph request.
 * **Validation** (`spec.checked_proposal`, also re-run on every stored visual before it is shown):
   the v1 schema (`visual/visual.schema.json`) plus unknown keys, duplicate ids, dangling edges,
   self-loops, non-finite numbers, markup, control characters, URLs and a 64 KB limit. The page
@@ -255,7 +267,7 @@ simulation beside its words. Setting `visual.mode`: `request` (default: only whe
 
 ## Tests
 
-`tests/` (462 tests) run against temporary data dirs, an empty HF cache, no
+`tests/` (469 tests) run against temporary data dirs, an empty HF cache, no
 runtimes and fake child processes (`tests/fakes/`, including a fake voice worker and a fake
 audio output), plus a real-browser integration test on the local fixture site
 (`tests/fixtures/site`) when the browser runtime is installed. Motion, eye and layout tests
@@ -263,6 +275,7 @@ drive the clock directly and check exact values from the specification. Visual a
 fake host with the page's interface (`tests/fakes/fake_visual_host.py`), except the tests marked
 `webengine`, which drive the real page offscreen with software rendering. Any exception raised
 inside a Qt callback fails the test (`tests/conftest.py`). Real models are
-exercised only by the user-triggered `scripts/benchmark_browser.py` and
-`scripts/gui_acceptance.py`; `scripts/ui_snapshots.py` renders the states and motion contact
+exercised only by the user-triggered `scripts/benchmark_browser.py`,
+`scripts/gui_acceptance.py` and `scripts/visual_acceptance.py` (local model, or an API profile
+with a session-only key from `ARNOLD_TEST_API_KEY`); `scripts/ui_snapshots.py` renders the states and motion contact
 sheets offscreen.

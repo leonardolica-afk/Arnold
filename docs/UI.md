@@ -109,8 +109,9 @@ hold ~125–139 MB. A closed visual is disposed and its page frozen.
   on the real frame; drag-to-edge snapping and Win+Z were not checked yet.
 * The eye renders 1 px points; a heavier point look would need a cached or GPU path.
 * Recognition latency on CPU is about 2.9 s for a short phrase (faster-whisper small, int8).
-* Visual answers: graphs come from a structured pass of the reasoning model and have only been
-  exercised against a scripted OpenAI-compatible fake in tests, not yet against a live local
-  model or API (user-triggered). Graph labels are drawn on the canvas, so screen readers get the
+* Visual answers: graphs come from a structured pass of the reasoning model. Checked live with
+  the local Qwen3-4B-Instruct-2507 (`scripts/visual_acceptance.py`, 13/13); API profiles only
+  against scripted OpenAI-compatible fakes (including one that rejects `response_format` and
+  answers with fenced, alias-named JSON), not against a real paid API yet. Graph labels are drawn on the canvas, so screen readers get the
   stage's text description (title, summary, items) rather than per-node elements. The first visual
   of a session briefly pauses the interface while WebEngine starts.

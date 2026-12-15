@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QGraphicsEffect, QHBoxLayout, 
 from ..core import tasks as TS
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
+from ..visual import claims
 from . import mdlite, motion, theme
 from .animated import driver, ms, reduced_motion
 from .chrome import IconButton
@@ -244,8 +245,8 @@ class MessageBubble(QFrame):
                 elif status == "error":
                     self.body.setText(f'<span style="color:{theme.ERROR_TEXT}">'
                                       f'{mdlite.render(content, None, theme.ERROR_TEXT)}</span>')
-                else:
-                    self.body.setText(mdlite.render(content, heard, theme.TEXT, T.text.unspoken_alpha))
+                else:                       # imaginary "[Screen shows …]" blocks are hidden (same offsets)
+                    self.body.setText(mdlite.render(claims.mask(content), heard, theme.TEXT, T.text.unspoken_alpha))
             has_visual = isinstance(message.get("visual"), dict) or bool(mdlite.extract_diagrams(content))
         elif role == "task":
             self.header.setText(f"{SENDER_NAMES['task']}  ·  {when}")

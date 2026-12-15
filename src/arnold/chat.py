@@ -16,7 +16,7 @@ from .core.conversations import Conversation, ConversationStore
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
-from .visual import planner
+from .visual import claims, planner
 from .visual.composer import VisualComposer
 from .visual.spec import VisualError, checked_proposal, item_ids
 
@@ -282,7 +282,8 @@ class ChatSession(QObject):
             return
         self._end_visual_job()
         log.info("visual not shown: %s", reason)
-        if job["plan"].explicit and job["conversation_id"] == self.conversation.id:
+        # the answer was told a diagram would follow ("pass"), so its absence is always explained
+        if (job["plan"].explicit or job["plan"].action == "pass") and job["conversation_id"] == self.conversation.id:
             note = self.conversation.add("notice", f"I couldn't draw that one ({reason.rstrip('.')}). "
                                                    "The answer above still stands.", status="error")
             self.message_added.emit(note)
@@ -411,6 +412,8 @@ class ChatSession(QObject):
             if result.get("ok"):
                 message["content"] = result.get("text", "")
                 message["status"] = "ok"
+                if claims.claim_spans(message["content"]):
+                    log.info("the reply described an imaginary visual; hidden from view, voice and history")
                 message["finish_reason"] = result.get("finish_reason")
                 if user is not None:
                     user["status"] = "ok"

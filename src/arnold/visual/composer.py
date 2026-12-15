@@ -26,11 +26,15 @@ from typing import Optional
 from PySide6.QtCore import QObject, Signal
 
 from ..llm.protocol import json_schema_format
+from . import claims
 from .spec import VisualError, checked_proposal, model_schema
 
 log = logging.getLogger(__name__)
 
-MAX_TOKENS = 1400
+MAX_TOKENS = 3000            # room for reasoning models, which think before they write the JSON
+# Errors that may mean "this provider/model does not take response_format json_schema" (400, 422,
+# a grammar the local server could not build...): the same request once more without it.
+PLAIN_RETRY_KINDS = ("bad_request", "protocol", "server")
 GRAPH_RULES = """You turn an explanation into a small interactive diagram for Arnold's screen.
 Return exactly one JSON object and nothing else (no prose, no code fences).
 Fields:
@@ -73,19 +77,128 @@ def _chart_example_schema() -> dict:
     return schema
 
 
+_THINK = re.compile(r"<think>.*?(?:</think>|$)", re.S | re.I)
+
+
+def _objects(text: str):
+    """Every balanced top-level ``{...}`` in ``text`` (string-aware), in order."""
+    depth, start, in_str, esc = 0, -1, False, False
+    for i, ch in enumerate(text):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = depth > 0
+        elif ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}" and depth > 0:
+            depth -= 1
+            if depth == 0:
+                yield text[start:i + 1]
+
+
 def extract_json(text: str) -> str:
-    """The JSON object in a reply (tolerates a code fence or a stray sentence around it)."""
-    text = (text or "").strip()
-    fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
-    if fence:
-        return fence.group(1)
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        raise VisualError("The model did not return a visual.")
-    return text[start:end + 1]
+    """The JSON object in a reply. Different models wrap it differently: a ``<think>`` block
+    (reasoning models), a code fence, a sentence before or after, braces in that prose."""
+    text = _THINK.sub("", text or "").strip()
+    fence = re.search(r"```(?:json|JSON)?\s*(\{.*?\})\s*```", text, re.S)
+    candidates = ([fence.group(1)] if fence else []) + list(_objects(text))
+    for candidate in candidates:
+        try:
+            if isinstance(json.loads(candidate), dict):
+                return candidate
+        except ValueError:
+            continue
+    if candidates:
+        return max(candidates, key=len)          # let the parser report what is wrong with it
+    raise VisualError("The model did not return a visual.")
 
 
-def finish(kind: str, raw: str, illustrative: bool = False, portuguese: bool = False) -> dict:
+# -- tolerant reading of a model's graph (shape only; validation stays strict) -------------------
+_NODE_KEYS = {"label": ("label", "name", "title", "text"), "detail": ("detail", "details", "description", "desc",
+                                                                       "summary", "role", "explanation")}
+_EDGE_KEYS = (("source", "target"), ("from", "to"), ("src", "dst"), ("start", "end"))
+
+
+def _clean(value, limit: int) -> str:
+    """Plain one-line text within ``limit`` characters, cut at a word boundary with an ellipsis."""
+    text = str(value if value is not None else "")
+    text = text.replace("->", "→").replace("<-", "←")
+    text = re.sub(r"</?[a-zA-Z][^<>]{0,40}>", "", text)          # markup tags dropped, never rendered
+    text = text.replace("<", "‹").replace(">", "›")
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", text)
+    text = re.sub(r"\*\*|__|`", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return (cut if len(cut) >= limit // 2 else text[:limit - 1]) + "…"
+
+
+def _slug(text: str) -> str:
+    s = re.sub(r"[^a-z0-9_-]+", "_", str(text).lower()).strip("_-")
+    if not s or not s[0].isalpha():
+        s = "n" + s
+    return s[:32]
+
+
+def normalize_graph(obj: dict, question: str = "", portuguese: bool = False) -> dict:
+    """Bring a model's diagram into the v1 shape without inventing content: common field aliases
+    (name/description, from/to, links), ids made valid and unique, text clipped to the limits at a
+    word boundary, unknown keys dropped, self-links and duplicate or dangling edges removed. Node
+    and edge content is only ever taken from the model's own reply."""
+    nodes_in = obj.get("nodes") or obj.get("steps") or obj.get("items") or []
+    edges_in = obj.get("edges") or obj.get("links") or obj.get("connections") or []
+    if not isinstance(nodes_in, list) or not isinstance(edges_in, list):
+        return obj
+    nodes, ref = [], {}
+    for raw in nodes_in:
+        if isinstance(raw, str):
+            raw = {"label": raw}
+        if not isinstance(raw, dict):
+            continue
+        label = next((raw[k] for k in _NODE_KEYS["label"] if raw.get(k)), raw.get("id"))
+        if not label:
+            continue
+        detail = next((raw[k] for k in _NODE_KEYS["detail"] if raw.get(k)), label)
+        base = _slug(raw.get("id") or label)
+        node_id, n = base, 2
+        while any(x["id"] == node_id for x in nodes):
+            node_id = f"{base[:29]}_{n}"
+            n += 1
+        nodes.append({"id": node_id, "label": _clean(label, 30), "detail": _clean(detail, 200)})
+        for key in (raw.get("id"), label):
+            if key is not None:
+                ref.setdefault(str(key), node_id)
+                ref.setdefault(str(key).lower(), node_id)
+    edges, seen = [], set()
+    for raw in edges_in:
+        if isinstance(raw, (list, tuple)) and len(raw) == 2:
+            a, b = raw
+        elif isinstance(raw, dict):
+            a, b = next(((raw.get(s), raw.get(t)) for s, t in _EDGE_KEYS if s in raw and t in raw), (None, None))
+        else:
+            continue
+        a = ref.get(str(a), ref.get(str(a).lower())) if a is not None else None
+        b = ref.get(str(b), ref.get(str(b).lower())) if b is not None else None
+        if a and b and a != b and (a, b) not in seen:
+            seen.add((a, b))
+            edges.append({"source": a, "target": b})
+    title = obj.get("title") or question or ("Diagrama" if portuguese else "Diagram")
+    summary = obj.get("summary") or ("Selecione uma etapa para ver os detalhes." if portuguese else
+                                     "Select a step to see its details.")
+    return {"version": obj.get("version", 1), "kind": "graph", "title": _clean(title, 72),
+            "summary": _clean(summary, 210), "nodes": nodes, "edges": edges}
+
+
+def finish(kind: str, raw: str, illustrative: bool = False, portuguese: bool = False,
+           question: str = "") -> dict:
     """Parse + validate one model reply into a spec (raises VisualError)."""
     try:
         obj = json.loads(extract_json(raw))
@@ -95,6 +208,8 @@ def finish(kind: str, raw: str, illustrative: bool = False, portuguese: bool = F
         raise VisualError("A visual must be a JSON object.")
     obj.setdefault("version", 1)                 # constants a model may leave out
     obj.setdefault("kind", kind)
+    if kind == "graph" and obj.get("kind") in ("graph", "diagram", "flowchart", "flow"):
+        obj = normalize_graph(obj, question, portuguese)
     if obj.get("kind") != kind:
         raise VisualError(f"Expected a {kind}, got {str(obj.get('kind'))[:16]!r}.")
     if kind == "chart":
@@ -129,6 +244,7 @@ class VisualComposer(QObject):
               illustrative: bool = False, portuguese: bool = False) -> None:
         self.cancel()
         self._token = token
+        answer = claims.strip(answer)                  # never draw from an imaginary "[Screen shows …]"
         if base is not None:
             system = EDIT_RULES
             user = (f"Current diagram:\n{json.dumps(base, ensure_ascii=False)}\n\nRequested change: {question}\n\n"
@@ -141,6 +257,7 @@ class VisualComposer(QObject):
             system, schema = GRAPH_RULES, model_schema("graph")
             user = f"Question: {question}\n\nAnswer: {answer[:3000]}\n\nReturn the diagram JSON object now."
         self._job = {"endpoint": endpoint, "kind": kind, "illustrative": illustrative, "portuguese": portuguese,
+                     "question": question,
                      "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                      "format": json_schema_format("arnold_visual", schema), "repaired": False, "plain": False}
         self._send()
@@ -163,7 +280,7 @@ class VisualComposer(QObject):
         if not result.get("ok"):
             if result.get("cancelled"):
                 return
-            if result.get("kind") == "bad_request" and not job["plain"]:
+            if result.get("kind") in PLAIN_RETRY_KINDS and not job["plain"]:
                 job["plain"] = True                # provider without json_schema support: plain prompt once
                 self._send()
                 return
@@ -171,7 +288,7 @@ class VisualComposer(QObject):
             return
         raw = result.get("text", "")
         try:
-            spec = finish(job["kind"], raw, job["illustrative"], job["portuguese"])
+            spec = finish(job["kind"], raw, job["illustrative"], job["portuguese"], job["question"])
         except VisualError as exc:
             if job["repaired"]:
                 log.info("visual pass gave up after one repair: %s", exc)
@@ -179,7 +296,7 @@ class VisualComposer(QObject):
                 return
             job["repaired"] = True
             job["messages"] = job["messages"] + [
-                {"role": "assistant", "content": raw[:6000]},
+                {"role": "assistant", "content": raw[:6000] or "(no reply)"},   # some APIs refuse empty turns
                 {"role": "user", "content": f"That is not valid: {exc} Return the corrected JSON object only."}]
             self._send()
             return

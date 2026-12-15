@@ -162,11 +162,116 @@ def test_no_visual_for_ordinary_turns_or_when_off():
         for mode in ("request", "auto"):
             assert planner.plan(text, mode).action == "none", (text, mode)
     assert planner.plan("Show me an orbit", "off").action == "none"
-    assert planner.plan("How does the pipeline work, step by step?", "auto", endpoint_kind="api").action == "none"
-    assert planner.plan("How does the pipeline work, step by step?", "auto", endpoint_kind="local").action == "maybe"
+    assert planner.plan("How does the pipeline work, step by step?", "off", endpoint_kind="api").action == "none"
+    for kind in ("local", "api"):
+        assert planner.plan("Tell me about the pipeline architecture", "auto", endpoint_kind=kind).action == "maybe"
+        assert planner.plan("Tell me about the pipeline architecture", "request", endpoint_kind=kind).action == "none"
     assert not planner.worth_a_diagram("hello", "Hi there!")
     assert planner.worth_a_diagram("How does it work?", "It works like this:\n" + "\n".join(
         f"{i}. Step number {i} does a specific thing in the pipeline and hands over." for i in range(1, 6)) + " " * 40)
+
+
+def test_process_questions_are_drawn_with_any_model():
+    asks = ("hi Arnold, explane me how you work", "How does the pipeline work, step by step?",
+            "how does photosynthesis work?", "Can you walk me through the build?", "explain to me how a compiler works",
+            "como funciona a fotossíntese?", "me explica como você funciona", "quais são as etapas do processo?")
+    for text in asks:
+        assert intent.read(text).process, text
+        for mode in ("request", "auto"):
+            for endpoint in ("local", "api"):              # the same with a local model or an external API
+                p = planner.plan(text, mode, endpoint_kind=endpoint)
+                assert (p.action, p.kind, p.explicit) == ("pass", "graph", False), (text, mode, endpoint)
+                assert "Arnold will draw a diagram" in p.note
+        assert planner.plan(text, "off").action == "none", text
+    for text in ("how are you?", "how much is 2+2?", "how old is the universe?", "hi", "thanks, that works"):
+        assert not intent.read(text).process, text
+
+
+def test_imaginary_screen_descriptions_are_masked_not_rewritten():
+    from arnold.visual import claims
+    from arnold.voice.segmenter import SpeechSegmenter
+
+    text = ("I run on your computer. No data leaves it.\n\n[Screen shows a simple diagram: a local computer "
+            "with a small icon labeled \"Arnold\".]")
+    masked = claims.mask(text)
+    assert len(masked) == len(text) and "Screen" not in masked and masked.startswith("I run on your computer.")
+    assert claims.strip(text) == "I run on your computer. No data leaves it."
+    spoken = " ".join(c.text for c in SpeechSegmenter().feed(text, final=True))
+    assert spoken == "I run on your computer. No data leaves it."
+    streaming = "Sure.\n\n[Diagram: input, then the model, then"                  # not closed yet: hidden already
+    assert "Diagram" not in claims.mask(streaming)
+    assert " ".join(c.text for c in SpeechSegmenter().feed(streaming)) == "Sure."
+    for keep in ("See [Image](https://example.org/a.png) here.", "[Image](x.png)", "Cite [1] and [2].",
+                 "Use list[int] in Python.", "[Note: the server restarts at night.]", "[1] Smith, 2020.",
+                 "As the chart shows, sales rose."):
+        assert claims.mask(keep) == keep, keep
+    assert "Imagem" not in claims.mask("Pronto.\n[Imagem: um diagrama com três etapas]")
+    # whatever note the app sends, a model that echoes it (Qwen3-4B did) never shows or speaks it
+    from arnold.visual.spec import checked_proposal as _cp
+
+    graph = _cp(json.loads((FIX / "graph.json").read_text(encoding="utf-8")))
+    current = {"spec": graph, "selected": "check", "message_id": "m", "visual_id": "v", "rev": 1}
+    sent = [planner.GRAPH_NOTE, planner.plan("What happens at this step?", "request", current).note,
+            planner.plan("Plot A 1, B 2, C 3", "request").note, planner.plan("Show me an orbit", "request").note,
+            planner.plan("Show me a chart", "request").note, planner.plan("Draw an example chart", "request").note]
+    for n in sent:
+        assert n.startswith(planner.NOTE_PREFIX) and n.count("[") == 1, n
+        echoed = "Sure, here it is.\n\n" + n
+        assert claims.mask(echoed).strip() == "Sure, here it is.", n
+        assert " ".join(c.text for c in SpeechSegmenter().feed(echoed, final=True)) == "Sure, here it is.", n
+    inline = "Sure. " + planner.GRAPH_NOTE                    # echoed on the same line, after the answer
+    assert "Screen note" not in claims.mask(inline)
+
+
+def test_diagram_replies_from_different_models_are_read_the_same():
+    """Shapes seen from different model families; each must become the same valid diagram, or fail
+    cleanly, never pass through unchecked."""
+    want_labels = ["Microphone", "Speech to text", "Reasoning model"]
+    clean = {"version": 1, "kind": "graph", "title": "Voice to answer", "summary": "Select a step.",
+             "nodes": [{"id": "mic", "label": "Microphone", "detail": "Records your voice."},
+                       {"id": "stt", "label": "Speech to text", "detail": "Turns audio into text."},
+                       {"id": "llm", "label": "Reasoning model", "detail": "Writes the answer."}],
+             "edges": [{"source": "mic", "target": "stt"}, {"source": "stt", "target": "llm"}]}
+    variants = {
+        "plain": json.dumps(clean),
+        "fenced with prose": "Sure! Here is the diagram {as requested}:\n```json\n" + json.dumps(clean) + "\n```\nHope it helps.",
+        "thinking model": "<think>The user wants {nodes}. Let me plan: mic -> stt -> llm.</think>\n" + json.dumps(clean),
+        "unclosed think": "<think>planning " + json.dumps(clean),       # cut-off reasoning, then nothing usable
+        "aliases": json.dumps({"title": "Voice to answer", "summary": "Select a step.", "nodes": [
+            {"id": "Mic Input", "name": "Microphone", "description": "Records your voice."},
+            {"id": "STT", "name": "Speech to text", "description": "Turns audio into text."},
+            {"id": "2llm", "name": "Reasoning model", "description": "Writes the answer."}],
+            "links": [{"from": "Mic Input", "to": "STT"}, {"from": "STT", "to": "2llm"}, {"from": "STT", "to": "STT"},
+                      {"from": "STT", "to": "ghost"}]}),
+        "edge pairs, label refs, extra keys": json.dumps({"kind": "diagram", "title": "Voice to answer",
+            "nodes": [{"label": "Microphone", "detail": "Records your voice.", "color": "red"},
+                      {"label": "Speech to text", "detail": "Turns audio into text.", "shape": "box"},
+                      {"label": "Reasoning model", "detail": "Writes the answer."}],
+            "edges": [["Microphone", "Speech to text"], ["speech to text", "Reasoning model"]], "layout": "LR"}),
+    }
+    for name, raw in variants.items():
+        if name == "unclosed think":
+            with pytest.raises(VisualError):
+                composer.finish("graph", raw, question="How does voice become an answer?")
+            continue
+        spec = composer.finish("graph", raw, question="How does voice become an answer?")
+        assert [n["label"] for n in spec["nodes"]] == want_labels, name
+        assert len(spec["edges"]) == 2, name
+        assert all(re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", n["id"]) for n in spec["nodes"]), name
+    long = dict(clean, title="A " * 60, nodes=[dict(n, label=n["label"] + " component of the system", detail="x " * 150)
+                                               for n in clean["nodes"]])
+    spec = composer.finish("graph", json.dumps(long))
+    assert all(len(n["label"]) <= 30 and n["label"].endswith("…") for n in spec["nodes"])
+    assert len(spec["title"]) <= 72
+    markup = dict(clean, nodes=[dict(clean["nodes"][0], label="<b>Mic</b>")] + clean["nodes"][1:])
+    tidy = composer.finish("graph", json.dumps(markup))
+    assert tidy["nodes"][0]["label"] == "Mic" and "<" not in json.dumps(tidy)       # tags dropped, never rendered
+    with pytest.raises(VisualError):
+        composer.finish("graph", json.dumps({"kind": "graph", "nodes": [{"label": "Only one"}], "edges": []}))
+    with pytest.raises(VisualError):
+        composer.finish("graph", json.dumps(dict(clean, nodes=clean["nodes"] * 8)))   # 24 > 20: repair, not cut
+    with pytest.raises(VisualError):
+        composer.finish("graph", "I can't draw, but here is an explanation.")
 
 
 def _current(spec, **live):

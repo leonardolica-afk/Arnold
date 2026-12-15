@@ -1,5 +1,40 @@
 # Status
 
+## Checkpoint 2026-12-15 (evening, follow-up): diagrams with a real model, any model
+
+**Status: completed for the local model; API acceptance pending (user-triggered, billed).**
+Reported: with Qwen3-4B-Instruct-2507-Q4_K_M, "hi Arnold, explane me how you work" drew nothing and
+the chat showed an invented "[Screen shows a simple diagram: …]" line.
+
+Causes: (1) in the default "On request" mode a process question was not a visual request, so no
+diagram pass ran; (2) the old system prompt said "your screen can show interactive visuals" and
+that bracketed notes describe the screen, which a small model imitated; (3) in the first live
+re-run the model also echoed the app's own note into its reply.
+
+| change | where |
+|---|---|
+| Prompt: always "words only, never describe an image you imagine"; visuals known only from app notes | `core/identity.py` |
+| Process questions ("how does X work", "explain how you work", "walk me through", "como funciona") draw a diagram in request and auto modes, local or API | `visual/intent.py`, `visual/planner.py` |
+| Imaginary-screen claims and echoed `[Screen note: …]` blocks masked (same length) in view, voice, history replay and composer input | `visual/claims.py` (new), `ui/chat_page.py`, `voice/segmenter.py`, `core/conversations.py`, `visual/composer.py`, `chat.py` |
+| Model-independent graph parsing: `<think>`, fences, prose, aliases, edge pairs, unique ids, word-boundary clipping; plain retry also on protocol/server errors; 3000 tokens | `visual/composer.py` |
+| A diagram that could not be drawn is always explained (notice) | `chat.py` |
+| Settings wording: process questions; an extra request on API too (billed) | `ui/settings_page.py` |
+| Teardown: no callback on a deleted QProcess | `models/runtime.py` |
+
+Evidence:
+* Real local model (`scripts\visual_acceptance.py`, RTX 5060 Ti, 37/37 layers): **13/13 checks**;
+  the reported question drew a 4-node diagram (2 requests, answer 0.58 s, total 3.3 s), no claim
+  shown; the follow-up on a selected node, the exact chart, bars with 0 requests, the orbit keeping
+  gravity 1.3 and the explicit diagram all passed. Report and screenshots in
+  `benchmarks/runs/visual/` (not in Git).
+* API: fixtures only (an API profile whose server rejects `response_format` and answers with
+  fenced alias JSON is drawn). Not run against a real provider: no key, and it is billed.
+* Tests: 469 passed. `test_persona_greeting` now checks the visual-mode sentence instead of the
+  word "diagram" (the words-only rule mentions diagrams) and also asserts the words-only rule.
+
+To check an API yourself (billed, key kept for this run only):
+`$env:ARNOLD_TEST_API_KEY="…"; .venv\Scripts\python.exe -I scripts\visual_acceptance.py --api-base <url> --api-model <model>`
+
 ## Checkpoint 2026-12-15 (late night): visual answers (Visualization Kit)
 
 **Status: fixture-complete, real-model acceptance pending** (branch `visual-answers`, local, on top

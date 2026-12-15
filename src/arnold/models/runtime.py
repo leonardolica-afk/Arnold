@@ -311,6 +311,10 @@ class LlamaServer(QObject):
             self._fail(f"Could not start llama-server: {proc.errorString()}")
 
     def _on_finished(self, proc: QProcess, gen: int, code: int, status) -> None:
+        import shiboken6
+
+        if not shiboken6.isValid(proc):    # interpreter shutdown: Qt already destroyed the process object
+            return
         self._drain(proc)
         if proc is not self._proc:
             proc.deleteLater()

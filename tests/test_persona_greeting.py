@@ -21,9 +21,13 @@ def test_the_default_character_is_brief_and_deadpan(isolated_data_dir):
     persona = brain.get("persona")
     assert persona["style_notes"] == STYLE_NOTES and persona["humor"] == 70 and persona["directness"] == 85
     prompt = brain.system_prompt(include_private=False)
-    assert "short, natural replies" in prompt and "read aloud" not in prompt and "diagram" in prompt
+    visual_line = "The app itself sometimes draws a visual separately"
+    words_only = "You answer in words only"
+    assert "short, natural replies" in prompt and "read aloud" not in prompt and visual_line in prompt
     spoken = brain.system_prompt(include_private=False, spoken=True, diagrams=False)
-    assert "read aloud" in spoken and "diagram" not in spoken
+    assert "read aloud" in spoken and visual_line not in spoken
+    # the model may never claim to show a picture, whether visuals are on or off
+    assert words_only in prompt and words_only in spoken
 
 
 def test_untouched_old_defaults_are_upgraded_once_but_custom_personas_are_kept(isolated_data_dir):

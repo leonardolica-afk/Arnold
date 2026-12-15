@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Optional
 
+from ..visual import claims
 from .config import atomic_write_json, read_json
 from .paths import data_dir
 
@@ -60,7 +61,8 @@ class Conversation:
                 result.append({"role": "assistant", "content": message["content"]})
             elif role == "assistant" and status == "ok" and pending_user is not None:
                 result.append({"role": "user", "content": pending_user["content"]})
-                result.append({"role": "assistant", "content": message["content"]})
+                # an imaginary "[Screen shows …]" is not replayed, so the model does not copy it again
+                result.append({"role": "assistant", "content": claims.strip(message["content"])})
                 pending_user = None
             elif role == "assistant":
                 pending_user = None

@@ -58,7 +58,7 @@ def test_show_me_produces_a_validated_diagram_after_the_answer(qapp, world):
     assert len(posts) == 2
     answer_req, visual_req = posts[0]["payload"], posts[1]["payload"]
     last_user = answer_req["messages"][-1]["content"]
-    assert last_user.startswith("Show me how voice input") and "[A diagram of your explanation" in last_user
+    assert last_user.startswith("Show me how voice input") and "[Screen note: Arnold will draw a diagram of your explanation" in last_user
     assert "Never write JSON" in answer_req["messages"][0]["content"]
     assert "response_format" not in answer_req                       # the answer itself is unconstrained text
     fmt = visual_req["response_format"]
@@ -188,3 +188,58 @@ def test_mode_off_and_auto_with_an_api_make_no_extra_requests(qapp, world):
     assert len(posts) == 2 and world.ready[-1][2] is False                 # auto: offered, not forced open
     world.server.script = ["hello there"]
     assert len(turn(qapp, world, "hi")) == 1
+
+
+# The reply a real Qwen3-4B gave on 2026-12-15 when the old prompt said "the screen can show visuals".
+REAL_REPLY = ("Hey there. I run on your computer—no cloud, no middlemen. Just pure local code, like a trusted "
+              "sidekick in your own system. I watch your commands, process them, and give you clear, honest answers. "
+              "No data ever leaves your machine. Simple, safe, and totally under your control.\n\n"
+              "[Screen shows a simple diagram: a local computer with a small icon labeled \"Arnold\" feeding into it, "
+              "with a red line going out to \"user\" and a big \"no internet\" sign.]")
+USER_ASK = "hi Arnold, explane me how you work"
+
+
+@pytest.mark.parametrize("mode", ["request", "auto"])
+def test_explain_how_you_work_draws_a_diagram_and_hides_the_fake_one(qapp, world, mode):
+    world.s.config.set("visual.mode", mode)
+    world.server.script = [REAL_REPLY, json.dumps(GRAPH)]
+    posts = turn(qapp, world, USER_ASK)
+    assert len(posts) == 2                                       # a process question: the diagram pass runs
+    system = posts[0]["payload"]["messages"][0]["content"]
+    assert "words only" in system and "can show" not in system and "square brackets" not in system
+    assert "Arnold will draw a diagram" in posts[0]["payload"]["messages"][-1]["content"]
+    assert "Screen shows" not in posts[1]["payload"]["messages"][1]["content"]   # never drawn from the fake claim
+    reply = world.chat.conversation.messages[-1]
+    assert reply["visual"]["spec"] == GRAPH and world.ready[-1][2] is False      # opens unless a visual is up
+    assert reply["content"] == REAL_REPLY                                     # stored as the model wrote it...
+    history = world.chat.conversation.context_messages()[-1]["content"]
+    assert "Screen shows" not in history and history.endswith("under your control.")   # ...never replayed
+
+
+def test_an_external_api_draws_too_even_without_json_schema_support(qapp, world):
+    """An OpenAI-compatible API profile (here the fake server behind one) that rejects
+    response_format with HTTP 422, then answers in prose with the JSON inside and its own field names."""
+    from test_chat_session import add_api_profile
+
+    add_api_profile(world, url=world.server.url + "/v1")
+    world.s.config.set("reasoning.mode", "api")
+    other_shape = {"title": "How Arnold works", "nodes": [
+        {"id": "You", "name": "Your message", "description": "What you type or say."},
+        {"id": "Model", "name": "Reasoning model", "description": "Writes the answer."},
+        {"id": "Voice", "name": "Voice", "description": "Speaks it."}],
+        "links": [{"from": "You", "to": "Model"}, {"from": "Model", "to": "Voice"}]}
+    world.server.script = [REAL_REPLY, 422, "Here you go:\n```json\n" + json.dumps(other_shape) + "\n```"]
+    posts = turn(qapp, world, USER_ASK)
+    assert len(posts) == 3
+    assert "response_format" in posts[1]["payload"] and "response_format" not in posts[2]["payload"]
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    assert [n["label"] for n in spec["nodes"]] == ["Your message", "Reasoning model", "Voice"]
+    assert [(e["source"], e["target"]) for e in spec["edges"]] == [("you", "model"), ("model", "voice")]
+    assert world.chat.conversation.messages[-1]["role"] == "assistant"         # no failure notice
+
+
+def test_a_diagram_that_cannot_be_drawn_is_always_explained(qapp, world):
+    world.server.script = [REAL_REPLY, "I am unable to draw.", "Still no diagram, sorry."]
+    turn(qapp, world, USER_ASK)                                  # implicit (process question), not "show me"
+    last = world.chat.conversation.messages[-1]
+    assert last["role"] == "notice" and "couldn't draw" in last["content"]

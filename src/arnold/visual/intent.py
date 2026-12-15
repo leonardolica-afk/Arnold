@@ -26,6 +26,13 @@ CHART = re.compile(r"\b(plot\w*|chart|bar ?chart|line ?chart|bars|histogram|tren
 GRAPH = re.compile(r"\b(diagram|flow ?chart|mind ?map|map|flow|pipeline|architecture|steps?|process|stages?|"
                    r"how (?:does|do|is|are)\b.*\b(?:work|made|built|become|connect)\w*|relationship|connect\w*|"
                    r"diagrama|fluxo\w*|mapa|arquitetura|etapas?|processo|passos?|como funciona)\b", _F)
+# "How does X work?", "explain me how you work", "walk me through…": a process worth a diagram in Auto mode.
+PROCESS = re.compile(
+    r"\bhow\s+(?:does\s+|do\s+|is\s+|are\s+)?(?:[\w'-]+\s+){0,5}?(?:works?|functions?|is (?:made|built)|"
+    r"gets? (?:made|built)|happens|becomes?|turns? into)\b|\bexpl\w*\s+(?:to\s+)?(?:me\s+)?how\b|"
+    r"\bwalk me through\b|\bwhat are the (?:steps|stages|parts|components)\b|"
+    r"\bcomo\s+(?:[\w-]+\s+){0,4}?funcion\w*|\bexpli\w*\s+(?:\w+\s+){0,2}?como\b|"
+    r"\bquais\s+(?:s[aã]o\s+)?(?:as\s+)?(?:etapas|partes|fases)\b", _F)
 EXAMPLE = re.compile(r"\b(example|for instance|illustrative|sample|exemplo|ilustrativ\w*|fict[ií]ci\w*)\b", _F)
 BAR = re.compile(r"\b(bars?|bar (?:chart|graph)|columns?|barras?|colunas?)\b", _F)
 LINE = re.compile(r"\b(line (?:chart|graph)|as a line|to a line|lines?|linha)\b", _F)
@@ -54,6 +61,7 @@ class Intent:
     example: bool = False                # an illustrative example is wanted
     deictic: bool = False                # refers to the current selection
     graph_edit: bool = False             # change the current diagram
+    process: bool = False                # asks how something works (Auto mode may draw it)
     speed: Optional[float] = None        # orbit values named in the message
     gravity: Optional[float] = None
     keep: set = field(default_factory=set)   # parameters the user wants unchanged
@@ -75,6 +83,9 @@ def read(text: str) -> Intent:
     elif CHART.search(text):
         it.kind = "chart"
     elif GRAPH.search(text):
+        it.kind = "graph"
+    it.process = bool(PROCESS.search(text))
+    if it.process and it.kind is None:
         it.kind = "graph"
     if BAR.search(text):
         it.style = "bar"

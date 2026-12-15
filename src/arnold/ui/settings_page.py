@@ -183,12 +183,13 @@ class SettingsPage(QWidget):
         page.add(box)
         box, form = _group("Visual answers")
         form.addRow("Show visuals", self._bind_combo(
-            QComboBox(), "visual.mode", [("request", "When I ask (\"show me\", \"plot\", \"visualize\")"),
-                                         ("auto", "Automatically, when a picture really helps"), ("off", "Off")]))
+            QComboBox(), "visual.mode", [("request", "When I ask (\"show me\", \"how does … work?\", \"plot\")"),
+                                         ("auto", "Also when a picture really helps"), ("off", "Off")]))
         form.addRow("", label("Diagrams, charts of the numbers you give and an orbit simulation, drawn locally "
                               "beside the stage. A diagram costs one extra short request to your reasoning model "
-                              "after the answer (with an API profile: only when you ask). Charts use only the "
-                              "values you typed; changing a chart or the orbit needs no model at all.", "faint"))
+                              "after the answer, with a local model or an API profile alike (on an API this is "
+                              "billed like any request). Charts use only the values you typed; changing a chart "
+                              "or the orbit needs no model at all.", "faint"))
         page.add(box)
         box, form = _group("Appearance and motion")
         form.addRow("Reduce motion", self._bind_combo(

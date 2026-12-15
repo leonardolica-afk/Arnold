@@ -54,7 +54,7 @@ Then, in the app:
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements\dev.txt
-.venv\Scripts\python.exe -m pytest tests -q                       # 462 tests, ~4 min
+.venv\Scripts\python.exe -m pytest tests -q                       # 469 tests, ~4 min
 .venv\Scripts\python.exe -I scripts\ui_snapshots.py <out-folder>  # UI states + motion sheets, offscreen
 .venv\Scripts\python.exe -I scripts\build_visual_stage.py         # rebuild the visual page from the Visualization Kit
 .venv\Scripts\python.exe main.py --visual-demo graph              # developer only: a fixture visual (graph|chart|orbit)
