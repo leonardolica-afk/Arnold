@@ -1,0 +1,52 @@
+# Upstream components
+
+Reference clones live in the Git-ignored `_references/` folder (read as reference
+material only; no upstream installation script was executed). Runtime
+dependencies are pinned in `requirements/*.txt` and `scripts/setup_runtimes.py`.
+
+| component | source | pinned revision | licence | how Arnold uses it |
+|---|---|---|---|---|
+| Browser Use | https://github.com/browser-use/browser-use (reference) · PyPI `browser-use` (runtime) | source `6cc0b70` (2026-12-08); runtime **0.13.14** | MIT | **Library** in the isolated worker venv: `BrowserSession`, `BrowserProfile`, the `Tools` action registry. Not used: its LLM `Agent` loop, Browser Use Cloud, telemetry, the `evaluate`/file/upload/extract/screenshot tools. |
+| Laya (package) | https://github.com/NandhaKishorM/laya · PyPI `laya` | source `a3f64e7` (2026-12-10); runtime **0.6.0** | Apache-2.0 | **Library** in venv-laya: `laya.load(model_dir, device, expected_sha256=…)` and `Agent.predict`. |
+| laya-browser checkpoint | https://huggingface.co/cklxx/laya-browser | **645cf366a2ae35f1086e8c20eff48f909bb49206**, `model.safetensors` SHA-256 `82844f25…098e52` | Apache-2.0 (training data under their own licences, per the model card) | **Weights** for System 1, downloaded by Arnold only with the files it needs (`rl_agent_config.json`, `model.safetensors`, `tokenizer/*`, `encoder/*`). Its `laya_browser.py` (request format) was reviewed and **adapted** into `src/arnold/decision/laya_format.py` with attribution. Its `modeling_laya_browser.py` (remote model code) is **not used and was never executed**. |
+| llama.cpp | https://github.com/ggml-org/llama.cpp | release **b12977**, commit `1579b02545274244eb159d204218d8dfab37baf0` | MIT | **Binary**: `llama-server.exe` from `llama-b12977-bin-win-cuda-13.5-x64.zip` (SHA-256 `9498ee96…a6e`) + `cudart-llama-bin-win-cuda-13.5-x64.zip` (SHA-256 `c2bf4cc2…cba`). The supported-architecture list in `models/compat.py` comes from `src/llama-arch.cpp` of this commit. |
+| huggingface_hub | https://github.com/huggingface/huggingface_hub · PyPI | **2.2.0** (app), 2.7.0 (venv-laya) | Apache-2.0 | **Library**: model search/details, pinned downloads (`hf_hub_download`), anonymous (`token=False`). |
+| Playwright + Chromium | PyPI `playwright` | **1.64.1** (Chromium build 1248) | Apache-2.0 (Chromium: BSD-style) | Only to install the automation Chromium into `%LOCALAPPDATA%\ms-playwright`; the worker drives it through browser-use (CDP). The user's own browser is never used. |
+| PySide6 | PyPI | **6.11.2** | LGPL-3.0 | GUI toolkit (unchanged dynamic linking). |
+| keyring | PyPI | **25.7.0** | MIT | OS credential store (Windows Credential Manager). |
+| PyTorch | https://download.pytorch.org/whl/cu130 | **2.14.1+cu130** | BSD-3-Clause | Laya inference on CUDA (sm_120 supported by cu130). |
+| transformers | PyPI | **5.27.1** | Apache-2.0 | Laya's encoder/tokenizer, built from local config files (no remote code). |
+| Hermes Agent | https://github.com/NousResearch/hermes-agent | `3158e077` (2026-12-14) | MIT | **Reference only.** Read for agent-loop and memory design ideas; no code copied. Its memory/skills features are Phase 2 material. |
+| OpenJarvis | https://github.com/open-jarvis/OpenJarvis | `bb5bd1a` (2026-11-10) | Apache-2.0 | **Reference only**; no code copied. |
+| Laya fine-tuning docs | `_references/laya/docs/finetune.md`, `finetune_browser_agent.md` | with the package source above | Apache-2.0 | **Reference only**; Phase 1 does no fine-tuning. |
+| Hugging Face Hub docs | https://huggingface.co/docs/huggingface_hub | n/a | n/a | Reference for the download/cache API. |
+
+## Upstream behaviours Arnold works around (measured on the pinned versions)
+
+* **browser-use 0.13.14, empty allowlist means "allow everything."**
+  `BrowserProfile(allowed_domains=[])` disables the domain watchdog. Arnold
+  always passes at least the sentinel `navigation-disabled.invalid`, and also
+  validates every navigation itself before and after each action.
+* **browser-use 0.13.14, disallowed navigations become `about:blank`.** The
+  agent treats an unexpected `about:blank` as a policy block, records it and
+  returns to the previous page.
+* **browser-use 0.13.14 copies Chrome profiles into %TEMP% and never deletes
+  the copy.** `BrowserProfile._copy_profile` copies any user-data dir whose
+  path lacks `browser-use-user-data-dir-` when the executable is Chrome-like.
+  Arnold names its profiles `browser-use-user-data-dir-arnold-*` inside its own
+  data folder, so the copy never happens, and deletes them when the session
+  stops; stale ones are removed at the next start.
+* **laya 0.6.0 rewrites `tokenizer/tokenizer_config.json`.**
+  `_fix_tokenizer_config` atomically rewrites that file inside the snapshot
+  folder (a snapshot entry, not the content-addressed blob) at load time.
+  Arnold verifies `model.safetensors` (the weights) by SHA-256 before loading;
+  the tokenizer config is not hash-pinned for this reason.
+* **huggingface_hub 2.x retries connection errors five times with back-off
+  (~35 s).** The HF helper does a single TCP pre-flight to the hub (or the
+  configured proxy) first, so an outage is reported as "offline" in seconds.
+* **llama.cpp b12977 logs device placement only at verbosity 4.** Arnold
+  launches it with `-lv 4` (measured: ~180 start-up lines, ~33 lines per
+  request) to show "GPU … · N/M layers on GPU" in the UI.
+* **Windows venv `python.exe` is a launcher** that starts the real interpreter
+  as a child. Arnold assigns a child's existing descendants to its job object
+  as well (`procjob.assign_tree`).

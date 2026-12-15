@@ -123,7 +123,9 @@ def parse_load_info(lines: list[str]) -> dict:
         m = re.search(r"\b(CUDA\d+|Vulkan\d+|Metal)\b.*?(?:model )?buffer size\s*=\s*([\d.]+) MiB", line)
         if m and "KV" not in line and "compute" not in line:
             info["device"] = m.group(1)
-            info["model_buffer_mib"] = float(m.group(2))
+            # large models report their weights in several buffers: add them up (the last one alone
+            # under-reported a 7 GB model as 150 MiB)
+            info["model_buffer_mib"] = round(info.get("model_buffer_mib", 0.0) + float(m.group(2)), 2)
         m = re.search(r"using device (\S+) \(([^)]+)\)", line)
         if m:
             info["device_name"] = m.group(2)

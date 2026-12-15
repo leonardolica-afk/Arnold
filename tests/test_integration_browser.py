@@ -5,6 +5,7 @@ and adds the approval and allowlist paths. Skipped, with the reason, when the ru
 Model-driven browser runs are measured by scripts/benchmark_browser.py (user-triggered)."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,7 +18,9 @@ from arnold.core.paths import playwright_chromium
 from helpers import FakeRuntime, wait_until
 
 REPO = Path(__file__).resolve().parents[1]
-WORKER_PY = REPO / "runtimes" / "venv-browser" / "Scripts" / "python.exe"
+# ARNOLD_TEST_RUNTIMES lets the same tests run against a freshly created runtimes folder.
+RUNTIMES = Path(os.environ.get("ARNOLD_TEST_RUNTIMES") or REPO / "runtimes")
+WORKER_PY = RUNTIMES / "venv-browser" / "Scripts" / "python.exe"
 
 pytestmark = [
     pytest.mark.integration,
@@ -47,7 +50,7 @@ def site():
 def browser(qapp, monkeypatch, keyring_backend, site):
     from arnold.browser.controller import BrowserController
 
-    monkeypatch.setenv("ARNOLD_RUNTIMES_DIR", str(REPO / "runtimes"))
+    monkeypatch.setenv("ARNOLD_RUNTIMES_DIR", str(RUNTIMES))
     cfg = ConfigStore()
     cfg.set("browser.router", "deterministic")
     cfg.set("browser.allow_loopback", True)

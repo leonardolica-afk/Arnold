@@ -27,3 +27,25 @@ Each step must end with:
 - Always run the full test suite before marking complete
 - If tests pass but UI behavior is wrong, investigate and fix
 - Never assume test coverage == functional verification
+
+### Project Map (since the Phase 1 recovery, 2026-12-15)
+- Entry: `main.py` -> `src/arnold/app.py`; composition root `src/arnold/services.py`.
+- Packages: `core/` (config, credentials, .Brain, stores, child processes), `llm/` (endpoints, client),
+  `models/` (HF helper, downloads, registry, llama-server runtime), `browser/` (policy, controller,
+  `worker/` running in `runtimes/venv-browser`), `decision/` (Laya server in `runtimes/venv-laya`), `ui/`.
+- Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Third-party pins: `docs/UPSTREAMS.md`.
+
+### Commands
+- Run: `.venv\Scripts\python.exe main.py`
+- Tests (fixtures and fakes only, plus the real-browser fixture test when installed):
+  `.venv\Scripts\python.exe -m pytest tests -q`
+- User-triggered, real models: `scripts\benchmark_browser.py`, `scripts\gui_acceptance.py`
+- Runtimes: `scripts\setup_runtimes.py --check | --llama | --browser | --laya` (pinned, digest-checked)
+
+### Invariants (do not break)
+- No silent fallback: a local conversation or browser task never goes to an API instead.
+- Page content goes to a remote API only with `browser.allow_remote_page_content`.
+- Browser actions are typed tools only; no model-generated code is executed; policy checks run
+  before and after every action; consequential actions need the user's approval.
+- Child processes: argument lists, sanitised environment, kill-on-close job object, `-I` for Python.
+- Tests never touch the real data dir, HF cache, credential store or registry (see `tests/conftest.py`).

@@ -212,6 +212,10 @@ def test_failure_diagnosis_and_load_report():
     assert info == {"device_name": "NVIDIA GeForce RTX 5060 Ti", "gpu_layers": "37/37", "device": "CUDA0",
                     "model_buffer_mib": 2375.91}
     assert rt.describe_placement(info) == "GPU RTX 5060 Ti · 37/37 layers on GPU"
+    split = rt.parse_load_info(["load_tensors:        CUDA0 model buffer size =  6800.50 MiB",
+                                "load_tensors:        CUDA0 model buffer size =   149.62 MiB",
+                                "load_tensors:   CPU_Mapped model buffer size =   300.00 MiB"])
+    assert split["model_buffer_mib"] == 6950.12 and split["device"] == "CUDA0"
     assert rt.describe_placement({"gpu_layers": "0/37"}) == "CPU only (0 layers on GPU)"
     assert rt.describe_placement({}) == ""
 
