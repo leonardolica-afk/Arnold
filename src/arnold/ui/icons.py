@@ -1,0 +1,280 @@
+"""Procedural stroke icons (crisp at any DPI, recoloured freely, no asset files).
+
+Every icon is drawn in a 24 x 24 design box with a ~1.5 px stroke, matching the slim
+stroke style of the reference rail. ``paint(painter, name, rect, color)`` draws one;
+``icon(name, color, size)`` wraps it in a QIcon for standard buttons.
+"""
+from __future__ import annotations
+
+import math
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+
+
+def _path_home(p: QPainterPath) -> None:
+    p.moveTo(4, 11)
+    p.lineTo(12, 4)
+    p.lineTo(20, 11)
+    p.moveTo(6.5, 9.5)
+    p.lineTo(6.5, 20)
+    p.lineTo(17.5, 20)
+    p.lineTo(17.5, 9.5)
+    p.moveTo(10, 20)
+    p.lineTo(10, 14.5)
+    p.lineTo(14, 14.5)
+    p.lineTo(14, 20)
+
+
+def _path_memory(p: QPainterPath) -> None:
+    p.addEllipse(QRectF(5, 3.5, 14, 5))
+    for y in (6, 11.5, 17):
+        if y > 6:
+            p.moveTo(5, y)
+            p.arcTo(QRectF(5, y - 2.5, 14, 5), 180, 180)
+    p.moveTo(5, 6)
+    p.lineTo(5, 17)
+    p.moveTo(19, 6)
+    p.lineTo(19, 17)
+
+
+def _path_models(p: QPainterPath) -> None:
+    p.moveTo(12, 3.5)
+    p.lineTo(19.5, 7.5)
+    p.lineTo(19.5, 16.5)
+    p.lineTo(12, 20.5)
+    p.lineTo(4.5, 16.5)
+    p.lineTo(4.5, 7.5)
+    p.closeSubpath()
+    p.moveTo(4.5, 7.5)
+    p.lineTo(12, 11.5)
+    p.lineTo(19.5, 7.5)
+    p.moveTo(12, 11.5)
+    p.lineTo(12, 20.5)
+
+
+def _path_browser(p: QPainterPath) -> None:
+    p.addRoundedRect(QRectF(3.5, 5, 17, 14), 2, 2)
+    p.moveTo(3.5, 9)
+    p.lineTo(20.5, 9)
+    for x in (6, 8, 10):
+        p.addEllipse(QPointF(x, 7), 0.35, 0.35)
+
+
+def _path_settings(p: QPainterPath) -> None:
+    for y, x in ((7.5, 9), (16.5, 15)):
+        p.moveTo(4, y)
+        p.lineTo(x - 2.2, y)
+        p.addEllipse(QPointF(x, y), 2.2, 2.2)
+        p.moveTo(x + 2.2, y)
+        p.lineTo(20, y)
+
+
+def _path_logs(p: QPainterPath) -> None:
+    p.moveTo(14, 3.5)
+    p.lineTo(6, 3.5)
+    p.lineTo(6, 20.5)
+    p.lineTo(18, 20.5)
+    p.lineTo(18, 7.5)
+    p.closeSubpath()
+    p.moveTo(14, 3.5)
+    p.lineTo(14, 7.5)
+    p.lineTo(18, 7.5)
+    for y in (11.5, 14.5, 17.5):
+        p.moveTo(9, y)
+        p.lineTo(15, y)
+
+
+def _path_pulse(p: QPainterPath) -> None:
+    p.moveTo(3, 13)
+    p.lineTo(8, 13)
+    p.lineTo(10.5, 7)
+    p.lineTo(13.5, 18)
+    p.lineTo(16, 13)
+    p.lineTo(21, 13)
+
+
+def _path_mic(p: QPainterPath) -> None:
+    p.addRoundedRect(QRectF(9, 3.5, 6, 11), 3, 3)
+    p.moveTo(6, 11.5)
+    p.arcTo(QRectF(6, 5.5, 12, 12), 180, 180)
+    p.moveTo(12, 17.5)
+    p.lineTo(12, 20.5)
+
+
+def _path_stop(p: QPainterPath) -> None:
+    p.addRoundedRect(QRectF(7, 7, 10, 10), 1.6, 1.6)
+
+
+def _path_chat(p: QPainterPath) -> None:
+    p.moveTo(7, 4.5)
+    p.lineTo(17, 4.5)
+    p.quadTo(20, 4.5, 20, 7.5)
+    p.lineTo(20, 13.5)
+    p.quadTo(20, 16.5, 17, 16.5)
+    p.lineTo(11, 16.5)
+    p.lineTo(7, 19.8)
+    p.lineTo(7, 16.5)
+    p.quadTo(4, 16.5, 4, 13.5)
+    p.lineTo(4, 7.5)
+    p.quadTo(4, 4.5, 7, 4.5)
+
+
+def _path_close(p: QPainterPath) -> None:
+    p.moveTo(6.5, 6.5)
+    p.lineTo(17.5, 17.5)
+    p.moveTo(17.5, 6.5)
+    p.lineTo(6.5, 17.5)
+
+
+def _path_minimize(p: QPainterPath) -> None:
+    p.moveTo(6, 12)
+    p.lineTo(18, 12)
+
+
+def _path_maximize(p: QPainterPath) -> None:
+    p.addRect(QRectF(6.5, 6.5, 11, 11))
+
+
+def _path_restore(p: QPainterPath) -> None:
+    p.addRect(QRectF(6, 8.5, 9.5, 9.5))
+    p.moveTo(8.5, 8.5)
+    p.lineTo(8.5, 6)
+    p.lineTo(18, 6)
+    p.lineTo(18, 15.5)
+    p.lineTo(15.5, 15.5)
+
+
+def _path_send(p: QPainterPath) -> None:
+    p.moveTo(4.5, 12)
+    p.lineTo(19.5, 12)
+    p.moveTo(13.5, 6)
+    p.lineTo(19.5, 12)
+    p.lineTo(13.5, 18)
+
+
+def _path_plus(p: QPainterPath) -> None:
+    p.moveTo(12, 5.5)
+    p.lineTo(12, 18.5)
+    p.moveTo(5.5, 12)
+    p.lineTo(18.5, 12)
+
+
+def _path_history(p: QPainterPath) -> None:
+    p.addEllipse(QPointF(12, 12), 8, 8)
+    p.moveTo(12, 7.5)
+    p.lineTo(12, 12)
+    p.lineTo(15, 14)
+
+
+def _path_back(p: QPainterPath) -> None:
+    p.moveTo(14.5, 6)
+    p.lineTo(8.5, 12)
+    p.lineTo(14.5, 18)
+
+
+def _path_fit(p: QPainterPath) -> None:
+    for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+        cx, cy = 12 + 7 * sx, 12 + 7 * sy
+        p.moveTo(cx, cy - 4 * sy)
+        p.lineTo(cx, cy)
+        p.lineTo(cx - 4 * sx, cy)
+
+
+def _path_speaker(p: QPainterPath) -> None:
+    p.moveTo(4.5, 9.5)
+    p.lineTo(8, 9.5)
+    p.lineTo(12.5, 5.5)
+    p.lineTo(12.5, 18.5)
+    p.lineTo(8, 14.5)
+    p.lineTo(4.5, 14.5)
+    p.closeSubpath()
+    p.moveTo(15.5, 9)
+    p.quadTo(17.5, 12, 15.5, 15)
+    p.moveTo(17.8, 6.8)
+    p.quadTo(21.5, 12, 17.8, 17.2)
+
+
+def _path_muted(p: QPainterPath) -> None:
+    p.moveTo(4.5, 9.5)
+    p.lineTo(8, 9.5)
+    p.lineTo(12.5, 5.5)
+    p.lineTo(12.5, 18.5)
+    p.lineTo(8, 14.5)
+    p.lineTo(4.5, 14.5)
+    p.closeSubpath()
+    p.moveTo(15.5, 9.5)
+    p.lineTo(20.5, 14.5)
+    p.moveTo(20.5, 9.5)
+    p.lineTo(15.5, 14.5)
+
+
+_PATHS = {"home": _path_home, "memory": _path_memory, "models": _path_models, "browser": _path_browser,
+          "settings": _path_settings, "logs": _path_logs, "pulse": _path_pulse, "mic": _path_mic,
+          "stop": _path_stop, "chat": _path_chat, "close": _path_close, "minimize": _path_minimize,
+          "maximize": _path_maximize, "restore": _path_restore, "send": _path_send, "plus": _path_plus,
+          "history": _path_history, "back": _path_back, "fit": _path_fit, "speaker": _path_speaker,
+          "muted": _path_muted}
+
+
+def paint(painter: QPainter, name: str, rect: QRectF, color: QColor, stroke: float = 1.5,
+          fill: bool = False) -> None:
+    build = _PATHS.get(name)
+    if build is None:
+        return
+    path = QPainterPath()
+    build(path)
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    s = min(rect.width(), rect.height()) / 24.0
+    painter.translate(rect.center().x() - 12 * s, rect.center().y() - 12 * s)
+    painter.scale(s, s)
+    pen = QPen(color)
+    pen.setWidthF(stroke / s if s > 0 else stroke)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(color if fill else Qt.BrushStyle.NoBrush)
+    painter.drawPath(path)
+    painter.restore()
+
+
+def paint_mark(painter: QPainter, rect: QRectF, color: QColor) -> None:
+    """Arnold's mark: an open 'A' with a cut-out heart."""
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    w, h = rect.width(), rect.height()
+    x0, y0 = rect.x(), rect.y()
+    outer = QPainterPath()
+    outer.moveTo(x0 + 0.50 * w, y0 + 0.06 * h)
+    outer.lineTo(x0 + 0.98 * w, y0 + 0.92 * h)
+    outer.lineTo(x0 + 0.02 * w, y0 + 0.92 * h)
+    outer.closeSubpath()
+    inner = QPainterPath()
+    inner.moveTo(x0 + 0.50 * w, y0 + 0.40 * h)
+    inner.lineTo(x0 + 0.735 * w, y0 + 0.80 * h)
+    inner.lineTo(x0 + 0.265 * w, y0 + 0.80 * h)
+    inner.closeSubpath()
+    notch = QPainterPath()
+    notch.moveTo(x0 + 0.50 * w, y0 + 0.60 * h)
+    notch.lineTo(x0 + 0.62 * w, y0 + 0.92 * h)
+    notch.lineTo(x0 + 0.38 * w, y0 + 0.92 * h)
+    notch.closeSubpath()
+    shape = outer.subtracted(inner).subtracted(notch)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+    painter.drawPath(shape)
+    painter.restore()
+
+
+def icon(name: str, color: str | QColor, size: int = 20, stroke: float = 1.5) -> QIcon:
+    result = QIcon()
+    for dpr in (1.0, 1.5, 2.0):
+        pm = QPixmap(int(math.ceil(size * dpr)), int(math.ceil(size * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pm)
+        paint(painter, name, QRectF(0, 0, size, size), QColor(color), stroke)
+        painter.end()
+        result.addPixmap(pm)
+    return result

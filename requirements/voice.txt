@@ -1,0 +1,53 @@
+# Voice runtime (runtimes/venv-voice), Python 3.14, CPU only (the GPU stays with llama-server).
+# Exact pins of the environment Arnold was tested with on 2026-12-15 (scripts/setup_runtimes.py --voice).
+# Top-level requirements: faster-whisper==1.2.1 (speech recognition, CTranslate2 int8 on CPU),
+# kokoro-onnx==0.4.7 (Kokoro-82M speech synthesis on ONNX Runtime; espeak-ng phonemizer).
+anyio==4.16.0
+attrs==26.1.0
+av==19.1.0
+babel==2.19.0
+click==8.5.1
+cloudpickle==3.1.3
+colorama==0.4.6
+colorlog==6.12.0
+csvw==4.2.0
+ctranslate2==4.9.3
+dlinfo==2.0.0
+espeakng-loader==0.2.4
+faster-whisper==1.2.1
+filelock==4.6.1
+flatbuffers==26.12.11
+fsspec==2026.9.0
+h11==0.16.0
+hf-xet==1.8.2
+httpcore2==2.18.1
+httpx2==2.18.1
+huggingface_hub==2.7.0
+idna==3.22
+isodate==0.7.2
+joblib==1.6.0
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+kokoro-onnx==0.4.7
+language-tags==1.3.2
+numpy==2.5.5
+onnxruntime==1.32.0
+packaging==26.4
+phonemizer-fork==3.3.1
+protobuf==7.37.0
+pyparsing==3.3.3
+python-dateutil==4.0.0
+PyYAML==6.0.5
+rdflib==7.6.0
+referencing==0.37.0
+regex==2026.12.10
+rfc3986==1.5.0
+rpds-py==2026.9.1
+segments==2.4.0
+termcolor==3.4.0
+tokenizers==0.23.3
+tqdm==4.70.1
+truststore==0.10.5
+typing_extensions==4.16.0
+tzdata==2026.6
+uritemplate==4.2.0

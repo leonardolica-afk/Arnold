@@ -4,6 +4,8 @@
     python scripts/setup_runtimes.py --llama            llama.cpp b12977, Windows CUDA 13.5 x64 build (~630 MB)
     python scripts/setup_runtimes.py --browser          venv-browser (browser-use 0.13.14) + Playwright Chromium
     python scripts/setup_runtimes.py --laya             venv-laya (laya 0.6.0, PyTorch 2.14.1 CUDA 13.0, ~3 GB)
+    python scripts/setup_runtimes.py --voice            venv-voice (faster-whisper + Kokoro, CPU, ~120 MB) and the
+                                                        pinned voice models (whisper-small + Kokoro-82M, ~820 MB)
     python scripts/setup_runtimes.py --all
 
 Run it with the application's interpreter (``.venv\\Scripts\\python.exe``). Everything goes into
@@ -129,6 +131,66 @@ def install_laya(root: Path) -> None:
                                   "'cuda', torch.cuda.is_available())"])
 
 
+# -- voice ---------------------------------------------------------------------------------------
+HF_RESOLVE = "https://huggingface.co/{repo}/resolve/{revision}/{name}"
+
+
+def _verify(path: Path, kind: str, expected: str) -> bool:
+    data_hash = hashlib.sha256() if kind == "sha256" else hashlib.sha1()
+    if kind == "gitblob":
+        data_hash.update(f"blob {path.stat().st_size}\0".encode())
+    with open(path, "rb") as handle:
+        while chunk := handle.read(1 << 20):
+            data_hash.update(chunk)
+    return data_hash.hexdigest() == expected
+
+
+def fetch_model(model: dict, target: Path) -> None:
+    """Download the pinned files of one voice model and verify each one before keeping it."""
+    for name, (kind, expected) in model["files"].items():
+        dest = target / name
+        if dest.is_file() and _verify(dest, kind, expected):
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        url = HF_RESOLVE.format(repo=model["repo"], revision=model["revision"], name=name)
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        log(f"  downloading {model['repo']}@{model['revision'][:8]}/{name}")
+        for attempt in range(1, 7):        # resume interrupted transfers instead of starting over
+            have = tmp.stat().st_size if tmp.is_file() else 0
+            headers = {"User-Agent": "arnold-setup"}
+            if have:
+                headers["Range"] = f"bytes={have}-"
+            try:
+                request = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - pinned URL
+                    mode = "ab" if have and response.status == 206 else "wb"
+                    with open(tmp, mode) as out:
+                        while chunk := response.read(1 << 20):
+                            out.write(chunk)
+                break
+            except (OSError, TimeoutError) as exc:
+                log(f"  attempt {attempt} interrupted ({exc}); resuming")
+        else:
+            raise SystemExit(f"Could not download {model['repo']}/{name}.")
+        if not _verify(tmp, kind, expected):
+            tmp.unlink(missing_ok=True)
+            raise SystemExit(f"{kind} mismatch for {model['repo']}/{name}: refusing to use it.")
+        tmp.replace(dest)
+    log(f"  verified {model['name']} ({len(model['files'])} files) in {target}")
+
+
+def install_voice(root: Path) -> None:
+    sys.path.insert(0, str(REPO / "src"))
+    from arnold.voice import models as voice_models
+
+    python = install_venv(root, "venv-voice", REQUIREMENTS / "voice.txt")
+    run([str(python), "-I", "-c", "import faster_whisper, kokoro_onnx, onnxruntime, ctranslate2, "
+                                  "importlib.metadata as m; print('faster-whisper', m.version('faster-whisper'), "
+                                  "'kokoro-onnx', m.version('kokoro-onnx'), 'onnxruntime', onnxruntime.__version__)"])
+    for model in voice_models.MODELS:
+        fetch_model(model, root / "voice-models" / model["name"])
+
+
 # -- report ------------------------------------------------------------------------------------
 def check(root: Path, required: set[str]) -> int:
     """Print the state of every runtime; non-zero exit if a *required* one is missing."""
@@ -138,7 +200,13 @@ def check(root: Path, required: set[str]) -> int:
     rows = [("llama", "llama.cpp " + LLAMA_BUILD, (root / "llama.cpp" / LLAMA_DIR / "llama-server.exe").is_file()),
             ("browser", "venv-browser", venv_python(root, "venv-browser").is_file()),
             ("browser", "Playwright Chromium", playwright_chromium() is not None),
-            ("laya", "venv-laya", venv_python(root, "venv-laya").is_file())]
+            ("laya", "venv-laya", venv_python(root, "venv-laya").is_file()),
+            ("voice", "venv-voice", venv_python(root, "venv-voice").is_file())]
+    from arnold.voice import models as voice_models
+
+    for model in voice_models.MODELS:
+        present = all((root / "voice-models" / model["name"] / n).is_file() for n in model["files"])
+        rows.append(("voice", f"voice model {model['name']}", present))
     for _, name, ok in rows:
         log(f"  {'installed' if ok else 'missing  '}  {name}")
     return 0 if all(ok for key, _, ok in rows if key in required) else 1
@@ -150,20 +218,23 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--llama", action="store_true")
     parser.add_argument("--browser", action="store_true")
     parser.add_argument("--laya", action="store_true")
+    parser.add_argument("--voice", action="store_true")
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--runtimes-dir", default=str(REPO / "runtimes"))
     args = parser.parse_args(argv)
     root = Path(args.runtimes_dir).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    selected = {name for name in ("llama", "browser", "laya") if args.all or getattr(args, name)}
+    selected = {name for name in ("llama", "browser", "laya", "voice") if args.all or getattr(args, name)}
     if "llama" in selected:
         install_llama(root)
     if "browser" in selected:
         install_browser(root)
     if "laya" in selected:
         install_laya(root)
+    if "voice" in selected:
+        install_voice(root)
     log(f"Runtimes in {root}:")
-    return check(root, selected or {"llama", "browser", "laya"})
+    return check(root, selected or {"llama", "browser", "laya", "voice"})
 
 
 if __name__ == "__main__":

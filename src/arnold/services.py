@@ -8,13 +8,14 @@ Ownership:
     runtime                           local llama-server (System 2, local)
     browser                           browser worker (automation)
     decision                          Laya decision server (System 1)
+    voice / speech                    voice worker (Whisper + Kokoro), speaker, mic; speech director
 """
 from __future__ import annotations
 
 import logging
 from typing import Optional
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from .core.background import run_in_background
 from .core.config import ConfigStore, migrate_legacy_qsettings
@@ -60,12 +61,23 @@ class Services(QObject):
         self.config.subscribe(self._on_config_changed)
         from .chat import ChatSession  # after the stores exist
 
+        from .voice.service import VoiceService
+
+        self.voice = VoiceService(self.config, self)      # speech in/out (local worker process)
         self.chat = ChatSession(self, self)
         from .browser.controller import BrowserController
         from .decision.runtime import DecisionRuntime
+        from .voice.director import SpeechDirector
 
         self.decision = DecisionRuntime(self.config, self)
         self.browser = BrowserController(self, self)
+        self.speech = SpeechDirector(self, self)          # one conversation across text and voice
+        self._greet_pending = False
+        self._greet_timer = QTimer(self)
+        self._greet_timer.setSingleShot(True)
+        self._greet_timer.timeout.connect(lambda: self._try_greet(force=True))
+        self.runtime.state_changed.connect(lambda _s: self._try_greet())
+        self.voice.state_changed.connect(lambda _s: self._try_greet())
 
     # -- startup --------------------------------------------------------------
     def start(self, scan_cache: bool = True, migrate_legacy: Optional[bool] = None) -> list[str]:
@@ -83,7 +95,36 @@ class Services(QObject):
             self.rescan_library()
         if self.config.get("decision.enabled") and self.config.get("decision.autostart"):
             self.decision.start()
+        if self.voice.enabled():
+            self.voice.start()            # reports not_installed / no_models honestly when absent
+        if self.config.get("general.autoload_model") and self.config.get("reasoning.mode") == "local":
+            key = self.config.get("reasoning.local.model_key", "")
+            entry = self.registry.get(key) if key else None
+            if entry is not None and not entry.get("missing"):
+                ok, message = self.load_local_model(key)
+                notes.append(f"Loading the last local model: {message}" if ok else f"Model not loaded: {message}")
         return notes
+
+    # -- greeting ----------------------------------------------------------------------
+    def greet_when_ready(self) -> None:
+        """Called once the window is usable: greet as soon as the model (and voice) can."""
+        if not self.config.get("general.greet_on_start") or self._shut_down:
+            return
+        self._greet_pending = True
+        self._greet_timer.start(15_000)       # never wait forever for a slow model or voice
+        self._try_greet()
+
+    def _try_greet(self, force: bool = False) -> None:
+        if not self._greet_pending or self._shut_down:
+            return
+        if not force:
+            if self.config.get("reasoning.mode") == "local" and self.runtime.state in ("starting", "loading"):
+                return
+            if self.voice.state == "starting":
+                return
+        self._greet_pending = False
+        self._greet_timer.stop()
+        self.chat.greet()
 
     def _record_task(self, task_id: str) -> None:
         """Tasks enter the event log when created and once more when final (deduplicated by the store)."""
@@ -171,7 +212,10 @@ class Services(QObject):
             return
         self._shut_down = True
         log.info("shutting down services")
+        self._greet_pending = False
+        self._greet_timer.stop()
         self.chat.stop()
+        self.voice.shutdown()
         self.browser.shutdown()
         self.decision.shutdown()
         self.downloads.shutdown()

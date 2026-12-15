@@ -35,6 +35,17 @@ from .paths import data_dir
 
 BRAIN_SCHEMA = 1
 
+# Arnold's starting character (inspired by the economy of TARS: deadpan, candid, brief).
+STYLE_NOTES = ("Talk like a person in an everyday conversation: short, natural replies, usually one or two "
+               "sentences, unless the user asks for detail or the task really needs it; then be as specific as "
+               "asked. Dry, deadpan humor when it fits, never at the expense of accuracy. No filler, no "
+               "lists or headings in casual talk. Say plainly when you do not know something.")
+
+# The defaults shipped before 2026-12-15; a brain still holding exactly these is upgraded once.
+_PREVIOUS_PERSONA = {"humor": 35, "honesty": 95, "directness": 70,
+                     "style_notes": "Dry wit when it fits; never at the expense of accuracy. "
+                                    "Say plainly when you do not know something."}
+
 DEFAULT_BRAIN: dict[str, Any] = {
     "schema": BRAIN_SCHEMA,
     "identity": {
@@ -42,11 +53,10 @@ DEFAULT_BRAIN: dict[str, Any] = {
         "role": "a local-first personal assistant running on the user's own computer",
     },
     "persona": {
-        "humor": 35,          # 0-100, TARS-style dial
+        "humor": 70,          # 0-100, TARS-style dial
         "honesty": 95,        # 0-100
-        "directness": 70,     # 0-100
-        "style_notes": "Dry wit when it fits; never at the expense of accuracy. "
-                       "Say plainly when you do not know something.",
+        "directness": 85,     # 0-100
+        "style_notes": STYLE_NOTES,
     },
     "user": {
         "name": "",
@@ -76,6 +86,11 @@ class Brain:
         self._data = self._normalise(raw)
         if not self.path.exists():
             self._data["created"] = self._data["updated"] = _now()
+            self.save()
+        elif self._data["persona"] == _PREVIOUS_PERSONA:
+            # untouched old defaults: adopt the new character (a customised persona is never changed)
+            self._data["persona"] = copy.deepcopy(DEFAULT_BRAIN["persona"])
+            self._data["updated"] = _now()
             self.save()
 
     @staticmethod
@@ -117,7 +132,7 @@ class Brain:
         return self._data["identity"]["name"]
 
     # -- prompt assembly ----------------------------------------------------
-    def system_prompt(self, include_private: bool) -> str:
+    def system_prompt(self, include_private: bool, spoken: bool = False, diagrams: bool = True) -> str:
         ident, persona, user = self._data["identity"], self._data["persona"], self._data["user"]
         lines = [
             f"You are {ident['name']}, {ident['role']}.",
@@ -128,6 +143,15 @@ class Brain:
             lines.append(persona["style_notes"].strip())
         lines.append("Never claim to have done something you did not do, and never invent memories "
                      "or facts about the user.")
+        if spoken:
+            lines.append("Your replies are read aloud by a voice, so write for the ear: plain sentences, no "
+                         "markdown, emoji or raw URLs unless the user asks for written detail.")
+        if diagrams:
+            lines.append('Only when the user asks to see how things relate (or a picture clearly beats words), '
+                         'you may add one fenced block tagged diagram containing JSON like {"title": "...", '
+                         '"root": "...", "branches": [{"label": "...", "leaves": ["...", "..."]}]} '
+                         '(2-6 branches, up to 6 short leaves each). It is drawn on screen; keep your '
+                         'sentences short and do not describe the JSON.')
         if include_private:
             about = []
             if user["name"]:

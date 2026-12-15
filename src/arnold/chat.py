@@ -26,6 +26,7 @@ class ChatSession(QObject):
     message_updated = Signal(str)          # message id
     busy_changed = Signal(bool)
     notice = Signal(str)
+    phase = Signal()                       # a meaningful new phase (reasoning finished, answer begins)
 
     def __init__(self, services, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -34,6 +35,7 @@ class ChatSession(QObject):
         self.client = ChatClient(self)
         self.memory = getattr(services, "memory", None)   # long-term event log (core/memory.py), optional
         self._request: Optional[ChatRequest] = None
+        self._reasoned = False
         self._assistant_id = ""
         self._user_id = ""
         last = self.s.config.get("general.last_conversation", "") if hasattr(self.s, "config") else ""
@@ -88,14 +90,19 @@ class ChatSession(QObject):
             self.s.config.set("general.last_conversation", self.conversation.id)
 
     # -- sending -------------------------------------------------------------
-    def send(self, text: str) -> bool:
+    def _spoken(self) -> bool:
+        voice = getattr(self.s, "voice", None)
+        return bool(voice is not None and voice.output_enabled)
+
+    def send(self, text: str, via: str = "") -> bool:
         text = (text or "").strip()
         if not text or self.busy:
             return False
+        extra = {"via": via} if via else {}
         try:
             endpoint = resolve(self.s.config, self.s.credentials, self.s.runtime)
         except EndpointUnavailable as exc:
-            msg = self.conversation.add("user", text, status="unsent")
+            msg = self.conversation.add("user", text, status="unsent", **extra)
             self.message_added.emit(msg)
             self._remember(msg)
             note = self.conversation.add("notice", exc.message, status="error")
@@ -103,7 +110,7 @@ class ChatSession(QObject):
             self._save()
             return False
         include_private = endpoint.kind == "local" or bool(self.s.config.get("privacy.share_profile_with_api"))
-        system = self.s.brain.system_prompt(include_private=include_private)
+        system = self.s.brain.system_prompt(include_private=include_private, spoken=self._spoken())
         max_tokens = int(self.s.config.get("reasoning.max_tokens", 1024))
         reserve = min(max_tokens, max(256, endpoint.context_tokens // 4))
         try:
@@ -113,20 +120,101 @@ class ChatSession(QObject):
             note = self.conversation.add("notice", str(exc), status="error")
             self.message_added.emit(note)
             return False
-        user = self.conversation.add("user", text, status="pending")
+        user = self.conversation.add("user", text, status="pending", **extra)
         self.message_added.emit(user)
         assistant = self.conversation.add("assistant", "", status="streaming", backend=endpoint.label,
                                           endpoint_kind=endpoint.kind, dropped_context=dropped)
         self.message_added.emit(assistant)
         self._user_id, self._assistant_id = user["id"], assistant["id"]
+        self._start_request(endpoint, messages, max_tokens)
+        return True
+
+    def _start_request(self, endpoint, messages: list[dict], max_tokens: int) -> None:
         stream = bool(self.s.config.get("reasoning.stream", True))
         request = self.client.send(endpoint, messages, stream=stream,
                                    temperature=float(self.s.config.get("reasoning.temperature", 0.7)),
                                    max_tokens=max_tokens)
         self._request = request
+        self._reasoned = False
         request.delta.connect(lambda chunk, r=request: self._on_delta(r, chunk))
+        request.reasoning.connect(lambda _chunk, r=request: self._on_reasoning(r))
         request.finished.connect(lambda result, r=request: self._on_finished(r, result))
         self.busy_changed.emit(True)
+
+    def _on_reasoning(self, request: ChatRequest) -> None:
+        if request is self._request:
+            self._reasoned = True
+
+    # -- greeting ----------------------------------------------------------------
+    def greet(self, now_text: str = "") -> bool:
+        """Arnold says hello when it opens.
+
+        A local model writes the greeting (it knows the time and when you last talked). For an
+        API backend no paid request is made automatically: a short fixed line is used, and so it
+        is when no model can answer; those messages are marked ``backend: "Arnold (scripted)"``.
+        The greeting is never sent back to a model as context.
+        """
+        if self.busy:
+            return False
+        import datetime as _dt
+
+        cfg = self.s.config
+        previous = [c for c in self.store.list() if c["id"] != self.conversation.id]
+        last_seen = self.conversation.updated if self.conversation.messages else (previous[0]["updated"]
+                                                                                   if previous else "")
+        if self.conversation.messages:
+            try:
+                age = _dt.datetime.now(_dt.timezone.utc) - _dt.datetime.fromisoformat(self.conversation.updated)
+            except ValueError:
+                age = _dt.timedelta(days=1)
+            if age.total_seconds() > 60 * int(cfg.get("general.new_chat_after_min", 30)):
+                self.new_conversation()
+        try:
+            endpoint = resolve(cfg, self.s.credentials, self.s.runtime)
+        except EndpointUnavailable:
+            endpoint = None
+        if endpoint is None or endpoint.kind != "local":
+            mode = cfg.get("reasoning.mode", "disabled")
+            if endpoint is not None:
+                text = "Online. I'm running on your API profile today. Talk to me when you're ready."
+            elif mode == "local" and getattr(self.s.runtime, "state", "") == "failed":
+                text = "Online, but the model didn't load. Check Models and I'll try again."
+            else:
+                text = "Online. No model loaded yet, so I'm all ears and no brain. Pick one in Models."
+            msg = self.conversation.add("assistant", "", status="streaming", backend="Arnold (scripted)",
+                                        kind="greeting")
+            self.message_added.emit(msg)
+            msg["content"], msg["status"] = text, "ok"
+            self.message_updated.emit(msg["id"])
+            self._remember(msg)
+            self._save()
+            return True
+        local = _dt.datetime.now().astimezone()
+        part = ("night" if local.hour < 5 else "morning" if local.hour < 12 else
+                "afternoon" if local.hour < 18 else "evening")
+        when = now_text or local.strftime(f"%A %d %B %Y, %H:%M ({part})")
+        if last_seen:
+            try:
+                gap = _dt.datetime.now(_dt.timezone.utc) - _dt.datetime.fromisoformat(last_seen)
+                hours = gap.total_seconds() / 3600
+                ago = (f"{int(gap.total_seconds() // 60)} minutes" if hours < 1 else
+                       f"{hours:.0f} hours" if hours < 48 else f"{hours / 24:.0f} days")
+                title = previous[0]["title"] if previous and not self.conversation.messages else self.conversation.title
+                history = f"You last talked {ago} ago (conversation: \"{title[:60]}\")."
+            except ValueError:
+                history = ""
+        else:
+            history = "This is your first conversation with the user."
+        instruction = (f"[Arnold was just opened by the user. Local time: {when}. {history} Greet them in one "
+                       "short spoken sentence, in character. At most one question. Do not mention these "
+                       "notes.]")
+        system = self.s.brain.system_prompt(include_private=True, spoken=self._spoken(), diagrams=False)
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": instruction}]
+        assistant = self.conversation.add("assistant", "", status="streaming", backend=endpoint.label,
+                                          endpoint_kind=endpoint.kind, kind="greeting")
+        self.message_added.emit(assistant)
+        self._user_id, self._assistant_id = "", assistant["id"]
+        self._start_request(endpoint, messages, 120)
         return True
 
     def stop(self) -> None:
@@ -138,6 +226,8 @@ class ChatSession(QObject):
             return
         message = self.conversation.find(self._assistant_id)
         if message is not None:
+            if self._reasoned and not message["content"]:
+                self.phase.emit()          # the model finished thinking and starts the answer
             message["content"] += chunk
             self.message_updated.emit(message["id"])
 

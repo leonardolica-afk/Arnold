@@ -36,6 +36,26 @@ DEFAULTS: dict[str, Any] = {
         "remember_window": True,
         "geometry": "",
         "last_conversation": "",
+        "autoload_model": True,           # load the last local model at start-up
+        "greet_on_start": True,           # Arnold says hello when it opens
+        "new_chat_after_min": 30,         # a greeting after this long starts a new conversation
+    },
+    "ui": {
+        "reduced_motion": "system",       # system | on | off
+        "chat_width": 0,                  # user-chosen open width of the chat pane (0 = default)
+        "native_title_bar": False,        # escape hatch: use the standard Windows frame
+    },
+    "voice": {
+        "output": True,                   # speak replies (Kokoro, local)
+        "input": True,                    # microphone + speech recognition (Whisper, local)
+        "voice": "am_michael",
+        "voice_pt": "pm_alex",
+        "auto_language": True,            # Portuguese replies use the Portuguese voice
+        "speed": 1.0,
+        "volume": 1.0,
+        "muted": False,
+        "stt_language": "",               # "" = detect; "en", "pt", ...
+        "threads": 0,                     # 0 = automatic
     },
     "reasoning": {
         "mode": "disabled",
@@ -244,6 +264,16 @@ class ConfigStore:
         if d["device"] not in ("auto", "cuda", "cpu"):
             d["device"] = "auto"
         d["min_probability"] = min(0.99, max(0.0, float(d["min_probability"])))
+        g = self._data["general"]
+        g["new_chat_after_min"] = min(24 * 60, max(1, int(g["new_chat_after_min"])))
+        u = self._data["ui"]
+        if u["reduced_motion"] not in ("system", "on", "off"):
+            u["reduced_motion"] = "system"
+        u["chat_width"] = min(4000, max(0, int(u["chat_width"])))
+        v = self._data["voice"]
+        v["speed"] = min(1.6, max(0.6, float(v["speed"])))
+        v["volume"] = min(1.5, max(0.0, float(v["volume"])))
+        v["threads"] = min(32, max(0, int(v["threads"])))
 
 
 def migrate_legacy_qsettings(store: ConfigStore, credentials=None) -> list[str]:

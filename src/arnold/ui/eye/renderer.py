@@ -1,0 +1,298 @@
+"""Pure drawing of the eye from a pose and cached geometry (Qt, no subscriptions, no logic).
+
+Layers (ARNOLD_UI.md section 04), back to front:
+    atmosphere   broad radial wash (cached image per radius and device ratio)
+    guides       two whisper-thin rings, hairlines that stop short of the rim, ticks and
+                 registration points, plus the soft rim glow (cached per radius)
+    shell        the point field: one cached unit polygon per weight bin, drawn per row
+                 under a transform (radius and aperture offset change; identities don't)
+    spill        localized warm light around a red point (additive)
+    light        halo, body and a tiny sharp heart (additive halo)
+
+Colours are mixed in linear light and clamped, so the white-to-red travel never passes
+through a muddy grey.
+"""
+from __future__ import annotations
+
+import math
+from functools import lru_cache
+from typing import Optional
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF, QRadialGradient, QTransform
+
+from ..motion import clamp, smoothstep
+from ..tuning import T
+from . import geometry as G
+from .choreography import EyePose
+
+
+# -- colour in linear light ------------------------------------------------------------------
+def _to_linear(c: float) -> float:
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _to_srgb(c: float) -> float:
+    c = clamp(c)
+    return 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+
+
+@lru_cache(maxsize=64)
+def linear(hex_color: str) -> tuple[float, float, float]:
+    q = QColor(hex_color)
+    return _to_linear(q.redF()), _to_linear(q.greenF()), _to_linear(q.blueF())
+
+
+def mix(a: tuple, b: tuple, t: float) -> tuple:
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def qcolor(lin: tuple, alpha: float = 1.0) -> QColor:
+    return QColor.fromRgbF(_to_srgb(lin[0]), _to_srgb(lin[1]), _to_srgb(lin[2]), clamp(alpha))
+
+
+def tone_color(tone: float) -> tuple:
+    """Mesh colour by depth: dark -> mid -> rim."""
+    e = T.eye
+    if tone < 0.5:
+        return mix(linear(e.mesh_dark), linear(e.mesh_mid), tone / 0.5)
+    return mix(linear(e.mesh_mid), linear(e.mesh_rim), (tone - 0.5) / 0.5)
+
+
+class EyeRenderer:
+    def __init__(self) -> None:
+        self._rows_key = None
+        self._rows: list[G.Row] = []
+        self._polys_key = None
+        self._polys: list[QPolygonF] = []
+        self._guides_key = None
+        self._guides: Optional[QImage] = None
+        self._atmo_key = None
+        self._atmo: Optional[QImage] = None
+
+    def invalidate(self) -> None:
+        """Tuning changed: drop every cache."""
+        self._rows_key = self._polys_key = self._guides_key = self._atmo_key = None
+
+    # -- caches ---------------------------------------------------------------------------
+    def rows(self) -> list[G.Row]:
+        key = (T.eye.rows, T.eye.opening, T.eye.mesh_gain, T.eye.lip_amp, T.eye.alpha_gain, T.eye.alpha_base)
+        if key != self._rows_key:
+            self._rows = G.build_rows(T.eye, T.eye.rows)
+            self._rows_key = key
+        return self._rows
+
+    def polygons(self, n: int) -> list[QPolygonF]:
+        bins = max(1, T.eye.alpha_bins)
+        key = (n, bins)
+        if key != self._polys_key:
+            angles = G.sample_angles(n, phase=math.pi / n)
+            which = G.sample_bins(n, bins)
+            polys = [QPolygonF() for _ in range(bins)]
+            for ang, b in zip(angles, which):
+                polys[b].append(QPointF(math.cos(ang), math.sin(ang)))
+            self._polys = polys
+            self._polys_key = key
+        return self._polys
+
+    def _guides_image(self, R: float, dpr: float) -> QImage:
+        e = T.eye
+        key = (round(R * 4) / 4, dpr, tuple(e.guide_rings), e.guide_extent, e.hairline_from, e.rim_glow,
+               e.guide_ring_alpha, e.hairline_alpha, tuple(e.registration_angles), e.registration_radius,
+               tuple(e.tick_radii), e.guide_dot_alpha, e.mesh_mid)
+        if key == self._guides_key and self._guides is not None:
+            return self._guides
+        half = e.guide_extent * R + 8
+        size = int(math.ceil(2 * half * dpr))
+        img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(dpr)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        c = QPointF(half, half)
+        mid = linear(e.mesh_mid)
+        # soft rim glow (just outside the silhouette) and atmosphere close to the shell
+        if e.rim_glow > 0:
+            g = QRadialGradient(c, 1.55 * R)
+            g.setColorAt(0.0, qcolor(mid, 0.0))
+            g.setColorAt(0.55, qcolor(mid, 0.0))
+            g.setColorAt(0.645, qcolor(mid, e.rim_glow))
+            g.setColorAt(0.74, qcolor(mid, e.rim_glow * 0.35))
+            g.setColorAt(1.0, qcolor(mid, 0.0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(g)
+            p.drawEllipse(c, 1.55 * R, 1.55 * R)
+        pen = QPen(qcolor(mid, e.guide_ring_alpha))
+        pen.setWidthF(0.8)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for ring in e.guide_rings:
+            p.drawEllipse(c, ring * R, ring * R)
+        pen = QPen(qcolor(mid, e.hairline_alpha))
+        pen.setWidthF(0.8)
+        p.setPen(pen)
+        a, b = e.hairline_from * R, e.guide_extent * R
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            p.drawLine(QPointF(c.x() + dx * a, c.y() + dy * a), QPointF(c.x() + dx * b, c.y() + dy * b))
+        p.setPen(Qt.PenStyle.NoPen)
+        dot = qcolor(linear(e.mesh_rim), e.guide_dot_alpha)
+        p.setBrush(dot)
+        for r in e.tick_radii:
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                p.drawEllipse(QPointF(c.x() + dx * r * R, c.y() + dy * r * R), 0.95, 0.95)
+        for ang in e.registration_angles:
+            t = math.radians(ang)
+            p.drawEllipse(QPointF(c.x() + math.cos(t) * e.registration_radius * R,
+                                  c.y() + math.sin(t) * e.registration_radius * R), 1.15, 1.15)
+        p.end()
+        self._guides, self._guides_key = img, key
+        return img
+
+    def _atmosphere_image(self, R: float, dpr: float) -> QImage:
+        e = T.eye
+        key = (round(R), dpr, e.atmosphere_center, e.atmosphere_radius)
+        if key == self._atmo_key and self._atmo is not None:
+            return self._atmo
+        rad = max(80.0, e.atmosphere_radius * R)
+        size = int(math.ceil(2 * rad * dpr))
+        img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(dpr)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        g = QRadialGradient(QPointF(rad, rad), rad)
+        center = linear(e.atmosphere_center)
+        for stop, alpha in ((0.0, 1.0), (0.18, 0.85), (0.45, 0.42), (0.75, 0.12), (1.0, 0.0)):
+            g.setColorAt(stop, qcolor(center, alpha))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(g)
+        p.drawEllipse(QPointF(rad, rad), rad, rad)
+        p.end()
+        self._atmo, self._atmo_key = img, key
+        return img
+
+    # -- drawing ----------------------------------------------------------------------------
+    def paint_atmosphere(self, p: QPainter, center: QPointF, dims: G.Dimensions, dpr: float) -> None:
+        img = self._atmosphere_image(dims.R, dpr)
+        half = img.width() / dpr / 2
+        p.drawImage(QPointF(center.x() - half, center.y() - half), img)
+
+    def paint_eye(self, p: QPainter, center: QPointF, dims: G.Dimensions, pose: EyePose, dpr: float,
+                  shell_alpha: float = 1.0, point_alpha: float = 1.0) -> None:
+        e = T.eye
+        R = dims.R
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if shell_alpha > 0.002:
+            guide_alpha = shell_alpha * smoothstep(0.8 * e.guide_min_d, e.guide_min_d, dims.D)
+            if guide_alpha > 0.002:
+                img = self._guides_image(R, dpr)
+                half = img.width() / dpr / 2
+                p.setOpacity(guide_alpha)
+                p.drawImage(QPointF(center.x() - half, center.y() - half), img)
+                p.setOpacity(1.0)
+            self._paint_shell(p, center, dims, pose, shell_alpha)
+        if point_alpha > 0.002 and pose.point_alpha > 0.002:
+            self.paint_light(p, self.light_position(center, dims, pose), dims, pose.intensity, pose.red,
+                             point_alpha * pose.point_alpha, dims.white_halo, dims.red_halo, dims.core_d,
+                             spill=shell_alpha)
+        p.restore()
+
+    def light_position(self, center: QPointF, dims: G.Dimensions, pose: EyePose) -> QPointF:
+        """The light leads; it stays inside the opening (soft radial limit, core included)."""
+        R = dims.R
+        gx, gy, hx, hy = pose.gx * R, pose.gy * R, pose.hx * R, pose.hy * R
+        limit = dims.opening(pose.focus) - dims.core_d / 2 - T.glance.padding
+        dx, dy = G.soft_limit(gx - hx, gy - hy, max(0.0, limit))
+        return QPointF(center.x() + hx + dx, center.y() + hy + dy)
+
+    def _paint_shell(self, p: QPainter, center: QPointF, dims: G.Dimensions, pose: EyePose,
+                     shell_alpha: float) -> None:
+        e = T.eye
+        R = dims.R
+        rows = self.rows()
+        n = G.samples_for(dims.D, e)
+        polys = self.polygons(n)
+        bins = len(polys)
+        base = p.transform()
+        hx, hy = pose.hx * R, pose.hy * R
+        opening = dims.opening(pose.focus)
+        # faint falloff just inside the mesh eases the inner boundary
+        if e.inner_falloff > 0:
+            oc = QPointF(center.x() + hx, center.y() + hy)
+            g = QRadialGradient(oc, opening * 1.08)
+            dark = linear(e.mesh_dark)
+            g.setColorAt(0.0, qcolor(dark, 0.0))
+            g.setColorAt(0.62, qcolor(dark, 0.0))
+            g.setColorAt(0.93, qcolor(dark, 0.10 * e.inner_falloff * shell_alpha))
+            g.setColorAt(1.0, qcolor(dark, 0.0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(g)
+            p.drawEllipse(oc, opening * 1.08, opening * 1.08)
+        warm = linear(T.light.red_outer)
+        pen = QPen()
+        pen.setCosmetic(True)
+        pen.setWidthF(e.point_size)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for row in rows:
+            rho = G.row_radius(row, pose.focus, e)
+            radius = R * rho
+            cx, cy = center.x() + row.w * hx, center.y() + row.w * hy
+            lin = tone_color(row.tone)
+            if pose.red > 0.001:   # inner rows catch a little of the warm light
+                lin = mix(lin, warm, pose.red * T.light.red_spill * 0.55 * (1.0 - row.u) ** 1.5)
+            p.setTransform(QTransform(radius, 0, 0, radius, cx, cy) * base)
+            for b, poly in enumerate(polys):
+                pen.setColor(qcolor(lin, row.alpha * G.bin_weight(b, bins, e.alpha_jitter) * shell_alpha))
+                p.setPen(pen)
+                p.drawPoints(poly)
+        p.setTransform(base)
+
+    def paint_light(self, p: QPainter, pos: QPointF, dims: Optional[G.Dimensions], intensity: float, red: float,
+                    alpha: float, white_halo: float, red_halo: float, core_d: float, spill: float = 1.0) -> None:
+        L = T.light
+        I = clamp(intensity)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+        # localized warm spill (red only)
+        if red > 0.002 and spill > 0.002:
+            sr = red_halo * 1.25
+            a = red * L.red_spill * (0.35 + 0.65 * I) * alpha * spill
+            g = QRadialGradient(pos, sr)
+            outer = linear(L.red_outer)
+            g.setColorAt(0.0, qcolor(outer, a))
+            g.setColorAt(0.45, qcolor(outer, a * 0.45))
+            g.setColorAt(1.0, qcolor(outer, 0.0))
+            p.setBrush(g)
+            p.drawEllipse(pos, sr, sr)
+        # halo (wide, near-transparent) and body
+        halo_r = white_halo + (red_halo - white_halo) * red
+        halo_col = mix(linear(L.white_halo), linear(L.red_inner), red)
+        a = L.halo_gain * I * alpha
+        g = QRadialGradient(pos, halo_r)
+        g.setColorAt(0.0, qcolor(halo_col, a * 0.55))
+        g.setColorAt(0.18, qcolor(halo_col, a * 0.30))
+        g.setColorAt(0.5, qcolor(halo_col, a * 0.08))
+        g.setColorAt(1.0, qcolor(halo_col, 0.0))
+        p.setBrush(g)
+        p.drawEllipse(pos, halo_r, halo_r)
+        body_r = max(core_d * 1.6, 4.0)
+        body_col = mix(linear(L.white), linear(L.red_inner), red)
+        g = QRadialGradient(pos, body_r)
+        g.setColorAt(0.0, qcolor(body_col, min(1.0, (0.25 + 0.9 * I) * alpha)))
+        g.setColorAt(0.45, qcolor(body_col, min(1.0, (0.10 + 0.45 * I) * alpha)))
+        g.setColorAt(1.0, qcolor(body_col, 0.0))
+        p.setBrush(g)
+        p.drawEllipse(pos, body_r, body_r)
+        # tiny sharp heart (constant diameter)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        heart = mix(linear(L.white), linear(L.red_center), red)
+        p.setBrush(qcolor(heart, min(1.0, (0.45 + 1.3 * I) * alpha)))
+        p.drawEllipse(pos, core_d / 2, core_d / 2)
+        p.restore()
+
+    def eye_rect(self, center: QPointF, dims: G.Dimensions) -> QRectF:
+        half = max(T.eye.guide_extent, 1.6) * dims.R + 10
+        return QRectF(center.x() - half, center.y() - half, 2 * half, 2 * half)
