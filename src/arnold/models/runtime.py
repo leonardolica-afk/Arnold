@@ -66,6 +66,11 @@ def find_free_port(host: str = LOOPBACK_HOST) -> int:
         return int(sock.getsockname()[1])
 
 
+def launch_command(exe: str, args: list[str]) -> tuple[str, list[str]]:
+    """Program and arguments of the server process (the test-suite substitutes a fake server here)."""
+    return exe, list(args)
+
+
 def resolve_server(configured: str = "") -> Optional[Path]:
     if configured:
         path = Path(configured)
@@ -211,7 +216,8 @@ class LlamaServer(QObject):
               threads: int = 0) -> bool:
         """Load ``model`` (a registry entry). Returns False if refused immediately."""
         if self._proc is not None:
-            self._fail("A model is already loaded or loading. Unload it first.")
+            # Refuse without touching the running server (it used to be killed by _fail here).
+            log.warning("start refused: a model is already loaded or loading; unload it first")
             return False
         if exe is None or not Path(exe).is_file():
             self._fail("llama-server is not installed. Run scripts/setup_runtimes.py "
@@ -240,13 +246,14 @@ class LlamaServer(QObject):
         self.args = build_server_args(str(path), self.port, self.alias, ctx_size, gpu_layers, threads)
         proc = QProcess(self)
         proc.setProcessEnvironment(sanitized_environment({"LLAMA_API_KEY": self.api_key}))
-        proc.setProgram(self.exe)
-        proc.setArguments(self.args)
+        program, arguments = launch_command(self.exe, self.args)
+        proc.setProgram(program)
+        proc.setArguments(arguments)
         proc.setWorkingDirectory(str(Path(self.exe).parent))
         proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         gen = self._generation
         proc.readyReadStandardOutput.connect(lambda p=proc: self._drain(p))
-        proc.started.connect(lambda p=proc: procjob.assign(int(p.processId())))
+        proc.started.connect(lambda p=proc: procjob.assign_tree(int(p.processId())))
         proc.finished.connect(lambda code, status, p=proc, g=gen: self._on_finished(p, g, code, status))
         proc.errorOccurred.connect(lambda err, p=proc, g=gen: self._on_error(p, g, err))
         self._proc = proc

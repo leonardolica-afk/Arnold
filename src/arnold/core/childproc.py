@@ -124,7 +124,7 @@ class JsonLineProcess(QObject):
 
     # -- internals ---------------------------------------------------------
     def _on_started(self) -> None:
-        procjob.assign(self.pid)
+        procjob.assign_tree(self.pid)   # includes the real interpreter behind a venv launcher
         self.started.emit(self.pid)
 
     def _lines(self, buffer: bytearray, chunk: bytes):

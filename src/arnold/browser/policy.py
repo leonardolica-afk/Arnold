@@ -71,8 +71,12 @@ def domain_allowed(hostname: str, allowed: Iterable[str]) -> bool:
 
 
 def validate_navigation_target(url: str, allowed_origins: list[str],
-                               allow_local_fixture: bool = True) -> tuple[bool, str]:
-    """``(ok, reason)`` for navigating to ``url``."""
+                               allow_local_fixture: bool = False) -> tuple[bool, str]:
+    """``(ok, reason)`` for navigating to ``url``.
+
+    Loopback destinations are denied unless the caller explicitly allows local fixtures
+    (the default used to allow them, so a caller that forgot the flag silently opened them).
+    """
     if not url or not isinstance(url, str):
         return False, "URL is empty or invalid"
     url = url.strip()

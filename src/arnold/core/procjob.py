@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from typing import Optional
 
 log = logging.getLogger(__name__)
 
@@ -96,6 +97,97 @@ def assign(pid: int) -> bool:
     except Exception:
         log.exception("job object assignment failed")
         return False
+
+
+def _process_table() -> list[tuple[int, int]]:
+    """``(pid, parent_pid)`` of every process (Toolhelp snapshot)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)   # TH32CS_SNAPPROCESS
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return []
+    table = []
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            table.append((int(entry.th32ProcessID), int(entry.th32ParentProcessID)))
+            ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snap)
+    return table
+
+
+def _creation_time(pid: int) -> Optional[int]:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    handle = kernel32.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.c_void_p] * 4
+        if not kernel32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+            return None
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def descendants(pid: int) -> list[int]:
+    """Processes started (directly or indirectly) by ``pid`` that are still running.
+
+    A child must have been created after its parent, which rules out unrelated processes
+    whose recorded parent pid was reused."""
+    if sys.platform != "win32" or not pid:
+        return []
+    table = _process_table()
+    found: list[int] = []
+    frontier = [(int(pid), _creation_time(pid))]
+    while frontier:
+        parent, parent_created = frontier.pop()
+        for child, ppid in table:
+            if ppid != parent or child == parent or child in found:
+                continue
+            created = _creation_time(child)
+            if parent_created is not None and created is not None and created >= parent_created:
+                found.append(child)
+                frontier.append((child, created))
+    return found
+
+
+def assign_tree(pid: int) -> bool:
+    """Assign ``pid`` and everything it already started to the job.
+
+    On Windows a venv's ``python.exe`` is a launcher that immediately starts the real
+    interpreter as its own child, usually before Arnold's ``started`` handler runs, so the
+    real worker was not in Arnold's job (measured). It still died with Arnold only because
+    the launcher ties its child to a kill-on-close job of its own (also measured);
+    assigning the tree makes that guarantee Arnold's own instead of a launcher detail.
+    Order matters: after ``pid`` is assigned, every process it creates inherits the job,
+    and processes it created before that are found and assigned here."""
+    ok = assign(pid)
+    if ok:
+        for child in descendants(pid):
+            assign(child)
+    return ok
 
 
 def kill_tree(pid: int, wait: bool = False) -> None:

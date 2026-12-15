@@ -251,7 +251,9 @@ class DownloadManager(QObject):
         if proc is self._proc:
             self._proc = None
             self._running_id = None
-            if job.active:  # exited without a final event
+            # Exited without a final event. Only RUNNING/VERIFYING belong to this attempt: a job that
+            # was already retried (QUEUED again) must not be failed by the old helper's exit.
+            if job.state in (RUNNING, VERIFYING):
                 self._finish(job, FAILED, KIND_INTERNAL, f"The download helper stopped unexpectedly (code {code}).",
                              tail[-800:])
         proc.deleteLater()
