@@ -1,0 +1,37 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Stacked",
+ "summary": "A bar_stacked chart.",
+ "chart": "bar_stacked",
+ "source": "Test fixture",
+ "categories": [
+  "Q1",
+  "Q2",
+  "Q3",
+  "Q4",
+  "Q5"
+ ],
+ "series": [
+  {
+   "name": "A",
+   "values": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "name": "B",
+   "values": [
+    2,
+    1,
+    4,
+    3,
+    6
+   ]
+  }
+ ]
+}

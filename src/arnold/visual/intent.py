@@ -28,8 +28,9 @@ GRAPH = re.compile(r"\b(diagram|flow ?chart|mind ?map|map|flow|pipeline|architec
                    r"diagrama|fluxo\w*|mapa|arquitetura|etapas?|processo|passos?|como funciona)\b", _F)
 # "How does X work?", "explain me how you work", "walk me through…": a process worth a diagram in Auto mode.
 PROCESS = re.compile(
-    r"\bhow\s+(?:does\s+|do\s+|is\s+|are\s+)?(?:[\w'-]+\s+){0,5}?(?:works?|functions?|is (?:made|built)|"
-    r"gets? (?:made|built)|happens|becomes?|turns? into)\b|\bexpl\w*\s+(?:to\s+)?(?:me\s+)?how\b|"
+    r"\bhow\s+(?!much\b|many\b|long\b|old\b|far\b|big\b)(?:does\s+|do\s+|is\s+|are\s+)?(?:[\w'-]+\s+){0,5}?(?:works?|functions?|is (?:made|built)|"
+    r"gets? (?:made|built)|happens|becomes?|turns? into|processed|produced|manufactured|grown|"
+    r"recycled|generated|refined|brewed|distilled|transmitted|digested|treated|mined|made)\b|\bexpl\w*\s+(?:to\s+)?(?:me\s+)?how\b|"
     r"\bwalk me through\b|\bwhat are the (?:steps|stages|parts|components)\b|"
     r"\bcomo\s+(?:[\w-]+\s+){0,4}?funcion\w*|\bexpli\w*\s+(?:\w+\s+){0,2}?como\b|"
     r"\bquais\s+(?:s[aã]o\s+)?(?:as\s+)?(?:etapas|partes|fases)\b", _F)

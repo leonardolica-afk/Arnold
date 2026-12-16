@@ -183,13 +183,16 @@ class SettingsPage(QWidget):
         page.add(box)
         box, form = _group("Visual answers")
         form.addRow("Show visuals", self._bind_combo(
-            QComboBox(), "visual.mode", [("request", "When I ask (\"show me\", \"how does … work?\", \"plot\")"),
-                                         ("auto", "Also when a picture really helps"), ("off", "Off")]))
-        form.addRow("", label("Diagrams, charts of the numbers you give and an orbit simulation, drawn locally "
-                              "beside the stage. A diagram costs one extra short request to your reasoning model "
-                              "after the answer, with a local model or an API profile alike (on an API this is "
-                              "billed like any request). Charts use only the values you typed; changing a chart "
-                              "or the orbit needs no model at all.", "faint"))
+            QComboBox(), "visual.mode", [("auto", "Whenever a visual helps (Arnold decides)"),
+                                         ("request", "Only when I ask (\"show me\", \"plot\", \"how does … work?\")"),
+                                         ("off", "Off")]))
+        form.addRow("", label("Charts, diagrams, globes and maps, 3D models and simulations, drawn locally beside the "
+                              "stage. Science, math and places (solar system, atoms, simulations, function plots, a "
+                              "globe of the countries you name) need no model at all. Other visuals cost one to four "
+                              "short extra requests to your reasoning model after the answer, local or API alike (on "
+                              "an API they are billed like any request). Figures that come from the model are "
+                              "labelled approximate; charts of your own numbers use exactly the values you typed.",
+                              "faint"))
         page.add(box)
         box, form = _group("Appearance and motion")
         form.addRow("Reduce motion", self._bind_combo(

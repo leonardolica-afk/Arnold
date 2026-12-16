@@ -1,0 +1,22 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Funnel",
+ "summary": "A funnel chart.",
+ "chart": "funnel",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "Visits",
+   "value": 1000
+  },
+  {
+   "label": "Signups",
+   "value": 300
+  },
+  {
+   "label": "Paid",
+   "value": 60
+  }
+ ]
+}

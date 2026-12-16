@@ -1,0 +1,49 @@
+{
+ "version": 2,
+ "kind": "scene",
+ "title": "The solar system",
+ "summary": "Eight planets.",
+ "scene": "solar_system",
+ "bodies": [
+  {
+   "id": "mercury",
+   "label": "Mercury",
+   "detail": "mercury facts"
+  },
+  {
+   "id": "venus",
+   "label": "Venus",
+   "detail": "venus facts"
+  },
+  {
+   "id": "earth",
+   "label": "Earth",
+   "detail": "earth facts"
+  },
+  {
+   "id": "mars",
+   "label": "Mars",
+   "detail": "mars facts"
+  },
+  {
+   "id": "jupiter",
+   "label": "Jupiter",
+   "detail": "jupiter facts"
+  },
+  {
+   "id": "saturn",
+   "label": "Saturn",
+   "detail": "saturn facts"
+  },
+  {
+   "id": "uranus",
+   "label": "Uranus",
+   "detail": "uranus facts"
+  },
+  {
+   "id": "neptune",
+   "label": "Neptune",
+   "detail": "neptune facts"
+  }
+ ]
+}

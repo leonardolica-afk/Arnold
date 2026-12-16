@@ -1,0 +1,16 @@
+{
+ "version": 2,
+ "kind": "proportion",
+ "title": "Share",
+ "summary": "Percent.",
+ "items": [
+  {
+   "label": "Water on Earth that is fresh",
+   "value": 3
+  },
+  {
+   "label": "Ocean",
+   "value": 97
+  }
+ ]
+}

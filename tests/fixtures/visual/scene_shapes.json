@@ -1,0 +1,39 @@
+{
+ "version": 2,
+ "kind": "scene",
+ "title": "Shapes",
+ "summary": "Basic solids.",
+ "scene": "shapes",
+ "shapes": [
+  {
+   "shape": "cube",
+   "label": "Cube",
+   "detail": "A cube."
+  },
+  {
+   "shape": "sphere",
+   "label": "Sphere",
+   "detail": "A sphere."
+  },
+  {
+   "shape": "cone",
+   "label": "Cone",
+   "detail": "A cone."
+  },
+  {
+   "shape": "torus",
+   "label": "Torus",
+   "detail": "A torus."
+  },
+  {
+   "shape": "pyramid",
+   "label": "Pyramid",
+   "detail": "A pyramid."
+  },
+  {
+   "shape": "icosahedron",
+   "label": "Icosahedron",
+   "detail": "A icosahedron."
+  }
+ ]
+}

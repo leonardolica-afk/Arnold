@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Market share",
+ "summary": "A pie chart.",
+ "chart": "pie",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "A",
+   "value": 40
+  },
+  {
+   "label": "B",
+   "value": 30
+  },
+  {
+   "label": "C",
+   "value": 20
+  },
+  {
+   "label": "D",
+   "value": 10
+  }
+ ],
+ "unit": "%"
+}

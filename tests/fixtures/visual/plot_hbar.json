@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Horizontal",
+ "summary": "A bar_horizontal chart.",
+ "chart": "bar_horizontal",
+ "source": "Test fixture",
+ "categories": [
+  "Q1",
+  "Q2",
+  "Q3",
+  "Q4",
+  "Q5"
+ ],
+ "series": [
+  {
+   "name": "A",
+   "values": [
+    5,
+    4,
+    3,
+    2,
+    1
+   ]
+  }
+ ]
+}

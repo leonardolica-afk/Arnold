@@ -26,7 +26,17 @@ from PySide6.QtCore import QObject, QTimer
 
 from ..visual import intent
 from ..visual.spec import VisualError, checked_proposal, from_legacy_diagram
+from ..visual.spec import _items as spec_items
 from . import mdlite
+
+# Short follow-ups that change the visual on screen: another chart type, globe/map, a parameter.
+VISUAL_EDIT = re.compile(
+    r"\b(?:as|into|to|em|como|num|numa)\s+(?:a\s+|an\s+|um\s+|uma\s+)?(?:pie|donut|doughnut|bars?|line|area|"
+    r"treemap|funnel|radar|scatter|heat ?map|stacked|grouped|horizontal|polar|waterfall|pareto|pizza|rosca|barras|"
+    r"linha|[aá]rea|funil)\b|\b(?:flat|2d|3d) (?:map|view|globe)\b|\bmapa plano\b|\bglobo\b|"
+    r"\b(?:set|change|make|increase|decrease|mude|aumente|diminua|coloque)\b.{0,30}\b(?:wavelength|separation|"
+    r"slits?|length|gravity|damping|angle|speed|frequency|phase|harmonics|mass|stiffness|amplitude|comprimento|"
+    r"gravidade|[aâ]ngulo|velocidade|frequ[eê]ncia|fase|harm[oô]nicos|massa|rigidez)\b", re.I)
 
 log = logging.getLogger(__name__)
 SNAPSHOT_TIMEOUT_MS = 400
@@ -148,7 +158,7 @@ class VisualController(QObject):
     def refers_to_visual(self, text: str) -> bool:
         it = intent.read(text)
         return bool(it.deictic or it.style or it.speed is not None or it.gravity is not None or it.keep
-                    or it.graph_edit)
+                    or it.graph_edit or VISUAL_EDIT.search(text or ""))
 
     def submit(self, text: str, via: str = "") -> bool:
         text = (text or "").strip()
@@ -210,16 +220,18 @@ class VisualController(QObject):
         self._prepare_cues(message)
 
     def _labels(self, spec: dict) -> list[tuple[str, str]]:
+        """(words to listen for, item id) for voice cues: when Arnold says an item's name, it lights up."""
         kind = spec.get("kind")
-        if kind == "graph":
-            return [(n["label"], n["id"]) for n in spec["nodes"]]
-        if kind == "chart":
-            return [(p["label"], f"point-{i}") for i, p in enumerate(spec["points"]) if len(p["label"]) >= 2]
         if kind == "orbit":
             return [("satellite", "satellite"), ("satélite", "satellite"), ("planet", "planet"),
                     ("central body", "planet"), ("gravity", "planet"), ("gravidade", "planet"),
                     ("orbit path", "path"), ("trajetória", "path")]
-        return []
+        out = []
+        for item_id, label, _ in spec_items(spec):
+            label = label.split(" · ")[-1].strip() if kind in ("timeline", "board") else label.strip()
+            if len(label) >= 2 and not label.isdigit():
+                out.append((label, item_id))
+        return out
 
     def _prepare_cues(self, message: dict) -> None:
         """Arm cues for a reply that talks about the visual on screen (or that brings its own)."""

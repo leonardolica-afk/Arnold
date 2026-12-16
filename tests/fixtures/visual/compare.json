@@ -1,0 +1,26 @@
+{
+ "version": 2,
+ "kind": "compare",
+ "title": "Cats vs dogs",
+ "summary": "Compare.",
+ "columns": [
+  "Cats",
+  "Dogs"
+ ],
+ "rows": [
+  {
+   "label": "Size",
+   "values": [
+    "Small",
+    "Varies"
+   ]
+  },
+  {
+   "label": "Care",
+   "values": [
+    "Low",
+    "High"
+   ]
+  }
+ ]
+}

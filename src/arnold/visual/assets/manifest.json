@@ -1,13 +1,33 @@
 {
-  "source": "Arnold_Visuals.html",
-  "source_sha256": "132c8a7b369c03b3232d4a62c6aa15d5d33da7341e89cbb0f98b91260139be7c",
-  "stage_sha256": "9fbbf3da44118b0f059f853c6b6f63b274073192be80abe532dec80e7d8745bf",
-  "script_csp_hash": "sha256-fP2Sg5bb+G4v0+aWPiIprSkI76m/18/d0EjQxV66lzY=",
+  "page": "arnold-visual-board",
+  "stage_sha256": "af27cf428ebaaaf1437a7689e64f621781e13a475747e03ae0ec6ca6e2826405",
+  "script_hashes": [
+    "sha256-HizuNayF4XqLArSCYuzOVptDn6AiLzMr55/0UHVX3U4=",
+    "sha256-tmslrrTfhOMxmdwhaUAU0zbSIsvZ3rDlp8FL1qoND9A=",
+    "sha256-AfjrE2UeKrV21Zs3VwBnB6kW5GCChwfeN6NLQLeg/wY=",
+    "sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=",
+    "sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=",
+    "sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=",
+    "sha256-MCTzXWgOF1oT5FlgXWaLzwUFbZQTECtDTfIbdVzZ5ME="
+  ],
   "libraries": {
     "echarts": "6.1.0",
-    "zrender": "6.1.0",
     "cytoscape": "3.35.1",
     "three": "0.187.0",
-    "ajv": "8.20.0"
-  }
+    "d3": "7.9.2",
+    "topojson-client": "3.1.0",
+    "world-atlas": "2.0.2"
+  },
+  "sources": {
+    "page.html": "fb3ae5bf7bfba2e542a9f3ac6a6ad47ee9d44e6788cdf15a30396a3a9510699b",
+    "board.css": "a9a415949cadc00eb89c6f5e3bd99c2fcd802d763e6b86d0d8bf9bdb32c4a287",
+    "core.js": "263a2c4ece68e6afcfa336698d0af4a778298a99a905bcba4fc637c698939f40",
+    "r_chart.js": "2d6b653fab35d1bd8aeeabff7a3008ca06bc8b21a3a4358e2001fc0590dff379",
+    "r_graph.js": "108065598a2ee78b304f48b46b71a16c0e9e092629a11208795e5b31bf49bde8",
+    "r_geo.js": "2f21c63f12aef5bfd5234a18aba9edc7b237a50db4076dfa972234fd1bd44e03",
+    "r_scene.js": "c4a7684f73d754418969feed1a10d1f01c54dbd2565efa23d10969cd105a72e1",
+    "r_sim.js": "313894507e9afb4a49f0edbfca08ab5b385bf6c63b677ff145c913a938e2db20",
+    "r_info.js": "123a7de3b9c7ac419e414475092164e890e014cd45c234fdf6b74657c07e5e26"
+  },
+  "schema_sha256": "8f6016e902cca8a81c85d37ecdfe2e24b196433ccfd199644859aec6393c486b"
 }

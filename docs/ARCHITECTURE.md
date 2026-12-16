@@ -40,7 +40,7 @@ GUI process (.venv, Python 3.14, PySide6)
 | `browser/` | `policy.py` (shared), `controller.py` (GUI side), `worker/` (runs in venv-browser) | the worker never imports Qt |
 | `decision/` | Laya request format, decision server (venv-laya), GUI-side runtime | the server never imports Qt |
 | `voice/` | pinned speech models, the voice worker (runs in venv-voice), sentence segmenter, levels, playback clock, mic capture, `VoiceService`, `SpeechDirector` | the worker never imports Qt |
-| `visual/` | visual answers: the v1 schema and validator (`spec.py`), intent reading (`intent.py`), chart data from the user's own numbers (`data.py`), the per-turn plan (`planner.py`), the bounded structured pass (`composer.py`), and the built page (`assets/stage.html`) | no widgets; see "Visual answers" below |
+| `visual/` | visual answers: schema and validator (`spec.py`), intent and type choice (`intent.py`, `choose.py`), the user's own numbers (`data.py`), the per-turn plan (`planner.py`), the type catalog and narrow requests (`catalog.py`), tolerant parsing (`lenient.py`, `normalize.py`), model-free visuals (`templates.py`, `geo.py`), the bounded passes (`composer.py`), page source (`web/`) and the built page (`assets/stage.html`) | no widgets; see "Visual answers" below |
 | `ui/` | main window and chrome, Home (eye stage + chat split), Memory, Models, Browser, Settings and Logs pages, motion system, eye, tuning, theme, widgets, `visual_host.py` (the isolated web view) and `visual_controller.py` | pages render state; logic lives in services. See "Interface" below and `docs/UI.md` |
 | `services.py` | composition root: builds every long-lived service once | dependency injection by constructor |
 | `chat.py` | the chat core (`ChatSession`) | Chat page renders it |
@@ -208,66 +208,80 @@ working guide with every tunable is `docs/UI.md`.
 
 ## Visual answers (`visual/`, `ui/visual_host.py`, `ui/visual_controller.py`)
 
-Arnold can answer with an interactive diagram (graph), a chart (line or bars) or an orbit
-simulation beside its words. Setting `visual.mode`: `request` (default: when asked, e.g.
-"show me…", "help me visualize…", "plot…", and for process questions such as "how does X work?",
-"explain how you work", "walk me through…", "como funciona…"), `auto` (also when a picture really
-helps), `off`. The same rules apply to a local model and an API profile; a diagram costs one extra
-request either way (billed on an API).
+Arnold can answer with an interactive visual beside its words. Spec v2 has 13 kinds: `graph`
+(flowchart, cycle, tree, mind map, network), `chart` and `orbit` (v1, kept), `plot` (28 chart
+types on ECharts), `globe` and `map` (Natural Earth countries, capitals, arcs), `scene` (solar
+system, basic 3D shapes, atoms), `sim` (double slit, pendulum, projectile, vectorscope,
+harmonics, spring, wave), `stats`, `timeline`, `compare`, `proportion`, and `board` (2–4 panels
+shown side by side, in a grid or as pages, re-laid out with an animation when the window size
+changes). Setting `visual.mode`: `auto` (default since v2: a visual when it helps, not for prices,
+single facts, greetings, arithmetic or code), `request` (only when asked or for process
+questions), `off`. The same rules apply to a local model and an API profile; every visual request
+to a model is counted (an API request is billed).
 
 * **One turn, three channels.** The reply text streams and is spoken as before; the visual is a
   separate validated JSON spec attached to the same assistant message. No JSON, tool arguments or
   bracketed context notes ever reach the transcript or the voice.
-* **The model only talks.** The system prompt always says the model answers in words only and
-  never describes a picture it imagines; visuals are known to it only through an app note
-  (`[Screen note: …]`, `planner.note`). Small models still sometimes write "[Screen shows …]" or
-  echo the note: `visual/claims.py` masks such blocks with same-length spaces (offsets kept) in
-  the chat view, the voice segmenter, history replay and the composer input, and the chat logs it.
-* **Who decides what** (`planner.plan`): edits of the visual on screen ("as bars", "keep gravity
-  the same and change speed to 1.15") are applied locally with zero inference; charts are built
-  in Python only from numbers the user wrote (`data.series`; units kept, nothing invented,
-  > 120 points refused rather than truncated; illustrative examples only when the user asks for
-  one, labelled as such); orbits come from a fixed template; graphs come from one bounded
-  structured pass of the **same** reasoning endpoint after the answer has finished (answer
-  latency unchanged): `response_format` json_schema with the selected branch only, a plain retry
-  if the backend refuses that or answers with a protocol/server error, at most one repair, then a
-  short "visual not shown" notice. The reply is read the same way whichever model wrote it
-  (`composer.extract_json` skips `<think>` blocks, fences and prose; `normalize_graph` accepts
-  common aliases such as name/links/from/to and edge pairs, makes ids unique, clips long text at
-  word boundaries) before the strict validator runs; more than 20 nodes is repaired, never cut.
-  There is no hard-coded model and no fallback to another provider. Greetings, facts,
-  translations and code never get a graph request.
+* **The model only talks.** With visuals on, the system prompt says the model answers in words
+  only, never describes a picture it imagines, and never tells the user it cannot show or draw
+  something (the app draws separately). Echoed notes and "[Screen shows …]" claims are masked by
+  `visual/claims.py` in view, voice, history replay and composer input.
+* **Stage 1, no model** (`planner.plan`, `choose.suggest`): edits of the visual on screen ("as
+  bars", "as a donut", "on a flat map", "change the wavelength to 600") are applied locally;
+  numbers the user wrote become a chart with the exact values; model-free templates draw at once:
+  globe/map from named countries (`geo.py`), solar system and planets, atoms of all 118 elements
+  (`templates.ELEMENTS`, shells by Madelung order with exceptions), basic shapes, the seven
+  simulations, and function plots from a safe expression compiler (`templates.compile_expr`: a
+  whitelist of operators, functions and constants; nothing is evaluated by Python). Cue words
+  score every catalog type (English and Portuguese); single facts and prices are gated out.
+* **Stage 2, after the answer** (`composer.VisualComposer.run`): if the cues are not enough, one
+  small *decide* request picks visual yes/no and up to 4 types from `catalog.CATALOG` (48 types);
+  then one narrow-schema request per panel (`response_format` json_schema of that type only;
+  a plain retry if the backend refuses it). At most 6 requests per turn; one repair per panel;
+  a board keeps the panels that succeeded.
+* **Tolerant reading** (`lenient.py`, `normalize.py`): model text is parsed as data, never run:
+  `<think>`, fences, comments, single/smart quotes, unquoted keys, `=`/`=>`, missing or trailing
+  commas, Python literals, truncated output; depth ≤ 40, 200 000 characters. Numbers accept
+  thousands separators, European decimals, currency, %, k/M/B and million/bilhão; chart-type and
+  field names are fuzzy-matched to the catalog. Then `choose.refine_plot` corrects the chart type
+  to the data (too many slices → donut or treemap, negatives out of pies and stacks, unordered
+  categories out of lines, two points per series → dumbbell, a single percentage → gauge, ...).
+* **Nothing invented.** Missing values are dropped (row or category), never interpolated;
+  unknown countries and looping sankey links are dropped; model figures carry "Approximate
+  figures from the model's knowledge; not verified", the user's own "Values from your message",
+  examples "Illustrative example". More than 20 graph nodes is repaired, and cut only on the
+  last attempt.
 * **Validation** (`spec.checked_proposal`, also re-run on every stored visual before it is shown):
-  the v1 schema (`visual/visual.schema.json`) plus unknown keys, duplicate ids, dangling edges,
-  self-loops, non-finite numbers, markup, control characters, URLs and a 64 KB limit. The page
-  validates again with its own compiled schema. Only data crosses: never code, chart options,
-  shaders, paths, URLs or callbacks.
-* **The page** (`visual/assets/stage.html`, built by `scripts/build_visual_stage.py` from the
-  pinned Visualization Kit bundle: ECharts 6.1 SVG, Cytoscape 3.35, Three r187 with a Canvas 2D
-  fallback, ajv 8.20). `VisualHost` shows it in a `QWebEngineView` over the stage with a
-  transparent background, an off-the-record profile of its own, a request interceptor that
-  allows exactly the stage file, no navigation after the first load, no windows, downloads,
-  permissions, clipboard, storage or audio, the page's strict CSP (`connect-src 'none'`), and
-  Chromium's normal sandbox. A web view is not a security boundary by itself; the boundary is
-  that the page receives only validated data and can send back only three event types, each
-  type-, size- and revision-checked by the host. It never sees chat history, memory, the
-  browser runtime, models, credentials or files.
+  the schema (`visual/visual.schema.json`, 13 branches) plus per-kind semantics (series lengths,
+  unique labels, parts ≥ 0, boxplot order, gauge range, acyclic sankey, existing country ids,
+  electrons = protons, ...), unknown keys, duplicate ids, dangling edges, non-finite numbers,
+  markup, control characters, URLs, 64 KB per visual (192 KB per board). The page checks again.
+  Only data crosses: never code, chart options, shaders, paths, URLs or callbacks.
+* **The page** (`visual/assets/stage.html`, built by `scripts/build_visual_stage.py` from
+  `visual/web/` and the pinned libraries: ECharts 6.1, Cytoscape 3.35, three r187, d3 7.9,
+  topojson-client 3.1, world-atlas 2.0). `VisualHost` shows it in a `QWebEngineView` over the
+  stage with a transparent background, an off-the-record profile of its own, a request
+  interceptor that allows exactly the stage file, no navigation after the first load, no windows,
+  downloads, permissions, clipboard, storage or audio, a CSP with one SHA-256 per script and
+  `connect-src 'none'`, and Chromium's normal sandbox. A web view is not a security boundary by
+  itself; the boundary is that the page receives only validated data and can send back only
+  three event types, each type-, size- and revision-checked by the host (item ids are checked
+  against `spec.item_ids`, which mirrors the page's ids for every kind).
+* **Window**: the web view makes Qt recreate the native window; a hidden composition anchor
+  created before `show()` (`winframe.prepare_composition`) and re-installing the frame on
+  `WinIdChange` keep the custom frame, so no white border or broken resize.
 * **Life cycle**: every request has a revision; the stage hands off only after `rendered` for
-  the current revision (the eye never fades into a blank page); a failure or crash keeps the last
-  usable view and the text answer. A closed visual is disposed in the page and the page frozen;
-  hidden pages are frozen; the view is deleted in WebEngine's order at shutdown.
-* **Conversation** (`VisualController`): a "Show visual" chip on the message reopens it from the
-  saved spec (also after a restart, offline, no model). Switching conversations closes a visual
-  from another one. A follow-up that refers to the visual ("what happens at this step?") first
-  queries a fresh snapshot of the page (selection, slider values; 400 ms limit, discarded on
-  timeout or owner change) and sends only that verified context with the turn; clicks alone never
-  reach a model. The item a follow-up asked about is highlighted when the answer arrives; while
-  the answer is spoken, items are highlighted as the real playback reaches the words naming them
-  (`SpeechDirector.heard_until`), never on invented timing.
+  the current revision; a failure or crash keeps the last usable view and the text answer. A
+  closed visual is disposed in the page and the page frozen.
+* **Conversation** (`VisualController`): a "Show visual" chip reopens a visual from the saved
+  spec (also after a restart, offline, no model). A new subject replaces the visual on screen.
+  A follow-up that refers to the visual first queries a fresh snapshot of the page (selection,
+  slider values; 400 ms limit) and sends only that verified context; clicks alone never reach a
+  model. Items are highlighted as the real playback reaches the words naming them.
 
 ## Tests
 
-`tests/` (469 tests) run against temporary data dirs, an empty HF cache, no
+`tests/` (614 tests) run against temporary data dirs, an empty HF cache, no
 runtimes and fake child processes (`tests/fakes/`, including a fake voice worker and a fake
 audio output), plus a real-browser integration test on the local fixture site
 (`tests/fixtures/site`) when the browser runtime is installed. Motion, eye and layout tests

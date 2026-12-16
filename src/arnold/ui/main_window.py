@@ -140,6 +140,7 @@ class MainWindow(QMainWindow):
         start = services.config.get("general.startup_page", "home")
         start = ALIASES.get(start, start)
         self.show_page(start if start in PAGES else "home", animated=False)
+        self._compositor = winframe.prepare_composition(root)
         if use_custom_frame:
             self._frame = winframe.NativeFrame(self, self._is_caption)
             if not self._frame.install():
@@ -232,6 +233,13 @@ class MainWindow(QMainWindow):
 
     def _toggle_maximized(self) -> None:
         self.showNormal() if self.isMaximized() else self.showMaximized()
+
+    def event(self, event) -> bool:  # noqa: D401 - Qt API
+        if event.type() == QEvent.Type.WinIdChange and self._frame is not None and self._frame.active:
+            # The native window was recreated (Qt does that when a window changes how it is
+            # composited): its frame styles belong to the old handle, so install them again.
+            self._frame.install()
+        return super().event(event)
 
     def changeEvent(self, event) -> None:  # noqa: N802
         super().changeEvent(event)

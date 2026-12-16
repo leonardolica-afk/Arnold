@@ -1,0 +1,17 @@
+{
+ "version": 2,
+ "kind": "scene",
+ "title": "Carbon",
+ "summary": "Bohr model.",
+ "scene": "atom",
+ "atom": {
+  "symbol": "C",
+  "name": "Carbon",
+  "protons": 6,
+  "neutrons": 6,
+  "shells": [
+   2,
+   4
+  ]
+ }
+}

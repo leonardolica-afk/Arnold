@@ -1,0 +1,33 @@
+{
+ "version": 2,
+ "kind": "map",
+ "title": "Population",
+ "summary": "Values by country.",
+ "unit": "M",
+ "countries": [
+  {
+   "id": "076",
+   "label": "Brazil",
+   "value": 216
+  },
+  {
+   "id": "032",
+   "label": "Argentina",
+   "value": 46
+  },
+  {
+   "id": "152",
+   "label": "Chile",
+   "value": 19
+  }
+ ],
+ "arcs": [
+  {
+   "from_lat": -23.5,
+   "from_lon": -46.6,
+   "to_lat": -34.6,
+   "to_lon": -58.4,
+   "label": "flight"
+  }
+ ]
+}

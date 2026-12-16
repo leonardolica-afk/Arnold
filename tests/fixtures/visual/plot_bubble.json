@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Countries",
+ "summary": "A bubble chart.",
+ "chart": "bubble",
+ "source": "Test fixture",
+ "groups": [
+  {
+   "name": "Countries",
+   "points": [
+    {
+     "x": 1,
+     "y": 2,
+     "size": 10,
+     "label": "A"
+    },
+    {
+     "x": 2,
+     "y": 3,
+     "size": 40,
+     "label": "B"
+    }
+   ]
+  }
+ ]
+}

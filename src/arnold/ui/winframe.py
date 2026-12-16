@@ -20,6 +20,8 @@ import sys
 from ctypes import wintypes
 from typing import Callable, Optional
 
+from PySide6.QtCore import Qt
+
 log = logging.getLogger(__name__)
 
 WM_NCCALCSIZE = 0x0083
@@ -41,6 +43,35 @@ class MARGINS(ctypes.Structure):
 
 class NCCALCSIZE_PARAMS(ctypes.Structure):  # noqa: N801 - Win32 name
     _fields_ = [("rgrc", wintypes.RECT * 3), ("lppos", ctypes.c_void_p)]
+
+
+def prepare_composition(parent):
+    """Make the window GPU-composited from its first frame, before it is shown.
+
+    The visual answers are a web view, which Qt composites through the GPU (RHI). Adding the
+    first such widget to a window that is already on screen makes Qt switch the window from
+    raster to RHI composition by destroying and re-creating its native window: the window
+    vanishes for a moment and loses its frame styles (a white border, no move/resize when not
+    maximized). A hidden, 1 px ``QQuickWidget`` created now gives the window that composition
+    from the start (same backend as the web view), so the web view later attaches without a
+    re-creation. It starts no Chromium. Only on the real Windows platform; returns the widget
+    (or None when not needed or not available)."""
+    if not supported():
+        return None
+    try:
+        from . import visual_host
+
+        if not visual_host.available():
+            return None
+        from PySide6.QtQuickWidgets import QQuickWidget
+    except ImportError:
+        return None
+    widget = QQuickWidget(parent)
+    widget.setObjectName("compositionAnchor")
+    widget.setGeometry(0, 0, 1, 1)
+    widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+    widget.hide()
+    return widget
 
 
 def supported() -> bool:

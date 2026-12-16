@@ -46,7 +46,8 @@ DEFAULTS: dict[str, Any] = {
         "native_title_bar": False,        # escape hatch: use the standard Windows frame
     },
     "visual": {
-        "mode": "request",                # off | request | auto: interactive visual answers
+        "mode": "auto",                   # off | request | auto: interactive visual answers
+        "auto_default_v2": False,         # one-time move of the old default ("request") to "auto"
     },
     "voice": {
         "output": True,                   # speak replies (Kokoro, local)
@@ -273,8 +274,16 @@ class ConfigStore:
         if u["reduced_motion"] not in ("system", "on", "off"):
             u["reduced_motion"] = "system"
         u["chat_width"] = min(4000, max(0, int(u["chat_width"])))
-        if self._data["visual"]["mode"] not in ("off", "request", "auto"):
-            self._data["visual"]["mode"] = "request"
+        vis = self._data["visual"]
+        if vis["mode"] not in ("off", "request", "auto"):
+            vis["mode"] = "auto"
+        if not vis.get("auto_default_v2"):
+            # The visual engine now picks when a visual helps by itself (version 2 default). A stored
+            # "request" was the old default, moved once; "off" is always kept. Choosing "request"
+            # again afterwards sticks.
+            if vis["mode"] == "request":
+                vis["mode"] = "auto"
+            vis["auto_default_v2"] = True
         v = self._data["voice"]
         v["speed"] = min(1.6, max(0.6, float(v["speed"])))
         v["volume"] = min(1.5, max(0.0, float(v["volume"])))

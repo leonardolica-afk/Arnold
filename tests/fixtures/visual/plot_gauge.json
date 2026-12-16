@@ -1,0 +1,12 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "CPU",
+ "summary": "A gauge chart.",
+ "chart": "gauge",
+ "source": "Test fixture",
+ "value": 72,
+ "min": 0,
+ "max": 100,
+ "unit": "%"
+}

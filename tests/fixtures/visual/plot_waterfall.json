@@ -1,0 +1,25 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Cash flow",
+ "summary": "A waterfall chart.",
+ "chart": "waterfall",
+ "source": "Test fixture",
+ "categories": [
+  "Start",
+  "Sales",
+  "Costs",
+  "Tax"
+ ],
+ "series": [
+  {
+   "name": "Change",
+   "values": [
+    100,
+    50,
+    -30,
+    -10
+   ]
+  }
+ ]
+}

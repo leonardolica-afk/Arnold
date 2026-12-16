@@ -1,0 +1,8 @@
+{
+ "version": 2,
+ "kind": "sim",
+ "title": "Projectile",
+ "summary": "Simulation.",
+ "sim": "projectile",
+ "params": {}
+}

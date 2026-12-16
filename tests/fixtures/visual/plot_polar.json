@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Polar",
+ "summary": "A polar_bar chart.",
+ "chart": "polar_bar",
+ "source": "Test fixture",
+ "categories": [
+  "Q1",
+  "Q2",
+  "Q3",
+  "Q4",
+  "Q5"
+ ],
+ "series": [
+  {
+   "name": "A",
+   "values": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  }
+ ]
+}

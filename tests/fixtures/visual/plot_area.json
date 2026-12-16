@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Area",
+ "summary": "A area chart.",
+ "chart": "area",
+ "source": "Test fixture",
+ "categories": [
+  "Q1",
+  "Q2",
+  "Q3",
+  "Q4",
+  "Q5"
+ ],
+ "series": [
+  {
+   "name": "A",
+   "values": [
+    3,
+    5,
+    4,
+    7,
+    9
+   ]
+  }
+ ]
+}

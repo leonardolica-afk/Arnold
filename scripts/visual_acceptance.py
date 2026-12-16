@@ -30,9 +30,11 @@ ap.add_argument("--model", default="Qwen3-4B-Instruct-2507-Q4_K_M", help="file-n
 ap.add_argument("--api-base", default="", help="OpenAI-compatible base URL (uses an API profile instead)")
 ap.add_argument("--api-model", default="", help="model id for --api-base")
 ap.add_argument("--mode", default="request", choices=["request", "auto"], help="visual.mode to test")
+ap.add_argument("--suite", default="v1", choices=["v1", "v2"], help="v1: the original 5 turns; v2: auto-mode scenarios")
+ap.add_argument("--out", default="", help="sub-folder of benchmarks/runs/visual for this run")
 ARGS = ap.parse_args()
 sys.stdout.reconfigure(errors="backslashreplace")       # model text may hold characters the console lacks
-OUT = ROOT / "benchmarks" / "runs" / "visual"
+OUT = ROOT / "benchmarks" / "runs" / "visual" / ARGS.out if ARGS.out else ROOT / "benchmarks" / "runs" / "visual"
 OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="arnold-visual-acceptance-"))
 os.environ["ARNOLD_DATA_DIR"] = str(TMP / "data")
@@ -70,7 +72,7 @@ class SessionKeyring:
         self.d.pop((s, n), None)
 
 
-report = {"backend": None, "mode": ARGS.mode, "checks": [], "turns": []}
+report = {"backend": None, "mode": ARGS.mode, "suite": ARGS.suite, "checks": [], "turns": []}
 
 
 def check(name, ok, detail=""):
@@ -241,8 +243,78 @@ def run():
     check("5 no imaginary screen description shown", not r7["fake_screen_claim_shown"])
     shot("5-show-me")
 
+
+def shape(spec):
+    """A short description of a spec: kind, chart / sim / scene, and panel shapes for a board."""
+    if not spec:
+        return "none"
+    k = spec.get("kind")
+    if k == "board":
+        return "board[" + ", ".join(shape(p) for p in spec.get("panels", [])) + "]"
+    sub = spec.get("chart") or spec.get("sim") or spec.get("scene") or spec.get("layout") or ""
+    return f"{k}:{sub}" if sub else str(k)
+
+
+def valid_on_screen(r):
+    v = r["visual"]
+    return v is not None and checked_proposal(v) == v and stage.graphic_visible
+
+
+def panels(spec):
+    return (spec or {}).get("panels") or ([spec] if spec else [])
+
+
+def run_v2():
+    # The model-free and the model-dependent cases are reported separately (template / model).
+    cases = []
+
+    def case(name, text, expect, origin="any", settle=True, controller=False):
+        a, r = turn(text, use_controller=controller, settle_visual=settle)
+        got = shape(r["visual"])
+        ok_kind = expect(r["visual"])
+        ok_valid = r["visual"] is None or (checked_proposal(r["visual"]) == r["visual"])
+        r["shape"] = got
+        cases.append({"case": name, "origin": origin, "shape": got, "requests": r["model_requests"], "ok": bool(ok_kind and ok_valid)})
+        check(f"{name}: {got}", ok_kind and ok_valid, r["notices"])
+        check(f"{name}: no imaginary screen description shown", not r["fake_screen_claim_shown"])
+        if r["visual"]:
+            check(f"{name}: valid and on screen", valid_on_screen(r), stage.owner)
+            shot(name)
+        return a, r
+
+    any_kind = lambda kinds: (lambda v: any(p.get("kind") in kinds for p in panels(v)))
+    has_country = lambda iso: (lambda v: any(c.get("id") == iso for p in panels(v) if p.get("kind") in ("globe", "map")
+                                             for c in p.get("countries", [])))
+    case("italy-globe", "Where is Italy located?", has_country("380"), origin="template")
+    case("solar-system", "Show me the solar system.", lambda v: (v or {}).get("scene") == "solar_system", "template")
+    case("double-slit", "Explain the double slit experiment.", lambda v: (v or {}).get("sim") == "double_slit", "template")
+    case("carbon-atom", "What does a carbon atom look like?", lambda v: (v or {}).get("scene") == "atom", "template")
+    a, r = case("function", "Plot y = x^2 - 3x from -2 to 5", lambda v: (v or {}).get("chart") == "xy", "template")
+    case("price-no-visual", "how much costs a lamburgini?", lambda v: v is None, "gate")
+    case("arithmetic-no-visual", "What's 7 times 8?", lambda v: v is None, "gate")
+    a, r = case("user-pie", "My expenses this month: rent 1200, food 450, transport 180, fun 120. Show them as a pie chart.",
+                lambda v: (v or {}).get("chart") in ("pie", "donut")
+                and [(i["label"].lower(), i["value"]) for i in v.get("items", [])]
+                == [("rent", 1200), ("food", 450), ("transport", 180), ("fun", 120)], "user values")
+    a, r = case("user-bars", "as a bar chart", lambda v: (v or {}).get("chart") in ("bar", "bar_horizontal"),
+                "local edit", controller=True)
+    check("user-bars: no model request", r["model_requests"] == 0, r["model_requests"])
+    case("algorithm-flowchart", "How does binary search work?", any_kind({"graph"}), "model")
+    a, r = case("wages-chart", "How did worker productivity and wages change in the US since the 1970s?",
+                lambda v: any(p.get("kind") == "plot" for p in panels(v)), "model")
+    if r["visual"]:
+        srcs = [p.get("source", "") for p in panels(r["visual"]) if p.get("kind") == "plot"]
+        check("wages-chart: model figures labelled approximate", all("pprox" in s or "llustrative" in s for s in srcs), srcs)
+    case("compare-countries", "Compare the population and GDP of Brazil and Mexico.",
+         any_kind({"plot", "map", "globe", "compare"}), "model")
+    case("process-coffee", "How is coffee processed from the farm to the cup?", any_kind({"graph", "timeline"}), "model")
+    case("roman-empire", "Tell me about the rise and fall of the Roman Empire.", lambda v: True, "model (any outcome)")
+    case("photosynthesis", "Explain photosynthesis.", lambda v: True, "model (any outcome)")
+    report["cases"] = cases
+
+
 try:
-    run()
+    run_v2() if ARGS.suite == "v2" else run()
 except Exception as exc:  # noqa: BLE001 - report and close cleanly
     check("script completed", False, f"{type(exc).__name__}: {exc}")
 finally:

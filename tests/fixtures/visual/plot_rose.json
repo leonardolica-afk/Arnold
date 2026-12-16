@@ -1,0 +1,26 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Rose",
+ "summary": "A rose chart.",
+ "chart": "rose",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "N",
+   "value": 4
+  },
+  {
+   "label": "E",
+   "value": 7
+  },
+  {
+   "label": "S",
+   "value": 2
+  },
+  {
+   "label": "W",
+   "value": 9
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "version": 2,
+ "kind": "stats",
+ "title": "Key figures",
+ "summary": "Numbers.",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "Users",
+   "value": 1200,
+   "delta": 120
+  },
+  {
+   "label": "Revenue",
+   "value": 3.4,
+   "unit": "M$",
+   "delta": -0.2
+  }
+ ]
+}

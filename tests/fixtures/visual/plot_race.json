@@ -1,0 +1,40 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "GDP race",
+ "summary": "A bar_race chart.",
+ "chart": "bar_race",
+ "source": "Test fixture",
+ "categories": [
+  "US",
+  "China",
+  "Japan"
+ ],
+ "frames": [
+  {
+   "label": "1990",
+   "values": [
+    6,
+    0.4,
+    3
+   ]
+  },
+  {
+   "label": "2000",
+   "values": [
+    10,
+    1.2,
+    4.9
+   ]
+  },
+  {
+   "label": "2020",
+   "values": [
+    21,
+    14.7,
+    5
+   ]
+  }
+ ],
+ "unit": "T$"
+}

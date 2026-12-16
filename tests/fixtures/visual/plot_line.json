@@ -1,0 +1,42 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Productivity and wages",
+ "summary": "A line chart.",
+ "chart": "line",
+ "source": "Test fixture",
+ "categories": [
+  "1970",
+  "1980",
+  "1990",
+  "2000",
+  "2010",
+  "2020"
+ ],
+ "series": [
+  {
+   "name": "Productivity",
+   "values": [
+    100,
+    120,
+    140,
+    175,
+    210,
+    245
+   ]
+  },
+  {
+   "name": "Wages",
+   "values": [
+    100,
+    104,
+    106,
+    112,
+    113,
+    117
+   ]
+  }
+ ],
+ "unit": "index",
+ "illustrative": true
+}

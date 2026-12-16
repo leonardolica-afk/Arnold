@@ -1,61 +1,57 @@
-"""The structured visual pass: one bounded request to the current reasoning model.
+"""The structured visual pass: a few bounded requests to the current reasoning model.
 
 Runs only after the normal answer has finished (the answer's latency is untouched), on the same
-endpoint the answer used (no other model, no other conversation). The request carries the
-question, the answer and the schema branch of the one kind needed:
+endpoint the answer used (no other model, no other conversation). A job has up to three steps:
 
-* local llama-server and OpenAI-compatible APIs: ``response_format`` json_schema with the branch
-  in the subset grammars accept (``spec.model_schema``: no regex patterns); the prompt also
-  states every field, limit and unit;
-* if the provider rejects ``response_format`` (HTTP 400), the same request is sent once more
-  without it;
-* the reply is validated by ``checked_proposal``; a recoverable failure gets exactly one repair
-  request with the validation error. Then it stops: the text answer always stands.
+1. **decide** (only when the cue words did not settle it): a tiny request with a constrained
+   schema returns ``{visual, title, panels: [{type, focus}]}``, ``type`` from the catalog;
+2. **panels**: a template type (solar system, atom, simulations, shapes, function plots, a globe of
+   the countries named) is built locally with no request; any other type gets one request with
+   its own narrow schema (``catalog``), the reply is read leniently (``lenient``), mapped onto the
+   spec (``normalize``), corrected for the data's shape (``choose.refine_plot``) and validated
+   (``spec.checked_proposal``); a failed panel gets one repair request quoting the error;
+3. **assemble**: one panel is shown as is, two or three become a ``board``.
 
-Factual values never come from here: example charts are forced to ``illustrative: true`` with
-the source "Illustrative example", and a factual chart is only ever built from the user's own
-values (``data.py``).
+Requests per job are capped (``MAX_REQUESTS``). Local llama-server and OpenAI-compatible APIs get
+``response_format`` json_schema; a provider that rejects it (HTTP 400/422...) gets the same
+request once more without it, and keeps getting plain requests for the rest of the job.
+
+Figures a model supplies are labelled "Approximate figures from the model's knowledge; not
+verified"; example charts the user asked for are labelled illustrative; charts of the user's own
+values never come from here (``data.py``).
 """
 from __future__ import annotations
 
 import json
 import logging
 import re
+from dataclasses import dataclass, field
 from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
 
 from ..llm.protocol import json_schema_format
-from . import claims
+from . import catalog, choose, claims, geo, lenient, normalize, templates
 from .spec import VisualError, checked_proposal, model_schema
 
 log = logging.getLogger(__name__)
 
 MAX_TOKENS = 3000            # room for reasoning models, which think before they write the JSON
+MAX_REQUESTS = 6             # per job: decide + panels + repairs
 # Errors that may mean "this provider/model does not take response_format json_schema" (400, 422,
 # a grammar the local server could not build...): the same request once more without it.
 PLAIN_RETRY_KINDS = ("bad_request", "protocol", "server")
-GRAPH_RULES = """You turn an explanation into a small interactive diagram for Arnold's screen.
-Return exactly one JSON object and nothing else (no prose, no code fences).
-Fields:
-- "version": 1
-- "kind": "graph"
-- "title": short title, at most 72 characters
-- "summary": one sentence, at most 210 characters, saying what the diagram shows; invite the user to select a step
-- "nodes": 3 to 12 objects {"id", "label", "detail"}
-  - "id": lowercase letters, digits, "_" or "-", starting with a letter, at most 32 characters (e.g. "mic", "stt_model")
-  - "label": 1 to 4 words, at most 30 characters
-  - "detail": one plain sentence, at most 200 characters, on that step's role
-- "edges": objects {"source", "target"} with node ids, pointing in the direction of flow or dependency;
-  no self-links, no duplicates, at most 24
-Rules: plain text only (no "<" or ">", no links, no markdown). Write in the language of the question.
-Include only what the explanation supports; do not invent facts. For a large subject give an overview."""
 
 EDIT_RULES = """You update an interactive diagram on Arnold's screen.
 Apply the user's requested change to the current diagram and return the complete updated diagram as one
 JSON object (same fields and limits; keep the ids of unchanged nodes). Nothing else: no prose, no code fences.
 Limits: 2 to 20 nodes, 1 to 36 edges, ids lowercase starting with a letter, labels at most 30 characters,
 details at most 200, title at most 72, summary at most 210. No "<", ">" or links."""
+
+REVISE_RULES = """You update one panel of an interactive visual on Arnold's screen.
+Apply the user's requested change to the current data and return the complete updated panel as one JSON object
+with the same fields. Keep everything the change does not touch. Nothing else: no prose, no code fences.
+Plain text only, no links, no markup."""
 
 CHART_RULES = """You make a small ILLUSTRATIVE example chart (the user asked for an example, not for real data).
 Return exactly one JSON object and nothing else:
@@ -77,202 +73,213 @@ def _chart_example_schema() -> dict:
     return schema
 
 
-_THINK = re.compile(r"<think>.*?(?:</think>|$)", re.S | re.I)
-
-
-def _objects(text: str):
-    """Every balanced top-level ``{...}`` in ``text`` (string-aware), in order."""
-    depth, start, in_str, esc = 0, -1, False, False
-    for i, ch in enumerate(text):
-        if in_str:
-            if esc:
-                esc = False
-            elif ch == "\\":
-                esc = True
-            elif ch == '"':
-                in_str = False
-        elif ch == '"':
-            in_str = depth > 0
-        elif ch == "{":
-            if depth == 0:
-                start = i
-            depth += 1
-        elif ch == "}" and depth > 0:
-            depth -= 1
-            if depth == 0:
-                yield text[start:i + 1]
-
-
 def extract_json(text: str) -> str:
-    """The JSON object in a reply. Different models wrap it differently: a ``<think>`` block
-    (reasoning models), a code fence, a sentence before or after, braces in that prose."""
-    text = _THINK.sub("", text or "").strip()
-    fence = re.search(r"```(?:json|JSON)?\s*(\{.*?\})\s*```", text, re.S)
-    candidates = ([fence.group(1)] if fence else []) + list(_objects(text))
-    for candidate in candidates:
-        try:
-            if isinstance(json.loads(candidate), dict):
-                return candidate
-        except ValueError:
-            continue
-    if candidates:
-        return max(candidates, key=len)          # let the parser report what is wrong with it
-    raise VisualError("The model did not return a visual.")
+    """The JSON object in a reply, as text (kept for callers that want the raw object)."""
+    try:
+        return json.dumps(lenient.loads_object(text), ensure_ascii=False)
+    except lenient.LenientError as exc:
+        raise VisualError("The model did not return a visual.") from exc
 
 
-# -- tolerant reading of a model's graph (shape only; validation stays strict) -------------------
-_NODE_KEYS = {"label": ("label", "name", "title", "text"), "detail": ("detail", "details", "description", "desc",
-                                                                       "summary", "role", "explanation")}
-_EDGE_KEYS = (("source", "target"), ("from", "to"), ("src", "dst"), ("start", "end"))
+def _read(raw: str) -> dict:
+    try:
+        return lenient.loads_object(raw)
+    except lenient.LenientError:
+        raise VisualError("The model did not return a visual.") from None
+    except RecursionError:
+        raise VisualError("The visual is nested too deeply.") from None
 
 
-def _clean(value, limit: int) -> str:
-    """Plain one-line text within ``limit`` characters, cut at a word boundary with an ellipsis."""
-    text = str(value if value is not None else "")
-    text = text.replace("->", "→").replace("<-", "←")
-    text = re.sub(r"</?[a-zA-Z][^<>]{0,40}>", "", text)          # markup tags dropped, never rendered
-    text = text.replace("<", "‹").replace(">", "›")
-    text = re.sub(r"[\x00-\x1f\x7f]+", " ", text)
-    text = re.sub(r"\*\*|__|`", "", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    if len(text) <= limit:
-        return text
-    cut = text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
-    return (cut if len(cut) >= limit // 2 else text[:limit - 1]) + "…"
-
-
-def _slug(text: str) -> str:
-    s = re.sub(r"[^a-z0-9_-]+", "_", str(text).lower()).strip("_-")
-    if not s or not s[0].isalpha():
-        s = "n" + s
-    return s[:32]
-
-
-def normalize_graph(obj: dict, question: str = "", portuguese: bool = False) -> dict:
-    """Bring a model's diagram into the v1 shape without inventing content: common field aliases
-    (name/description, from/to, links), ids made valid and unique, text clipped to the limits at a
-    word boundary, unknown keys dropped, self-links and duplicate or dangling edges removed. Node
-    and edge content is only ever taken from the model's own reply."""
-    nodes_in = obj.get("nodes") or obj.get("steps") or obj.get("items") or []
-    edges_in = obj.get("edges") or obj.get("links") or obj.get("connections") or []
-    if not isinstance(nodes_in, list) or not isinstance(edges_in, list):
-        return obj
-    nodes, ref = [], {}
-    for raw in nodes_in:
-        if isinstance(raw, str):
-            raw = {"label": raw}
-        if not isinstance(raw, dict):
-            continue
-        label = next((raw[k] for k in _NODE_KEYS["label"] if raw.get(k)), raw.get("id"))
-        if not label:
-            continue
-        detail = next((raw[k] for k in _NODE_KEYS["detail"] if raw.get(k)), label)
-        base = _slug(raw.get("id") or label)
-        node_id, n = base, 2
-        while any(x["id"] == node_id for x in nodes):
-            node_id = f"{base[:29]}_{n}"
-            n += 1
-        nodes.append({"id": node_id, "label": _clean(label, 30), "detail": _clean(detail, 200)})
-        for key in (raw.get("id"), label):
-            if key is not None:
-                ref.setdefault(str(key), node_id)
-                ref.setdefault(str(key).lower(), node_id)
-    edges, seen = [], set()
-    for raw in edges_in:
-        if isinstance(raw, (list, tuple)) and len(raw) == 2:
-            a, b = raw
-        elif isinstance(raw, dict):
-            a, b = next(((raw.get(s), raw.get(t)) for s, t in _EDGE_KEYS if s in raw and t in raw), (None, None))
-        else:
-            continue
-        a = ref.get(str(a), ref.get(str(a).lower())) if a is not None else None
-        b = ref.get(str(b), ref.get(str(b).lower())) if b is not None else None
-        if a and b and a != b and (a, b) not in seen:
-            seen.add((a, b))
-            edges.append({"source": a, "target": b})
-    title = obj.get("title") or question or ("Diagrama" if portuguese else "Diagram")
-    summary = obj.get("summary") or ("Selecione uma etapa para ver os detalhes." if portuguese else
-                                     "Select a step to see its details.")
-    return {"version": obj.get("version", 1), "kind": "graph", "title": _clean(title, 72),
-            "summary": _clean(summary, 210), "nodes": nodes, "edges": edges}
-
-
+# -- one reply -> one spec ------------------------------------------------------------------------
 def finish(kind: str, raw: str, illustrative: bool = False, portuguese: bool = False,
            question: str = "") -> dict:
-    """Parse + validate one model reply into a spec (raises VisualError)."""
-    try:
-        obj = json.loads(extract_json(raw))
-    except ValueError as exc:
-        raise VisualError(f"The visual was not valid JSON ({str(exc)[:60]}).") from None
-    if not isinstance(obj, dict):
-        raise VisualError("A visual must be a JSON object.")
+    """Parse + validate one reply for the v1 kinds ("graph", or an illustrative "chart") (raises VisualError)."""
+    obj = _read(raw)
     obj.setdefault("version", 1)                 # constants a model may leave out
     obj.setdefault("kind", kind)
-    if kind == "graph" and obj.get("kind") in ("graph", "diagram", "flowchart", "flow"):
-        obj = normalize_graph(obj, question, portuguese)
+    if kind == "graph" and obj.get("kind") in ("graph", "diagram", "flowchart", "flow", "mindmap", "mind_map"):
+        spec = normalize.normalize_graph(obj, "graph", question=question, pt=portuguese)
+        spec["version"] = obj.get("version") if obj.get("version") in (1, 2) else 1
+        obj = spec
     if obj.get("kind") != kind:
         raise VisualError(f"Expected a {kind}, got {str(obj.get('kind'))[:16]!r}.")
     if kind == "chart":
         if not illustrative:
             raise VisualError("Factual charts are built from your values, not by the model.")
         obj["illustrative"] = True
-        obj["source"] = "Exemplo ilustrativo" if portuguese else "Illustrative example"
+        obj["source"] = normalize.EXAMPLE_SOURCE[portuguese]
     return checked_proposal(obj)
+
+
+def finish_panel(type_id: str, raw: str, *, question: str = "", answer: str = "", pt: bool = False,
+                 title: str = "", focus: str = "", illustrative: bool = False, last: bool = False) -> dict:
+    """One reply for one catalog type -> a validated, data-checked spec (raises VisualError)."""
+    obj = _read(raw)
+    entry = catalog.CATALOG[type_id]
+    source = normalize.EXAMPLE_SOURCE[pt] if illustrative else None
+    spec = normalize.normalize(type_id, obj, pt=pt, question=question, title=title, summary=focus, source=source,
+                               illustrative=illustrative)
+    if spec is None:
+        raise VisualError(f"The {type_id.replace('_', ' ')} could not be read.")
+    if catalog.copies_example(spec):
+        raise VisualError("This repeats the format example. Answer about the user's question with its own content.")
+    if entry["kind"] == "graph" and last and len(spec["nodes"]) > 20:
+        keep = {n["id"] for n in spec["nodes"][:20]}            # last attempt: the first 20 steps rather than none
+        spec["nodes"] = spec["nodes"][:20]
+        spec["edges"] = [e for e in spec["edges"] if e["source"] in keep and e["target"] in keep][:36]
+    if entry["kind"] == "plot":
+        spec = choose.drop_headers(spec)
+        if choose.mixed_up(spec):
+            raise VisualError("The categories repeat the series names. Put the compared items (for example the "
+                              "countries) in categories and one series per measure.")
+        if choose.synthetic(spec) and not illustrative:
+            raise VisualError("These values look made up (straight lines from the same start). Use real "
+                              "approximate figures, or choose a diagram instead of a chart.")
+        spec = choose.refine_plot(spec)
+        parts = choose.split_scales(spec)
+        if len(parts) > 1:                                      # one panel per measure, never a hidden bar
+            return checked_proposal({"version": 2, "kind": "board", "title": spec["title"],
+                                     "summary": spec["summary"], "panels": [checked_proposal(p) for p in parts]})
+    if entry["kind"] in ("globe", "map") and not (spec.get("countries") or spec.get("markers") or spec.get("arcs")):
+        raise VisualError("No known country or place was named (use English country names).")
+    return checked_proposal(spec)
+
+
+def local_panel(type_id: str, question: str, answer: str, pt: bool) -> Optional[dict]:
+    """A panel built without the model, or None when this type needs the model's content."""
+    entry = catalog.CATALOG.get(type_id)
+    if entry is None:
+        return None
+    if entry["kind"] == "sim":
+        return templates.simulation(entry["sim"], {}, pt)
+    if entry["kind"] == "orbit":
+        from .planner import orbit_spec
+        return orbit_spec(portuguese=pt)
+    if type_id == "solar_system":
+        return templates.solar_system(templates.planet_in(question) or None, pt)
+    if type_id == "atom":
+        z = templates.element_in(question) or templates.element_in(answer[:400])
+        return templates.atom(z, pt) if z else None
+    if type_id == "shapes":
+        names = templates.shapes_in(question) or templates.shapes_in(answer[:600])
+        return templates.shapes(names, pt) if names or re.search(r"\b(shapes?|solids?|formas|s[oó]lidos)\b",
+                                                                 question, re.I) else None
+    if type_id == "function":
+        exprs = templates.expressions_in(question)
+        lo, hi = templates.range_in(question)
+        return templates.function_plot(exprs, lo, hi, pt) if exprs else None
+    if type_id == "globe":
+        ids = geo.mentioned(question)
+        return templates.globe_for(ids, pt) if ids else None
+    return None
+
+
+# -- the job ---------------------------------------------------------------------------------------
+@dataclass
+class Job:
+    question: str
+    answer: str = ""
+    pt: bool = False
+    panels: Optional[list] = None          # [(type_id, focus)]; None = ask the model (decide)
+    decide_types: Optional[list] = None    # restrict the decide catalog
+    force: bool = False                    # explicit request: draw something even if decide says no
+    title: str = ""
+    base: Optional[dict] = None            # graph edit: the current diagram
+    revise: Optional[tuple] = None         # (type_id, current spec): edit of another panel type
+    illustrative: bool = False             # legacy example chart
+    # running state
+    built: list = field(default_factory=list)
+    errors: list = field(default_factory=list)
+    index: int = 0
+    stage: str = ""
+    repaired: bool = False
+    plain: bool = False
+    requests: int = 0
 
 
 class VisualComposer(QObject):
     done = Signal(str, dict)          # token, validated spec
     failed = Signal(str, str)         # token, reason (safe to show)
+    skipped = Signal(str)             # token: the model decided no visual is needed
 
     def __init__(self, client, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
         self.client = client
         self._request = None
         self._token = ""
-        self.requests_made = 0        # observable for tests and logs (never more than 3 per visual)
+        self._job: Optional[Job] = None
+        self._endpoint = None
+        self._messages: list = []
+        self._format = None
+        self.requests_made = 0        # observable for tests and logs
 
     @property
     def busy(self) -> bool:
-        return self._request is not None
+        return self._job is not None
 
     def cancel(self) -> None:
-        req, self._request, self._token = self._request, None, ""
+        req, self._request, self._token, self._job = self._request, None, "", None
         if req is not None:
             req.cancel()
 
+    # Backwards-compatible entry used by ChatSession before the catalog existed.
     def start(self, token: str, endpoint, kind: str, question: str, answer: str, *, base: Optional[dict] = None,
               illustrative: bool = False, portuguese: bool = False) -> None:
-        self.cancel()
-        self._token = token
-        answer = claims.strip(answer)                  # never draw from an imaginary "[Screen shows …]"
-        if base is not None:
-            system = EDIT_RULES
-            user = (f"Current diagram:\n{json.dumps(base, ensure_ascii=False)}\n\nRequested change: {question}\n\n"
-                    "Return the updated JSON object now.")
-            schema = model_schema("graph")
-        elif kind == "chart":
-            system, schema = CHART_RULES, _chart_example_schema()
-            user = f"Request: {question}\n\nAnswer given: {answer[:2000]}\n\nReturn the JSON object now."
+        if kind == "chart" and illustrative:
+            job = Job(question, answer, portuguese, panels=[], illustrative=True)
+        elif base is not None:
+            job = Job(question, answer, portuguese, panels=[], base=base)
         else:
-            system, schema = GRAPH_RULES, model_schema("graph")
-            user = f"Question: {question}\n\nAnswer: {answer[:3000]}\n\nReturn the diagram JSON object now."
-        self._job = {"endpoint": endpoint, "kind": kind, "illustrative": illustrative, "portuguese": portuguese,
-                     "question": question,
-                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                     "format": json_schema_format("arnold_visual", schema), "repaired": False, "plain": False}
+            job = Job(question, answer, portuguese, panels=[("flowchart", "")])
+        self.run(token, endpoint, job)
+
+    def run(self, token: str, endpoint, job: Job) -> None:
+        self.cancel()
+        self._token, self._endpoint, self._job = token, endpoint, job
+        job.answer = claims.strip(job.answer or "")      # never draw from an imaginary "[Screen shows …]"
+        if job.illustrative:
+            self._ask(CHART_RULES, f"Request: {job.question}\n\nAnswer given: {job.answer[:2000]}\n\n"
+                                   "Return the JSON object now.", _chart_example_schema(), "example")
+        elif job.base is not None:
+            self._ask(EDIT_RULES, f"Current diagram:\n{json.dumps(job.base, ensure_ascii=False)}\n\nRequested change: "
+                                  f"{job.question}\n\nReturn the updated JSON object now.", model_schema("graph"), "edit")
+        elif job.revise is not None:
+            type_id, current = job.revise
+            schema = catalog.CATALOG[type_id]["schema"]
+            self._ask(REVISE_RULES + "\n" + catalog.compose_prompt(type_id),
+                      f"Current panel:\n{json.dumps(current, ensure_ascii=False)[:6000]}\n\nRequested change: "
+                      f"{job.question}\n\nReturn the updated JSON object now.", schema, "revise")
+        elif job.panels is None:
+            self._ask(catalog.decide_prompt(job.decide_types),
+                      f"Question: {job.question}\n\nAnswer: {job.answer[:1500]}\n\nReturn the JSON object now.",
+                      catalog.decide_schema(job.decide_types), "decide")
+        else:
+            self._next_panel()
+
+    # -- requests ----------------------------------------------------------------------------------
+    def _ask(self, system: str, user: str, schema: Optional[dict], stage: str) -> None:
+        job = self._job
+        if job.requests >= MAX_REQUESTS:
+            self._finish()
+            return
+        job.stage = stage
+        self._messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        self._format = json_schema_format("arnold_visual", schema) if schema else None
         self._send()
 
     def _send(self) -> None:
         job = self._job
+        job.requests += 1
         self.requests_made += 1
-        req = self.client.send(job["endpoint"], job["messages"], stream=False, temperature=0.2, max_tokens=MAX_TOKENS,
-                               response_format=None if job["plain"] else job["format"])
+        fmt = None if job.plain else self._format
+        req = self.client.send(self._endpoint, self._messages, stream=False, temperature=0.2, max_tokens=MAX_TOKENS,
+                               response_format=fmt)
         self._request = req
         token = self._token
         req.finished.connect(lambda result, r=req, t=token: self._on_finished(r, t, result))
 
     def _on_finished(self, req, token: str, result: dict) -> None:
-        if req is not self._request or token != self._token:
+        if req is not self._request or token != self._token or self._job is None:
             return                                 # superseded or cancelled
         self._request = None
         req.deleteLater()
@@ -280,24 +287,190 @@ class VisualComposer(QObject):
         if not result.get("ok"):
             if result.get("cancelled"):
                 return
-            if result.get("kind") in PLAIN_RETRY_KINDS and not job["plain"]:
-                job["plain"] = True                # provider without json_schema support: plain prompt once
+            if result.get("kind") in PLAIN_RETRY_KINDS and not job.plain and self._format is not None:
+                job.plain = True                   # provider without json_schema support: plain from now on
+                job.requests -= 1                  # the same request, not a new attempt
                 self._send()
                 return
-            self.failed.emit(token, result.get("error") or "The model could not draw it.")
+            job.errors.append(result.get("error") or "The model could not draw it.")
+            if job.stage == "panel":
+                job.index += 1
+                job.repaired = False
+                self._next_panel()
+            elif job.stage == "decide" and job.force:
+                job.panels = [("flowchart", "")]
+                self._next_panel()
+            else:
+                self._finish()
             return
         raw = result.get("text", "")
+        handler = {"decide": self._on_decide, "panel": self._on_panel, "edit": self._on_single,
+                   "revise": self._on_single, "example": self._on_single}[job.stage]
+        handler(raw)
+
+    def _repair(self, raw: str, exc: Exception) -> bool:
+        """One repair request quoting the error; False when the repair was already used."""
+        job = self._job
+        if job.repaired or job.requests >= MAX_REQUESTS:
+            return False
+        job.repaired = True
+        self._messages = self._messages + [
+            {"role": "assistant", "content": raw[:6000] or "(no reply)"},   # some APIs refuse empty turns
+            {"role": "user", "content": f"That is not valid: {exc} Return the corrected JSON object only."}]
+        self._send()
+        return True
+
+    # -- stages ------------------------------------------------------------------------------------
+    def _on_decide(self, raw: str) -> None:
+        job = self._job
+        panels: list = []
+        visual = True
         try:
-            spec = finish(job["kind"], raw, job["illustrative"], job["portuguese"], job["question"])
-        except VisualError as exc:
-            if job["repaired"]:
-                log.info("visual pass gave up after one repair: %s", exc)
-                self.failed.emit(token, str(exc))
-                return
-            job["repaired"] = True
-            job["messages"] = job["messages"] + [
-                {"role": "assistant", "content": raw[:6000] or "(no reply)"},   # some APIs refuse empty turns
-                {"role": "user", "content": f"That is not valid: {exc} Return the corrected JSON object only."}]
-            self._send()
+            obj = lenient.loads_object(raw)
+            visual = obj.get("visual") not in (False, "false", "no", 0)
+            job.title = normalize.clean(obj.get("title"), 72) or job.title
+            seq = obj.get("panels") or obj.get("visuals") or ([obj] if obj.get("type") else [])
+            for p in seq if isinstance(seq, list) else []:
+                t = p.get("type") if isinstance(p, dict) else p
+                t = _catalog_type(t)
+                if t and t not in [x for x, _ in panels]:
+                    panels.append((t, normalize.clean(p.get("focus") if isinstance(p, dict) else "", 120)))
+        except lenient.LenientError:
+            visual, panels = job.force, []
+        if not visual and not job.force:
+            token = self._token
+            self._job = None
+            self.skipped.emit(token)
             return
-        self.done.emit(token, spec)
+        if not job.force and not choose.quantitative(job.question, job.answer):
+            # nothing measurable was asked or answered: a data chart could only hold invented numbers
+            dropped = [t for t, _ in panels if t in catalog.DATA_TYPES and catalog.CATALOG[t]["kind"] != "map"]
+            if dropped:
+                log.info("decide: data panels %s dropped (nothing quantitative)", dropped)
+            panels = [(t, f) for t, f in panels if t not in dropped]
+            if not panels and dropped:
+                token = self._token
+                self._job = None
+                self.skipped.emit(token)
+                return
+        if not panels:
+            best = choose.suggest(job.question).best or "flowchart"
+            panels = [(best, "")]
+        job.panels = panels[:3]
+        self._next_panel()
+
+    def _next_panel(self) -> None:
+        job = self._job
+        while job.index < len(job.panels):
+            type_id, focus = job.panels[job.index]
+            spec = None
+            try:
+                spec = local_panel(type_id, job.question, job.answer, job.pt)
+                if spec is not None:
+                    spec = checked_proposal(spec)
+            except VisualError as exc:
+                log.info("template %s not usable: %s", type_id, exc)
+                spec = None
+            if spec is not None:
+                job.built.append(spec)
+                job.index += 1
+                continue
+            entry = catalog.CATALOG[type_id]
+            if entry["schema"] is None or job.requests >= MAX_REQUESTS:
+                job.index += 1
+                continue
+            job.repaired = False
+            focus_line = f"\nThis panel shows: {focus}" if focus else ""
+            self._ask(catalog.compose_prompt(type_id),
+                      f"Question: {job.question}\n\nAnswer: {job.answer[:3000]}{focus_line}\n\n"
+                      "Return the JSON object now.", entry["schema"], "panel")
+            return
+        self._finish()
+
+    def _on_panel(self, raw: str) -> None:
+        job = self._job
+        type_id, focus = job.panels[job.index]
+        try:
+            spec = finish_panel(type_id, raw, question=job.question, answer=job.answer, pt=job.pt,
+                                title=job.title if len(job.panels) == 1 else "", focus=focus, last=job.repaired)
+        except VisualError as exc:
+            if self._repair(raw, exc):
+                return
+            log.info("panel %s given up after one repair: %s", type_id, exc)
+            job.errors.append(str(exc))
+            job.index += 1
+            self._next_panel()
+            return
+        job.built.append(spec)
+        job.index += 1
+        self._next_panel()
+
+    def _on_single(self, raw: str) -> None:
+        job = self._job
+        try:
+            if job.stage == "example":
+                spec = finish("chart", raw, True, job.pt, job.question)
+            elif job.stage == "edit":
+                spec = finish("graph", raw, False, job.pt, job.question)
+            else:
+                type_id, _ = job.revise
+                spec = finish_panel(type_id, raw, question=job.question, pt=job.pt, last=job.repaired)
+        except VisualError as exc:
+            if self._repair(raw, exc):
+                return
+            log.info("visual pass gave up after one repair: %s", exc)
+            job.errors.append(str(exc))
+            self._finish()
+            return
+        job.built.append(spec)
+        self._finish()
+
+    def _finish(self) -> None:
+        job, token = self._job, self._token
+        self._job = None
+        if job is None:
+            return
+        job.built = [p for b in job.built for p in (b["panels"] if b.get("kind") == "board" else [b])]
+        if not job.built:
+            reason = job.errors[-1] if job.errors else "The model could not draw it."
+            self.failed.emit(token, reason)
+            return
+        if len(job.built) == 1:
+            self.done.emit(token, job.built[0])
+            return
+        title = job.title or job.built[0]["title"]
+        board = {"version": 2, "kind": "board", "title": normalize.clean(title, 72),
+                 "summary": normalize.clean(" · ".join(p["title"] for p in job.built), 210),
+                 "panels": job.built[:4]}
+        try:
+            self.done.emit(token, checked_proposal(board))
+        except VisualError as exc:                    # e.g. too large together: show the first panel
+            log.info("board not shown (%s); showing its first panel", exc)
+            self.done.emit(token, job.built[0])
+
+
+_TYPE_ALIASES = {t: [t.replace("_", " ")] for t in catalog.TYPE_IDS}
+for _t, _names in normalize.CHART_ALIASES.items():
+    if _t in _TYPE_ALIASES:
+        _TYPE_ALIASES[_t] = _TYPE_ALIASES[_t] + _names
+for _t, _names in normalize.SIM_ALIASES.items():
+    _TYPE_ALIASES[_t] = _TYPE_ALIASES[_t] + _names
+_TYPE_ALIASES["flowchart"] += ["flow chart", "flow", "process", "algorithm", "diagram", "steps", "fluxograma"]
+_TYPE_ALIASES["mind_map"] += ["mindmap", "mind map", "mapa mental", "concept map"]
+_TYPE_ALIASES["hierarchy"] += ["tree", "org chart", "taxonomy", "classification"]
+_TYPE_ALIASES["globe"] += ["3d globe", "earth", "globo", "world"]
+_TYPE_ALIASES["map"] += ["world map", "choropleth", "2d map", "mapa"]
+_TYPE_ALIASES["timeline"] += ["time line", "history", "chronology", "linha do tempo"]
+_TYPE_ALIASES["compare"] += ["comparison", "comparison table", "table", "versus", "pros and cons"]
+_TYPE_ALIASES["stats"] += ["key figures", "kpi", "numbers", "statistics", "infographic"]
+_TYPE_ALIASES["solar_system"] += ["planets", "solar", "sistema solar"]
+_TYPE_ALIASES["function"] = ["function", "function plot", "curve", "equation", "cartesian", "xy"]
+
+
+def _catalog_type(value) -> Optional[str]:
+    """A catalog id from whatever the model wrote ("Bar Chart", "line graph", "flow-chart", "globe 3D")."""
+    if not isinstance(value, str):
+        return None
+    if value in catalog.CATALOG:
+        return value
+    return normalize.fuzzy(value, _TYPE_ALIASES)

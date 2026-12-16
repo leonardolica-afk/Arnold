@@ -52,6 +52,7 @@ class ChatSession(QObject):
         self.composer = VisualComposer(self.client, self)
         self.composer.done.connect(self._on_visual_done)
         self.composer.failed.connect(self._on_visual_failed)
+        self.composer.skipped.connect(self._on_visual_skipped)
         self._turn_plan: Optional[tuple] = None          # (plan, question, current, endpoint) of the running turn
         self._visual_job: Optional[dict] = None
         last = self.s.config.get("general.last_conversation", "") if hasattr(self.s, "config") else ""
@@ -113,8 +114,8 @@ class ChatSession(QObject):
     # -- visuals ---------------------------------------------------------------
     @property
     def visual_mode(self) -> str:
-        mode = self.s.config.get("visual.mode", "request") if hasattr(self.s, "config") else "request"
-        return mode if mode in planner.MODES else "request"
+        mode = self.s.config.get("visual.mode", "auto") if hasattr(self.s, "config") else "auto"
+        return mode if mode in planner.MODES else "auto"
 
     def verified_visual(self, context: Optional[dict]) -> Optional[dict]:
         """The visual on screen as reported by the UI, checked against what this conversation stored.
@@ -227,7 +228,8 @@ class ChatSession(QObject):
         self._turn_plan = (plan, text, current, endpoint)
         self._start_request(endpoint, messages, max_tokens)
         if "visual" in meta:                         # complete and validated: it may appear while Arnold talks
-            self.visual_ready.emit(self.conversation.id, assistant["id"], plan.explicit)
+            # A new subject replaces what is on screen; a turn about the visual on screen never covers it.
+            self.visual_ready.emit(self.conversation.id, assistant["id"], plan.explicit or current is None)
         return True
 
     def _after_answer(self, message: dict) -> None:
@@ -236,19 +238,30 @@ class ChatSession(QObject):
         if turn is None or message.get("status") != "ok":
             return
         plan, question, current, endpoint = turn
+        answer = message.get("content", "")
         if plan.action == "maybe":
-            if not planner.worth_a_diagram(question, message.get("content", "")):
+            if not planner.worth_a_visual(question, claims.strip(answer)):
                 return
         elif plan.action != "pass":
             return
+        from .visual.composer import Job
+        from .visual.data import looks_portuguese
+
+        pt = looks_portuguese(question)
+        if plan.illustrative:
+            job = Job(question, answer, pt, panels=[], illustrative=True)
+        elif plan.revise is not None and current is not None:
+            job = Job(question, answer, pt, panels=[], revise=plan.revise)
+        elif plan.edit_of and current is not None and current["spec"]["kind"] == "graph":
+            job = Job(question, answer, pt, panels=[], base=current["spec"])
+        else:
+            # "maybe": a weak cue is only a hint; the model decides whether and what to draw (one small request).
+            panels = list(plan.panels) if plan.panels and plan.action == "pass" else None
+            job = Job(question, answer, pt, panels=panels, force=plan.explicit or plan.action == "pass")
         self._visual_job = {"conversation_id": self.conversation.id, "message_id": message["id"], "plan": plan,
                             "current": current}
         self.visual_busy.emit(True)
-        from .visual.data import looks_portuguese
-
-        self.composer.start(message["id"], endpoint, plan.kind or "graph", question, message.get("content", ""),
-                            base=current["spec"] if plan.edit_of and current else None,
-                            illustrative=plan.illustrative, portuguese=looks_portuguese(question))
+        self.composer.run(message["id"], endpoint, job)
 
     def _end_visual_job(self) -> Optional[dict]:
         job, self._visual_job = self._visual_job, None
@@ -274,7 +287,13 @@ class ChatSession(QObject):
         self.store.save(conv)
         if conv is self.conversation:
             self.message_updated.emit(message["id"])
-            self.visual_ready.emit(conv.id, message["id"], plan.explicit)
+            self.visual_ready.emit(conv.id, message["id"], plan.explicit or current is None)
+
+    def _on_visual_skipped(self, token: str) -> None:
+        job = self._visual_job
+        if job is not None and job["message_id"] == token:
+            self._end_visual_job()                   # the model judged that no visual helps here
+            log.info("visual skipped: the model decided a picture adds nothing")
 
     def _on_visual_failed(self, token: str, reason: str) -> None:
         job = self._visual_job

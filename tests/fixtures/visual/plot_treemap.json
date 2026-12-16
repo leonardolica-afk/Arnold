@@ -1,0 +1,28 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Treemap",
+ "summary": "A treemap chart.",
+ "chart": "treemap",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "Tech",
+   "value": 50,
+   "children": [
+    {
+     "label": "AI",
+     "value": 30
+    },
+    {
+     "label": "Cloud",
+     "value": 20
+    }
+   ]
+  },
+  {
+   "label": "Food",
+   "value": 20
+  }
+ ]
+}

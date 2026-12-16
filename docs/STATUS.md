@@ -1,5 +1,66 @@
 # Status
 
+## Checkpoint 2026-12-16: visual engine v2 (many visual types, tolerant reading, tested on 4 local models)
+
+**Status: completed locally; API acceptance and the real-window checks pending (user).**
+Branch `visual-answers`, local commit, not pushed.
+
+Reported by the user: the window lost its frame (white border, broken resize) after the first
+diagram; 3D visuals failed; wanted many more visual types chosen by context, boards, robustness
+against imperfect model output.
+
+| change | where |
+|---|---|
+| Window: composition anchor before `show()` + frame re-installed on `WinIdChange` (the web view recreated the native window) | `ui/winframe.py`, `ui/main_window.py` |
+| 3D "failure": the prompt said the model cannot draw, so it refused; now it answers in words and never says it cannot show something | `core/identity.py` |
+| Spec v2: 13 kinds (graph, chart, orbit, plot ×28 chart types, globe, map, scene, sim ×7, stats, timeline, compare, proportion, board) with per-kind semantic checks | `visual/spec.py`, `visual.schema.json` |
+| New page from Arnold's own source; pinned, sha512-checked libraries: ECharts 6.1.0, Cytoscape 3.35.1, three r187, d3 7.9.2, topojson-client 3.1.0, world-atlas 2.0.2; CSP with one hash per script | `visual/web/`, `scripts/fetch_visual_libs.py`, `scripts/build_visual_stage.py` |
+| Type choice: cue words (EN/PT) + single-fact gate; model-free templates (globe/map, solar system, 118 atoms, shapes, 7 sims, function plots via a safe expression compiler); otherwise a small *decide* request + one narrow-schema request per panel | `visual/choose.py`, `planner.py`, `templates.py`, `geo.py`, `catalog.py`, `composer.py` |
+| Tolerant reading (never evaluated): think blocks, fences, comments, quotes, unquoted keys, missing commas, Python literals, truncation; numbers in many formats; fuzzy type/field names | `visual/lenient.py`, `visual/normalize.py` |
+| The data corrects the chart (pie → donut/treemap/bar, line over unordered → bars, 2 points → dumbbell, % → gauge, ...); different measures never share an axis (one panel each) | `choose.refine_plot`, `choose.split_scales` |
+| Guards found with real models: format example copied as the answer; header row read as data; categories repeating series names; straight-line made-up series; charts for nothing measurable (dates and chemical formulas are not figures); `0,0` placeholder markers; markers named after a highlighted country | `catalog.copies_example`, `choose.drop_headers/mixed_up/synthetic/quantitative`, `normalize.normalize_geo` |
+| Auto mode is the default (moved once from "request"); uncertain cases let the model decide | `core/config.py`, `chat.py`, `ui/settings_page.py` |
+| Fixes: user list losing its last value before a closing sentence; "(1200 value)" summaries; `--visual-demo` takes any fixture name | `visual/data.py`, `app.py` |
+
+Evidence:
+* Tests: **615 passed** (full suite, 4 min 36 s). `test_visual_engine.py` (new): lenient
+  cases, number formats, messy replies for ~30 types, no-invention checks, a 42-question type-choice
+  corpus, atoms, safe math, real-model slips, a 600-case fuzz. `test_visual_host.py`: every one of
+  48 fixtures renders in the real page and Python and the page agree on every item id.
+* Real local models, `scripts\visual_acceptance.py --mode auto --suite v2` (15 scenarios: Italy globe,
+  solar system, double slit, carbon atom, function plot, Lamborghini price and arithmetic (no
+  visual), user pie then bars (0 requests), binary search, productivity vs wages, Brazil vs Mexico,
+  coffee processing, Roman Empire, photosynthesis), RTX 5060 Ti:
+
+  | model (GGUF, local) | checks | visual chosen as expected | notes |
+  |---|---|---|---|
+  | Qwen3-4B-Instruct-2507 Q4_K_M | 45/45 | 14/15 | photosynthesis: answer too short for a visual pass |
+  | Qwen2-7B-Instruct Q3_K_M | 46/46 | 15/15 | Roman Empire board added an opinion "score" bar chart (labelled approximate) |
+  | Llama-3.2-3B-Instruct Q4_K_M (new download) | 46/46 | 15/15 | |
+  | Qwen2.5-1.5B-Instruct Q4_K_M (new download) | 44/44 | 13/15 | Roman Empire, photosynthesis: the model decided no visual |
+
+  Templates (globe, solar system, double slit, atom, function), the gate (price, arithmetic: no
+  visual) and the user's own values (exact pie, then bars with 0 requests) were identical on all
+  four. Model-made content was structurally valid everywhere after the guards; its *figures*
+  are only as good as the model (e.g. GDP off by 10× on two models), which is why they carry
+  "Approximate figures from the model's knowledge; not verified". Visual pass: 1–3 extra requests,
+  2–6 s on this GPU (up to 17 s for a 7B board). Reports and screenshots:
+  `benchmarks/runs/visual/<model>/` (not in Git).
+* Downloads this step (pinned, SHA-256 verified, HF cache): Llama-3.2-3B-Instruct-Q4_K_M
+  (bartowski, rev 5ab33fa, 2.02 GB) and qwen2.5-1.5b-instruct-q4_k_m (Qwen, rev 91cad51, 1.12 GB);
+  with the voice models, ~4.0 GB of the 5 GiB budget. npm library tarballs: ~10 MB.
+* Not done: a real API run (billed, no key); the real window after the frame fix (offscreen
+  tests cannot show the native frame).
+
+Manual checks for the user:
+1. Start Arnold, ask "Where is Italy?" and resize/move the window (not maximized): no white
+   border, resizing works.
+2. Ask "How did worker productivity and wages change since the 70s?" and "Compare the population
+   and GDP of Brazil and Mexico": a line chart; a board with one bar chart per measure and a map.
+3. Make the window narrow and wide with a board on screen: pages ↔ side by side ↔ grid.
+4. Optionally an API profile: `scripts\visual_acceptance.py --suite v2 --mode auto --api-base … --api-model …` (billed).
+
+
 ## Checkpoint 2026-12-15 (evening, follow-up): diagrams with a real model, any model
 
 **Status: completed for the local model; API acceptance pending (user-triggered, billed).**

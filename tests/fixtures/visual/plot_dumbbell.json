@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Before and after",
+ "summary": "A dumbbell chart.",
+ "chart": "dumbbell",
+ "source": "Test fixture",
+ "categories": [
+  "A",
+  "B",
+  "C"
+ ],
+ "series": [
+  {
+   "name": "2010",
+   "values": [
+    10,
+    20,
+    30
+   ]
+  },
+  {
+   "name": "2020",
+   "values": [
+    15,
+    18,
+    40
+   ]
+  }
+ ]
+}

@@ -1,0 +1,8 @@
+{
+ "version": 2,
+ "kind": "sim",
+ "title": "Double Slit",
+ "summary": "Simulation.",
+ "sim": "double_slit",
+ "params": {}
+}

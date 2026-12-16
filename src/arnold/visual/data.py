@@ -113,8 +113,10 @@ def series(text: str, style_hint: Optional[str] = None) -> Optional[Series]:
     items = [p for p in _SPLIT.split(body) if p]
     points, units = [], []
     for item in items:
-        tail = re.split(r"(?<=[^\d])\.\s+|:\s+", item)[-1]
-        tail = _LEAD.sub("", tail) if not points else tail
+        # Sentences inside one item: before the list starts the pair is in the last one ("Data: A 84"),
+        # once inside it, in the first ("fun 120. Show them as a pie chart.").
+        frags = [f for f in re.split(r"(?<=[^\d])\.\s+|(?<=\d)\.\s+(?=[A-Z\u00C0-\u00DD])|:\s+", item) if f]
+        tail = (_LEAD.sub("", frags[-1]) if not points else frags[0]) if frags else ""
         m = _ITEM.search(tail)
         if not m:
             if points:
@@ -142,17 +144,18 @@ def summary(points: list, unit: str, style: str, portuguese: bool = False) -> st
     """Computed from the data, never written by a model."""
     hi = max(points, key=lambda p: p["value"])
     lo = min(points, key=lambda p: p["value"])
-    f = lambda p: f"{p['label']} ({format_number(p['value'])} {unit})"  # noqa: E731
+    u = "" if unit in ("value", "valor", "") else f" {unit}"
+    f = lambda p: f"{p['label']} ({format_number(p['value'])}{u})"  # noqa: E731
     if portuguese:
         text = f"Maior: {f(hi)}. Menor: {f(lo)}."
         if style == "line":
             text = (f"De {points[0]['label']} a {points[-1]['label']}: {format_number(points[0]['value'])} → "
-                    f"{format_number(points[-1]['value'])} {unit}. " + text)
+                    f"{format_number(points[-1]['value'])}{u}. " + text)
         return (text + " Selecione um ponto para ver o valor.")[:210]
     text = f"Highest: {f(hi)}. Lowest: {f(lo)}."
     if style == "line":
         text = (f"From {points[0]['label']} to {points[-1]['label']}: {format_number(points[0]['value'])} → "
-                f"{format_number(points[-1]['value'])} {unit}. " + text)
+                f"{format_number(points[-1]['value'])}{u}. " + text)
     return (text + " Select a mark for its value.")[:210]
 
 

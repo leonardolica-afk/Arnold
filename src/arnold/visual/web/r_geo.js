@@ -1,0 +1,315 @@
+/* Geography: a 3D globe (orthographic, drag to turn, scroll to zoom) and a 2D world map
+ * (Natural Earth projection, drag to pan, scroll to zoom), with highlighted countries, values
+ * (choropleth), markers and great-circle arcs. Country shapes: Natural Earth via world-atlas,
+ * bundled in the page (no network). Drawn with d3-geo on a 2D canvas, so no WebGL is needed. */
+(function () {
+  "use strict";
+  var AV = window.AV;
+  var GEO = null;
+
+  function geo() {
+    if (GEO) return GEO;
+    var src = window.ARNOLD_GEO;
+    function decode(topo) {
+      var fc = topojson.feature(topo, topo.objects.countries), byId = {};
+      fc.features.forEach(function (f) { if (f.id != null) byId[String(f.id)] = f; });
+      return {fc: fc, byId: byId, borders: topojson.mesh(topo, topo.objects.countries, function (a, b) { return a !== b; })};
+    }
+    GEO = {hi: decode(src.c50), lo: decode(src.c110)};
+    return GEO;
+  }
+
+  function common(spec) {
+    var g = geo(), values = (spec.countries || []).filter(function (c) { return typeof c.value === "number"; });
+    var lo = Infinity, hi = -Infinity;
+    values.forEach(function (c) { lo = Math.min(lo, c.value); hi = Math.max(hi, c.value); });
+    var scale = values.length ? d3.scaleSequential(d3.interpolateRgbBasis(["#1d4e74", "#4aa3dc", "#9fe0ff", "#ffd27a", "#ff8f6b"]))
+      .domain([lo, hi === lo ? lo + 1 : hi]) : null;
+    var items = [];
+    (spec.countries || []).forEach(function (c) {
+      items.push({id: "country-" + c.id, label: c.label, geoId: c.id,
+                  detail: (typeof c.value === "number" ? AV.fmt(c.value) + (spec.unit ? " " + spec.unit : "") + (c.detail ? " · " : "") : "") + (c.detail || "")});
+    });
+    (spec.markers || []).forEach(function (m, i) {
+      items.push({id: "marker-" + i, label: m.label, lonlat: [m.lon, m.lat],
+                  detail: (m.detail || "") + (m.detail ? " · " : "") + AV.fmt(Math.abs(m.lat), 1) + "°" + (m.lat >= 0 ? "N" : "S") +
+                          " " + AV.fmt(Math.abs(m.lon), 1) + "°" + (m.lon >= 0 ? "E" : "W")});
+    });
+    function feature(id, hiRes) { return (hiRes ? g.hi : g.lo).byId[id] || g.hi.byId[id]; }
+    function focusTarget() {
+      var feats = (spec.countries || []).map(function (c) { return feature(c.id, true); }).filter(Boolean);
+      var pts = (spec.markers || []).map(function (m) { return [m.lon, m.lat]; });
+      (spec.arcs || []).forEach(function (a) { pts.push([a.from_lon, a.from_lat], [a.to_lon, a.to_lat]); });
+      var fc = {type: "FeatureCollection", features: feats.concat(pts.map(function (p) {
+        return {type: "Feature", geometry: {type: "Point", coordinates: p}}; }))};
+      return fc.features.length ? fc : null;
+    }
+    return {g: g, scale: scale, items: items, feature: feature, focusTarget: focusTarget, lo: lo, hi: hi};
+  }
+
+  function drawLegend(ctx, c, spec, x, y, w) {
+    if (!c.scale) return;
+    var grd = ctx.createLinearGradient(x, 0, x + w, 0);
+    for (var i = 0; i <= 10; i++) grd.addColorStop(i / 10, c.scale(c.lo + (c.hi - c.lo) * i / 10));
+    ctx.fillStyle = grd;
+    ctx.fillRect(x, y, w, 7);
+    ctx.fillStyle = "#9fadbb";
+    ctx.font = "11px Segoe UI, sans-serif";
+    ctx.textAlign = "left"; ctx.fillText(AV.short(c.lo), x, y + 20);
+    ctx.textAlign = "right"; ctx.fillText(AV.short(c.hi) + (spec.unit ? " " + spec.unit : ""), x + w, y + 20);
+  }
+
+  function label(ctx, text, x, y, strong) {
+    ctx.font = (strong ? "600 " : "") + "12px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.lineWidth = 3.5; ctx.strokeStyle = "#05090dcc"; ctx.lineJoin = "round";
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = strong ? "#ffffff" : "#dce8f3";
+    ctx.fillText(text, x, y);
+  }
+
+  function interaction(canvas, onDrag, onZoom, onClick) {
+    var down = null, moved = false;
+    canvas.addEventListener("pointerdown", function (e) { down = [e.clientX, e.clientY]; moved = false; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener("pointermove", function (e) {
+      if (!down) return;
+      var dx = e.clientX - down[0], dy = e.clientY - down[1];
+      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      if (moved) { onDrag(dx, dy); down = [e.clientX, e.clientY]; }
+    });
+    canvas.addEventListener("pointerup", function (e) {
+      if (down && !moved) { var r = canvas.getBoundingClientRect(); onClick(e.clientX - r.left, e.clientY - r.top); }
+      down = null;
+    });
+    canvas.addEventListener("wheel", function (e) { e.preventDefault(); onZoom(e.deltaY < 0 ? 1.12 : 1 / 1.12); }, {passive: false});
+    canvas.style.cursor = "grab";
+  }
+
+  function globe(body, spec, ctx) {
+    var c = common(spec), canvas = AV.canvas(body), g2 = canvas.getContext("2d");
+    var proj = d3.geoOrthographic().clipAngle(90).precision(0.6), path = d3.geoPath(proj, g2);
+    var rot = [10, -20], target = null, zoom = 1, sel = null, t0 = performance.now(), lastUser = -1e9, still = 0;
+    var tgt = c.focusTarget();
+    if (tgt) {
+      var ctr = d3.geoCentroid(tgt), b = d3.geoBounds(tgt), spread = Math.max(0.12,
+        d3.geoDistance(ctr, b[0]), d3.geoDistance(ctr, b[1]), d3.geoDistance(ctr, [b[0][0], b[1][1]]), d3.geoDistance(ctr, [b[1][0], b[0][1]]));
+      target = [-ctr[0], -Math.max(-60, Math.min(60, ctr[1]))];
+      zoom = Math.max(1, Math.min(2.6, 0.55 / spread));
+    }
+    var homeZoom = zoom;
+    var from = rot.slice(), anim = target ? 0 : 1;
+    function turnTo(lonlat) { from = rot.slice(); target = [-lonlat[0], -Math.max(-60, Math.min(60, lonlat[1]))]; anim = 0; }
+    function draw(hiRes) {
+      canvas.fit();
+      var dpr = canvas.dpr, W = canvas.cssW, H = canvas.cssH, r = Math.min(W, H) * 0.42 * zoom;
+      g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g2.clearRect(0, 0, W, H);
+      proj.translate([W / 2, H / 2]).scale(r).rotate(rot);
+      var cx = W / 2, cy = H / 2;
+      var glow = g2.createRadialGradient(cx, cy, r * 0.96, cx, cy, r * 1.22);
+      glow.addColorStop(0, "#6fc3ff38"); glow.addColorStop(1, "#6fc3ff00");
+      g2.fillStyle = glow; g2.beginPath(); g2.arc(cx, cy, r * 1.22, 0, 2 * Math.PI); g2.fill();
+      var sea = g2.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
+      sea.addColorStop(0, "#123553"); sea.addColorStop(1, "#06111b");
+      g2.fillStyle = sea; g2.beginPath(); path({type: "Sphere"}); g2.fill();
+      g2.strokeStyle = "#ffffff12"; g2.lineWidth = 0.6; g2.beginPath(); path(d3.geoGraticule10()); g2.stroke();
+      var set = hiRes ? c.g.hi : c.g.lo;
+      g2.fillStyle = "#1c2c3a"; g2.beginPath(); path(set.fc); g2.fill();
+      g2.strokeStyle = "#344a5d"; g2.lineWidth = 0.5; g2.beginPath(); path(set.borders); g2.stroke();
+      (spec.countries || []).forEach(function (cc) {
+        var f = c.feature(cc.id, hiRes);
+        if (!f) return;
+        var isSel = sel === "country-" + cc.id;
+        g2.save();
+        g2.fillStyle = c.scale && typeof cc.value === "number" ? c.scale(cc.value) : (isSel ? "#9fe0ff" : "#58b4ec");
+        g2.shadowColor = AV.ACCENT; g2.shadowBlur = isSel ? 22 : (c.scale ? 0 : 12);
+        g2.beginPath(); path(f); g2.fill();
+        g2.restore();
+        if (isSel) { g2.strokeStyle = "#ffffff"; g2.lineWidth = 1.4; g2.beginPath(); path(f); g2.stroke(); }
+      });
+      var t = (performance.now() - t0) / 1000;
+      (spec.arcs || []).forEach(function (a, i) {
+        var line = {type: "LineString", coordinates: [[a.from_lon, a.from_lat], [a.to_lon, a.to_lat]]};
+        g2.save();
+        g2.strokeStyle = AV.color(i + 3); g2.lineWidth = 2; g2.setLineDash([7, 6]); g2.lineDashOffset = AV.quiet() ? 0 : -t * 22;
+        g2.shadowColor = AV.color(i + 3); g2.shadowBlur = 8;
+        g2.beginPath(); path(line); g2.stroke(); g2.restore();
+      });
+      var center = proj.invert([cx, cy]);
+      (spec.markers || []).forEach(function (m, i) {
+        var ll = [m.lon, m.lat];
+        if (d3.geoDistance(ll, center) > Math.PI / 2 - 0.02) return;
+        var p = proj(ll), isSel = sel === "marker-" + i, pulse = AV.quiet() ? 0 : (t * 0.8 + i * 0.3) % 1;
+        g2.strokeStyle = "rgba(255,210,122," + (1 - pulse) * 0.8 + ")"; g2.lineWidth = 1.5;
+        g2.beginPath(); g2.arc(p[0], p[1], 4 + pulse * 14, 0, 2 * Math.PI); g2.stroke();
+        g2.fillStyle = isSel ? "#ffffff" : "#ffd27a"; g2.beginPath(); g2.arc(p[0], p[1], isSel ? 5.5 : 4.2, 0, 2 * Math.PI); g2.fill();
+        label(g2, m.label, p[0], p[1] - 11, isSel);
+      });
+      (spec.countries || []).forEach(function (cc) {
+        var f = c.feature(cc.id, false);
+        if (!f) return;
+        var ctr2 = d3.geoCentroid(f);
+        if (d3.geoDistance(ctr2, center) > Math.PI / 2 - 0.15) return;
+        var p = proj(ctr2);
+        label(g2, cc.label, p[0], p[1] + 4, sel === "country-" + cc.id);
+      });
+      var shade = g2.createRadialGradient(cx - r * 0.45, cy - r * 0.5, r * 0.2, cx, cy, r * 1.02);
+      shade.addColorStop(0, "#ffffff10"); shade.addColorStop(0.7, "#00000000"); shade.addColorStop(1, "#00000070");
+      g2.fillStyle = shade; g2.beginPath(); path({type: "Sphere"}); g2.fill();
+      drawLegend(g2, c, spec, 14, H - 30, Math.min(180, W * 0.35));
+    }
+    var dirty = true;
+    var loop = AV.loop(function (dt) {
+      var moving = false;
+      if (target && anim < 1) {
+        anim = AV.quiet() ? 1 : Math.min(1, anim + dt / 1.3);
+        var e = d3.easeCubicInOut(anim);
+        rot = [from[0] + (target[0] - from[0]) * e, from[1] + (target[1] - from[1]) * e];
+        moving = true;
+      } else if (!AV.quiet() && performance.now() - lastUser > 8000 && !sel) {
+        rot = [rot[0] + dt * 4, rot[1]];
+        moving = true;
+      }
+      var animated = moving || (spec.markers || []).length || (spec.arcs || []).length;
+      if (moving) still = 0; else still += dt;
+      if (dirty || animated || (still > 0.25 && still - dt <= 0.25)) {
+        draw(!moving);
+        dirty = false;
+      }
+    });
+    interaction(canvas, function (dx, dy) {
+      lastUser = performance.now(); anim = 1; target = null;
+      var k = 0.32 / zoom;
+      rot = [rot[0] + dx * k, Math.max(-85, Math.min(85, rot[1] - dy * k))];
+      dirty = true;
+    }, function (f) { zoom = Math.max(0.7, Math.min(6, zoom * f)); lastUser = performance.now(); dirty = true; },
+    function (x, y) {
+      var hit = null;
+      (spec.markers || []).forEach(function (m, i) {
+        var p = proj([m.lon, m.lat]);
+        if (p && Math.hypot(p[0] - x, p[1] - y) < 12) hit = "marker-" + i;
+      });
+      if (!hit) {
+        var ll = proj.invert([x, y]);
+        if (ll && d3.geoDistance(ll, proj.invert([canvas.cssW / 2, canvas.cssH / 2])) < Math.PI / 2) {
+          (spec.countries || []).forEach(function (cc) { var f = c.feature(cc.id, true); if (f && d3.geoContains(f, ll)) hit = "country-" + cc.id; });
+        }
+      }
+      if (hit) ctx.select(hit);
+    });
+    draw(true);
+    return {
+      items: c.items,
+      hint: "Select a highlighted place. Drag to turn the globe, scroll to zoom.",
+      ready: Promise.resolve(),
+      focus: function (id) {
+        sel = id; dirty = true;
+        c.items.forEach(function (it) {
+          if (it.id !== id) return;
+          if (it.lonlat) turnTo(it.lonlat);
+          else { var f = c.feature(it.geoId, true); if (f) turnTo(d3.geoCentroid(f)); }
+        });
+      },
+      reset: function () { sel = null; zoom = homeZoom; lastUser = -1e9; if (tgt) { var k = d3.geoCentroid(tgt); turnTo(k); } dirty = true; },
+      resize: function () { dirty = true; draw(true); },
+      dispose: function () { loop.stop(); }
+    };
+  }
+
+  function flatMap(body, spec, ctx) {
+    var c = common(spec), canvas = AV.canvas(body), g2 = canvas.getContext("2d");
+    var proj = d3.geoNaturalEarth1(), path = d3.geoPath(proj, g2), sel = null, view = {k: 1, x: 0, y: 0};
+    var tgt = c.focusTarget(), born = performance.now();
+    function fitProjection(W, H) {
+      proj.fitExtent([[12, 12], [W - 12, H - 30]], {type: "Sphere"});
+      if (tgt && !(spec.countries || []).some(function (cc) { return typeof cc.value === "number"; })) {
+        var b = d3.geoPath(proj).bounds(tgt), bw = b[1][0] - b[0][0], bh = b[1][1] - b[0][1];
+        var k = Math.max(1, Math.min(8, 0.6 / Math.max(bw / W, bh / H)));
+        var mx = (b[0][0] + b[1][0]) / 2, my = (b[0][1] + b[1][1]) / 2;
+        view = {k: k, x: W / 2 - mx * k, y: H / 2 - my * k};
+      } else {
+        view = {k: 1, x: 0, y: 0};
+      }
+    }
+    canvas.fit();
+    fitProjection(canvas.cssW, canvas.cssH);
+    var home = Object.assign({}, view);
+    function draw() {
+      canvas.fit();
+      var dpr = canvas.dpr, W = canvas.cssW, H = canvas.cssH;
+      var fade = AV.quiet() ? 1 : Math.min(1, (performance.now() - born) / 700);
+      g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g2.clearRect(0, 0, W, H);
+      g2.save();
+      g2.translate(view.x, view.y); g2.scale(view.k, view.k);
+      g2.fillStyle = "#08131d"; g2.beginPath(); path({type: "Sphere"}); g2.fill();
+      g2.strokeStyle = "#ffffff0e"; g2.lineWidth = 0.6 / view.k; g2.beginPath(); path(d3.geoGraticule10()); g2.stroke();
+      var set = view.k > 2 ? c.g.hi : c.g.lo;
+      g2.fillStyle = "#1c2c3a"; g2.beginPath(); path(set.fc); g2.fill();
+      g2.strokeStyle = "#344a5d"; g2.lineWidth = 0.5 / view.k; g2.beginPath(); path(set.borders); g2.stroke();
+      g2.globalAlpha = fade;
+      (spec.countries || []).forEach(function (cc) {
+        var f = c.feature(cc.id, true);
+        if (!f) return;
+        var isSel = sel === "country-" + cc.id;
+        g2.fillStyle = c.scale && typeof cc.value === "number" ? c.scale(cc.value) : (isSel ? "#9fe0ff" : "#58b4ec");
+        g2.beginPath(); path(f); g2.fill();
+        if (isSel) { g2.strokeStyle = "#ffffff"; g2.lineWidth = 1.4 / view.k; g2.stroke(); }
+      });
+      (spec.arcs || []).forEach(function (a, i) {
+        g2.strokeStyle = AV.color(i + 3); g2.lineWidth = 2 / view.k; g2.setLineDash([6 / view.k, 5 / view.k]);
+        g2.beginPath(); path({type: "LineString", coordinates: [[a.from_lon, a.from_lat], [a.to_lon, a.to_lat]]}); g2.stroke();
+      });
+      g2.setLineDash([]);
+      g2.restore();
+      g2.globalAlpha = fade;
+      function toScreen(ll) { var p = proj(ll); return [p[0] * view.k + view.x, p[1] * view.k + view.y]; }
+      (spec.countries || []).forEach(function (cc) {
+        var f = c.feature(cc.id, false) || c.feature(cc.id, true);
+        if (!f) return;
+        var p = toScreen(d3.geoCentroid(f));
+        if (p[0] > 0 && p[0] < W && p[1] > 0 && p[1] < H) label(g2, cc.label, p[0], p[1] + 4, sel === "country-" + cc.id);
+      });
+      (spec.markers || []).forEach(function (m, i) {
+        var p = toScreen([m.lon, m.lat]), isSel = sel === "marker-" + i;
+        g2.fillStyle = isSel ? "#ffffff" : "#ffd27a"; g2.beginPath(); g2.arc(p[0], p[1], isSel ? 5.5 : 4.2, 0, 2 * Math.PI); g2.fill();
+        g2.strokeStyle = "#05090d"; g2.lineWidth = 1.2; g2.stroke();
+        label(g2, m.label, p[0], p[1] - 10, isSel);
+      });
+      g2.globalAlpha = 1;
+      drawLegend(g2, c, spec, 14, H - 26, Math.min(180, W * 0.35));
+    }
+    var animating = true;
+    var loop = AV.loop(function () {
+      if (animating) { draw(); if (performance.now() - born > 800) animating = false; }
+    });
+    interaction(canvas, function (dx, dy) { view.x += dx; view.y += dy; draw(); }, function (f) {
+      var W = canvas.cssW, H = canvas.cssH, k = Math.max(0.8, Math.min(12, view.k * f)), r = k / view.k;
+      view.x = W / 2 - (W / 2 - view.x) * r; view.y = H / 2 - (H / 2 - view.y) * r; view.k = k; draw();
+    }, function (x, y) {
+      var hit = null;
+      (spec.markers || []).forEach(function (m, i) {
+        var p = proj([m.lon, m.lat]);
+        if (Math.hypot(p[0] * view.k + view.x - x, p[1] * view.k + view.y - y) < 12) hit = "marker-" + i;
+      });
+      if (!hit) {
+        var ll = proj.invert([(x - view.x) / view.k, (y - view.y) / view.k]);
+        if (ll) (spec.countries || []).forEach(function (cc) { var f = c.feature(cc.id, true); if (f && d3.geoContains(f, ll)) hit = "country-" + cc.id; });
+      }
+      if (hit) ctx.select(hit);
+    });
+    draw();
+    return {
+      items: c.items,
+      hint: "Select a highlighted place. Drag to pan, scroll to zoom.",
+      ready: Promise.resolve(),
+      focus: function (id) { sel = id; draw(); },
+      reset: function () { sel = null; view = Object.assign({}, home); draw(); },
+      resize: function () { canvas.fit(); fitProjection(canvas.cssW, canvas.cssH); home = Object.assign({}, view); draw(); },
+      dispose: function () { loop.stop(); }
+    };
+  }
+
+  AV.renderers.globe = globe;
+  AV.renderers.map = flatMap;
+})();

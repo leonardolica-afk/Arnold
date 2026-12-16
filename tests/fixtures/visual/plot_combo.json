@@ -1,0 +1,37 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Revenue and margin",
+ "summary": "A combo chart.",
+ "chart": "combo",
+ "source": "Test fixture",
+ "categories": [
+  "Q1",
+  "Q2",
+  "Q3",
+  "Q4",
+  "Q5"
+ ],
+ "series": [
+  {
+   "name": "Revenue",
+   "values": [
+    100,
+    200,
+    300,
+    250,
+    400
+   ]
+  },
+  {
+   "name": "Margin %",
+   "values": [
+    10,
+    12,
+    15,
+    11,
+    18
+   ]
+  }
+ ]
+}

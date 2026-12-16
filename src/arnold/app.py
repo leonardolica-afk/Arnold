@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 
 
@@ -18,14 +19,14 @@ def main(argv: list[str] | None = None) -> int:
     logsetup.configure()
     log = logging.getLogger("arnold")
     args = list(sys.argv if argv is None else argv)
-    # Developer-only: show a Visualization Kit fixture on the stage (graph | chart | orbit; no model
-    # involved). ``--ui-demo`` is the older spelling of ``--visual-demo graph``.
+    # Developer-only: show a fixture from tests/fixtures/visual on the stage (graph, chart, orbit,
+    # globe, plot_line, sim_double_slit, board, ...; no model involved). ``--ui-demo`` is the older spelling of ``--visual-demo graph``.
     demo = ""
     if "--ui-demo" in args:
         demo = "graph"
     if "--visual-demo" in args:
         i = args.index("--visual-demo")
-        demo = args[i + 1] if i + 1 < len(args) and args[i + 1] in ("graph", "chart", "orbit") else "graph"
+        demo = args[i + 1] if i + 1 < len(args) and re.fullmatch(r"[a-z0-9_]{1,40}", args[i + 1]) else "graph"
         del args[i:i + (2 if i + 1 < len(args) and args[i + 1] == demo else 1)]
     args = [a for a in args if a != "--ui-demo"]
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)

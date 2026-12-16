@@ -1,12 +1,17 @@
 """Visual specifications: the schema, the strict validator and small helpers.
 
-A visual is data: ``{"version": 1, "kind": "graph" | "chart" | "orbit", ...}`` as defined by
-``visual.schema.json`` next to this file (the same schema the stage page validates again before
-drawing). ``checked_proposal`` is the only way a spec reaches the screen. It rejects, rather than
-repairs: unknown keys, wrong types, out-of-range or non-finite numbers, markup and control
-characters, URLs, duplicate ids or categories, dangling or repeated edges, self-loops and
-anything over 64 KB. Nothing executable can be expressed: no code, renderer options, shaders,
-file paths, URLs or callbacks.
+A visual is data, as defined by ``visual.schema.json`` next to this file (the same schema the stage
+page validates again before drawing). Version 1 kinds: ``graph``, ``chart``, ``orbit``. Version 2
+adds ``plot`` (28 chart types), ``globe``, ``map``, ``scene`` (solar system, 3D shapes, atom),
+``sim`` (interactive physics), ``stats``, ``timeline``, ``compare``, ``proportion`` and ``board``
+(2 to 4 of those panels shown together).
+
+``checked_proposal`` is the only way a spec reaches the screen. It rejects, rather than repairs:
+unknown keys, wrong types, out-of-range or non-finite numbers, markup and control characters,
+URLs, duplicate ids or categories, dangling or repeated edges, self-loops, series whose length
+does not match their categories, cyclic flows, unknown countries or planets, and anything over the
+size limit. Nothing executable can be expressed: no code, renderer options, shaders, file paths,
+URLs or callbacks. Repairs of a model's imperfect output happen before, in ``normalize``.
 """
 from __future__ import annotations
 
@@ -19,9 +24,43 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA_PATH = Path(__file__).with_name("visual.schema.json")
+COUNTRIES_PATH = Path(__file__).with_name("countries.json")
 MAX_BYTES = 65536
-KINDS = ("graph", "chart", "orbit")
+MAX_BOARD_BYTES = 196608
+KINDS = ("graph", "chart", "orbit", "plot", "globe", "map", "scene", "sim", "stats", "timeline", "compare",
+         "proportion", "board")
+PANEL_KINDS = tuple(k for k in KINDS if k != "board")
 _URLISH = re.compile(r"\b[a-z][a-z0-9+.-]{1,15}://|\bjavascript:|\bdata:[a-z]+/", re.I)
+
+# Plot types by the data they need (mirrors r_chart.js).
+CATEGORICAL = ("bar", "bar_horizontal", "bar_grouped", "bar_stacked", "line", "area", "area_stacked", "combo",
+               "histogram", "radar", "waterfall", "pareto", "polar_bar", "dumbbell")
+PARTS_OF_WHOLE = ("pie", "donut", "rose", "funnel", "treemap", "sunburst")
+POINTS = ("scatter", "bubble", "xy")
+PLANETS = ("mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune")
+SIM_PARTS = {
+    "double_slit": [("source", "Light source", "A single wave of one wavelength arrives at the barrier."),
+                    ("slits", "Slits", "Each slit acts as a new source; with two, their waves overlap."),
+                    ("pattern", "Screen pattern", "Bright fringes where the paths differ by whole wavelengths, "
+                                                  "dark where they differ by half.")],
+    "pendulum": [("bob", "Bob", "Its swing period depends on length and gravity, not on mass (for small angles)."),
+                 ("period", "Period", "For small swings T = 2π√(L/g).")],
+    "projectile": [("path", "Trajectory", "A parabola without air resistance: horizontal speed stays constant, "
+                                          "gravity bends the path."),
+                   ("range", "Range", "R = v² sin(2θ) / g, largest at 45 degrees on flat ground.")],
+    "vectorscope": [("trace", "Trace", "x and y are two sine waves; their frequency ratio and phase draw the figure."),
+                    ("ratio", "Frequency ratio", "Whole-number ratios give closed, stable figures.")],
+    "harmonics": [("circles", "Rotating circles", "Each circle is one sine harmonic; adding them builds the wave."),
+                  ("wave", "Resulting wave", "More harmonics get closer to the target shape (Fourier series).")],
+    "spring": [("mass", "Mass", "Pulled by the spring toward rest; heavier masses oscillate more slowly."),
+               ("trace", "Position over time", "T = 2π√(m/k); damping makes the swing die out.")],
+    "wave": [("waves", "Two travelling waves", "Equal waves moving in opposite directions."),
+             ("standing", "Standing wave", "Their sum has fixed nodes and antinodes.")],
+}
+ORBIT_PARTS = {"planet": ("Central body", "Gravity controls the central attraction."),
+               "satellite": ("Satellite", "Launch speed is tangential at one unit of distance."),
+               "path": ("Orbit path", "A circular path needs speed squared = gravity; "
+                                      "speed squared of at least 2 x gravity escapes.")}
 
 
 class VisualError(ValueError):
@@ -31,6 +70,16 @@ class VisualError(ValueError):
 @lru_cache(maxsize=1)
 def schema() -> dict:
     return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def countries() -> dict[str, str]:
+    """ISO 3166 numeric id -> Natural Earth name (the shapes the page can highlight)."""
+    out: dict[str, str] = {}
+    for row in json.loads(COUNTRIES_PATH.read_text(encoding="utf-8")):
+        out.setdefault(row["id"], row["name"])
+    out["036"] = "Australia"
+    return out
 
 
 def branch(kind: str) -> dict:
@@ -74,7 +123,8 @@ def _check(node: Any, rule: dict, path: str) -> None:
             if key not in node:
                 raise VisualError(f"{path} is missing {key!r}.")
         for key, value in node.items():
-            _check(value, props[key], f"{path}.{key}")
+            if key in props:
+                _check(value, props[key], f"{path}.{key}")
     elif kind == "array":
         if not isinstance(node, list):
             raise VisualError(f"{path} must be a list.")
@@ -118,29 +168,107 @@ def _tidy(node: Any) -> Any:
     return node
 
 
-def checked_proposal(proposal: Any) -> dict:
-    """Validate an untrusted visual (dict or JSON text) and return a clean copy, or raise VisualError."""
-    if isinstance(proposal, (str, bytes)):
-        if len(proposal) > MAX_BYTES:
-            raise VisualError("The visual is too large.")
-        try:
-            proposal = json.loads(proposal, parse_constant=lambda c: (_ for _ in ()).throw(VisualError(
-                "The visual contains a number that is not finite.")))
-        except ValueError as exc:
-            raise VisualError(f"The visual is not valid JSON ({str(exc)[:80]}).") from None
-    if not isinstance(proposal, dict):
-        raise VisualError("A visual must be a JSON object.")
-    kind = proposal.get("kind")
-    if kind not in KINDS:
-        raise VisualError(f"Unsupported visual kind: {str(kind)[:24]!r}.")
-    spec = _tidy(copy.deepcopy(proposal))
-    try:
-        size = len(json.dumps(spec, ensure_ascii=False, allow_nan=False).encode("utf-8"))
-    except (TypeError, ValueError):
-        raise VisualError("The visual contains values that are not plain data.") from None
-    if size > MAX_BYTES:
-        raise VisualError("The visual is too large.")
-    _check(spec, branch(kind), "visual")
+def _unique(values: list, what: str) -> None:
+    if len(set(values)) != len(values):
+        raise VisualError(f"The visual repeats {what}.")
+
+
+def _need(spec: dict, *keys: str) -> None:
+    for key in keys:
+        if key not in spec:
+            raise VisualError(f"A {spec['chart'].replace('_', ' ')} chart needs {key!r}.")
+
+
+def _acyclic(links: list[dict]) -> bool:
+    out: dict[str, list[str]] = {}
+    for link in links:
+        out.setdefault(link["source"], []).append(link["target"])
+    state: dict[str, int] = {}
+
+    def visit(n: str) -> bool:
+        state[n] = 1
+        for m in out.get(n, []):
+            if state.get(m) == 1 or (state.get(m) is None and not visit(m)):
+                return False
+        state[n] = 2
+        return True
+    return all(state.get(n) == 2 or visit(n) for n in list(out))
+
+
+def _semantic_plot(spec: dict) -> None:
+    chart = spec["chart"]
+    if chart in CATEGORICAL or chart == "bar_race":
+        _need(spec, "categories")
+        _unique(spec["categories"], "a category")
+    if chart in CATEGORICAL:
+        _need(spec, "series")
+        for s in spec["series"]:
+            if len(s["values"]) != len(spec["categories"]):
+                raise VisualError("A series and its categories differ in length.")
+        _unique([s["name"] for s in spec["series"]], "a series name")
+        if chart in ("dumbbell", "combo") and len(spec["series"]) < 2:
+            raise VisualError(f"A {chart} chart needs two series.")
+        if chart == "radar" and len(spec["categories"]) < 3:
+            raise VisualError("A radar chart needs at least three categories.")
+    elif chart in PARTS_OF_WHOLE:
+        _need(spec, "items")
+        _unique([x["label"] for x in spec["items"]], "a label")
+        if any(x["value"] < 0 for x in spec["items"]):
+            raise VisualError("Parts of a whole cannot be negative.")
+        if not any(x["value"] > 0 for x in spec["items"]):
+            raise VisualError("The parts add up to nothing.")
+        for x in spec["items"]:
+            if "children" in x:
+                if chart not in ("sunburst", "treemap"):
+                    raise VisualError("Only a sunburst or a treemap has nested parts.")
+                _unique([c["label"] for c in x["children"]], "a label")
+                if any(c["value"] < 0 for c in x["children"]):
+                    raise VisualError("Parts of a whole cannot be negative.")
+    elif chart in POINTS:
+        _need(spec, "groups")
+        _unique([g["name"] for g in spec["groups"]], "a group name")
+        if chart == "bubble" and any("size" not in p for g in spec["groups"] for p in g["points"]):
+            raise VisualError("Every bubble needs a size.")
+    elif chart == "boxplot":
+        _need(spec, "boxes")
+        _unique([b["label"] for b in spec["boxes"]], "a label")
+        for b in spec["boxes"]:
+            if not b["min"] <= b["q1"] <= b["median"] <= b["q3"] <= b["max"]:
+                raise VisualError("A box must be ordered min <= q1 <= median <= q3 <= max.")
+    elif chart == "heatmap":
+        _need(spec, "matrix")
+        m = spec["matrix"]
+        if len(m["values"]) != len(m["y"]) or any(len(row) != len(m["x"]) for row in m["values"]):
+            raise VisualError("The heatmap values do not match its rows and columns.")
+        _unique(m["x"], "a column")
+        _unique(m["y"], "a row")
+    elif chart == "gauge":
+        _need(spec, "value")
+        lo, hi = spec.get("min", 0), spec.get("max", 100)
+        if not lo < hi or not lo <= spec["value"] <= hi:
+            raise VisualError("The gauge value must lie between its minimum and maximum.")
+    elif chart == "sankey":
+        _need(spec, "links")
+        seen = set()
+        for link in spec["links"]:
+            if link["source"] == link["target"]:
+                raise VisualError("A flow cannot go to itself.")
+            if (link["source"], link["target"]) in seen:
+                raise VisualError("The flow diagram repeats a link.")
+            seen.add((link["source"], link["target"]))
+        if not _acyclic(spec["links"]):
+            raise VisualError("A flow diagram cannot loop back.")
+        if not any(link["value"] > 0 for link in spec["links"]):
+            raise VisualError("The flows add up to nothing.")
+    if chart == "bar_race":
+        _need(spec, "frames")
+        if any(len(f["values"]) != len(spec["categories"]) for f in spec["frames"]):
+            raise VisualError("A frame and the categories differ in length.")
+        _unique([f["label"] for f in spec["frames"]], "a frame")
+
+
+def _semantic(spec: dict) -> None:
+    kind = spec["kind"]
     if kind == "graph":
         ids = [n["id"] for n in spec["nodes"]]
         if len(set(ids)) != len(ids):
@@ -159,39 +287,200 @@ def checked_proposal(proposal: Any) -> dict:
         labels = [p["label"] for p in spec["points"]]
         if len(set(labels)) != len(labels):
             raise VisualError("The chart repeats a category.")
+    elif kind == "plot":
+        _semantic_plot(spec)
+    elif kind in ("globe", "map"):
+        known = countries()
+        ids = [c["id"] for c in spec.get("countries", [])]
+        _unique(ids, "a country")
+        for cid in ids:
+            if cid not in known:
+                raise VisualError(f"Unknown country code {cid}.")
+        if kind == "map" and not (spec.get("countries") or spec.get("markers") or spec.get("arcs")):
+            raise VisualError("A map needs countries, places or routes to show.")
+    elif kind == "scene":
+        scene = spec["scene"]
+        if scene == "solar_system":
+            bodies = spec.get("bodies")
+            if not bodies:
+                raise VisualError("The solar system needs its planets.")
+            ids = [b["id"] for b in bodies]
+            _unique(ids, "a planet")
+            if any(i not in PLANETS for i in ids):
+                raise VisualError("Only the eight planets can be shown.")
+            if "highlight" in spec and spec["highlight"] not in ids:
+                raise VisualError("The highlighted planet is not shown.")
+        elif scene == "shapes":
+            if not spec.get("shapes"):
+                raise VisualError("The scene needs shapes.")
+            _unique([s["label"] for s in spec["shapes"]], "a shape label")
+        elif scene == "atom":
+            atom = spec.get("atom")
+            if not atom:
+                raise VisualError("The atom needs its element.")
+            if any(int(v) != v for v in [atom["protons"], atom["neutrons"], *atom["shells"]]):
+                raise VisualError("Particle counts must be whole numbers.")
+            if sum(atom["shells"]) != atom["protons"]:
+                raise VisualError("A neutral atom has as many electrons as protons.")
+    elif kind == "sim":
+        if "waveform" in spec and spec["sim"] != "harmonics":
+            raise VisualError("Only the harmonics simulation has a waveform.")
+    elif kind == "stats":
+        _unique([x["label"] for x in spec["items"]], "a label")
+    elif kind == "compare":
+        _unique(spec["columns"], "a column")
+        _unique([r["label"] for r in spec["rows"]], "a row")
+        if any(len(r["values"]) != len(spec["columns"]) for r in spec["rows"]):
+            raise VisualError("Every comparison row needs one value per column.")
+    elif kind == "proportion":
+        _unique([x["label"] for x in spec["items"]], "a label")
+
+
+def _parse(proposal: Any, limit: int) -> Any:
+    if isinstance(proposal, (str, bytes)):
+        if len(proposal) > limit:
+            raise VisualError("The visual is too large.")
+        try:
+            return json.loads(proposal, parse_constant=lambda c: (_ for _ in ()).throw(VisualError(
+                "The visual contains a number that is not finite.")))
+        except ValueError as exc:
+            raise VisualError(f"The visual is not valid JSON ({str(exc)[:80]}).") from None
+    return proposal
+
+
+def checked_proposal(proposal: Any) -> dict:
+    """Validate an untrusted visual (dict or JSON text) and return a clean copy, or raise VisualError."""
+    proposal = _parse(proposal, MAX_BOARD_BYTES)
+    if not isinstance(proposal, dict):
+        raise VisualError("A visual must be a JSON object.")
+    kind = proposal.get("kind")
+    if kind not in KINDS:
+        raise VisualError(f"Unsupported visual kind: {str(kind)[:24]!r}.")
+    spec = _tidy(copy.deepcopy(proposal))
+    try:
+        size = len(json.dumps(spec, ensure_ascii=False, allow_nan=False).encode("utf-8"))
+    except (TypeError, ValueError):
+        raise VisualError("The visual contains values that are not plain data.") from None
+    if size > (MAX_BOARD_BYTES if kind == "board" else MAX_BYTES):
+        raise VisualError("The visual is too large.")
+    _check(spec, branch(kind), "visual")
+    if kind == "board":
+        for i, panel in enumerate(spec["panels"]):
+            if not isinstance(panel, dict) or panel.get("kind") not in PANEL_KINDS:
+                raise VisualError(f"Panel {i + 1} is not a visual that can be shown in a board.")
+            _check(panel, branch(panel["kind"]), f"panel{i}")
+            _semantic(panel)
+    else:
+        _semantic(spec)
     return spec
 
 
-def item_ids(spec: dict) -> list[str]:
-    """Ids the stage reports for selections (graph node ids, chart ``point-<i>``, orbit parts)."""
+# -- selection ids, labels and descriptions (mirror the page's renderers) -------------------------
+def _plot_items(spec: dict) -> list[tuple[str, str, str]]:
+    chart, unit = spec["chart"], (" " + spec["unit"]) if spec.get("unit") else ""
+    if chart in PARTS_OF_WHOLE:
+        total = sum(max(0, x["value"]) for x in spec["items"]) or 1
+        return [(f"item-{i}", x["label"], f"{format_number(x['value'])}{unit} · "
+                 f"{format_number(round(100 * max(0, x['value']) / total, 1))}%") for i, x in enumerate(spec["items"])]
+    if chart == "sankey":
+        names: list[str] = []
+        for link in spec["links"]:
+            for n in (link["source"], link["target"]):
+                if n not in names:
+                    names.append(n)
+        out = []
+        for i, n in enumerate(names):
+            inn = sum(lk["value"] for lk in spec["links"] if lk["target"] == n)
+            outv = sum(lk["value"] for lk in spec["links"] if lk["source"] == n)
+            parts = ([f"in {format_number(inn)}{unit}"] if inn else []) + ([f"out {format_number(outv)}{unit}"]
+                                                                          if outv else [])
+            out.append((f"node-{i}", n, " · ".join(parts)))
+        return out
+    if chart in POINTS:
+        out = []
+        for gi, g in enumerate(spec["groups"]):
+            for pi, p in enumerate(g["points"]):
+                label = p.get("label") or (g["name"] if len(spec["groups"]) > 1 else f"Point {pi + 1}")
+                out.append((f"pt-{gi}-{pi}", label, f"{spec.get('x_label', 'x')} {format_number(p['x'])} · "
+                                                    f"{spec.get('y_label', 'y')} {format_number(p['y'])}"))
+        return out[:400]
+    if chart == "boxplot":
+        return [(f"box-{i}", b["label"], f"median {format_number(b['median'])}{unit} · quartiles "
+                 f"{format_number(b['q1'])}-{format_number(b['q3'])}") for i, b in enumerate(spec["boxes"])]
+    if chart == "heatmap":
+        m = spec["matrix"]
+        return [(f"row-{i}", y, " · ".join(f"{x} {format_number(m['values'][i][j])}" for j, x in enumerate(m["x"])))
+                for i, y in enumerate(m["y"])]
+    if chart == "gauge":
+        return [("value", spec.get("y_label") or spec["title"], f"{format_number(spec['value'])}{unit}")]
+    if chart == "bar_race":
+        last = spec["frames"][-1]
+        return [(f"cat-{i}", c, f"{last['label']}: {format_number(last['values'][i])}{unit}")
+                for i, c in enumerate(spec["categories"])]
+    series = spec["series"]
+    return [(f"cat-{i}", c, " · ".join((f"{s['name']} " if len(series) > 1 else "") +
+                                       f"{format_number(s['values'][i])}{unit}" for s in series))
+            for i, c in enumerate(spec["categories"])]
+
+
+def _items(spec: dict) -> list[tuple[str, str, str]]:
+    """(id, label, detail) of every selectable item, in the page's order."""
     kind = spec.get("kind")
     if kind == "graph":
-        return [n["id"] for n in spec["nodes"]]
+        return [(n["id"], n["label"], n["detail"]) for n in spec["nodes"]]
     if kind == "chart":
-        return [f"point-{i}" for i in range(len(spec["points"]))]
+        return [(f"point-{i}", p["label"], f"{format_number(p['value'])} {spec['unit']}")
+                for i, p in enumerate(spec["points"])]
     if kind == "orbit":
-        return ["planet", "satellite", "path"]
+        return [(k, *v) for k, v in ORBIT_PARTS.items()]
+    if kind == "plot":
+        return _plot_items(spec)
+    if kind in ("globe", "map"):
+        unit = (" " + spec["unit"]) if spec.get("unit") else ""
+        out = [(f"country-{c['id']}", c["label"], c.get("detail") or
+                (f"{format_number(c['value'])}{unit}" if "value" in c else c["label"]))
+               for c in spec.get("countries", [])]
+        out += [(f"marker-{i}", m["label"], m.get("detail") or m["label"]) for i, m in enumerate(spec.get("markers", []))]
+        return out
+    if kind == "scene":
+        if spec["scene"] == "solar_system":
+            return [(b["id"], b["label"], b["detail"]) for b in spec.get("bodies", [])]
+        if spec["scene"] == "shapes":
+            return [(f"shape-{i}", s["label"], s["detail"]) for i, s in enumerate(spec.get("shapes", []))]
+        a = spec.get("atom") or {}
+        out = [("nucleus", "Nucleus", f"{format_number(a.get('protons', 0))} protons and "
+                                      f"{format_number(a.get('neutrons', 0))} neutrons")]
+        return out + [(f"shell-{i}", f"Shell {i + 1}", f"{format_number(n)} electron{'s' if n != 1 else ''} in shell "
+                       f"{'KLMNOPQ'[i]}") for i, n in enumerate(a.get("shells", []))]
+    if kind == "sim":
+        return list(SIM_PARTS.get(spec["sim"], []))
+    if kind == "stats":
+        return [(f"stat-{i}", x["label"], x.get("detail") or f"{format_number(x['value'])} {x.get('unit', '')}".strip())
+                for i, x in enumerate(spec["items"])]
+    if kind == "timeline":
+        return [(f"event-{i}", f"{e['date']} · {e['label']}", e["detail"]) for i, e in enumerate(spec["events"])]
+    if kind == "compare":
+        return [(f"row-{i}", r["label"], " · ".join(f"{c}: {v}" for c, v in zip(spec["columns"], r["values"])))
+                for i, r in enumerate(spec["rows"])]
+    if kind == "proportion":
+        return [(f"item-{i}", x["label"], f"{format_number(x['value'])}%" + (f" · {x['detail']}" if x.get("detail") else ""))
+                for i, x in enumerate(spec["items"])]
+    if kind == "board":
+        return [(f"p{k}.{i}", label, detail) for k, panel in enumerate(spec["panels"])
+                for i, label, detail in _items(panel)]
     return []
 
 
-ORBIT_PARTS = {"planet": ("Central body", "Gravity controls the central attraction."),
-               "satellite": ("Satellite", "Launch speed is tangential at one unit of distance."),
-               "path": ("Orbit path", "A circular path needs speed squared = gravity; "
-                                      "speed squared of at least 2 x gravity escapes.")}
+def item_ids(spec: dict) -> list[str]:
+    """Ids the stage reports for selections (``p<k>.<id>`` inside a board)."""
+    return [i for i, _, _ in _items(spec)]
 
 
 def item_label(spec: dict, item_id: str) -> tuple[str, str]:
     """(label, detail) of a selectable item; ('', '') when the id is not part of this spec."""
-    kind = spec.get("kind")
-    if kind == "graph":
-        for n in spec["nodes"]:
-            if n["id"] == item_id:
-                return n["label"], n["detail"]
-    elif kind == "chart" and item_id in item_ids(spec):
-        p = spec["points"][int(item_id[6:])]
-        return p["label"], f"{format_number(p['value'])} {spec['unit']}"
-    elif kind == "orbit" and item_id in ORBIT_PARTS:
-        return ORBIT_PARTS[item_id]
+    for i, label, detail in _items(spec):
+        if i == item_id:
+            return label, detail
     return "", ""
 
 
@@ -199,6 +488,13 @@ def format_number(value: float) -> str:
     if float(value).is_integer():
         return f"{int(value):,}".replace(",", " ") if abs(value) >= 10000 else str(int(value))
     return f"{value:.6g}"
+
+
+def _describe_plot(spec: dict) -> str:
+    chart, unit = spec["chart"].replace("_", " "), (" " + spec["unit"]) if spec.get("unit") else ""
+    parts = [f"{label} {detail}" for _, label, detail in _plot_items(spec)[:30]]
+    tag = "illustrative " if spec.get("illustrative") else ""
+    return f"{chart.capitalize()} chart of {tag}values{(' in' + unit) if unit else ''}: {'; '.join(parts)}."
 
 
 def describe(spec: dict) -> str:
@@ -216,7 +512,15 @@ def describe(spec: dict) -> str:
                 f"Source: {spec['source']}.")
     if kind == "orbit":
         return f"Orbit simulation: {head} Launch speed {spec['speed']:.2f}, gravity {spec['gravity']:.2f}."
-    return head
+    if kind == "plot":
+        return f"{head} {_describe_plot(spec)} Source: {spec['source']}."
+    if kind == "board":
+        return f"{head} " + " ".join(f"Panel {k + 1}: {describe(p)}" for k, p in enumerate(spec["panels"]))
+    labels = ", ".join(label for _, label, _ in _items(spec)[:24])
+    name = {"globe": "3D globe", "map": "World map", "scene": f"3D {spec.get('scene', '').replace('_', ' ')}",
+            "sim": f"Interactive {spec.get('sim', '').replace('_', ' ')} simulation", "stats": "Key figures",
+            "timeline": "Timeline", "compare": "Comparison table", "proportion": "Proportions"}.get(kind, "Visual")
+    return f"{name}: {head}" + (f" Showing: {labels}." if labels else "")
 
 
 def from_legacy_diagram(data: Any) -> dict:

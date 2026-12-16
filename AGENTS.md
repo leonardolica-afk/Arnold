@@ -34,8 +34,10 @@ Each step must end with:
   `models/` (HF helper, downloads, registry, llama-server runtime), `browser/` (policy, controller,
   `worker/` running in `runtimes/venv-browser`), `decision/` (Laya server in `runtimes/venv-laya`),
   `voice/` (speech worker in `runtimes/venv-voice`, segmenter, playback clock, `SpeechDirector`),
-  `visual/` (visual answers: schema + validator, intent, chart data, planner, structured pass,
-  built page in `visual/assets/`),
+  `visual/` (visual answers: schema + validator `spec.py`, intent, `choose.py` (type choice),
+  `planner.py`, `catalog.py` (narrow per-type requests), `lenient.py` (tolerant JSON), `normalize.py`,
+  `templates.py` (model-free visuals), `geo.py`, `composer.py`; page source in `visual/web/`, built page
+  in `visual/assets/`),
   `ui/` (since the redesign: `motion.py`, `tuning.py`, `eye/`, `stage.py`, `layout_host.py`,
   `activity.py`, `chrome.py`, `winframe.py`, `visual_host.py`, `visual_controller.py`, pages).
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:
@@ -48,11 +50,14 @@ Each step must end with:
 - User-triggered, real models: `scripts\benchmark_browser.py`, `scripts\gui_acceptance.py`,
   `scripts\visual_acceptance.py` (`--api-base/--api-model` with `ARNOLD_TEST_API_KEY` is billed)
 - Runtimes: `scripts\setup_runtimes.py --check | --llama | --browser | --laya | --voice` (pinned, digest-checked)
-- UI: `main.py --visual-demo graph|chart|orbit` (developer-only fixture visual; `--ui-demo` = graph);
+- UI: `main.py --visual-demo <fixture>` (developer-only: any `tests/fixtures/visual/*.json` name, e.g.
+  `globe`, `plot_line`, `sim_double_slit`, `board`; `--ui-demo` = graph);
   `scripts\ui_snapshots.py <out>` (offscreen states + motion contact sheets, temporary data dir;
   `QT_QPA_PLATFORM=windows` for the real GPU path)
-- Visual page: `scripts\build_visual_stage.py` (from `Visualization Kit/Arnold_Visuals.html`, pinned by
-  SHA-256; never edit `src/arnold/visual/assets/stage.html` by hand)
+- Visual page: `scripts\fetch_visual_libs.py` (once; pinned npm tarballs, sha512-checked) then
+  `scripts\build_visual_stage.py` (from `visual/web/`; never edit `visual/assets/stage.html` by hand);
+  `scripts\visual_smoke.py [--gpu] [--shots <dir>]` renders every fixture; real models:
+  `scripts\visual_acceptance.py --mode auto --suite v2 [--model <gguf fragment>]`
 
 ### Invariants (do not break)
 - No silent fallback: a local conversation or browser task never goes to an API instead.
@@ -65,7 +70,9 @@ Each step must end with:
   for animation, no repaint loop at rest. The voice never pretends: without real playback nothing is
   highlighted as spoken and the eye does not "talk".
 - Visual answers: only data validated by `visual.spec.checked_proposal` reaches the page (never code,
-  options, URLs or paths); charts are built only from the user's numbers or labelled illustrative;
+  options, URLs or paths); charts are built from the user's numbers (exact), or model figures labelled approximate, or
+  examples labelled illustrative; missing values are dropped, never interpolated; model text is parsed
+  as data only (`lenient.py` never evaluates anything);
   the page never receives chat history, memory, credentials or files; clicks never call a model;
   the eye hands off only after `rendered` for the current revision; no JSON or bracketed context
   notes in the transcript or the voice; fixtures are never shown in normal use.

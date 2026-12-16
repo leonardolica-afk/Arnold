@@ -1,0 +1,28 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Sales by quarter",
+ "summary": "A bar chart.",
+ "chart": "bar",
+ "source": "Test fixture",
+ "categories": [
+  "Q1",
+  "Q2",
+  "Q3",
+  "Q4",
+  "Q5"
+ ],
+ "series": [
+  {
+   "name": "Sales",
+   "values": [
+    12,
+    18,
+    15,
+    22,
+    30
+   ]
+  }
+ ],
+ "unit": "k$"
+}

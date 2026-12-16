@@ -10,7 +10,7 @@ outside Git). This guide covers what was built from it, how to tune it and how t
 | **Home** | The eye on a dark stage. Hollow while Arnold starts; a dim white point once a reasoning model is usable; red while a reply is being thought; white, following the real voice amplitude, while Arnold speaks. During a long turn the point glances aside and the opening contracts in phases. |
 | **Chat** | Slides in beside the stage (Ctrl+J, or the chat button in the header). One width drives chat, stage and eye centre, so the eye recentres as the pane opens. Drag the divider, or focus it and use the arrow keys (Shift for larger steps), Home/End or double-click to reset. Below 661 px of width chat and stage take turns (compact mode). |
 | **Streamed text** | Appears at 50 % opacity as tokens arrive and rises to 100 % in step with the spoken audio. Without a voice it is shown at full opacity. |
-| **Visual answers** | Ask "show me…", "help me visualize…", "plot these…" (English or Portuguese) and Arnold answers in text and voice as usual, then draws an interactive visual on the stage: a relationship diagram, a line or bar chart of the numbers you gave, or an orbit simulation. The eye fades and a single light settles 36 px inside the stage's lower-right corner (left of the chat); closing reverses the hand-off from wherever it is. Select a node, point or body to read its details; drag, scroll to zoom, Reset to refit; the orbit has Pause and speed/gravity sliders. Then ask about it ("what happens at this step?", "as bars", "keep gravity the same and change speed to 1.15"): edits of charts and the orbit are applied instantly without the model. Every answer with a visual keeps a **Show visual** chip that reopens it from the saved data (also offline, after a restart). Esc closes the visual first, then the chat. Settings → Visual answers: *When I ask* (default), *Automatically, when a picture really helps*, or *Off*. |
+| **Visual answers** | Arnold answers in text and voice as usual and, when a picture helps, draws an interactive visual beside the chat: charts (28 types: line, bars, stacked, pie/donut, scatter, bubble, boxplot, histogram, heatmap, radar, sankey, funnel, gauge, waterfall, pareto, treemap, bar race, ...), flowcharts, cycles, trees, mind maps and networks, a 3D globe or flat map with countries highlighted, the solar system, atoms, 3D shapes, simulations (double slit, pendulum, projectile, vectorscope, harmonics, spring, wave), key figures, timelines, comparison tables, and boards of 2–4 panels (side by side, grid or pages, following the window size). Prices, single facts, greetings and code get no visual. Figures from the model are labelled approximate; your own numbers are drawn exactly. Select an item to read its details; drag, zoom, Reset; then ask about it or edit it ("as a donut", "on a flat map", "change the wavelength to 600"): many edits are applied instantly without the model. A **Show visual** chip reopens a visual from the saved data. Esc closes the visual first, then the chat. Settings → Visual answers: *Whenever a visual helps* (default), *Only when I ask*, or *Off*. |
 | **Memory** | Search memories and the event log; accept or reject proposed memories. |
 | **Logs** | The application log (bottom of the rail), refreshing while visible. |
 | **Settings → Voice & appearance** | Voice on/off, output and input, voice, speed, volume, recognition language, Start/Stop voice (install with `setup_runtimes.py --voice`), reduced motion, native title bar, "Reload tuning". |
@@ -64,13 +64,12 @@ Useful knobs:
 
 ### Where the visuals' appearance lives
 
-* **Inside the visual** (node and mark styles, colours, fonts, the cyan focus accent, the orbit's
-  shaders, header and footer layout): the renderer bundle from the Visualization Kit
-  (`Visualization Kit/Arnold_Visuals.html`, outside Git). Change it there, rebuild it with its own
-  toolchain, then update `SOURCE_SHA256` in `scripts/build_visual_stage.py` and run
-  `.venv\Scripts\python.exe -I scripts\build_visual_stage.py`.
-* **Small page-level overrides** (transparent background, the orbit canvas edge feather): the
-  injected style in `scripts/build_visual_stage.py`; rebuild as above.
+* **Inside the visual** (chart, diagram, globe, scene and simulation styles, colours, fonts, the
+  cyan focus accent, the board layout and paging): Arnold's own page source in
+  `src/arnold/visual/web/` (`board.css`, `core.js`, `r_chart.js`, `r_graph.js`, `r_geo.js`,
+  `r_scene.js`, `r_sim.js`, `r_info.js`). Edit there, then run
+  `.venv\Scripts\python.exe -I scripts\build_visual_stage.py` (after `fetch_visual_libs.py` once)
+  and check with `scripts\visual_smoke.py --shots <dir>`.
 * **The stage around it** (hand-off timing, eye fade, corner light, atmosphere): `ui/tuning.py`
   (`graphic`, `light`, `eye`) and `ui/stage.py`; no rebuild needed.
 
@@ -83,13 +82,14 @@ $env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
 .venv\Scripts\python.exe -I scripts\ui_snapshots.py <out-folder> --size 1100x700
 $env:QT_QPA_PLATFORM = "windows"; .venv\Scripts\python.exe -I scripts\ui_snapshots.py <out>   # real GPU path
 .venv\Scripts\python.exe -m pytest tests\test_visual_host.py -q                     # the real page (offscreen)
-.venv\Scripts\python.exe main.py --visual-demo graph                                # developer only: graph|chart|orbit
+.venv\Scripts\python.exe -I scripts\visual_smoke.py --shots <dir>                  # every fixture, screenshots
+.venv\Scripts\python.exe main.py --visual-demo globe                                # developer only: any fixture name
 ```
 
 `ui_snapshots.py` uses a temporary data folder, loads no model and plays no sound. It writes the
 reference states (including graph, line chart, bars and orbit drawn by the real page) and three
 contact sheets rendered at exact timestamps (eye timeline, visual hand-off with a reversal, chat
-opening). `--visual-demo` (and the older `--ui-demo`) shows a Visualization Kit fixture from
+opening). `--visual-demo` (and the older `--ui-demo`) shows a fixture from
 `tests/fixtures/visual`; it is a development aid only, never used in a normal session.
 
 Measured on the development machine (offscreen, 1600×900): eye frame 1.2 ms

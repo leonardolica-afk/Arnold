@@ -1,0 +1,30 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Energy",
+ "summary": "A sankey chart.",
+ "chart": "sankey",
+ "source": "Test fixture",
+ "links": [
+  {
+   "source": "Coal",
+   "target": "Power",
+   "value": 30
+  },
+  {
+   "source": "Sun",
+   "target": "Power",
+   "value": 20
+  },
+  {
+   "source": "Power",
+   "target": "Homes",
+   "value": 35
+  },
+  {
+   "source": "Power",
+   "target": "Industry",
+   "value": 15
+  }
+ ]
+}

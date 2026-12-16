@@ -1,0 +1,120 @@
+{
+ "version": 2,
+ "kind": "board",
+ "title": "Overview",
+ "summary": "Several views.",
+ "panels": [
+  {
+   "version": 2,
+   "kind": "plot",
+   "title": "Productivity and wages",
+   "summary": "A line chart.",
+   "chart": "line",
+   "source": "Test fixture",
+   "categories": [
+    "1970",
+    "1980",
+    "1990",
+    "2000",
+    "2010",
+    "2020"
+   ],
+   "series": [
+    {
+     "name": "Productivity",
+     "values": [
+      100,
+      120,
+      140,
+      175,
+      210,
+      245
+     ]
+    },
+    {
+     "name": "Wages",
+     "values": [
+      100,
+      104,
+      106,
+      112,
+      113,
+      117
+     ]
+    }
+   ],
+   "unit": "index",
+   "illustrative": true
+  },
+  {
+   "version": 2,
+   "kind": "plot",
+   "title": "Market share",
+   "summary": "A pie chart.",
+   "chart": "pie",
+   "source": "Test fixture",
+   "items": [
+    {
+     "label": "A",
+     "value": 40
+    },
+    {
+     "label": "B",
+     "value": 30
+    },
+    {
+     "label": "C",
+     "value": 20
+    },
+    {
+     "label": "D",
+     "value": 10
+    }
+   ],
+   "unit": "%"
+  },
+  {
+   "version": 2,
+   "kind": "timeline",
+   "title": "Space race",
+   "summary": "Milestones.",
+   "events": [
+    {
+     "date": "1957",
+     "label": "Sputnik",
+     "detail": "First satellite."
+    },
+    {
+     "date": "1961",
+     "label": "Gagarin",
+     "detail": "First human in space."
+    },
+    {
+     "date": "1969",
+     "label": "Apollo 11",
+     "detail": "First Moon landing."
+    }
+   ]
+  },
+  {
+   "version": 2,
+   "kind": "stats",
+   "title": "Key figures",
+   "summary": "Numbers.",
+   "source": "Test fixture",
+   "items": [
+    {
+     "label": "Users",
+     "value": 1200,
+     "delta": 120
+    },
+    {
+     "label": "Revenue",
+     "value": 3.4,
+     "unit": "M$",
+     "delta": -0.2
+    }
+   ]
+  }
+ ]
+}

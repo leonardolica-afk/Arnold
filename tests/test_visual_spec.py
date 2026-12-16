@@ -50,7 +50,9 @@ def test_validator_rejects_everything_it_should():
     _bad(lambda s: s.update(title="x" * 73))                                  # too long
     _bad(lambda s: s["nodes"][0].update(id="Input"))                          # id pattern
     _bad(lambda s: s.update(kind="html"))                                     # unsupported template
-    _bad(lambda s: s.update(version=2))
+    _bad(lambda s: s.update(version=3))
+    _bad(lambda s: s.update(layout="spiral"))                                 # unknown layout
+    _bad(lambda s: s["nodes"][0].update(shape="star"))                        # unknown node shape
     _bad(lambda s: s.update(nodes=s["nodes"] * 3))                            # > 20 nodes (and duplicates)
     _bad(lambda s: s["points"][0].update(value=float("nan")), "chart")        # non-finite
     _bad(lambda s: s["points"][0].update(value=float("inf")), "chart")
@@ -71,7 +73,9 @@ def test_validator_rejects_everything_it_should():
 
 
 def test_schema_file_is_the_source_of_the_limits():
-    assert {b["properties"]["kind"]["const"] for b in schema()["oneOf"]} == {"graph", "chart", "orbit"}
+    assert {b["properties"]["kind"]["const"] for b in schema()["oneOf"]} == {
+        "graph", "chart", "orbit", "plot", "globe", "map", "scene", "sim", "stats", "timeline", "compare",
+        "proportion", "board"}
     assert branch("graph")["properties"]["nodes"]["maxItems"] == 20
     m = model_schema("graph")
     assert "pattern" not in json.dumps(m) and m["properties"]["nodes"]["maxItems"] == 20
@@ -88,21 +92,25 @@ def test_built_stage_page_matches_its_manifest_and_policy():
     assert hashlib.sha256(page).hexdigest() == manifest["stage_sha256"]
     html = page.decode("utf-8")
     scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
-    assert len(scripts) == 1
-    digest = base64.b64encode(hashlib.sha256(scripts[0].encode()).digest()).decode()
+    assert len(scripts) == len(manifest["script_hashes"]) >= 7
     csp = re.search(r'Content-Security-Policy" content="([^"]+)"', html).group(1)
-    assert f"script-src 'sha256-{digest}'" in csp                    # only this exact script may run
-    for rule in ("default-src 'none'", "connect-src 'none'", "object-src 'none'", "img-src data:", "form-action 'none'"):
+    for body in scripts:                                             # only these exact scripts may run
+        digest = base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()
+        assert f"'sha256-{digest}'" in csp
+    assert "unsafe-eval" not in csp and "unsafe-inline" not in csp.split("script-src")[1].split(";")[0]
+    for rule in ("default-src 'none'", "connect-src 'none'", "object-src 'none'", "img-src data: blob:",
+                 "form-action 'none'", "base-uri 'none'", "frame-src 'none'", "worker-src 'none'"):
         assert rule in csp
-    assert "lW=false" in html and "lW=true" not in html                # demo off: no tab strip or fake light
-    assert 'aria-label="Examples"' not in html and 'id="thirdparty"' not in html
-    assert "background:transparent" in html
+    assert "<script src" not in html and "http://" not in html.split("<script>")[0]   # nothing fetched
     notices = (ASSETS / "THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
-    for lib in ("cytoscape 3.35.1", "three 0.187.0", "echarts 6.1.0", "zrender 6.1.0", "ajv 8.20.0"):
-        assert f"---- {lib} ----" in notices
-    for limit in ("maxLength:72", "maxLength:210", "maxItems:20", "maxItems:36", "maxItems:120", "maximum:1.35",
-                  "maximum:1.5"):
-        assert limit in html                                         # the page enforces the same schema
+    for lib in ("echarts 6.1.0", "cytoscape 3.35.1", "three 0.187.0", "d3 7.9.2", "topojson-client 3.1.0",
+                "world-atlas 2.0.2"):
+        assert lib in notices, lib
+    assert "Natural Earth" in notices
+    # the page validates with the very same schema file
+    assert manifest["schema_sha256"] == hashlib.sha256((ASSETS.parent / "visual.schema.json").read_bytes()).hexdigest()
+    for name in ("present", "focus", "reset", "snapshot", "setReducedMotion", "dispose"):
+        assert name in html
 
 
 # -- intent and data -------------------------------------------------------------------------------------

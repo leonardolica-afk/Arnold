@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arnold visual</title>
+<style>{{STYLE}}</style>
+</head>
+<body>
+<main id="av" aria-live="polite">
+  <header class="av-head" hidden>
+    <div class="av-titles"><h1 id="av-title"></h1><p id="av-summary"></p></div>
+    <aside><button type="button" class="reset" id="av-reset">Reset</button>
+      <button type="button" class="close" id="av-close" aria-label="Close">&#215;</button></aside>
+  </header>
+  <section class="av-stage" id="av-stage"><div class="av-track" id="av-track"></div></section>
+  <footer class="av-foot" hidden>
+    <div class="inspect"><button type="button" id="av-prev" aria-label="Previous item">&#8249;</button>
+      <button type="button" id="av-next" aria-label="Next item">&#8250;</button></div>
+    <div class="details" id="av-details"></div>
+    <nav class="av-pager" id="av-pager" hidden aria-label="Pages"><button type="button" id="av-pprev" aria-label="Previous page">&#8592;</button>
+      <span id="av-dots"></span><button type="button" id="av-pnext" aria-label="Next page">&#8594;</button></nav>
+  </footer>
+</main>
+<div id="notice" hidden></div>
+{{SCRIPTS}}
+</body>
+</html>

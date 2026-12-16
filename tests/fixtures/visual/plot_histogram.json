@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Histogram",
+ "summary": "A histogram chart.",
+ "chart": "histogram",
+ "source": "Test fixture",
+ "categories": [
+  "0-10",
+  "10-20",
+  "20-30"
+ ],
+ "series": [
+  {
+   "name": "Count",
+   "values": [
+    3,
+    7,
+    2
+   ]
+  }
+ ]
+}

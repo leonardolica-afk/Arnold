@@ -1,0 +1,25 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Defects",
+ "summary": "A pareto chart.",
+ "chart": "pareto",
+ "source": "Test fixture",
+ "categories": [
+  "A",
+  "B",
+  "C",
+  "D"
+ ],
+ "series": [
+  {
+   "name": "Defects",
+   "values": [
+    5,
+    40,
+    10,
+    25
+   ]
+  }
+ ]
+}

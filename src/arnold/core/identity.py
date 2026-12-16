@@ -148,12 +148,20 @@ class Brain:
                          "markdown, emoji or raw URLs unless the user asks for written detail.")
         # Words only: a small model told that "the screen can show visuals" starts describing imaginary
         # pictures. What is really on screen arrives, per turn, as a note from the app.
-        lines.append("You answer in words only. You cannot draw, display or see pictures, and you never "
-                     "describe an image, diagram or screen that you imagine.")
         if diagrams:
-            lines.append("The app itself sometimes draws a visual separately. You only know about it when the "
-                         "user's message ends with a note from the app; then rely on that note without repeating "
-                         "it. Never write JSON, diagram code or chart data.")
+            # The model must neither invent pictures in its text nor refuse ("I can't show 3D"): the app
+            # draws real visuals on its own, and a note per turn says what is on screen.
+            lines.append("You answer in words only and you never describe an image, diagram or screen that you "
+                         "imagine.")
+            lines.append("The app itself sometimes draws a visual separately: real interactive charts, diagrams, "
+                         "globes, maps, 3D models and simulations beside your answer, whenever they help. So never "
+                         "tell the user that you are unable to show, draw or display something; answer in words and "
+                         "leave the visuals to the app. You only know what is on screen when the user's message ends "
+                         "with a note from the app; then rely on that note without repeating it. Never write JSON, "
+                         "diagram code or chart data.")
+        else:
+            lines.append("You answer in words only. You cannot draw, display or see pictures, and you never "
+                         "describe an image, diagram or screen that you imagine.")
         if include_private:
             about = []
             if user["name"]:

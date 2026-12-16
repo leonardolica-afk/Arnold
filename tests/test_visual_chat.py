@@ -22,6 +22,14 @@ GRAPH = json.loads((Path(__file__).parent / "fixtures" / "visual" / "graph.json"
 ANSWER = "Your voice is transcribed, the model reasons, and the answer is spoken back."
 
 
+def same_graph(spec, want=GRAPH):
+    """The model's diagram arrived intact (the app adds a layout and a version)."""
+    return ([(n["id"], n["label"], n["detail"]) for n in spec["nodes"]] ==
+            [(n["id"], n["label"], n["detail"]) for n in want["nodes"]] and
+            [(e["source"], e["target"]) for e in spec["edges"]] == [(e["source"], e["target"]) for e in want["edges"]]
+            and spec["title"] == want["title"])
+
+
 @pytest.fixture
 def world(qapp, fake_openai, keyring_backend):
     cfg = ConfigStore()
@@ -62,18 +70,21 @@ def test_show_me_produces_a_validated_diagram_after_the_answer(qapp, world):
     assert "Never write JSON" in answer_req["messages"][0]["content"]
     assert "response_format" not in answer_req                       # the answer itself is unconstrained text
     fmt = visual_req["response_format"]
-    assert fmt["type"] == "json_schema" and fmt["json_schema"]["schema"]["properties"]["kind"] == {"const": "graph"}
+    props = fmt["json_schema"]["schema"]["properties"]                  # the narrow flowchart schema
+    assert fmt["type"] == "json_schema" and {"nodes", "edges", "title", "summary"} <= set(props)
+    assert props["nodes"]["items"]["properties"]["shape"]["enum"][0] == "start"
     assert visual_req["stream"] is False and ANSWER in visual_req["messages"][1]["content"]
     messages = world.chat.conversation.messages
     assert [m["role"] for m in messages] == ["user", "assistant"]           # no duplicated history
     assert messages[0]["content"] == "Show me how voice input becomes an answer."   # the note never shows
     reply = messages[1]
     assert reply["content"] == ANSWER and "{" not in reply["content"]       # JSON never in the transcript
-    assert reply["visual"]["spec"] == GRAPH and reply["visual"]["rev"] == 1 and reply["visual"]["origin"] == "model"
+    assert same_graph(reply["visual"]["spec"]) and reply["visual"]["spec"]["layout"] == "flow"
+    assert reply["visual"]["rev"] == 1 and reply["visual"]["origin"] == "model"
     assert world.ready == [(world.chat.conversation.id, reply["id"], True)]
     assert world.busy == [True, False]
     saved = world.s.conversations.load(world.chat.conversation.id)          # survives a restart, offline
-    assert saved.find(reply["id"])["visual"]["spec"] == GRAPH
+    assert same_graph(saved.find(reply["id"])["visual"]["spec"])
     assert world.chat.conversation.context_messages()[-1] == {"role": "assistant", "content": ANSWER}
 
 
@@ -81,7 +92,7 @@ def test_one_repair_then_the_text_answer_stands(qapp, world):
     world.server.script = [ANSWER, '{"kind": "graph", "title": "x"}', json.dumps(GRAPH)]
     posts = turn(qapp, world, "Help me visualize how voice input becomes an answer")
     assert len(posts) == 3 and "That is not valid" in posts[2]["payload"]["messages"][-1]["content"]
-    assert world.chat.conversation.messages[-1]["visual"]["spec"] == GRAPH
+    assert same_graph(world.chat.conversation.messages[-1]["visual"]["spec"])
     world.server.script = [ANSWER, "no json here", '{"also": "bad"}']
     posts = turn(qapp, world, "Draw a diagram of the voice pipeline")
     assert len(posts) == 3                                                   # answer + pass + one repair, then stop
@@ -94,7 +105,7 @@ def test_providers_without_json_schema_get_one_plain_retry(qapp, world):
     world.server.script = [ANSWER, ("needs_plain", json.dumps(GRAPH))]
     posts = turn(qapp, world, "Show me how voice input becomes an answer.")
     assert [("response_format" in p["payload"]) for p in posts] == [False, True, False]
-    assert world.chat.conversation.messages[-1]["visual"]["spec"] == GRAPH
+    assert same_graph(world.chat.conversation.messages[-1]["visual"]["spec"])
 
 
 def test_a_new_turn_supersedes_a_visual_still_being_drawn(qapp, world):
@@ -185,7 +196,7 @@ def test_mode_off_and_auto_with_an_api_make_no_extra_requests(qapp, world):
     long = "First, the mic records.\n1. Record\n2. Transcribe\n3. Reason\n4. Speak\nThen it is done. " * 4
     world.server.script = [long, json.dumps(GRAPH)]
     posts = turn(qapp, world, "How does the voice pipeline work?")
-    assert len(posts) == 2 and world.ready[-1][2] is False                 # auto: offered, not forced open
+    assert len(posts) == 2 and world.ready[-1][2] is True                  # a new subject: shown
     world.server.script = ["hello there"]
     assert len(turn(qapp, world, "hi")) == 1
 
@@ -207,10 +218,11 @@ def test_explain_how_you_work_draws_a_diagram_and_hides_the_fake_one(qapp, world
     assert len(posts) == 2                                       # a process question: the diagram pass runs
     system = posts[0]["payload"]["messages"][0]["content"]
     assert "words only" in system and "can show" not in system and "square brackets" not in system
+    assert "never tell the user that you are unable to show" in system           # no "I can't show 3D" refusals
     assert "Arnold will draw a diagram" in posts[0]["payload"]["messages"][-1]["content"]
     assert "Screen shows" not in posts[1]["payload"]["messages"][1]["content"]   # never drawn from the fake claim
     reply = world.chat.conversation.messages[-1]
-    assert reply["visual"]["spec"] == GRAPH and world.ready[-1][2] is False      # opens unless a visual is up
+    assert same_graph(reply["visual"]["spec"]) and world.ready[-1][2] is True    # a new subject: shown
     assert reply["content"] == REAL_REPLY                                     # stored as the model wrote it...
     history = world.chat.conversation.context_messages()[-1]["content"]
     assert "Screen shows" not in history and history.endswith("under your control.")   # ...never replayed
@@ -243,3 +255,88 @@ def test_a_diagram_that_cannot_be_drawn_is_always_explained(qapp, world):
     turn(qapp, world, USER_ASK)                                  # implicit (process question), not "show me"
     last = world.chat.conversation.messages[-1]
     assert last["role"] == "notice" and "couldn't draw" in last["content"]
+
+
+# -- the v2 engine in the real pipeline --------------------------------------------------------------
+def test_where_is_italy_shows_a_globe_at_once_with_no_extra_request(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["Italy is in southern Europe, a peninsula in the Mediterranean."]
+    posts = turn(qapp, world, "Where is Italy located?")
+    assert len(posts) == 1                                              # the globe needs no model at all
+    assert "3D globe" in posts[0]["payload"]["messages"][-1]["content"]  # the model knows what is on screen
+    reply = world.chat.conversation.messages[-1]
+    spec = reply["visual"]["spec"]
+    assert spec["kind"] == "globe" and spec["countries"][0]["id"] == "380" and reply["visual"]["origin"] == "template"
+    assert world.ready[-1] == (world.chat.conversation.id, reply["id"], True)
+
+
+def test_a_data_question_gets_an_approximate_labelled_chart(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    rows = {"title": "Productivity vs wages", "data": [{"year": y, "productivity": p, "wages": w} for y, p, w in
+                                                      ((1973, 100, 100), (1990, 125, 105), (2010, 165, 112),
+                                                       (2020, 180, 117))]}
+    world.server.script = ["Productivity grew much faster than pay.", "```json\n" + json.dumps(rows) + "\n```"]
+    posts = turn(qapp, world, "How did worker productivity and wages change since the 70's?")
+    assert len(posts) == 2
+    schema = posts[1]["payload"]["response_format"]["json_schema"]["schema"]
+    assert {"categories", "series"} <= set(schema["properties"])          # the narrow chart schema
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    assert spec["kind"] == "plot" and spec["chart"] == "line" and spec["categories"] == ["1973", "1990", "2010", "2020"]
+    assert [s["name"] for s in spec["series"]] == ["Productivity", "Wages"]
+    assert "not verified" in spec["source"]
+
+
+def test_the_model_decides_and_two_panels_become_a_board(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    long = ("Rome grew from a city state into an empire. " * 6 + "In 27 BC Augustus became emperor; in 117 AD the "
+            "empire was largest; in 476 AD the west fell. It spanned Italy, Spain, France, Egypt and Turkey.")
+    decide = {"visual": True, "title": "The Roman Empire", "panels": [{"type": "Time line", "focus": "key dates"},
+                                                                      {"type": "map", "focus": "where it ruled"}]}
+    timeline = {"title": "Rome", "events": [{"date": "27 BC", "label": "Augustus", "detail": "First emperor."},
+                                           {"date": "117 AD", "label": "Largest extent", "detail": "Under Trajan."},
+                                           {"date": "476 AD", "label": "Fall of the West", "detail": "Last emperor deposed."}]}
+    places = {"title": "Lands of Rome", "countries": [{"name": "Italy"}, {"name": "Spain"}, {"name": "Egypt"}, "Turkey"]}
+    world.server.script = [long, json.dumps(decide), json.dumps(timeline), json.dumps(places)]
+    posts = turn(qapp, world, "Tell me about the Roman Empire")
+    assert len(posts) == 4
+    assert posts[1]["payload"]["response_format"]["json_schema"]["schema"]["properties"]["panels"]
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    assert spec["kind"] == "board" and [p["kind"] for p in spec["panels"]] == ["timeline", "map"]
+    assert spec["title"] == "The Roman Empire"
+
+
+def test_the_model_may_decide_that_no_visual_helps(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    long = "Love is a mix of attachment, care and commitment, described differently by many traditions. " * 5
+    world.server.script = [long + " In 1950, 1970 and 1990 researchers studied it.", '{"visual": false}']
+    posts = turn(qapp, world, "Tell me about love")
+    assert len(posts) == 2
+    assert "visual" not in world.chat.conversation.messages[-1]
+    assert world.chat.conversation.messages[-1]["role"] == "assistant"   # no failure notice for a choice
+    world.server.script = ["A Lamborghini Huracán starts around 250,000 dollars."]
+    assert len(turn(qapp, world, "how much costs a lamburgini")) == 1     # a single fact: no extra request
+
+
+def test_a_chart_of_nothing_measurable_is_not_requested(qapp, world):
+    # Found with qwen2-7b: "Explain photosynthesis." -> a cycle plus a bar chart of invented "index" values.
+    world.s.config.set("visual.mode", "auto")
+    long = "Plants capture light with chlorophyll, split water, release oxygen and fix carbon dioxide into sugar. " * 3
+    decide = {"visual": True, "panels": [{"type": "cycle"}, {"type": "bar_grouped"}]}
+    cycle = {"title": "Photosynthesis", "nodes": ["Light", "Water splitting", "Oxygen", "Sugar"]}
+    world.server.script = [long, json.dumps(decide), json.dumps(cycle)]
+    posts = turn(qapp, world, "Explain photosynthesis.")
+    assert len(posts) == 3                                               # answer, decide, the cycle only
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    assert spec["kind"] == "graph"
+
+
+def test_a_board_keeps_the_panels_that_worked(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["Brazil's economy is larger; Argentina's GDP per person is higher.",
+                           '{"title": "GDP", "categories": ["Brazil", "Argentina"], "series": [{"name": "GDP", '
+                           '"values": [2.1, 0.63]}], "unit": "T$"}',
+                           "not json", "still not json"]
+    posts = turn(qapp, world, "Compare the GDP of Brazil and Argentina")
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    assert len(posts) == 4                                               # answer, bar, map, one map repair
+    assert spec["kind"] == "plot" and spec["categories"] == ["Brazil", "Argentina"]   # the map failed: the bar stays

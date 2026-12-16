@@ -1,8 +1,9 @@
-"""VisualHost: the isolated web surface that draws visual answers (graph, chart, orbit).
+"""VisualHost: the isolated web surface that draws visual answers (every kind in ``visual.spec``).
 
-The page is ``arnold/visual/assets/stage.html`` (built from the Visualization Kit by
-``scripts/build_visual_stage.py``): ECharts (SVG), Cytoscape.js and Three.js, bundled offline
-under a strict Content-Security-Policy. Arnold's stage paints the atmosphere, the eye and the
+The page is ``arnold/visual/assets/stage.html`` (built from ``arnold/visual/web`` and pinned,
+digest-checked libraries by ``scripts/build_visual_stage.py``): ECharts (SVG), Cytoscape.js,
+Three.js, d3 + topojson with Natural Earth country shapes, bundled offline under a strict
+Content-Security-Policy (hashed scripts only, no eval, no network). Arnold's stage paints the atmosphere, the eye and the
 single light underneath; the page background is transparent.
 
 Isolation (a browser process is not a security sandbox by itself; these are the boundaries):
@@ -34,6 +35,8 @@ from typing import Optional
 from PySide6.QtCore import QFile, QIODevice, QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
+
+from ..visual.spec import item_ids
 
 log = logging.getLogger(__name__)
 
@@ -422,16 +425,13 @@ class VisualHost(QObject):
 
     @staticmethod
     def _valid_id(spec: dict, item_id: str) -> bool:
-        kind = spec.get("kind")
-        if kind == "graph":
-            return any(n["id"] == item_id for n in spec["nodes"])
-        if kind == "chart":
-            if not item_id.startswith("point-") or not item_id[6:].isdigit():
-                return False
-            return 0 <= int(item_id[6:]) < len(spec["points"])
-        if kind == "orbit":
-            return item_id in ORBIT_IDS
-        return False
+        """An id the page may report for this spec (every kind; ``p<k>.<id>`` inside a board)."""
+        if not isinstance(item_id, str) or len(item_id) > 80:
+            return False
+        try:
+            return item_id in item_ids(spec)
+        except (KeyError, TypeError, ValueError):
+            return False
 
     def _on_event(self, text: str) -> None:
         try:

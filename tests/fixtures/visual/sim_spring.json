@@ -1,0 +1,8 @@
+{
+ "version": 2,
+ "kind": "sim",
+ "title": "Spring",
+ "summary": "Simulation.",
+ "sim": "spring",
+ "params": {}
+}

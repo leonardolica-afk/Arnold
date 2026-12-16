@@ -211,3 +211,44 @@ def test_suspend_resume_and_dispose(qapp, env):
     assert log["closed"] == 0
     rev = show(qapp, host, log, fixture("graph"))                    # the same page draws again
     assert host.shown_revision == rev
+
+
+ALL_FIXTURES = sorted(p.stem for p in FIX.glob("*.json"))
+
+
+def test_every_kind_renders_and_python_and_the_page_agree_on_its_items(qapp, env):
+    """Every fixture (all 13 kinds, every chart type, simulation and scene) is drawn by the real page,
+    and every id Python accepts for a selection is one the page can select (and nothing else is)."""
+    from arnold.visual.spec import checked_proposal, item_ids
+
+    host, log = env
+    assert len(ALL_FIXTURES) >= 48
+    for name in ALL_FIXTURES:
+        spec = checked_proposal(fixture(name))
+        rev = show(qapp, host, log, spec)
+        assert log["rendered"][-1] == rev and not [f for f in log["failed"] if f[0] == rev], name
+        ids = item_ids(spec)
+        assert ids, name
+        for item in ids[:40]:
+            assert js(qapp, host, f"window.ArnoldViz.focus({json.dumps(item)})") is True, (name, item)
+            assert host._valid_id(spec, item), (name, item)
+        assert js(qapp, host, "window.ArnoldViz.focus('nope-1')") is False, name
+        assert not host._valid_id(spec, "nope-1")
+
+
+def test_a_board_pages_its_panels_and_prefixes_their_ids(qapp, env):
+    from arnold.visual.spec import item_ids
+
+    host, log = env
+    board = fixture("board")
+    rev = show(qapp, host, log, board)
+    assert log["rendered"][-1] == rev
+    ids = item_ids(board)
+    assert all(i.startswith(("p0.", "p1.", "p2.", "p3.")) for i in ids)
+    assert js(qapp, host, f"window.ArnoldViz.focus({json.dumps(ids[-1])})") is True
+    snap = js(qapp, host, "JSON.stringify(window.ArnoldViz.snapshot())")
+    assert json.loads(snap)["selected"] == ids[-1]
+    # a narrow window still shows every panel (stacked or paged), never a blank stage
+    host.set_geometry(host.view.geometry().adjusted(0, 0, -500, -300))
+    pump(qapp, 0.8)
+    assert js(qapp, host, "document.querySelectorAll('.av-panel').length") == len(board["panels"])

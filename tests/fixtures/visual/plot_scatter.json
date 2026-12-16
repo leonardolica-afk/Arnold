@@ -1,0 +1,30 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Height vs weight",
+ "summary": "A scatter chart.",
+ "chart": "scatter",
+ "source": "Test fixture",
+ "groups": [
+  {
+   "name": "People",
+   "points": [
+    {
+     "x": 160,
+     "y": 55
+    },
+    {
+     "x": 170,
+     "y": 68,
+     "label": "Ana"
+    },
+    {
+     "x": 180,
+     "y": 80
+    }
+   ]
+  }
+ ],
+ "x_label": "cm",
+ "y_label": "kg"
+}

@@ -1,0 +1,21 @@
+{
+ "version": 2,
+ "kind": "globe",
+ "title": "Where is Italy?",
+ "summary": "Italy in southern Europe.",
+ "countries": [
+  {
+   "id": "380",
+   "label": "Italy",
+   "detail": "A boot-shaped peninsula in the Mediterranean."
+  }
+ ],
+ "markers": [
+  {
+   "lat": 41.9,
+   "lon": 12.5,
+   "label": "Rome",
+   "detail": "Capital"
+  }
+ ]
+}
