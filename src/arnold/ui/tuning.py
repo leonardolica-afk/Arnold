@@ -52,6 +52,18 @@ class Eye:
     alpha_bins: int = 3               # gently varied per-sample weights, batched
     alpha_jitter: float = 0.14        # +/- relative weight variation between bins
     point_size: float = 1.0           # px (cosmetic pen). Keep <= 1.0: Qt's fast point path; 1.15 is ~40x slower
+    # rays (v3): each angular sample is one continuous stroke through the rows; 1 px dots vanished
+    # on low-resolution and small screens. stroke_width <= 1 brings the dotted v2 mesh back.
+    stroke_width: float = 3.0         # px at stroke_ref_d and above ...
+    stroke_min: float = 1.5           # ... never thinner than this on small shells
+    stroke_ref_d: float = 224.0
+    ray_gap: float = 1.3              # gap between rays at the rest opening, in stroke widths
+    min_rays: int = 28
+    stroke_vertex_step: int = 3       # every n-th row is a polyline vertex (the gradient keeps all rows)
+    stroke_alpha: float = 0.62        # continuous strokes carry more light than dots: scaled down
+    # the aperture as a camera diaphragm: contracting twists the rays (rifling) and densifies them
+    aperture_twist: float = 0.6       # rad at the inner edge at strong focus (focus_strong); 0 = off
+    aperture_alpha: float = 0.16      # relative shell opacity gain at strong focus (less when dilated)
     mesh_gain: float = 1.7            # overall shell brightness (1 px points need more alpha than 1.15 px)
     inner_falloff: float = 0.55       # strength of the soft dark falloff just inside the mesh
     # colours (sRGB hex; blended in linear light)
@@ -138,6 +150,19 @@ class Glance:
     trail_tau_ms: float = 70          # aperture centre smoothing time constant
     trail_ratio: float = 0.35         # aperture follows 35% of the point offset
     padding: float = 2.0              # px between the core and the opening edge
+    organic: bool = True              # v3: the organic gaze (eye/gaze.py) replaces the scripted glance
+
+
+@dataclass
+class Touch:                          # the eye answers a press in the empty stage; the "off" state
+    enabled: bool = True
+    latency_ms: float = 200           # a human saccade latency before the eye reacts
+    press_focus: float = 0.8          # the opening contracts while held ...
+    press_ms: float = 220
+    release_ms: float = 520           # ... and relaxes when released
+    off_shell: float = 0.5            # shell opacity while no model is loaded
+    sleep_ms: float = 700
+    wake_ms: float = 500
 
 
 @dataclass
@@ -225,6 +250,7 @@ class Tuning:
     glance: Glance = field(default_factory=Glance)
     voice: Voice = field(default_factory=Voice)
     speech: Speech = field(default_factory=Speech)
+    touch: Touch = field(default_factory=Touch)
     graphic: Graphic = field(default_factory=Graphic)
     layout: Layout = field(default_factory=Layout)
     motion: Motion = field(default_factory=Motion)

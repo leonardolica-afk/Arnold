@@ -37,6 +37,10 @@ from .stage import Stage
 from .tuning import T
 from .visual_controller import VisualController
 
+# Below this the header, the split chat and the settings forms start to clip (2026-12-17 report);
+# it still fits a 1366 x 768 laptop screen.
+MIN_WINDOW_W, MIN_WINDOW_H = 960, 620
+
 NAV = [("home", "home", "Home"), ("memory", "memory", "Memory"), ("models", "models", "Models"),
        ("browser", "browser", "Browser"), ("settings", "settings", "Settings")]
 NAV_BOTTOM = [("logs", "logs", "Logs")]
@@ -49,7 +53,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.s = services
         self.setWindowTitle(services.brain.name or "Arnold")
-        self.setMinimumSize(720, 520)
+        self.setMinimumSize(MIN_WINDOW_W, MIN_WINDOW_H)
         self._closing = False
         self._frame = None
         use_custom_frame = winframe.supported() and not services.config.get("ui.native_title_bar", False)

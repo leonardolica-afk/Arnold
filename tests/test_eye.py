@@ -11,6 +11,13 @@ from arnold.ui.eye.choreography import IDLE, SPEAKING, STARTING, THINKING, EyeCo
 from arnold.ui.tuning import T, Tuning, apply_overrides
 
 
+@pytest.fixture(autouse=True)
+def scripted_choreography(request, monkeypatch):
+    """Most tests here pin the scripted choreography (exact focus, centred light, a stage that
+    goes still). The organic layer (eye/gaze.py) adds to it; tests marked ``organic`` keep it on."""
+    monkeypatch.setattr(T.glance, "organic", bool(request.node.get_closest_marker("organic")))
+
+
 @pytest.mark.parametrize("w, h, D", [
     (792, 844, 0.24 * 792),        # the 1,200 px example's stage: R ~ 95
     (1516, 844, 0.24 * 844),
@@ -351,3 +358,137 @@ def test_the_brightest_light_stays_inside_the_repainted_rect(qapp):
     assert not outside
     inside = img.pixelColor(int(center.x()), int(center.y()))
     assert inside.alpha() > 0                                           # and it did draw the light
+
+
+# -- v3: organic gaze, the "off" eye, touch, rays ------------------------------------------------------------
+def _idle(seed: int = 5) -> EyeController:
+    eye = EyeController(seed=seed)
+    eye.on_usable(-5.0)
+    return eye
+
+
+def _track(eye: EyeController, start: float, until: float, hz: float = 60.0) -> list:
+    out, t = [], start
+    while t <= until + 1e-9:
+        out.append((t, eye.sample(t)))
+        t += 1.0 / hz
+    return out
+
+
+@pytest.mark.organic
+def test_at_rest_the_eye_is_alive_but_quiet():
+    eye = _idle()
+    poses = _track(eye, 0.0, 12.0)
+    xs = [p.gx for _, p in poses]
+    ys = [p.gy for _, p in poses]
+    focus = [p.focus for _, p in poses]
+    assert max(math.hypot(x, y) for x, y in zip(xs, ys)) < 0.07          # near the centre ...
+    assert max(xs) - min(xs) > 0.01 and max(ys) - min(ys) > 0.005         # ... but never frozen
+    assert 0.005 < max(focus) - min(focus) < 0.05                          # the iris breathes (hippus)
+    assert eye.animating(12.0)
+
+
+@pytest.mark.organic
+def test_thinking_fixates_and_jumps_around_one_side_without_snapping_home():
+    eye = _turn(seed=11)
+    poses = _track(eye, 0.0, 8.0, hz=240.0)
+    pts = [(p.gx, p.gy) for _, p in poses]
+    dist = [math.hypot(x, y) for x, y in pts]
+    assert max(dist) > 0.1 and max(dist) <= 0.21 + 0.03                   # wanders, within its range
+    speeds = [math.hypot(b[0] - a[0], b[1] - a[1]) * 240.0 for a, b in zip(pts, pts[1:])]
+    fast = sum(1 for v in speeds if v > 0.8)                               # saccades: brief and quick
+    slow = sum(1 for v in speeds if v < 0.1)                               # fixations: most of the time
+    assert fast > 0 and slow > 0.6 * len(speeds)
+    away = [d > 0.06 for d in dist[240:]]                                  # after the first second
+    assert sum(away) > 0.6 * len(away)                                     # it does not keep returning to 0
+    ups = [y for x, y in pts if abs(x) > 0.06]
+    assert max(ups) - min(ups) > 0.02                                      # looks a little up and down too
+
+
+@pytest.mark.organic
+def test_the_gaze_is_reproducible_and_frame_rate_independent():
+    a, b, c = _turn(seed=4), _turn(seed=4), _turn(seed=9)
+    at = [0.5 + 0.25 * i for i in range(24)]
+    slow = {round(t, 6): p for t, p in _track(a, 0.0, 6.5, hz=30.0)}
+    fast = {round(t, 6): p for t, p in _track(b, 0.0, 6.5, hz=150.0)}
+    for t in at:
+        pa, pb = a.sample(t), b.sample(t)
+        assert (pa.gx, pa.gy, pa.focus) == pytest.approx((pb.gx, pb.gy, pb.focus), abs=1e-9)
+    assert slow and fast
+    assert any(abs(a.sample(t).gx - c.sample(t).gx) > 0.02 for t in at)    # another seed, another path
+
+
+@pytest.mark.organic
+def test_without_a_model_the_eye_is_off_dim_and_still():
+    eye = EyeController(seed=2)
+    eye.set_awake(-10.0, False)
+    eye.on_usable(-5.0)
+    p = eye.sample(0.0)
+    assert p.point_alpha == 0.0 and p.shell == pytest.approx(T.touch.off_shell)
+    assert (p.gx, p.gy, p.focus) == (0.0, 0.0, 1.0) and not eye.animating(0.0)
+    eye.set_awake(1.0, True)                                               # a model became ready
+    assert eye.sample(3.0).point_alpha == pytest.approx(1.0) and eye.sample(3.0).shell == pytest.approx(1.0)
+    eye.set_awake(4.0, False)                                              # and was unloaded
+    late = eye.sample(6.0)
+    assert late.point_alpha == 0.0 and late.shell == pytest.approx(T.touch.off_shell) and late.intensity <= T.light.idle
+    assert not eye.animating(6.0)
+
+
+@pytest.mark.organic
+def test_a_press_is_followed_after_a_human_latency_and_contracts_the_iris():
+    eye = _idle()
+    eye.sample(0.0)
+    assert eye.on_pointer(1.0, 0.8, -0.2, "press")
+    for i in range(1, 9):
+        eye.on_pointer(1.0 + i * 0.05, 0.8, -0.2, "move")
+    assert abs(eye.sample(1.15).gx) < 0.08                                 # not yet: ~200 ms latency
+    held = eye.sample(1.6)
+    assert held.gx > 0.15 and held.gy < 0 and held.focus < 0.9            # looks there, contracted
+    assert eye.on_pointer(1.7, 0.8, -0.2, "release")
+    assert eye.sample(3.0).focus == pytest.approx(1.0, abs=0.03)           # relaxes back to idle
+    assert abs(eye.sample(6.0).gx) < 0.08
+    thinking = _turn()
+    thinking.sample(0.5)
+    assert not thinking.on_pointer(0.5, 0.5, 0.0, "press")                 # red: no touch feedback
+
+
+def test_rays_keep_their_spacing_at_every_size():
+    from arnold.ui.eye.renderer import aperture_contraction
+
+    for D in (88.0, 120.0, 160.0, 224.0, 400.0):
+        w, n = G.stroke_width(D, T.eye), G.ray_count(D, T.eye)
+        assert T.eye.stroke_min <= w <= T.eye.stroke_width
+        gap = math.tau * T.eye.opening * D / 2 / n - w
+        assert gap >= w * 0.9                                              # never a solid disc
+    assert G.stroke_width(224.0, T.eye) == pytest.approx(3.0)
+    assert aperture_contraction(1.0) == 0.0 and aperture_contraction(T.eye.focus_strong) == pytest.approx(1.0)
+    assert aperture_contraction(1.2) < 0                                   # dilated: twists back
+
+
+def test_the_ray_mesh_paints_thick_visible_strokes(qapp):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    from arnold.ui.eye.choreography import EyePose
+    from arnold.ui.eye.renderer import EyeRenderer
+
+    img = QImage(300, 300, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(QColor("#000000"))
+    p = QPainter(img)
+    dims = G.dimensions(1000, 1000, T.eye)                                 # D = 224: 3 px rays
+    EyeRenderer().paint_eye(p, QPointF(150, 150), dims, EyePose(1.0, 0, 0, 0, 0, 0.0, 0, 0.0, IDLE), 1.0)
+    p.end()
+    # walk a circle through the mesh: lit runs are rays, well over the old 1 px dots
+    r = dims.R * 0.8
+    lit = [img.pixelColor(int(150 + r * math.cos(a / 720 * math.tau)), int(150 + r * math.sin(a / 720 * math.tau)))
+           .lightness() > 40 for a in range(720)]
+    runs, run = [], 0
+    for on in lit + [False]:
+        if on:
+            run += 1
+        elif run:
+            runs.append(run)
+            run = 0
+    step = math.tau * r / 720
+    assert len(runs) >= T.eye.min_rays * 0.8
+    assert sum(runs) / len(runs) * step >= 2.2

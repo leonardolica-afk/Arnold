@@ -190,3 +190,41 @@ def test_make_it_a_pie_chart_edits_the_chart_on_screen():
     p = planner.plan("make it a pie chart", "auto", {"spec": spec})
     assert p.action == "edit" and p.spec["chart"] == "pie"
     assert [i["label"] for i in p.spec["items"]] == ["Oil", "Coal", "Gas", "Other"]
+
+
+# -- "show me examples": the built-in gallery ------------------------------------------------------------
+USER_DEMO = ("Hello Arnold, we are testing your capacity to generate diagrams and graphs throught your Visual "
+             "Engine, something i programed to you, so you can express your toughts at a visual interactive manner.\n\n"
+             "Can you show me some examples of what cam be done with it? like charts of diferent types, diagrams, "
+             "3d representations and so.\n\nIt uses Tree.js if i not mistaken\n\nso go ahead, be creative and show me something")
+
+
+@pytest.mark.parametrize("text, pt", [
+    (USER_DEMO, False),
+    ("What kinds of charts can you draw?", False),
+    ("show me a demo of your visual engine", False),
+    ("Me mostre alguns exemplos de gráficos e diagramas", True),
+])
+def test_asking_for_examples_shows_the_gallery_without_the_model(text, pt):
+    from arnold.visual import planner
+    from arnold.visual.spec import checked_proposal
+
+    plan = planner.plan(text, "auto")
+    assert plan.action == "show" and plan.kind == "board" and plan.explicit
+    spec = checked_proposal(plan.spec)
+    kinds = [p["kind"] for p in spec["panels"]]
+    assert kinds == ["plot", "graph", "globe", "scene"]                 # varied, never four flowcharts
+    assert spec["panels"][0]["illustrative"] and "not real" in spec["panels"][0]["source"].lower() or pt
+    assert "Do not promise" in plan.note
+
+
+@pytest.mark.parametrize("text", [
+    "show me examples of renaissance painters",            # examples of a subject, not of visuals
+    "can you show me the population of Brazil as a chart",
+    "what can you do?",
+])
+def test_ordinary_requests_are_not_the_gallery(text):
+    from arnold.visual import planner
+
+    plan = planner.plan(text, "auto")
+    assert plan.kind != "board" or plan.action != "show"

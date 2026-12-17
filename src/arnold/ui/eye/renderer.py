@@ -22,7 +22,8 @@ from functools import lru_cache
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen, QPolygonF, QRadialGradient, QTransform
+from PySide6.QtGui import (QBrush, QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient,
+                           QTransform)
 
 from ..motion import clamp, smoothstep
 from ..tuning import T
@@ -81,6 +82,12 @@ def dither_pixmap(size: int = 64):
     return _DITHER[key]
 
 
+def aperture_contraction(focus: float) -> float:
+    """-1 .. 1: how far the aperture is contracted (1 at strong focus, negative when dilated)."""
+    span = max(1e-6, 1.0 - T.eye.focus_strong)
+    return clamp((1.0 - focus) / span, -1.0, 1.0)
+
+
 def tone_color(tone: float) -> tuple:
     """Mesh colour by depth: dark -> mid -> rim."""
     e = T.eye
@@ -95,6 +102,7 @@ class EyeRenderer:
         self._rows: list[G.Row] = []
         self._polys_key = None
         self._polys: list[QPolygonF] = []
+        self._rays: list = []
         self._guides_key = None
         self._guides: Optional[QImage] = None
         self._atmo_key = None
@@ -217,6 +225,7 @@ class EyeRenderer:
                   shell_alpha: float = 1.0, point_alpha: float = 1.0) -> None:
         e = T.eye
         R = dims.R
+        shell_alpha *= pose.shell             # dimmed while the eye is off (no model)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if shell_alpha > 0.002:
@@ -269,6 +278,12 @@ class EyeRenderer:
             p.setBrush(g)
             p.drawEllipse(oc, opening * 1.08, opening * 1.08)
         warm = linear(T.light.red_outer)
+        contraction = aperture_contraction(pose.focus)
+        shell_alpha *= max(0.0, 1.0 + e.aperture_alpha * contraction)
+        twist = e.aperture_twist * contraction
+        if e.stroke_width > 1.0:
+            self._paint_rays(p, center, dims, pose, shell_alpha, twist, warm)
+            return
         pen = QPen()
         pen.setCosmetic(True)
         pen.setWidthF(e.point_size)
@@ -281,9 +296,9 @@ class EyeRenderer:
             lin = tone_color(row.tone)
             if pose.red > 0.001:   # inner rows catch a little of the warm light
                 lin = mix(lin, warm, pose.red * T.light.red_spill * 0.55 * (1.0 - row.u) ** 1.5)
-            if pose.spin:
-                # the speaking twist: inner rows turn with the voice, the rim (w = 0) stays put
-                a = pose.spin * row.w
+            if pose.spin or twist:
+                # the speaking twist and the aperture's rifling: inner rows turn, the rim (w = 0) stays put
+                a = (pose.spin + twist) * row.w
                 c, s = math.cos(a) * radius, math.sin(a) * radius
                 p.setTransform(QTransform(c, s, -s, c, cx, cy) * base)
             else:
@@ -293,6 +308,75 @@ class EyeRenderer:
                 p.setPen(pen)
                 p.drawPoints(poly)
         p.setTransform(base)
+
+    def _ray_angles(self, n: int, bins: int) -> list[list[tuple[float, float]]]:
+        key = ("rays", n, bins)
+        if key != self._polys_key:
+            angles = G.sample_angles(n, phase=math.pi / n)
+            which = G.sample_bins(n, bins)
+            groups: list[list[tuple[float, float]]] = [[] for _ in range(bins)]
+            for ang, b in zip(angles, which):
+                groups[b].append((math.cos(ang), math.sin(ang)))
+            self._rays = groups
+            self._polys_key = key
+        return self._rays
+
+    def _paint_rays(self, p: QPainter, center: QPointF, dims: G.Dimensions, pose: EyePose,
+                    shell_alpha: float, twist: float, warm: tuple) -> None:
+        """Each ray is one round-capped stroke through the rows (curved by parallax, spiralled by
+        the twist); a radial gradient on the pen gives every row its own tone and opacity. One
+        stroked path per opacity bin: a handful of C++ calls whatever the ray count."""
+        e = T.eye
+        R = dims.R
+        rows = self.rows()
+        if len(rows) < 2:
+            return
+        width = G.stroke_width(dims.D, e)
+        bins = max(1, e.alpha_bins)
+        groups = self._ray_angles(G.ray_count(dims.D, e), bins)
+        hx, hy = pose.hx * R, pose.hy * R
+        step = max(1, int(e.stroke_vertex_step))
+        picks = list(range(0, len(rows), step))
+        if picks[-1] != len(rows) - 1:
+            picks.append(len(rows) - 1)
+        verts = []
+        for i in picks:
+            row = rows[i]
+            radius = R * G.row_radius(row, pose.focus, e)
+            a = (pose.spin + twist) * row.w
+            verts.append((center.x() + row.w * hx, center.y() + row.w * hy,
+                          radius * math.cos(a), radius * math.sin(a)))
+        stops = []
+        outer = R * max(G.row_radius(r, pose.focus, e) for r in rows) + width
+        for row in rows:
+            lin = tone_color(row.tone)
+            if pose.red > 0.001:
+                lin = mix(lin, warm, pose.red * T.light.red_spill * 0.55 * (1.0 - row.u) ** 1.5)
+            stops.append((R * G.row_radius(row, pose.focus, e) / outer, lin, row.alpha))
+        stops.sort(key=lambda x: x[0])
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for b, rays in enumerate(groups):
+            if not rays:
+                continue
+            path = QPainterPath()
+            for c, s in rays:
+                first = True
+                for cx, cy, rc, rs in verts:
+                    x, y = cx + rc * c - rs * s, cy + rc * s + rs * c
+                    if first:
+                        path.moveTo(x, y)
+                        first = False
+                    else:
+                        path.lineTo(x, y)
+            k = G.bin_weight(b, bins, e.alpha_jitter) * shell_alpha * e.stroke_alpha
+            grad = QRadialGradient(center, outer)
+            grad.setColorAt(0.0, qcolor(stops[0][1], 0.0))
+            for t, lin, alpha in stops:
+                grad.setColorAt(min(1.0, max(0.0, t)), qcolor(lin, min(1.0, alpha * k)))
+            pen = QPen(QBrush(grad), width)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.strokePath(path, pen)
 
     def paint_ripples(self, p: QPainter, pos: QPointF, dims: G.Dimensions, pose: EyePose, alpha: float) -> None:
         """Rings leaving the light at the voice's onsets, fading as they reach the opening's edge."""

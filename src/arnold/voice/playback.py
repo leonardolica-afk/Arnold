@@ -172,6 +172,10 @@ class QtOutput:
         self.reset()
 
 
+STALL_S = 0.6                    # device clock frozen this long with nothing left to feed: drained
+STALL_SLACK = int(SAMPLE_RATE * 0.25)   # ...if it stopped within this many samples of the end
+
+
 class AudioPlayer(QObject):
     started = Signal(int)            # playback id: the first sample became audible
     drained = Signal(int)            # everything queued has been heard
@@ -332,7 +336,12 @@ class AudioPlayer(QObject):
         if chunk is not None and chunk.key != self._current_key:
             self._current_key = chunk.key
             self.chunk_started.emit(chunk.key)
-        if self._started and not self._pending and pos >= self._written and not self._drained_sent:
+        # Drained: everything was heard, or the device took it all and its clock has stopped
+        # (some drivers stop processedUSecs a few samples short of the end; without this the
+        # utterance, and the header's "Speaking", never finished).
+        stalled = (not self._pending and self.output.processed_samples() >= self._written - STALL_SLACK
+                   and time.monotonic() - self._last_progress > STALL_S)
+        if self._started and not self._pending and (pos >= self._written or stalled) and not self._drained_sent:
             self._drained_sent = True
             self._timer.stop()
             self.drained.emit(pid)

@@ -209,7 +209,33 @@ def _path_muted(p: QPainterPath) -> None:
     p.lineTo(15.5, 14.5)
 
 
-_PATHS = {"home": _path_home, "memory": _path_memory, "models": _path_models, "browser": _path_browser,
+def _path_copy(p: QPainterPath) -> None:
+    p.addRoundedRect(QRectF(8.5, 8.5, 11, 11), 2.5, 2.5)
+    p.moveTo(15.5, 5.5)
+    p.lineTo(15.5, 5.0)
+    p.quadTo(15.5, 4.5, 15, 4.5)
+    p.lineTo(6.5, 4.5)
+    p.quadTo(4.5, 4.5, 4.5, 6.5)
+    p.lineTo(4.5, 15)
+    p.quadTo(4.5, 15.5, 5.0, 15.5)
+    p.lineTo(5.5, 15.5)
+
+
+def _path_replay(p: QPainterPath) -> None:
+    p.arcMoveTo(QRectF(5, 5, 14, 14), 110)
+    p.arcTo(QRectF(5, 5, 14, 14), 110, 290)
+    p.moveTo(7.2, 4.2)
+    p.lineTo(8.4, 7.6)
+    p.lineTo(11.8, 6.6)
+
+
+def _path_check(p: QPainterPath) -> None:
+    p.moveTo(5.5, 12.5)
+    p.lineTo(10, 17)
+    p.lineTo(18.5, 7.5)
+
+
+_PATHS = {"copy": _path_copy, "replay": _path_replay, "check": _path_check, "home": _path_home, "memory": _path_memory, "models": _path_models, "browser": _path_browser,
           "settings": _path_settings, "logs": _path_logs, "pulse": _path_pulse, "mic": _path_mic,
           "stop": _path_stop, "chat": _path_chat, "close": _path_close, "minimize": _path_minimize,
           "maximize": _path_maximize, "restore": _path_restore, "send": _path_send, "plus": _path_plus,

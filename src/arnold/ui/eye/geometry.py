@@ -105,6 +105,18 @@ def samples_for(D: float, eye: Eye) -> int:
     return int(round(eye.min_samples + (eye.samples - eye.min_samples) * t))
 
 
+def stroke_width(D: float, eye: Eye) -> float:
+    """Ray stroke width: full width on large shells, thinner (never below stroke_min) on small."""
+    return clamp(eye.stroke_width * D / eye.stroke_ref_d, min(eye.stroke_min, eye.stroke_width), eye.stroke_width)
+
+
+def ray_count(D: float, eye: Eye) -> int:
+    """Rays spaced so the gap at the rest opening is ``ray_gap`` stroke widths (balanced at any size)."""
+    width = stroke_width(D, eye)
+    inner = math.tau * eye.opening * D / 2.0
+    return int(clamp(round(inner / (width * (1.0 + eye.ray_gap))), eye.min_rays, eye.samples))
+
+
 def soft_limit(dx: float, dy: float, limit: float) -> tuple[float, float]:
     """Radially compress an offset so it approaches ``limit`` smoothly and never crosses it."""
     d = math.hypot(dx, dy)

@@ -179,6 +179,30 @@ def test_a_busy_gui_thread_does_not_interrupt_the_voice(qapp):
     player.stop()
 
 
+def test_speech_finishes_when_the_device_clock_stops_short_of_the_end(qapp, monkeypatch):
+    # Some drivers stop processedUSecs a few samples before the end: the utterance never
+    # drained and the header said "Speaking" forever.
+    from arnold.voice import playback as P
+
+    now = {"t": 100.0}
+    monkeypatch.setattr(P.time, "monotonic", lambda: now["t"])
+
+    class Short(P.FakeOutput):
+        def processed_samples(self):
+            return max(0, super().processed_samples() - 120)
+
+    player = P.AudioPlayer(Short(clock=lambda: now["t"], buffer_samples=P.SAMPLE_RATE * 3), latency_ms=0.0)
+    drained = []
+    player.drained.connect(drained.append)
+    pid = player.begin()
+    assert player.enqueue("a", "m1", 0, 10, tone(-24.0, 1.0), pid)
+    player._timer.stop()
+    for _ in range(200):                      # 2 s of 10 ms ticks
+        now["t"] += 0.01
+        player._tick()
+    assert drained == [pid] and not player.playing
+
+
 # -- the worker protocol ---------------------------------------------------------------------------------------
 @pytest.fixture
 def fake_worker(monkeypatch):
@@ -264,6 +288,22 @@ def test_a_reply_is_spoken_in_order_and_the_highlight_follows_playback(qapp, tal
     assert s.speech.heard_until(reply_id) is None             # finished: the whole text at full opacity
     roles = [m["role"] for m in s.chat.conversation.messages]
     assert roles == ["user", "assistant"]
+
+
+def test_repeat_speaks_a_finished_reply_again_from_the_start(qapp, talk):
+    s = talk.s
+    talk.server.reply = "First sentence of the reply. A second one follows here."
+    assert s.chat.send("talk to me")
+    reply_id = s.chat.conversation.messages[-1]["id"]
+    assert wait_until(qapp, lambda: ("end", talk.events[0][1]) in talk.events if talk.events else False, 20)
+    assert s.speech.heard_until(reply_id) is None
+    first = len(talk.events)
+    assert s.speech.replay(reply_id)
+    assert wait_until(qapp, lambda: len(talk.events) >= first + 1 and talk.events[first][0] == "start", 15)
+    assert s.speech.heard_until(reply_id) is not None and s.speech.heard_until(reply_id) < 20   # from the start
+    assert wait_until(qapp, lambda: talk.events[-1][0] == "end" and len(talk.events) == first + 2, 20)
+    user_id = s.chat.conversation.messages[0]["id"]
+    assert not s.speech.replay(user_id) and not s.speech.replay("missing")
 
 
 def test_a_spoken_request_is_sent_exactly_once(qapp, talk):

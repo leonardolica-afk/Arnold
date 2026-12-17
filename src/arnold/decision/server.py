@@ -127,17 +127,26 @@ def make_handler(state: DecisionState, token: str):
             self._send(200, {"status": "ready", "checkpoint": state.checkpoint, "device": state.device,
                              "calls": state.calls, "mean_latency_ms": mean})
 
+        def _refuse(self, code: int, payload: dict, length: int) -> None:
+            # Read (and drop) a small unread body first: closing a socket with unread bytes makes
+            # Windows reset the connection, and the client then never sees the refusal.
+            if 0 < length <= MAX_BODY:
+                self.rfile.read(length)
+            else:
+                self.close_connection = True
+            self._send(code, payload)
+
         def do_POST(self) -> None:  # noqa: N802
-            if not self._authorized():
-                return self._send(401, {"error": "unauthorized"})
-            if self.path != "/v1/decide":
-                return self._send(404, {"error": "not found"})
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = -1
+            if not self._authorized():
+                return self._refuse(401, {"error": "unauthorized"}, length)
+            if self.path != "/v1/decide":
+                return self._refuse(404, {"error": "not found"}, length)
             if length <= 0 or length > MAX_BODY:
-                return self._send(413, {"error": f"body must be 1..{MAX_BODY} bytes"})
+                return self._refuse(413, {"error": f"body must be 1..{MAX_BODY} bytes"}, length)
             try:
                 body = json.loads(self.rfile.read(length).decode("utf-8"))
                 page, goal, history, observation_id = validate_request(body)

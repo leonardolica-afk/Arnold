@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy,
                                QVBoxLayout, QWidget)
 
@@ -64,7 +64,10 @@ class Card(QFrame):
 
 
 class ScrollColumn(QScrollArea):
-    """A vertically scrolling column; add widgets to ``.box``."""
+    """A vertically scrolling column; add widgets to ``.box``. ``width_changed`` reports the
+    viewport width (what content may use) so children can size from it, not from themselves."""
+
+    width_changed = Signal(int)
 
     def __init__(self, parent: Optional[QWidget] = None, spacing: int = 10, margins: int = 0) -> None:
         super().__init__(parent)
@@ -91,6 +94,11 @@ class ScrollColumn(QScrollArea):
             if item.widget() is not None:
                 item.widget().hide()          # gone now, not when the deferred delete runs
                 item.widget().deleteLater()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self.width_changed.emit(self.viewport().width())
 
     def scroll_to_bottom(self) -> None:
         bar = self.verticalScrollBar()

@@ -41,6 +41,7 @@ def pytest_configure(config) -> None:
                                        "(skipped, with the reason, when it is not installed)")
     config.addinivalue_line("markers", "webengine: drives the real visual stage page in Qt WebEngine "
                                        "(other tests use a fake host with the same interface)")
+    config.addinivalue_line("markers", "organic: keeps the eye's organic gaze layer on (tests/test_eye.py)")
 
 
 @pytest.fixture(autouse=True)

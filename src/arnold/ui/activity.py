@@ -56,6 +56,7 @@ class ActivityAdapter(QObject):
         header.mic.clicked.connect(self.toggle_listening)
         header.stop.clicked.connect(self.stop_all)
         chat_pane.mic_requested.connect(self.toggle_listening)
+        chat_pane.repeat_requested.connect(self.director.replay)
         self._usable_timer = QTimer(self)
         self._usable_timer.setSingleShot(True)
         self._usable_timer.timeout.connect(self._refresh)
@@ -85,8 +86,20 @@ class ActivityAdapter(QObject):
     def _loading(self) -> bool:
         return self.s.config.get("reasoning.mode") == "local" and self.s.runtime.state in ("starting", "loading")
 
+    def _awake(self) -> bool:
+        """A reasoning backend can answer now (the eye is "off" otherwise: no light, no motion)."""
+        mode = self.s.config.get("reasoning.mode", "disabled")
+        if mode == "local":
+            return self.s.runtime.state == "ready"
+        if mode == "api":
+            return bool(self.s.config.active_api_profile())
+        return False
+
     # -- readiness and the greeting -------------------------------------------------------------
     def _refresh(self) -> None:
+        awake = self._awake()
+        if awake != self.eye.awake:
+            self._eye(lambda now: self.eye.set_awake(now, awake))
         if not self._usable_timer.isActive() and not self._loading() and not self.eye.usable:
             self._eye(lambda now: self.eye.on_usable(now))
             if self.greet_on_ready and not self._greeted:

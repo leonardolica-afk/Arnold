@@ -209,6 +209,21 @@ class SpeechDirector(QObject):
         u.ready.clear()
         self._finish(u)
 
+    def replay(self, message_id: str) -> bool:
+        """Speak a finished reply again from its start (the chat's "Repeat")."""
+        message = self.chat.conversation.find(message_id)
+        if message is None or message.get("role") != "assistant" or not message.get("content", "").strip() \
+                or message.get("status") in ("streaming", "error"):
+            return False
+        self.stop_speaking()
+        if not self.voice.output_enabled:
+            self.voice_error.emit("The voice is off or not ready (Settings → Voice).")
+            return False
+        self._done_messages.discard(message_id)
+        self.utterance = Utterance(message_id, self.player.begin())
+        self._on_message_updated(message_id)
+        return True
+
     def heard_until(self, message_id: str) -> Optional[int]:
         """How much of a voiced reply has been heard (raw offset); None = show it all."""
         u = self.utterance

@@ -20,6 +20,7 @@ from typing import Callable, Optional
 
 from ..motion import GESTURE, LIGHT, RELEASE, Follower, GestureTrack, voice_step
 from ..tuning import T
+from .gaze import Gaze
 
 MS = 0.001
 
@@ -40,6 +41,7 @@ class EyePose:
     activity: str
     spin: float = 0.0      # radians the inner mesh has turned while speaking (the rim never turns)
     ripples: tuple = ()    # phases 0..1 of the rings travelling out from the light (voice onsets)
+    shell: float = 1.0     # shell opacity (0.5 while no model is loaded: the eye is off)
 
 
 class EyeController:
@@ -76,6 +78,12 @@ class EyeController:
         self._last_phase = -math.inf
         self._rng = random.Random(seed)
         self.eye_visible = True               # False while a graphic owns the stage
+        # organic gaze (fixations, saccades, pursuit, drift, hippus) and the "off" state
+        self.gaze = Gaze(seed)
+        self.awake = True                     # a reasoning model is ready (False: no light, no motion)
+        self.shell = GestureTrack(1.0)
+        self.pointing = False                 # the user is pressing in the empty stage
+        self._side = 1.0                      # the side a thinking turn favours
 
     # -- helpers -------------------------------------------------------------------------
     def _bump(self) -> int:
@@ -113,11 +121,80 @@ class EyeController:
         self.usable = True
         c, L = T.choreo, T.light
         self.base.set(L.idle)
+        if not self.awake:                    # the UI is ready but no model is: stay off
+            self._set_activity(now)
+            return
         self.reveal.go(now, 1.0, self._ms(c.reveal_ms), LIGHT)
         if not self.reduced:
             self.focus.sequence(now, [(c.ready_contract, c.ready_contract_ms * MS, GESTURE),
                                       (1.0, c.ready_release_ms * MS, GESTURE)])
+        self._set_activity(now)
+
+    def set_awake(self, now: float, on: bool) -> None:
+        """A reasoning model became ready (on) or went away (off: no light, no motion, a dim shell)."""
+        if on == self.awake:
+            return
+        self.awake = on
+        t = T.touch
+        if on:
+            self.shell.go(now, 1.0, self._ms(t.wake_ms), LIGHT)
+            if self.usable:
+                self.usable = False
+                self.on_usable(now)           # the reveal and the ready contraction
+            self._sync_gaze(now)
+            return
+        token = self._bump()
+        self.generating = self.speaking = self.pointing = False
+        self._next_glance = None
+        fade = self._ms(t.sleep_ms)
+        self.reveal.go(now, 0.0, fade, LIGHT, owner=token)
+        self.red.go(now, 0.0, fade, LIGHT, owner=token)
+        self.voice_weight.go(now, 0.0, fade, LIGHT, owner=token)
+        self.shell.go(now, t.off_shell, fade, LIGHT, owner=token)
+        self.focus.go(now, 1.0, fade, GESTURE, owner=token)
+        self._recenter(now, t.sleep_ms)
+        self._set_activity(now)
+
+    def on_pointer(self, now: float, x: float, y: float, phase: str) -> bool:
+        """The user presses / drags / releases in the empty stage at (x, y) in units of R: the eye
+        follows with a human latency and the opening contracts while held. Not while it thinks
+        (red), not when off, not with reduced motion."""
+        t = T.touch
+        if phase == "release":
+            if not self.pointing:
+                return False
+            self.pointing = False
+            self.focus.go(now, T.choreo.think_rest if self.generating else 1.0, self._ms(t.release_ms), GESTURE,
+                          owner=self._token)
+            self._sync_gaze(now)
+            return True
+        if not (self.usable and self.awake) or self.reduced or self.red.value(now) > 0.5 or not t.enabled:
+            return False
+        self.gaze.point(now, x, y)
+        if phase == "press" and not self.pointing:
+            self.pointing = True
+            self._sync_gaze(now)
+            self.focus.sequence(now, [(t.press_focus, self._ms(t.press_ms), GESTURE)], owner=self._token,
+                                start_delay=t.latency_ms * MS)
+        return self.pointing
+
+    def _set_activity(self, now: float) -> None:
         self.activity = self._activity()
+        self._sync_gaze(now)
+
+    def _sync_gaze(self, now: float) -> None:
+        """Gaze changes happen at the event's time (not at the next frame): frame-rate independent."""
+        mode = self._gaze_mode()
+        self.gaze.set_mode(now, mode, side_bias=self._side * 0.6 if mode == "thinking" else None)
+
+    def _gaze_mode(self) -> str:
+        if self.reduced or not self.usable or not self.awake:
+            return "off"
+        if self.pointing:
+            return "pointer"
+        if not T.glance.organic:              # the scripted v2 choreography alone
+            return "off"
+        return {SPEAKING: "speaking", THINKING: "thinking", LISTENING: "listening"}.get(self._activity(), "idle")
 
     def on_listening(self, now: float, on: bool) -> None:
         c, L = T.choreo, T.light
@@ -125,7 +202,7 @@ class EyeController:
             return
         self.listening = on
         if self.speaking or self.generating:
-            self.activity = self._activity()
+            self._set_activity(now)
             return
         if on:
             self.base.go(now, L.listening, self._ms(c.listen_ms), LIGHT)
@@ -135,7 +212,7 @@ class EyeController:
         else:
             self.base.go(now, L.idle, self._ms(c.cancel_light_ms), LIGHT)
             self.focus.go(now, 1.0, self._ms(c.cancel_aperture_ms), GESTURE)
-        self.activity = self._activity()
+        self._set_activity(now)
 
     def on_turn(self, now: float, turn_id: str) -> None:
         """An accepted turn: warm to red, focus, then (maybe) consider something aside."""
@@ -146,7 +223,7 @@ class EyeController:
         self.listening = False
         self._glance_index = 0
         if self.speaking:          # an old utterance is still playing: playback keeps the light
-            self.activity = self._activity()
+            self._set_activity(now)
             return
         self.red.go(now, 1.0, self._ms(c.think_color_ms), LIGHT, owner=token)
         self.base.go(now, L.thinking, self._ms(c.think_color_ms), LIGHT, owner=token)
@@ -156,9 +233,11 @@ class EyeController:
             self.focus.sequence(now, [(T.eye.focus_strong, c.think_contract_ms * MS, GESTURE),
                                       (None, c.think_hold_ms * MS, None),
                                       (c.think_rest, c.think_release_ms * MS, GESTURE)], owner=token)
-            self._next_glance = now + g.delay_ms * MS   # a considered glance only if still working
+            if not g.organic:
+                self._next_glance = now + g.delay_ms * MS   # a considered glance only if still working
+            self._side = 1.0 if self._turn_rng(0).random() < g.right_bias else -1.0
             self._last_phase = now
-        self.activity = self._activity()
+        self._set_activity(now)
 
     def on_phase(self, now: float) -> None:
         """A meaningful new phase (e.g. reasoning finished, synthesis begins)."""
@@ -185,7 +264,7 @@ class EyeController:
         self.base.go(now, T.light.idle, self._ms(c.speak_color_ms), LIGHT)
         self.focus.go(now, 1.0, self._ms(c.speak_aperture_ms), GESTURE)
         self._recenter(now, c.speak_center_ms)
-        self.activity = self._activity()
+        self._set_activity(now)
 
     def on_speech_end(self, now: float) -> None:
         """Audio finished (or was stopped): white settles to the floor with release."""
@@ -198,7 +277,7 @@ class EyeController:
         if self.generating:        # more text is still being written: return to the thought
             self.on_turn(now, self.turn)
             return
-        self.activity = self._activity()
+        self._set_activity(now)
 
     def on_generation_done(self, now: float) -> None:
         """Text complete. Without playback: relax to centred white (also while audio is queued)."""
@@ -206,7 +285,7 @@ class EyeController:
         self.generating = False
         self._next_glance = None
         if self.speaking:
-            self.activity = self._activity()
+            self._set_activity(now)
             return
         token = self._bump()
         self.red.go(now, 0.0, self._ms(c.done_light_ms), LIGHT, owner=token)
@@ -214,7 +293,7 @@ class EyeController:
                      self._ms(c.done_light_ms), LIGHT, owner=token)
         self.focus.go(now, 1.0, self._ms(c.done_aperture_ms), GESTURE, owner=token)
         self._recenter(now, c.done_center_ms)
-        self.activity = self._activity()
+        self._set_activity(now)
 
     def on_stop(self, now: float) -> None:
         """Stop, interruption or error: invalidate every pending gesture, release quickly."""
@@ -229,7 +308,7 @@ class EyeController:
         self.focus.go(now, T.choreo.listen_aperture if (self.listening and not self.reduced) else 1.0,
                       self._ms(c.cancel_aperture_ms), GESTURE, owner=token)
         self._recenter(now, c.speak_center_ms)
-        self.activity = self._activity()
+        self._set_activity(now)
 
     def on_stop_glances(self) -> None:
         """The eye yields the stage: drop pending/ongoing glances (the light will reappear centred)."""
@@ -247,6 +326,7 @@ class EyeController:
         if reduced:
             self.spin, self._ripples = 0.0, []
             self._next_glance = None
+            self.pointing = False
             for track in (self.gx, self.gy):
                 track.set(0.0)
             self.focus.set(1.0)
@@ -339,10 +419,12 @@ class EyeController:
 
     def sample(self, now: float) -> EyePose:
         self._plan_glances(now)
-        gx, gy = self.gx.value(now), self.gy.value(now)
+        self._sync_gaze(now)
+        ox, oy = self.gaze.offset(now) if self.eye_visible else (0.0, 0.0)
+        gx, gy = self.gx.value(now) + ox, self.gy.value(now) + oy
         ratio = T.glance.trail_ratio
-        hx = self.hx.advance(now, lambda t: ratio * self.gx.value(t))
-        hy = self.hy.advance(now, lambda t: ratio * self.gy.value(t))
+        hx = self.hx.advance(now, lambda t: ratio * (self.gx.value(t) + ox))
+        hy = self.hy.advance(now, lambda t: ratio * (self.gy.value(t) + oy))
         env = self._advance_envelope(now)
         L = T.light
         voice_brightness = L.idle + L.voice_gain * env
@@ -351,19 +433,28 @@ class EyeController:
         focus = self.focus.value(now)
         if not self.reduced:
             focus *= 1.0 + T.speech.iris_gain * env * vw          # the opening breathes with the voice
+            focus *= self.gaze.aperture(now)                      # ... and a little at rest (hippus)
         life = T.speech.ripple_ms * MS
         self._ripples = [t0 for t0 in self._ripples if now - t0 < life]
         ripples = tuple((now - t0) / life for t0 in self._ripples if now >= t0)
         return EyePose(focus=focus, gx=gx, gy=gy, hx=hx, hy=hy,
                        intensity=max(0.0, min(L.max_intensity, intensity)), red=max(0.0, min(1.0, self.red.value(now))),
                        point_alpha=self.reveal.value(now), activity=self.activity, spin=self.spin,
-                       ripples=ripples if vw > 0.01 else ())
+                       ripples=ripples if vw > 0.01 else (), shell=self.shell.value(now))
+
+    def calm(self, now: float) -> bool:
+        """Only the idle drift and breathing move (no gesture, voice, ripple or pointer)."""
+        tracks = (self.focus, self.red, self.base, self.voice_weight, self.reveal, self.gx, self.gy, self.shell)
+        return not (self.speaking or self.pointing or self.envelope > 0.002 or self._ripples or self.spin != 0.0
+                    or any(t.active(now) for t in tracks))
 
     def animating(self, now: float) -> bool:
         """True while anything visible is still changing (frames needed)."""
-        tracks = (self.focus, self.red, self.base, self.voice_weight, self.reveal, self.gx, self.gy)
+        tracks = (self.focus, self.red, self.base, self.voice_weight, self.reveal, self.gx, self.gy, self.shell)
         if any(t.active(now) for t in tracks):
             return True
+        if self.eye_visible and not self.gaze.still and self._gaze_mode() != "off":
+            return True                                            # alive: never perfectly still
         if self.speaking or self.envelope > 0.002 or self._ripples or self.spin != 0.0:
             return True
         r = T.glance.trail_ratio

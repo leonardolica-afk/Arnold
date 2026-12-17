@@ -338,3 +338,15 @@ def test_the_history_control_pages_through_the_conversation(qapp, env):
     host.set_history(0, 1)
     pump(qapp, 0.3)
     assert js(qapp, host, hidden) is True
+
+
+def test_the_example_gallery_renders_in_both_languages(qapp, env):
+    from arnold.visual import gallery
+    from arnold.visual.spec import checked_proposal
+
+    host, log = env
+    for pt in (False, True):
+        rev = show(qapp, host, log, checked_proposal(gallery.board(pt)))
+        assert not [f for f in log["failed"] if f[0] == rev]
+        assert js(qapp, host, "document.querySelectorAll('.av-panel').length") == 4
+        assert js(qapp, host, "document.querySelectorAll('.av-error').length") == 0

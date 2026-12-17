@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QKeyEvent, QPainter, QPen, QTextOption
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QKeyEvent, QPainter, QPen, QTextOption
 from PySide6.QtWidgets import (QComboBox, QFrame, QGraphicsEffect, QHBoxLayout, QLabel, QMenu, QMessageBox,
                                QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -164,6 +164,7 @@ class MessageBubble(QFrame):
     reject = Signal(str)
     watch = Signal(str)
     show_diagram = Signal(str)       # message id
+    repeat = Signal(str)             # message id: speak this reply again
 
     def __init__(self, message: dict, assistant_name: str) -> None:
         super().__init__()
@@ -198,6 +199,25 @@ class MessageBubble(QFrame):
         self.actions = QHBoxLayout()
         self.actions.setSpacing(6)
         box.addLayout(self.actions)
+        self._content = message.get("content", "")
+        self.tools = None
+        if self.role == "assistant":           # hover row: copy, repeat (keeps its space when hidden)
+            self.tools = QWidget()
+            row = QHBoxLayout(self.tools)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(2)
+            self.btn_copy = IconButton("copy", "Copy reply", size=QSize(28, 28))
+            self.btn_repeat = IconButton("replay", "Repeat aloud from the start", size=QSize(28, 28))
+            self.btn_copy.clicked.connect(self._copy)
+            self.btn_repeat.clicked.connect(lambda: self.repeat.emit(self.message_id))
+            row.addWidget(self.btn_copy)
+            row.addWidget(self.btn_repeat)
+            row.addStretch(1)
+            policy = self.tools.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            self.tools.setSizePolicy(policy)
+            self.tools.hide()
+            box.addWidget(self.tools)
         if self.role == "user":
             self.surface.setObjectName("userBubble")
             self.surface.setStyleSheet(f"QFrame#userBubble {{ background: {theme.USER_BUBBLE}; "
@@ -232,6 +252,7 @@ class MessageBubble(QFrame):
         when = message.get("ts", "")[11:16]
         backend = message.get("backend", "")
         content = message.get("content", "")
+        self._content = content
         has_visual = False
         if role == "assistant":
             name = self._assistant_name
@@ -305,22 +326,41 @@ class MessageBubble(QFrame):
         if role == "user":
             self._fit_bubble()
 
+    # -- hover tools (Arnold's replies) -----------------------------------------------------------
+    def enterEvent(self, event) -> None:  # noqa: N802
+        super().enterEvent(event)
+        if self.tools is not None and self._content.strip():
+            self.tools.show()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        super().leaveEvent(event)
+        if self.tools is not None:
+            self.tools.hide()
+
+    def _copy(self) -> None:
+        QGuiApplication.clipboard().setText(claims.strip(self._content))
+        self.btn_copy.setToolTip("Copied")
+        QTimer.singleShot(1500, lambda: self.btn_copy.setToolTip("Copy reply"))
+
     def _add_button(self, text: str, variant: Optional[str], callback) -> None:
         b = button(text, variant, callback)
         self._buttons.append(b)
         self.actions.addWidget(b)
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
+    def fit_to(self, available: int) -> None:
+        """The transcript's usable width changed (the pane, never this bubble, decides it: a
+        width taken from the bubble itself kept the old, wider size and clipped the column)."""
+        self._available = available
         if self.role == "user":
             self._fit_bubble()
 
     def _fit_bubble(self) -> None:
         """A user bubble is as wide as its longest line, up to ~80 % of the pane."""
-        if self.width() <= 0:
+        avail = getattr(self, "_available", 0)
+        if avail <= 0:
             return
         m = self.surface.layout().contentsMargins()
-        limit = max(80, int(self.width() * 0.8) - m.left() - m.right())
+        limit = max(60, min(560 - m.left() - m.right(), int(avail * 0.8) - m.left() - m.right()))
         fm = self.body.fontMetrics()
         widest = max((fm.horizontalAdvance(line) for line in (self.body.text() or " ").split("\n")), default=0)
         width = min(widest + 4, limit)
@@ -330,6 +370,7 @@ class MessageBubble(QFrame):
 
 # -- the pane -------------------------------------------------------------------------------------------
 class ChatPage(QWidget):
+    repeat_requested = Signal(str)           # message id: speak it again
     open_browser = Signal(str)   # task id
     open_models = Signal()
     close_requested = Signal()
@@ -417,6 +458,7 @@ class ChatPage(QWidget):
         outer.addWidget(self.jump, 0, Qt.AlignmentFlag.AlignHCenter)
         self.transcript.verticalScrollBar().valueChanged.connect(self._on_scroll)
         self.transcript.verticalScrollBar().rangeChanged.connect(self._on_range)
+        self.transcript.width_changed.connect(self._fit_bubbles)
         self._follow = True
 
         # composer: [text ............ mic  browser  send/stop]
@@ -591,16 +633,27 @@ class ChatPage(QWidget):
         bubble.reject.connect(self._reject_task)
         bubble.watch.connect(self.open_browser.emit)
         bubble.show_diagram.connect(self._request_diagram)
+        bubble.repeat.connect(self.repeat_requested.emit)
         if message.get("role") == "assistant":
             heard = self._heard(message["id"])
             if heard is not None:
                 bubble.update_from(message, heard)
         self._bubbles[message["id"]] = bubble
+        bubble.fit_to(self._transcript_width())
         self.transcript.add(bubble)
         if animate and self.isVisible():
             animate_in(bubble)          # first appearance only: never on rebuild or reopen
         if scroll and self._follow:
             QTimer.singleShot(0, self.transcript.scroll_to_bottom)
+
+    def _transcript_width(self) -> int:
+        m = self.transcript.box.contentsMargins()
+        return self.transcript.viewport().width() - m.left() - m.right()
+
+    def _fit_bubbles(self, _width: int = 0) -> None:
+        avail = self._transcript_width()
+        for bubble in self._bubbles.values():
+            bubble.fit_to(avail)
 
     def _mark_dirty(self, message_id: str) -> None:
         self._dirty.add(message_id)

@@ -36,6 +36,9 @@ from .tuning import T
 from .visual_host import VisualHost
 
 
+CALM_FRAME_S = 1.0 / 30.0
+
+
 class Stage(QWidget):
     graphic_closed = Signal()
     graphic_failed = Signal(str)
@@ -62,6 +65,7 @@ class Stage(QWidget):
         self._wake.setSingleShot(True)
         self._wake.timeout.connect(self.kick)
         self.on_activity: Optional[Callable[[str], None]] = None
+        self._last_paint = -1.0
 
     # -- geometry ---------------------------------------------------------------------------
     def dims(self) -> EG.Dimensions:
@@ -90,7 +94,10 @@ class Stage(QWidget):
         busy = self.eye.animating(now) or self.p.active(now)
         if self.host is not None and self.owner is not None:
             self.host.set_opacity(self.channels(now)["graphic"])
+        if busy and self.eye.calm(now) and not self.p.active(now) and now - self._last_paint < CALM_FRAME_S:
+            return True                             # only the idle drift moves: 30 frames a second is plenty
         if self.isVisible():
+            self._last_paint = now
             self.update(self._dirty_rect(now))
         if not self.p.active(now) and self.p.target < 0.5 and self.owner is not None and self.p.value(now) <= 0.0:
             self._retire()                          # fully closed: free the page's view
@@ -250,6 +257,31 @@ class Stage(QWidget):
 
     def _ms(self, value: float) -> float:
         return min(value, 120.0) / 1000.0 if reduced_motion() else value / 1000.0
+
+    # -- touch: the eye follows a press in the empty stage ------------------------------------------
+    def _pointer(self, event, phase: str) -> None:
+        if self.graphic_visible:
+            return
+        R = max(1.0, self.dims().R)
+        c = self.center()
+        pos = event.position()
+        if self.eye.on_pointer(motion.clock(), (pos.x() - c.x()) / R, (pos.y() - c.y()) / R, phase):
+            self.kick()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        super().mousePressEvent(event)
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._pointer(event, "press")
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        super().mouseMoveEvent(event)
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._pointer(event, "move")
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        super().mouseReleaseEvent(event)
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._pointer(event, "release")
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape and self.graphic_visible:

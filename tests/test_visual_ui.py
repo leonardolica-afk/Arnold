@@ -370,3 +370,54 @@ def test_the_page_pages_through_the_conversations_visuals(qapp, win):
     host.user_asks_history(-1)                                          # nothing before the first
     pump(qapp, 0.2)
     assert win.stage.owner["message_id"] == first["id"]
+
+
+def test_a_reply_offers_copy_and_repeat_on_hover(qapp, win):
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QEnterEvent, QGuiApplication
+
+    conv = win.s.chat.conversation
+    conv.add("user", "Hi", status="ok")
+    reply = conv.add("assistant", "Hello **there**.\n[Screen shows a fake window]\nBye.", status="ok")
+    pane = win.w.chat
+    pane._rebuild()
+    bubble = pane._bubbles[reply["id"]]
+    assert bubble.tools is not None and not bubble.tools.isVisible()
+    user_bubble = pane._bubbles[conv.messages[0]["id"]]
+    assert user_bubble.tools is None                              # only Arnold's replies
+    qapp.sendEvent(bubble, QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5)))
+    assert bubble.tools.isVisibleTo(bubble)
+    bubble.btn_copy.click()
+    copied = QGuiApplication.clipboard().text()
+    assert "Hello **there**." in copied and "Screen shows" not in copied
+    asked = []
+    win.s.speech.replay = lambda mid: asked.append(mid) or True
+    pane.repeat_requested.disconnect()
+    pane.repeat_requested.connect(win.s.speech.replay)
+    bubble.btn_repeat.click()
+    assert asked == [reply["id"]]
+    qapp.sendEvent(bubble, QEvent(QEvent.Type.Leave))
+    assert not bubble.tools.isVisibleTo(bubble)
+
+
+def test_narrowing_the_window_never_clips_the_chat(qapp, win):
+    from arnold.ui.main_window import MIN_WINDOW_H, MIN_WINDOW_W
+
+    conv = win.s.chat.conversation
+    conv.add("user", "Hello Arnold, we are testing your capacity to generate diagrams and graphs through "
+                     "your Visual Engine, so you can express your thoughts in a visual interactive manner.", status="ok")
+    conv.add("assistant", "Sure, let's spin it up. " * 12, status="ok")
+    pane = win.w.chat
+    win.w.resize(1600, 900)
+    win.w.open_chat()
+    pane._rebuild()
+    pump(qapp, 1.0)
+    win.w.resize(200, 200)                                   # asks for less than the minimum
+    pump(qapp, 1.0)
+    assert (win.w.width(), win.w.height()) == (MIN_WINDOW_W, MIN_WINDOW_H)
+    view = pane.transcript.viewport()
+    assert pane.isVisible() and view.width() > 250
+    assert pane.transcript.body.width() <= view.width()     # no column wider than what is shown
+    for bubble in pane._bubbles.values():
+        right = bubble.surface.mapTo(view, bubble.surface.rect().topRight()).x()
+        assert right <= view.width(), bubble.role

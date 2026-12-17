@@ -26,8 +26,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import catalog, choose, data, fit, geo, intent, normalize
-from .spec import describe, format_number, item_label
+from . import catalog, choose, data, fit, gallery, geo, intent, normalize
+from .spec import checked_proposal, describe, format_number, item_label
 
 MODES = ("off", "request", "auto")
 NOTE_PREFIX = "[Screen note: "
@@ -265,6 +265,10 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
                 return Plan("none", current["spec"]["kind"], focus=selected, note=note(
                     _on_screen(current), f"The user selected \"{label}\": {detail} Answer about that item, briefly."))
             return Plan("none", note=note(_on_screen(current), "Nothing is selected in it."))
+    if gallery.wants_gallery(text):
+        # "show me examples of what you can draw": a fixed, valid gallery (example data labelled as such)
+        spec = checked_proposal(gallery.board(pt))
+        return Plan("show", "board", spec, explicit=True, note=note(gallery.note(pt)))
     series = data.series(text, it.style)
     if it.explicit or (mode == "auto" and series is not None and it.kind == "chart"):
         if series is not None:

@@ -56,6 +56,17 @@ def _open_folder(path: str) -> None:
         subprocess.Popen(["xdg-open", folder])
 
 
+def cell_button(widget: QWidget) -> QWidget:
+    """A table cell holding a button at its natural size, centred with room around it (a bare
+    cell widget is stretched to the whole row: tall rows made huge buttons)."""
+    holder = QWidget()
+    lay = QHBoxLayout(holder)
+    lay.setContentsMargins(10, 6, 12, 6)
+    lay.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)
+    widget.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+    return holder
+
+
 class ModelsPage(QWidget):
     use_in_chat = Signal()
 
@@ -319,7 +330,7 @@ class ModelsPage(QWidget):
             fit_item.setToolTip("Estimate: weights + KV cache for the configured context + buffers.")
             table.setItem(i, 2, fit_item)
             table.setItem(i, 3, QTableWidgetItem(f["path"]))
-            table.setCellWidget(i, 4, self._file_action(d, f))
+            table.setCellWidget(i, 4, cell_button(self._file_action(d, f)))
         table.resizeRowsToContents()
         table.setMinimumHeight(min(420, 34 + 32 * max(1, len(files))))
 

@@ -60,21 +60,33 @@ QLabel[role="pill"][state="ok"] {{ color: {CONNECTED}; border-color: #23484D; }}
 QLabel[role="pill"][state="warn"] {{ color: {WARN}; border-color: #4A3B22; }}
 QLabel[role="pill"][state="bad"] {{ color: {ERROR_TEXT}; border-color: {ERROR_EDGE}; background: {ERROR_SURFACE}; }}
 QLabel[role="pill"][state="busy"] {{ color: {FOCUS}; border-color: {SELECTED_EDGE}; }}
-QFrame#card, QFrame[role="card"] {{ background: {CHAT}; border: 1px solid {HAIRLINE}; border-radius: 12px; }}
+QFrame#card, QFrame[role="card"] {{ background: {CHAT}; border: 1px solid {HAIRLINE}; border-radius: 16px; }}
 QFrame[role="card"][selected="true"] {{ border: 1px solid {SELECTED_EDGE}; background: {SELECTED}; }}
 QFrame[role="notice"] {{ background: {ERROR_SURFACE}; border: 1px solid {ERROR_EDGE}; border-radius: 10px; }}
-QFrame[role="taskcard"] {{ background: {INPUT}; border: 1px solid {HAIRLINE}; border-radius: 12px; }}
+QFrame[role="taskcard"] {{ background: {INPUT}; border: 1px solid {HAIRLINE}; border-radius: 14px; }}
 QLineEdit, QPlainTextEdit, QTextEdit, QTextBrowser, QSpinBox, QDoubleSpinBox, QComboBox {{
-    background: {INPUT}; color: {TEXT}; border: 1px solid {HAIRLINE}; border-radius: 8px; padding: 6px 9px;
+    background: {INPUT}; color: {TEXT}; border: 1px solid {HAIRLINE}; border-radius: 10px; padding: 7px 11px;
     selection-background-color: #2B4A5E; selection-color: {TEXT}; }}
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus,
 QDoubleSpinBox:focus {{ border-color: {FOCUS}; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {FAINT}; }}
-QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox {{ padding-right: 30px; }}
+QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; border: none; width: 26px;
+    margin-right: 4px; border-radius: 7px; }}
+QComboBox::drop-down:hover {{ background: {RAISED}; }}
+QSpinBox, QDoubleSpinBox {{ padding-right: 30px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-origin: border; subcontrol-position: top right;
+    width: 24px; height: 13px; margin: 4px 4px 0 0; border: none; border-radius: 5px; background: transparent; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-origin: border; subcontrol-position: bottom right;
+    width: 24px; height: 13px; margin: 0 4px 4px 0; border: none; border-radius: 5px; background: transparent; }}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QSpinBox::down-button:hover,
+QDoubleSpinBox::down-button:hover {{ background: {RAISED}; }}
+QSpinBox::up-button:pressed, QDoubleSpinBox::up-button:pressed, QSpinBox::down-button:pressed,
+QDoubleSpinBox::down-button:pressed {{ background: {SELECTED}; }}
 QComboBox QAbstractItemView {{ background: {INPUT}; color: {TEXT}; selection-background-color: {SELECTED};
     border: 1px solid {HAIRLINE}; outline: 0; padding: 4px; }}
-QPushButton {{ background: {INPUT}; color: {TEXT}; border: 1px solid {HAIRLINE}; border-radius: 8px;
-    padding: 6px 14px; }}
+QPushButton {{ background: {INPUT}; color: {TEXT}; border: 1px solid {HAIRLINE}; border-radius: 10px;
+    padding: 7px 16px; }}
 QPushButton:hover {{ background: {RAISED}; border-color: #313A44; }}
 QPushButton:pressed {{ background: #13181E; }}
 QPushButton:focus {{ border-color: {FOCUS}; }}
@@ -88,45 +100,41 @@ QPushButton[variant="link"] {{ background: transparent; border: none; color: {FO
 QPushButton[variant="link"]:hover {{ color: #C6ECFF; }}
 QPushButton[variant="primary"]:disabled, QPushButton[variant="accent"]:disabled,
 QPushButton[variant="danger"]:disabled {{ background: #0F1318; color: {FAINT}; border-color: {HAIRLINE_SOFT}; }}
-QToolButton {{ background: transparent; border: none; border-radius: 8px; color: {TEXT_2}; padding: 4px; }}
+QToolButton {{ background: transparent; border: none; border-radius: 10px; color: {TEXT_2}; padding: 4px; }}
 QToolButton:hover {{ background: {RAISED}; color: {TEXT}; }}
-QCheckBox, QRadioButton {{ color: {TEXT_2}; spacing: 8px; }}
-QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px; border: 1px solid #3A444F;
+QCheckBox, QRadioButton {{ color: {TEXT_2}; spacing: 10px; }}
+QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 6px; border: 1px solid #3A444F;
     background: {INPUT}; }}
-QCheckBox::indicator:checked {{ background: {SELECTED_EDGE}; border-color: {FOCUS}; }}
+QCheckBox::indicator:hover {{ border-color: #55626F; }}
+QCheckBox::indicator:checked {{ background: {FOCUS}; border-color: {FOCUS}; }}
+QCheckBox::indicator:checked:hover {{ background: #B8E8FF; border-color: #B8E8FF; }}
+QCheckBox::indicator:disabled {{ background: #0F1318; border-color: {HAIRLINE_SOFT}; }}
 QTabWidget::pane {{ border: 1px solid {HAIRLINE}; border-radius: 10px; top: -1px; background: {CANVAS}; }}
 QTabBar::tab {{ background: transparent; color: {MUTED}; padding: 8px 16px; border: none;
     border-bottom: 2px solid transparent; margin-right: 4px; }}
 QTabBar::tab:hover {{ color: {TEXT_2}; }}
 QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 2px solid {FOCUS}; }}
-QListWidget, QTreeWidget, QTableWidget {{ background: {RAIL}; border: 1px solid {HAIRLINE}; border-radius: 10px;
-    color: {TEXT_2}; outline: 0; alternate-background-color: #0F141A; padding: 2px; }}
-QListWidget::item {{ padding: 7px 8px; border-radius: 6px; margin: 1px 2px; }}
+QListWidget, QTreeWidget, QTableWidget {{ background: {RAIL}; border: 1px solid {HAIRLINE}; border-radius: 14px;
+    color: {TEXT_2}; outline: 0; alternate-background-color: #0F141A; padding: 6px; }}
+QListWidget::item {{ padding: 8px 10px; border-radius: 9px; margin: 1px 2px; }}
+QTableWidget::item {{ padding: 4px 8px; }}
 QListWidget::item:hover {{ background: #121820; }}
 QListWidget::item:selected, QTreeWidget::item:selected, QTableWidget::item:selected {{ background: {SELECTED};
     color: {TEXT}; }}
 QHeaderView::section {{ background: {RAIL}; color: {MUTED}; border: none; border-bottom: 1px solid {HAIRLINE};
-    padding: 6px; }}
+    padding: 8px 10px; }}
 QProgressBar {{ background: {INPUT}; border: 1px solid {HAIRLINE}; border-radius: 6px; text-align: center;
     color: {TEXT}; min-height: 14px; }}
 QProgressBar::chunk {{ background: #3A7FA0; border-radius: 5px; }}
 QScrollArea {{ border: none; background: transparent; }}
 QScrollArea > QWidget > QWidget#scrollBody {{ background: transparent; }}
-QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: #29313A; border-radius: 3px; min-height: 30px; }}
-QScrollBar::handle:vertical:hover {{ background: #37414C; }}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
-QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: #29313A; border-radius: 3px; min-width: 30px; }}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
-QGroupBox {{ color: {TEXT}; font-weight: 500; border: 1px solid {HAIRLINE}; border-radius: 12px;
-    margin-top: 16px; padding: 16px 12px 12px 12px; background: #0B0F13; }}
-QGroupBox::title {{ subcontrol-origin: margin; left: 14px; padding: 0 4px; color: {TEXT_2}; }}
-QToolTip {{ background: {INPUT}; color: {TEXT}; border: 1px solid {HAIRLINE}; padding: 5px 8px;
-    border-radius: 6px; }}
-QMenu {{ background: #11161C; border: 1px solid {HAIRLINE}; border-radius: 10px; padding: 6px; }}
-QMenu::item {{ padding: 7px 18px 7px 12px; border-radius: 6px; color: {TEXT_2}; }}
+QGroupBox {{ color: {TEXT}; font-weight: 500; border: 1px solid {HAIRLINE}; border-radius: 16px;
+    margin-top: 20px; padding: 22px 18px 16px 18px; background: #0B0F13; }}
+QGroupBox::title {{ subcontrol-origin: margin; left: 18px; padding: 0 6px; color: {TEXT_2}; }}
+QToolTip {{ background: {INPUT}; color: {TEXT}; border: 1px solid {HAIRLINE}; padding: 6px 10px;
+    border-radius: 8px; }}
+QMenu {{ background: #11161C; border: 1px solid {HAIRLINE}; border-radius: 14px; padding: 6px; }}
+QMenu::item {{ padding: 8px 20px 8px 12px; border-radius: 9px; color: {TEXT_2}; }}
 QMenu::item:selected {{ background: {SELECTED}; color: {TEXT}; }}
 QMenu::item:disabled {{ color: {FAINT}; }}
 QMenu::separator {{ height: 1px; background: {HAIRLINE}; margin: 5px 8px; }}
@@ -148,8 +156,27 @@ def ui_font(pixel_size: int = 14, weight: QFont.Weight = QFont.Weight.Normal) ->
     return font
 
 
+def glyph_rules() -> str:
+    """Stylesheet rules that point at the generated SVG glyphs (minimal chevrons, the checkmark)."""
+    from .polish import glyph_url
+
+    return f"""
+QComboBox::down-arrow {{ image: url({glyph_url("down.svg")}); width: 12px; height: 12px; }}
+QComboBox::down-arrow:disabled {{ image: url({glyph_url("down-off.svg")}); }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url({glyph_url("up.svg")}); width: 10px; height: 10px; }}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url({glyph_url("down.svg")}); width: 10px; height: 10px; }}
+QSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off,
+QDoubleSpinBox::up-arrow:off {{ image: url({glyph_url("up-off.svg")}); }}
+QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off,
+QDoubleSpinBox::down-arrow:off {{ image: url({glyph_url("down-off.svg")}); }}
+QCheckBox::indicator:checked {{ image: url({glyph_url("check.svg")}); }}
+"""
+
+
 def apply(app: QApplication) -> None:
-    app.setStyle("Fusion")
+    from .polish import install
+
+    install(app)                       # pill scrollbars that fade, wheel guard (idempotent)
     palette = QPalette()
     palette.setColor(QPalette.ColorRole.Window, QColor(CANVAS))
     palette.setColor(QPalette.ColorRole.WindowText, QColor(TEXT))
@@ -166,7 +193,7 @@ def apply(app: QApplication) -> None:
     palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(FAINT))
     app.setPalette(palette)
     app.setFont(ui_font(14))
-    app.setStyleSheet(STYLESHEET)
+    app.setStyleSheet(STYLESHEET + glyph_rules())
 
 
 def repolish(widget) -> None:
