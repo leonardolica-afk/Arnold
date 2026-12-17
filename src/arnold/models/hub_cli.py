@@ -12,6 +12,7 @@ Commands
              [--expect-size N] [--expect-sha256 H] [--no-verify]
     snapshot <owner/name> <revision> --pattern P [--pattern P ...] [--cache-dir D]
              [--expect FILE=SHA256 ...]     (pinned multi-file checkpoints, e.g. Laya)
+    recommend --vram-mb V --ram-mb R [--ctx N]   (three chat models for this machine, models/recommend.py)
 
 Download events
     {"event": "start", ...}  {"event": "progress", "downloaded", "total", "rate"}
@@ -186,6 +187,50 @@ def cmd_repo(args) -> int:
     details["revision"] = info.sha or details.get("revision")
     details["event"] = "repo"
     emit(details)
+    return 0
+
+
+def cmd_recommend(args) -> int:
+    """Popular + trending GGUF chat repositories, ranked for this machine, each with a concrete file."""
+    from huggingface_hub import HfApi
+
+    from arnold.models import recommend
+    from arnold.models.hub import recommend_file
+
+    problem = preflight()
+    if problem:
+        return fail(*problem)
+    api = HfApi(token=False)
+    pool: dict[str, dict] = {}
+    try:
+        for sort in ("downloads", "trending_score"):
+            for model in api.list_models(filter="gguf", pipeline_tag="text-generation", sort=sort, limit=100,
+                                         expand=EXPAND + ["trendingScore"]):
+                item = summarize_model(model)
+                item["trending"] = getattr(model, "trending_score", None) or 0
+                pool[item["id"]] = item
+    except Exception as exc:  # noqa: BLE001
+        kind, message = classify(exc)
+        return fail(kind, message, f"{type(exc).__name__}: {exc}")
+    ranked = recommend.rank(pool.values(), args.vram_mb, args.ram_mb, args.ctx)
+    budget = recommend.file_budget_bytes(args.vram_mb, args.ram_mb, args.ctx)
+    picks: list[dict] = []
+    for item in ranked[:12]:
+        if len(picks) >= recommend.PICKS:
+            break
+        try:
+            info = api.model_info(item["id"], files_metadata=True, timeout=30)
+        except Exception:  # noqa: BLE001 - try the next candidate
+            continue
+        chosen = recommend_file(build_repo_details(info)["files"], budget)
+        if chosen is None:
+            continue
+        picks.append({key: item.get(key) for key in ("id", "author", "params", "downloads", "likes", "license",
+                                                      "last_modified", "architecture", "score", "estimate_mb",
+                                                      "place", "why", "family")}
+                     | {"revision": info.sha or "", "file": chosen["path"], "file_size": chosen["size"],
+                        "quant": chosen["quant"]})
+    emit({"event": "recommend", "ok": True, "candidates": len(pool), "items": picks})
     return 0
 
 
@@ -433,6 +478,10 @@ def main(argv: list[str]) -> int:
     p.add_argument("--pattern", action="append", default=[])
     p.add_argument("--cache-dir", default="")
     p.add_argument("--expect", action="append", default=[])
+    p = sub.add_parser("recommend")
+    p.add_argument("--vram-mb", type=int, default=0)
+    p.add_argument("--ram-mb", type=int, default=0)
+    p.add_argument("--ctx", type=int, default=8192)
     try:
         args = parser.parse_args(argv)
     except SystemExit:
@@ -441,7 +490,7 @@ def main(argv: list[str]) -> int:
         return 2
     try:
         return {"search": cmd_search, "repo": cmd_repo, "download": cmd_download,
-                "snapshot": cmd_snapshot}[args.command](args)
+                "snapshot": cmd_snapshot, "recommend": cmd_recommend}[args.command](args)
     except KeyboardInterrupt:
         return 130
 

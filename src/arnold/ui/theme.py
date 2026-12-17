@@ -98,6 +98,8 @@ QPushButton[variant="danger"] {{ background: {ERROR_SURFACE}; color: {ERROR_TEXT
 QPushButton[variant="danger"]:hover {{ background: #2C1815; }}
 QPushButton[variant="link"] {{ background: transparent; border: none; color: {FOCUS}; padding: 2px 4px; }}
 QPushButton[variant="link"]:hover {{ color: #C6ECFF; }}
+QPushButton#recTile {{ background: {INPUT}; border: 1px solid {HAIRLINE_SOFT}; border-radius: 12px; text-align: left; }}
+QPushButton#recTile:hover {{ background: {RAISED}; border-color: {SELECTED_EDGE}; }}
 QPushButton[variant="primary"]:disabled, QPushButton[variant="accent"]:disabled,
 QPushButton[variant="danger"]:disabled {{ background: #0F1318; color: {FAINT}; border-color: {HAIRLINE_SOFT}; }}
 QToolButton {{ background: transparent; border: none; border-radius: 10px; color: {TEXT_2}; padding: 4px; }}
@@ -174,8 +176,13 @@ QCheckBox::indicator:checked {{ image: url({glyph_url("check.svg")}); }}
 
 
 def apply(app: QApplication) -> None:
+    """Install the style, palette, font and stylesheet. Idempotent: setting a stylesheet re-polishes
+    every existing widget (cost grows with the widget count), so an identical theme is not re-applied."""
     from .polish import install
 
+    sheet = STYLESHEET + glyph_rules()
+    if app.property("arnoldThemeSheet") == sheet:
+        return
     install(app)                       # pill scrollbars that fade, wheel guard (idempotent)
     palette = QPalette()
     palette.setColor(QPalette.ColorRole.Window, QColor(CANVAS))
@@ -193,7 +200,8 @@ def apply(app: QApplication) -> None:
     palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(FAINT))
     app.setPalette(palette)
     app.setFont(ui_font(14))
-    app.setStyleSheet(STYLESHEET + glyph_rules())
+    app.setStyleSheet(sheet)
+    app.setProperty("arnoldThemeSheet", sheet)
 
 
 def repolish(widget) -> None:

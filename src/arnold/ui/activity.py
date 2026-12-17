@@ -40,6 +40,8 @@ class ActivityAdapter(QObject):
 
         chat = services.chat
         chat.busy_changed.connect(self._on_busy)
+        if hasattr(chat, "searching"):
+            chat.searching.connect(lambda _q: self._update_status())
         chat.phase.connect(lambda: self._eye(lambda now: self.eye.on_phase(now)))
         chat.message_added.connect(self._on_message_added)
         self.drawing = False
@@ -226,6 +228,8 @@ class ActivityAdapter(QObject):
             activity = "Transcribing"
         elif self.director.speaking:
             activity = "Speaking"
+        elif getattr(s.chat, "searching_web", False):
+            activity = "Searching the web"
         elif s.chat.busy:
             activity = "Writing"
         elif self.drawing:

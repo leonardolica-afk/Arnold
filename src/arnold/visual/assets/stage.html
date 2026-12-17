@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-HizuNayF4XqLArSCYuzOVptDn6AiLzMr55/0UHVX3U4=' 'sha256-tmslrrTfhOMxmdwhaUAU0zbSIsvZ3rDlp8FL1qoND9A=' 'sha256-AfjrE2UeKrV21Zs3VwBnB6kW5GCChwfeN6NLQLeg/wY=' 'sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=' 'sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=' 'sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=' 'sha256-mKG43Z6QqqM1i5keVYzbCe8UDkjokhV9JNgkr1T9eg4='; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-HizuNayF4XqLArSCYuzOVptDn6AiLzMr55/0UHVX3U4=' 'sha256-tmslrrTfhOMxmdwhaUAU0zbSIsvZ3rDlp8FL1qoND9A=' 'sha256-AfjrE2UeKrV21Zs3VwBnB6kW5GCChwfeN6NLQLeg/wY=' 'sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=' 'sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=' 'sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=' 'sha256-vgj+ZkEQAaqnR58E+MsBAcqljB7y0YjY0jBuybwAbaI='; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'; frame-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Arnold visual</title>
 <style>:root{color-scheme:dark;background:transparent;color:#e9eef4;font:15px/1.5 "Segoe UI",Inter,system-ui,sans-serif;
@@ -81556,7 +81556,8 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
                 textStyle: {color: "#e9eef4", fontSize: 12.5}, valueFormatter: vf(spec)},
       legend: legend ? {top: 0, type: "scroll", textStyle: {color: "#b7c3cf", fontSize: 11.5}, icon: "roundRect",
                         itemWidth: 12, itemHeight: 8, pageTextStyle: {color: "#9fadbb"}} : {show: false},
-      grid: {left: 6, right: compact ? 10 : 18, top: legend ? 34 : 16, bottom: 6, containLabel: true}
+      grid: {left: 8, right: compact ? 12 : 20, top: legend ? 38 : 20, bottom: 8,
+             outerBoundsMode: "same", outerBoundsContain: "all"}
     };
   }
 
@@ -81578,9 +81579,42 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
     });
   }
 
+  /* Category labels from the measured text and the real width: flat when they fit, wrapped
+   * onto two lines when they almost fit, else rotated and truncated (full text in the tooltip). */
+  function catLabels(cats, width, horizontal) {
+    var widest = 0;
+    cats.forEach(function (c) { widest = Math.max(widest, AV.textWidth(String(c), 11.5)); });
+    if (horizontal) return {width: Math.max(64, Math.min(widest + 4, width * 0.34)), overflow: "truncate"};
+    var slot = (width - 72) / Math.max(1, cats.length);
+    if (widest <= slot - 8) return {interval: 0};
+    if (widest <= 64 && cats.length > 14) return {interval: "auto", hideOverlap: true};
+    if (widest <= 2 * slot - 12 && cats.length <= 14) return {interval: 0, width: Math.max(40, slot - 6), overflow: "break", lineHeight: 13};
+    return {rotate: 35, margin: 14, interval: cats.length <= 30 ? 0 : "auto", width: Math.min(120, Math.max(60, width * 0.22)),
+            overflow: "truncate"};
+  }
+
+  /* Shortens text to a pixel width with an ellipsis (for places where ECharts has no overflow option). */
+  function fitText(text, px, size) {
+    text = String(text);
+    if (AV.textWidth(text, size || 11.5) <= px) return text;
+    while (text.length > 1 && AV.textWidth(text + "…", size || 11.5) > px) text = text.slice(0, -1);
+    return text.replace(/\s+$/, "") + "…";
+  }
+
+  function longLabels(cats, width) {
+    var widest = 0;
+    cats.forEach(function (c) { widest = Math.max(widest, AV.textWidth(String(c), 11.5)); });
+    var slot = (width - 72) / Math.max(1, cats.length);
+    return widest > 2 * slot - 12;
+  }
+
   /* -- option builders --------------------------------------------------------------------- */
-  function cartesian(spec, compact, kind) {
-    var d = categorical(spec), multi = d.series.length > 1, horizontal = kind === "bar_horizontal";
+  function cartesian(spec, compact, kind, width) {
+    var d = categorical(spec), multi = d.series.length > 1;
+    if ((kind === "bar" || kind === "bar_grouped") && d.cats.length <= 16 && longLabels(d.cats, width || 600)) {
+      kind = "bar_horizontal";
+    }
+    var horizontal = kind === "bar_horizontal";
     var o = base(spec, compact, multi);
     o.tooltip.trigger = "axis";
     o.tooltip.axisPointer = {type: kind.indexOf("bar") === 0 ? "shadow" : "line", lineStyle: {color: "#4b5866"}};
@@ -81588,13 +81622,21 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
                         name: spec.x_label || "", nameLocation: "middle", nameGap: 28});
     var valAxis = axis({type: "value", name: spec.y_label || (spec.unit || ""), axisLabel: {color: "#9fadbb", fontSize: 11.5,
                         formatter: function (v) { return AV.short(v); }}});
+    Object.assign(catAxis.axisLabel, catLabels(d.cats, width || 600, horizontal));
     if (horizontal) { catAxis.inverse = true; catAxis.nameGap = 8; o.xAxis = valAxis; o.yAxis = catAxis; }
     else { o.xAxis = catAxis; o.yAxis = valAxis; }
     var few = d.cats.length <= 12 && !compact;
+    if (few && !multi && kind.indexOf("bar") === 0) valAxis.boundaryGap = [0, "14%"];
     o.series = d.series.map(function (s, i) {
       var color = AV.color(i);
       var isLine = kind === "line" || kind === "area" || kind === "area_stacked" || (kind === "combo" && i > 0);
-      var ser = {name: s.name, data: s.values, type: isLine ? "line" : "bar", emphasis: {focus: "series"}};
+      var data = s.values;
+      if (!isLine) {
+        data = s.values.map(function (v) {
+          return typeof v === "number" && v < 0 ? {value: v, label: {position: horizontal ? "left" : "bottom"}} : v;
+        });
+      }
+      var ser = {name: s.name, data: data, type: isLine ? "line" : "bar", emphasis: {focus: "series"}};
       if (isLine) {
         Object.assign(ser, {smooth: 0.25, symbol: "circle", symbolSize: d.cats.length > 40 ? 0 : 7,
                             showSymbol: d.cats.length <= 40, lineStyle: {width: 2.6, color: color},
@@ -81614,6 +81656,11 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
       }
       return ser;
     });
+    if (multi && !compact && o.series.some(function (x) { return x.endLabel; })) {
+      var longest = 0;
+      d.series.forEach(function (x) { longest = Math.max(longest, AV.textWidth(String(x.name), 11)); });
+      o.grid.right = Math.min(160, Math.max(o.grid.right, longest + 14));
+    }
     if (kind === "combo" && needsSecondAxis(d)) {
       o.yAxis = [valAxis, axis({type: "value", splitLine: {show: false}, name: d.series[1] ? d.series[1].name : "",
                                 axisLabel: {color: "#9fadbb", formatter: function (v) { return AV.short(v); }}})];
@@ -81670,7 +81717,7 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
        lineStyle: {color: AV.color(3), width: 2.4}, itemStyle: {color: AV.color(3)},
        tooltip: {valueFormatter: function (v) { return v + "%"; }},
        markLine: {silent: true, symbol: "none", lineStyle: {color: "#ffffff40", type: "dashed"},
-                  data: [{yAxis: 80}], label: {formatter: "80%", color: "#9fadbb"}}}
+                  data: [{yAxis: 80}], label: {formatter: "80%", color: "#9fadbb", position: "insideStartTop"}}}
     ];
     return {option: o, order: pairs.map(function (p) { return d.cats.indexOf(p[0]); })};
   }
@@ -81696,13 +81743,20 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
     return o;
   }
 
-  function radar(spec, compact) {
+  function radar(spec, compact, width) {
     var d = categorical(spec), max = 0;
     d.series.forEach(function (s) { s.values.forEach(function (v) { max = Math.max(max, v); }); });
     var o = base(spec, compact, d.series.length > 1);
-    o.radar = {indicator: d.cats.map(function (c) { return {name: c, max: max * 1.12 || 1}; }), radius: "66%",
+    var small = (width || 600) < 640, tiny = (width || 600) < 380;
+    var every = Math.ceil(d.cats.length / (tiny ? 10 : 16)), shown = {};          // many spokes: name every k-th
+    d.cats.forEach(function (c, i) { if (i % every === 0) shown[c] = true; });
+    var namePx = tiny ? 56 : small ? 72 : 110;
+    o.radar = {indicator: d.cats.map(function (c) { return {name: c, max: max * 1.12 || 1}; }),
+               radius: tiny ? "44%" : small ? "54%" : "66%",
                center: ["50%", d.series.length > 1 ? "56%" : "52%"],
-               axisName: {color: "#b7c3cf", fontSize: 11.5}, splitArea: {areaStyle: {color: ["#ffffff04", "#ffffff08"]}},
+               axisName: {color: "#b7c3cf", fontSize: tiny ? 10.5 : 11.5,
+                          formatter: function (n) { return shown[n] ? fitText(n, namePx, tiny ? 10.5 : 11.5) : ""; }},
+               splitArea: {areaStyle: {color: ["#ffffff04", "#ffffff08"]}},
                splitLine: {lineStyle: {color: "#2a333d"}}, axisLine: {lineStyle: {color: "#2a333d"}}};
     o.series = [{type: "radar", emphasis: {focus: "series"}, data: d.series.map(function (s, i) {
       return {name: s.name, value: s.values, symbolSize: 5, lineStyle: {width: 2, color: AV.color(i)},
@@ -81715,8 +81769,11 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
     var d = categorical(spec);
     var o = base(spec, compact, d.series.length > 1);
     o.polar = {radius: [24, "78%"], center: ["50%", "54%"]};
-    o.angleAxis = {type: "category", data: d.cats, axisLabel: {color: "#9fadbb", fontSize: 11}, axisLine: {lineStyle: {color: "#2a333d"}}};
-    o.radiusAxis = {axisLabel: {color: "#7f8c99", fontSize: 10}, splitLine: {lineStyle: {color: "#1d242c"}}, axisLine: {show: false}};
+    o.polar = {radius: [24, compact ? "66%" : "72%"], center: ["50%", "54%"]};
+    o.angleAxis = {type: "category", data: d.cats, axisLabel: {color: "#9fadbb", fontSize: 11, width: 90, overflow: "truncate",
+                   hideOverlap: true}, axisLine: {lineStyle: {color: "#2a333d"}}};
+    o.radiusAxis = {axisLabel: {color: "#7f8c99", fontSize: 10, hideOverlap: true, formatter: function (v) { return AV.short(v); }},
+                    splitLine: {lineStyle: {color: "#1d242c"}}, axisLine: {show: false}};
     o.series = d.series.map(function (s, i) {
       return {type: "bar", name: s.name, data: s.values, coordinateSystem: "polar", roundCap: true,
               itemStyle: {color: AV.color(i)}, stack: d.series.length > 1 ? "p" : undefined};
@@ -81724,7 +81781,7 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
     return o;
   }
 
-  function pieLike(spec, compact, kind) {
+  function pieLike(spec, compact, kind, width) {
     var items = spec.items.slice(), total = items.reduce(function (a, x) { return a + Math.max(0, x.value); }, 0);
     var o = base(spec, compact, false);
     o.tooltip.formatter = function (p) {
@@ -81734,7 +81791,8 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
     var outside = items.length > 6 || compact;
     if (kind === "funnel") {
       o.series = [{type: "funnel", data: data.slice().sort(function (a, b) { return b.value - a.value; }), left: "8%", width: "84%",
-                   top: 10, bottom: 10, gap: 3, sort: "descending", label: {color: "#0b0f13", fontWeight: 600, fontSize: 12,
+                   top: 10, bottom: 10, gap: 3, sort: "descending", label: {position: "inside", color: "#f2f6fa", fontWeight: 600,
+                   textBorderColor: "#0b0f13", textBorderWidth: 2.5, fontSize: 12, width: Math.max(60, (width || 600) * 0.5), overflow: "truncate",
                    formatter: function (p) { return p.name + "  " + AV.short(p.value); }},
                    itemStyle: {borderColor: "#0b0f13", borderWidth: 1}}];
       return o;
@@ -81742,12 +81800,17 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
     var ser = {type: "pie", data: data, center: ["50%", "52%"], avoidLabelOverlap: true,
                itemStyle: {borderRadius: 6, borderColor: "#0b0f13", borderWidth: 2},
                label: {color: "#c9d6e2", fontSize: 11.5, position: "outside", alignTo: "labelLine", bleedMargin: 6,
+                       width: compact ? 70 : 110, overflow: "break",
                        formatter: function (p) { return p.name + "\n" + p.percent + "%"; }},
                labelLine: {lineStyle: {color: "#4a5866"}}, emphasis: {scale: true, scaleSize: 6}};
     if (kind === "donut") ser.radius = ["46%", "72%"];
     else if (kind === "rose") { ser.radius = ["14%", "74%"]; ser.roseType = "area"; }
     else ser.radius = compact ? "58%" : "66%";
-    if (compact) { ser.label.show = items.length <= 5; ser.radius = kind === "donut" ? ["42%", "68%"] : ser.radius; }
+    if ((width || 600) < 640 && !compact) {            // small panel: room for the outside labels
+      ser.radius = kind === "donut" ? ["36%", "56%"] : kind === "rose" ? ["12%", "58%"] : "52%";
+      ser.label.width = 80;
+    }
+    if (compact) { ser.label.show = items.length <= 5; ser.radius = kind === "donut" ? ["36%", "56%"] : kind === "rose" ? ["12%", "56%"] : "50%"; }
     o.series = [ser];
     if (kind === "donut") {
       o.graphic = [{type: "text", left: "center", top: "middle", style: {text: AV.short(total) + (spec.unit ? "\n" + spec.unit : ""),
@@ -81855,10 +81918,10 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
     return o;
   }
 
-  function gauge(spec, compact) {
+  function gauge(spec, compact, extraWidth) {
     var lo = spec.min != null ? spec.min : 0, hi = spec.max != null ? spec.max : Math.max(100, spec.value);
     var o = base(spec, compact, false);
-    o.series = [{type: "gauge", min: lo, max: hi, startAngle: 215, endAngle: -35, radius: "88%", center: ["50%", "58%"],
+    o.series = [{type: "gauge", min: lo, max: hi, startAngle: 215, endAngle: -35, radius: (extraWidth || 600) < 480 ? "76%" : "88%", center: ["50%", "58%"],
                  progress: {show: true, width: 16, roundCap: true, itemStyle: {color: new echarts.graphic.LinearGradient(0, 0, 1, 0,
                    [{offset: 0, color: "#5ee0c4"}, {offset: 1, color: "#7cc4ff"}])}},
                  axisLine: {roundCap: true, lineStyle: {width: 16, color: [[1, "#1b232c"]]}},
@@ -81871,7 +81934,7 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
     return o;
   }
 
-  function sankey(spec, compact) {
+  function sankey(spec, compact, width) {
     var names = [];
     spec.links.forEach(function (l) {
       if (names.indexOf(l.source) < 0) names.push(l.source);
@@ -81882,12 +81945,16 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
       return p.dataType === "edge" ? p.data.source + " → " + p.data.target + "<br><b>" + AV.fmt(p.data.value) + unitOf(spec) + "</b>"
                                    : p.name;
     };
-    o.series = [{type: "sankey", left: 6, right: compact ? 70 : 110, top: 8, bottom: 8, nodeGap: 12, nodeWidth: 14, draggable: false,
+    var sinks = names.filter(function (n) { return !spec.links.some(function (l) { return l.source === n; }); });
+    var room = 0;
+    sinks.forEach(function (n) { room = Math.max(room, AV.textWidth(String(n), 11.5)); });
+    room = Math.min(room + 14, Math.max(70, (width || 600) * 0.32));
+    o.series = [{type: "sankey", left: 6, right: room, top: 8, bottom: 8, nodeGap: 12, nodeWidth: 14, draggable: false,
                  emphasis: {focus: "adjacency"}, layoutIterations: 48,
                  data: names.map(function (n, i) { return {name: n, itemStyle: {color: AV.color(i), borderWidth: 0}}; }),
                  links: spec.links.map(function (l) { return {source: l.source, target: l.target, value: l.value}; }),
                  lineStyle: {color: "gradient", opacity: 0.32, curveness: 0.5},
-                 label: {color: "#c9d6e2", fontSize: 11.5}}];
+                 label: {color: "#c9d6e2", fontSize: 11.5, width: room - 10, overflow: "truncate"}}];
     return {option: o, names: names};
   }
 
@@ -81951,16 +82018,16 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
       case "waterfall": return waterfall(spec, compact);
       case "pareto": var p = pareto(spec, compact); extra.order = p.order; return p.option;
       case "dumbbell": return dumbbell(spec, compact);
-      case "radar": return radar(spec, compact);
+      case "radar": return radar(spec, compact, extra.width);
       case "polar_bar": return polar(spec, compact);
-      case "pie": case "donut": case "rose": case "funnel": return pieLike(spec, compact, k);
+      case "pie": case "donut": case "rose": case "funnel": return pieLike(spec, compact, k, extra.width);
       case "treemap": case "sunburst": return tree(spec, compact, k);
       case "scatter": case "bubble": case "xy": return scatter(spec, compact, k);
       case "boxplot": return boxplot(spec, compact);
       case "heatmap": return heatmap(spec, compact);
-      case "gauge": return gauge(spec, compact);
-      case "sankey": var s = sankey(spec, compact); extra.names = s.names; return s.option;
-      default: return cartesian(spec, compact, k === "histogram" ? "histogram" : k);
+      case "gauge": return gauge(spec, compact, extra.width);
+      case "sankey": var s = sankey(spec, compact, extra.width); extra.names = s.names; return s.option;
+      default: return cartesian(spec, compact, k === "histogram" ? "histogram" : k, extra.width);
     }
   }
 
@@ -82010,6 +82077,7 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
     body.appendChild(holder);
     var chart = echarts.init(holder, null, {renderer: "svg"});
     var extra = {}, compact = body.clientWidth < 440, isRace = spec.kind === "plot" && spec.chart === "bar_race", raceCtl = null;
+    extra.width = body.clientWidth || 600;
     if (isRace) raceCtl = race(chart, spec, body, compact);
     else chart.setOption(build(spec, compact, extra));
     var items = itemsFor(spec, extra);
@@ -82063,8 +82131,11 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
         if (raceCtl) raceCtl.restart();
       },
       resize: function () {
-        var now = body.clientWidth < 440;
-        if (now !== compact && !isRace) { compact = now; chart.setOption(build(spec, compact, extra), true); }
+        var now = body.clientWidth < 440, w = body.clientWidth || extra.width;
+        if (!isRace && (now !== compact || Math.abs(w - extra.width) > extra.width * 0.12)) {
+          compact = now; extra.width = w;                  // labels are laid out for the width: redo them
+          chart.setOption(build(spec, compact, extra), true);
+        }
         chart.resize({animation: {duration: 0}});
       },
       dispose: function () { if (raceCtl) raceCtl.stop(); chart.dispose(); }

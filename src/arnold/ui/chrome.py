@@ -316,7 +316,8 @@ class Header(QWidget):
         self.stop.hide()
         self.chat = IconButton("chat", "Chat (Ctrl+J)", size=QSize(38, 38))
         self.chat.setCheckable(True)
-        for b in (self.mic, self.stop, self.chat):
+        self.bell = BellButton()
+        for b in (self.bell, self.mic, self.stop, self.chat):
             box.addWidget(b)
         self.window_buttons: list[IconButton] = []
         if window_controls:
@@ -428,3 +429,135 @@ class StatusPanel(QFrame):
             w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             box.addWidget(w)
         self.setMinimumWidth(340)
+
+
+_LEVEL_COLORS = {"error": theme.ERROR_TEXT, "warning": theme.WARN, "success": theme.CONNECTED,
+                 "info": theme.MUTED}
+
+
+class BellButton(IconButton):
+    """The notifications button: a small dot in the worst unread level's colour."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__("bell", "Notifications", size=QSize(38, 38), parent=parent)
+        self.badge = ""          # "" (none) or a notice level
+
+    def set_badge(self, level: str, count: int) -> None:
+        self.badge = level if count else ""
+        self.setToolTip(f"Notifications ({count} unread)" if count else "Notifications")
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if not self.badge:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(theme.HEADER), 2.0))
+        p.setBrush(QColor(_LEVEL_COLORS.get(self.badge, theme.MUTED)))
+        p.drawEllipse(QPointF(self.width() * 0.68, self.height() * 0.30), 4.2, 4.2)
+
+
+def _ago(ts: float, now: float) -> str:
+    s = max(0, int(now - ts))
+    if s < 60:
+        return "now"
+    if s < 3600:
+        return f"{s // 60} min ago"
+    if s < 86400:
+        return f"{s // 3600} h ago"
+    return f"{s // 86400} d ago"
+
+
+class NotificationsPanel(QFrame):
+    """Popup list behind the bell: newest first, one row per notice."""
+
+    def __init__(self, center, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent, Qt.WindowType.Popup)
+        from PySide6.QtWidgets import QPushButton, QScrollArea
+        self.center = center
+        self.setObjectName("noticePanel")
+        self.setStyleSheet(f"QFrame#noticePanel {{ background: #11161C; border: 1px solid {theme.HAIRLINE}; "
+                           f"border-radius: 16px; }}")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(16, 14, 10, 14)
+        box.setSpacing(10)
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 6, 0)
+        title = QLabel("Notifications")
+        title.setFont(theme.ui_font(15, QFont.Weight.Medium))
+        title.setStyleSheet(f"color: {theme.TEXT};")
+        self.btn_clear = QPushButton("Clear")
+        self.btn_clear.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_clear.clicked.connect(self._clear)
+        top.addWidget(title)
+        top.addStretch(1)
+        top.addWidget(self.btn_clear)
+        box.addLayout(top)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.body = QWidget()
+        self.body.setStyleSheet("background: transparent;")
+        self.rows = QVBoxLayout(self.body)
+        self.rows.setContentsMargins(0, 0, 8, 0)
+        self.rows.setSpacing(4)
+        self.scroll.setWidget(self.body)
+        box.addWidget(self.scroll, 1)
+        self.setFixedWidth(380)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self.center.mark_all_read()          # seen once the list was open
+        super().hideEvent(event)
+
+    def _clear(self) -> None:
+        self.center.clear()
+        self.rebuild()
+
+    def rebuild(self) -> None:
+        import time as _time
+        while self.rows.count():
+            item = self.rows.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        items = self.center.items()
+        now = _time.time()
+        if not items:
+            empty = QLabel("Nothing new. Model, download, network and voice events appear here.")
+            empty.setWordWrap(True)
+            empty.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; padding: 10px 2px;")
+            self.rows.addWidget(empty)
+        for n in items[:60]:
+            row = QFrame()
+            row.setObjectName("noticeRow")
+            unread = "" if n.read else f"background: {theme.RAISED};"
+            row.setStyleSheet(f"QFrame#noticeRow {{ border-radius: 10px; {unread} }}")
+            grid = QHBoxLayout(row)
+            grid.setContentsMargins(10, 8, 10, 8)
+            grid.setSpacing(10)
+            dot = StatusDot()
+            dot.set_color(_LEVEL_COLORS.get(n.level, theme.MUTED))
+            grid.addWidget(dot, 0, Qt.AlignmentFlag.AlignTop)
+            text = QVBoxLayout()
+            text.setSpacing(2)
+            head = QLabel(n.title + (f"  ×{n.count}" if n.count > 1 else ""))
+            head.setWordWrap(True)
+            head.setStyleSheet(f"color: {theme.TEXT}; font-size: 13px;")
+            text.addWidget(head)
+            if n.detail:
+                detail = QLabel(n.detail)
+                detail.setWordWrap(True)
+                detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                detail.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
+                text.addWidget(detail)
+            when = QLabel(f"{n.source} · {_ago(n.ts, now)}")
+            when.setStyleSheet(f"color: {theme.FAINT}; font-size: 11px;")
+            text.addWidget(when)
+            grid.addLayout(text, 1)
+            self.rows.addWidget(row)
+        self.rows.addStretch(1)
+        self.btn_clear.setEnabled(bool(items))
+        rows_h = min(440, max(80, self.body.sizeHint().height() + 8))
+        self.scroll.setFixedHeight(rows_h)
+        self.adjustSize()

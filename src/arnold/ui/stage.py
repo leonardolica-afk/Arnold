@@ -91,6 +91,12 @@ class Stage(QWidget):
         driver().wake()
 
     def _tick(self, now: float) -> bool:
+        if not self.isVisible() or self.window().isMinimized():
+            # Hidden (another page, minimized, closed): no frames at all. Every value is a function
+            # of time, so showing the stage again (showEvent -> kick) resumes exactly where it is.
+            self._token = None
+            self._wake.stop()
+            return False
         busy = self.eye.animating(now) or self.p.active(now)
         if self.host is not None and self.owner is not None:
             self.host.set_opacity(self.channels(now)["graphic"])

@@ -55,7 +55,7 @@ class _Request(QObject):
         self._proc.kill(tree=False)
 
     def _on_event(self, payload: dict) -> None:
-        if payload.get("event") in ("search", "repo", "error"):
+        if payload.get("event") in ("search", "repo", "recommend", "error"):
             self._result = payload
 
     def _on_timeout(self) -> None:
@@ -86,21 +86,22 @@ class _Request(QObject):
 class HubClient(QObject):
     search_finished = Signal(int, dict)
     repo_finished = Signal(int, dict)
+    recommend_finished = Signal(int, dict)
     busy_changed = Signal(str, bool)   # "search"/"repo", busy
 
     def __init__(self, parent: Optional[QObject] = None, timeout_ms: int = REQUEST_TIMEOUT_MS) -> None:
         super().__init__(parent)
         self._timeout_ms = timeout_ms
-        self._active: dict[str, Optional[_Request]] = {"search": None, "repo": None}
+        self._active: dict[str, Optional[_Request]] = {"search": None, "repo": None, "recommend": None}
         self._seq = 0
 
-    def _launch(self, kind: str, args: list[str], signal) -> int:
+    def _launch(self, kind: str, args: list[str], signal, timeout_ms: Optional[int] = None) -> int:
         previous = self._active.get(kind)
         if previous is not None:
             previous.abort()
         self._seq += 1
         seq = self._seq
-        request = _Request(args, self._timeout_ms, self)
+        request = _Request(args, timeout_ms or self._timeout_ms, self)
         self._active[kind] = request
 
         def finished(payload: dict, req=request, s=seq) -> None:
@@ -125,6 +126,10 @@ class HubClient(QObject):
         if revision:
             args += ["--revision", revision]
         return self._launch("repo", args, self.repo_finished)
+
+    def recommend(self, vram_mb: int, ram_mb: int, ctx: int = 8192) -> int:
+        args = ["recommend", "--vram-mb", str(int(vram_mb)), "--ram-mb", str(int(ram_mb)), "--ctx", str(int(ctx))]
+        return self._launch("recommend", args, self.recommend_finished, timeout_ms=150_000)
 
     def shutdown(self) -> None:
         for kind, request in self._active.items():

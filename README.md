@@ -45,17 +45,36 @@ Then, in the app:
 
 | what | where |
 |---|---|
-| settings, library, chats, tasks, logs, `.Brain/arnold.brain` (identity) | `%LOCALAPPDATA%\Arnold` |
+| settings, library, chats, projects, tasks, logs, vault (encrypted), `.Brain/arnold.brain` (identity) | `%LOCALAPPDATA%\Arnold` |
 | model weights | the standard Hugging Face cache (`%USERPROFILE%\.cache\huggingface\hub`) |
 | runtimes (llama.cpp, `venv-browser`, `venv-laya`, `venv-voice`) | `runtimes\` (Git-ignored) |
 | interface tuning overrides (optional) | `%LOCALAPPDATA%\Arnold\ui_tuning.json` (see `docs/UI.md`) |
 | API keys | Windows Credential Manager, only if you tick "Remember", otherwise memory only |
 
+## Working from a second computer
+
+The private GitHub repository holds the code, tests and docs only. On the other computer:
+
+```powershell
+git clone https://github.com/<your-account>/Arnold.git
+cd Arnold
+C:\Python314\python.exe -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements\app.txt
+.venv\Scripts\python.exe scripts\setup_runtimes.py --all    # runtimes are per machine (not in Git)
+```
+
+Then `git pull` before you start and commit/push when you stop. What does **not** travel with Git,
+on purpose: model weights (download them again in Models, or copy the Hugging Face cache), the
+runtimes, and everything in `%LOCALAPPDATA%\Arnold` (settings, chats, projects, memory, the
+encrypted vault, logs). Copy that folder yourself if you want the same chats and vault on both
+machines. The vault file stays encrypted, and the same password opens it. API keys stay in each
+computer's Credential Manager.
+
 ## Develop
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements\dev.txt
-.venv\Scripts\python.exe -m pytest tests -q                       # 614 tests, ~7 min
+.venv\Scripts\python.exe -m pytest tests -q                       # ~770 tests, ~6 min
 .venv\Scripts\python.exe -I scripts\ui_snapshots.py <out-folder>  # UI states + motion sheets, offscreen
 .venv\Scripts\python.exe -I scripts\build_visual_stage.py         # rebuild the visual page from src/arnold/visual/web
 .venv\Scripts\python.exe main.py --visual-demo globe              # developer only: any tests/fixtures/visual name

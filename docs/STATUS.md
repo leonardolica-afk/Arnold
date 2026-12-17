@@ -1,5 +1,54 @@
 # Status
 
+## Checkpoint 2026-12-17: 0.01 pre-alpha on GitHub, UI polish, notifications, projects, vault, recommendations, web search
+
+**Status: completed locally on branch `ui-polish` (local commits, not pushed); real-window checks pending (user).**
+`main` = tag `v0.01-pre-alpha` (7cc8dd8) is on the private GitHub repository (pushed with approval).
+
+| asked | done | where |
+|---|---|---|
+| Copy / Repeat on hovered replies | hover row; Repeat restarts the speech of that message from the start | `ui/chat_page.py`, `voice/director.py::replay` |
+| Chat bubbles clipped when narrow | bubbles sized from the transcript viewport; minimum window 960 × 620 | `ui/chat_page.py`, `ui/main_window.py` |
+| Thin iris rays | 3 px strokes, spacing ∝ stroke width, scales with size | `ui/eye/geometry.py`, `renderer.py`, `tuning.py` |
+| Rifling coupled to the aperture; iris opacity vs contraction | twist and shell alpha follow `aperture_contraction` | `ui/eye/renderer.py` |
+| Organic eye; idle not static; off without a model | `gaze.py` (fixations, saccades, microsaccades, pursuit, drift, hippus); off state | `ui/eye/gaze.py`, `choreography.py`, `ui/activity.py` |
+| Click feedback | the eye follows a click after ~200 ms; hold contracts, release relaxes; not in red | `ui/stage.py`, `choreography.py::on_pointer` |
+| Spacing, radii, Download button, scrollbars, wheel, spin arrows, checkboxes | larger radii/padding, padded table buttons, pill scrollbars 50 %→100 %, wheel guard, minimal arrows, check mark | `ui/theme.py`, `ui/polish.py`, `ui/models_page.py` |
+| "Speaking" stuck | playback finishes when the device clock stalls short of the end | `voice/playback.py` |
+| Visual engine "flowcharts without purpose" (asked for examples) | a real 4-panel example gallery; the model may not promise other visuals | `visual/gallery.py`, `planner.py` |
+| 3 recommended local models, re-evaluated | Hub query (popular + trending GGUF chat models), ranked for VRAM/RAM, one per family, concrete file; re-checked on hardware change or after 7 days; no built-in fallback | `models/recommend.py`, `recommender.py`, `hub_cli.py recommend`, Models page |
+| Notifications button | bell + panel: model, downloads, network (OS reachability, no probing), voice, browser tasks, chat errors, recommendations | `core/notices.py`, `ui/chrome.py`, `services.py` |
+| Project folders | projects with instructions; new chats stay in the project; move; delete keeps chats | `core/projects.py`, `chat.py`, History menu |
+| Local models search the internet | opt-in (Off / globe per message / auto); Wikipedia API or a SearXNG instance; model may ask `[search: …]` once; results untrusted, sources listed, private addresses never fetched | `core/websearch.py`, `chat.py`, Settings → Web search |
+| Password-protected personal data | Vault page: AES-256-GCM + scrypt, temporary password `BebamAgua` until changed, throttling, auto-lock, local models only when allowed | `core/vault.py`, `ui/vault_page.py` |
+| Log of mistakes and successes | `docs/LESSONS.md` | |
+
+Also found and fixed while checking:
+* Models page crashed when showing a repository's files (missing import in the earlier spacing fix).
+* Composer placeholder clipped by the larger global input padding.
+* The stage kept ticking while hidden (another page, minimized): now it stops; this and an idempotent
+  `theme.apply` brought the test suite from 17 min back to under 3 min.
+* Decision server: refused requests with a body reset the connection on Windows (drained now).
+* Charts: labels laid out for the measured width (flat / two lines / rotated + truncated), headroom
+  for value labels, negative bars labelled below, room for line end labels, short polar/radar/pie
+  labels, outer bounds include axis names (ECharts 6 `outerBoundsContain`).
+
+Dependencies: `cryptography==51.0.1` (+ `cffi==2.1.1`, `pycparser==3.12`) installed into `.venv` only
+and pinned in `requirements/app.txt`. No model downloads this step.
+
+Evidence:
+* `pytest tests`: **760 passed in 225 s** (offscreen Qt), including the new suites `test_notices` (5),
+  `test_projects` (5), `test_vault` (6), `test_vault_ui` (3), `test_recommend` (6), `test_websearch` (11)
+  and regressions for the Models-page crash and the hidden-stage ticking (both fail without their fix).
+* Chart label stress harness (scratch, 474 drawings at full / narrow / board sizes): 353 clean before,
+  **410 clean after**, 0 render failures; the remaining flags are intended truncations ("…") and
+  bounding-box overlap reports of rotated labels. Radar: no clipping or overlap left.
+* Real (not mocked): `hub_cli recommend` against the Hugging Face Hub found 169 candidates and picked
+  3 GGUF files that fit an RTX 5060 Ti 16 GB / 32 GB RAM; a real Wikipedia search returned results with
+  the extract read. No model inference was run for web search or the vault prompt (user-triggered).
+* Offscreen screenshots at 960×620, 1300×820, 1400×860: vault (locked/open), models strip, settings,
+  chat with sources and the globe button, notifications panel.
+
 ## Checkpoint 2026-12-16: visual engine v2 (many visual types, tolerant reading, tested on 4 local models)
 
 **Status: completed locally; API acceptance and the real-window checks pending (user).**

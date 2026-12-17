@@ -24,6 +24,9 @@ from .core.credentials import CredentialStore
 from .core.hardware import HardwareInfo, probe
 from .core.identity import Brain
 from .core.memory import MemoryStore
+from .core.projects import ProjectStore
+from .core.vault import Vault
+from .core.notices import ERROR, INFO, SUCCESS, WARNING, NoticeCenter, watch_network
 from .core.paths import data_dir_is_default
 from .core.tasks import TaskStore
 from .models.downloads import DownloadManager
@@ -42,9 +45,12 @@ class Services(QObject):
     def __init__(self, parent: Optional[QObject] = None, credentials: Optional[CredentialStore] = None) -> None:
         super().__init__(parent)
         self.config = ConfigStore()
+        self.notices = NoticeCenter(self)         # the header bell (session only)
         self.credentials = credentials or CredentialStore()
         self.brain = Brain()
         self.conversations = ConversationStore()
+        self.projects = ProjectStore()             # folders for conversations
+        self.vault = Vault()                       # encrypted personal details (locked at start)
         self.tasks = TaskStore(parent=self)
         self.memory = MemoryStore()        # .Brain/arnold.db: append-only event log + reviewed memories
         self.tasks.changed.connect(self._record_task)
@@ -53,6 +59,8 @@ class Services(QObject):
                                          verify_sha256=bool(self.config.get("downloads.verify_sha256", True)),
                                          parent=self)
         self.hub = HubClient(self)
+        from .models.recommender import Recommender
+        self.recommender = Recommender(self, self)    # three local models for this hardware
         self.runtime = LlamaServer(self)
         self.hardware: Optional[HardwareInfo] = None
         self._pending_load: Optional[str] = None
@@ -78,6 +86,56 @@ class Services(QObject):
         self._greet_timer.timeout.connect(lambda: self._try_greet(force=True))
         self.runtime.state_changed.connect(lambda _s: self._try_greet())
         self.voice.state_changed.connect(lambda _s: self._try_greet())
+        self._notified_jobs: set[str] = set()
+        self._wire_notices()
+
+    # -- notifications -------------------------------------------------------------------
+    def _wire_notices(self) -> None:
+        n = self.notices
+        self.runtime.ready.connect(lambda: n.post(SUCCESS, "model", f"Model ready: {self._model_name()}"))
+        self.runtime.failed.connect(lambda msg: n.post(ERROR, "model", "The local model stopped", msg))
+        self.downloads.job_changed.connect(self._notice_download)
+        self.speech.voice_error.connect(lambda msg: n.post(WARNING, "voice", "Voice problem", msg))
+        self.voice.request_failed.connect(lambda _rid, msg: n.post(WARNING, "voice", "A voice request failed", msg))
+        self.tasks.changed.connect(self._notice_task)
+        self.chat.message_added.connect(self._notice_chat)
+        self.decision.state_changed.connect(
+            lambda state: n.post(ERROR, "decision", "Decision model failed", self.decision.error)
+            if state == "failed" else None)
+
+    def start_network_watch(self) -> bool:
+        return watch_network(self.notices)
+
+    def _model_name(self) -> str:
+        from .models.registry import display_name
+        return display_name(self.runtime.model) if self.runtime.model else "local model"
+
+    def _notice_download(self, job_id: str) -> None:
+        from .models.downloads import CANCELLED, COMPLETED, FAILED
+        job = self.downloads.job(job_id)
+        if job is None or job.state not in (COMPLETED, FAILED, CANCELLED):
+            return
+        mark = f"{job_id}:{job.state}:{job.attempts}"
+        if mark in self._notified_jobs:
+            return
+        self._notified_jobs.add(mark)
+        if job.state == COMPLETED:
+            self.notices.post(SUCCESS, "download", f"Download finished: {job.filename}", job.repo_id)
+        elif job.state == FAILED:
+            self.notices.post(ERROR, "download", f"Download failed: {job.filename}", job.error or job.detail)
+        else:
+            self.notices.post(INFO, "download", f"Download cancelled: {job.filename}")
+
+    def _notice_task(self, task_id: str) -> None:
+        task = self.tasks.get(task_id)
+        if task and task.get("status") == "failed" and task_id not in self._notified_jobs:
+            self._notified_jobs.add(task_id)
+            self.notices.post(ERROR, "browser", "Browser task failed",
+                              f"{task.get('goal', '')[:120]}\n{task.get('error', '')}".strip())
+
+    def _notice_chat(self, message: dict) -> None:
+        if message.get("role") == "notice" and message.get("status") == "error":
+            self.notices.post(WARNING, "chat", "Arnold could not answer", message.get("content", ""))
 
     # -- startup --------------------------------------------------------------
     def start(self, scan_cache: bool = True, migrate_legacy: Optional[bool] = None) -> list[str]:
@@ -221,5 +279,6 @@ class Services(QObject):
         self.downloads.shutdown()
         self.hub.shutdown()
         self._pending_load = None
+        self.vault.lock()
         self.runtime.shutdown()
         self.memory.close()

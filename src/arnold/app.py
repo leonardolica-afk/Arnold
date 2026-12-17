@@ -44,6 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         log.warning("ui tuning: %s", problem)
     services = Services()
     notes = services.start()
+    services.start_network_watch()      # OS reachability for the notifications (no probing)
     for note in notes:
         log.info("start-up: %s", note)
     window = MainWindow(services)

@@ -127,3 +127,28 @@ def test_closing_the_window_shuts_services_down_once(qapp, app_window):
     window.close()
     pump(qapp, 0.1)
     assert len(calls) == 1
+
+
+def test_a_repository_with_files_renders_its_download_buttons(qapp, app_window):
+    """The files table puts each Download button in a padded cell (cell_button); rendering a real
+    listing exercises it (it once crashed on a missing import while no test rendered files)."""
+    from PySide6.QtWidgets import QPushButton
+
+    window, services = app_window
+    window.show_page("models")
+    pump(qapp, 0.05)
+    page = window.models
+    page._repo_seq = 7
+    files = [{"path": f"m-{q}.gguf", "name": f"m-{q}.gguf", "size": size, "size_text": "x", "sha256": "",
+              "quant": q, "bits": 4.5, "recommended": q == "Q4_K_M"}
+             for q, size in (("Q4_K_M", 2_500_000_000), ("Q8_0", 4_300_000_000))]
+    page._on_repo(7, {"ok": True, "id": "org/model-GGUF", "repo_id": "org/model-GGUF", "revision": "a" * 40,
+                      "architecture": "qwen3", "has_chat_template": True, "files": files, "skipped": {},
+                      "total_files": 2, "disclaimer": ""})
+    pump(qapp, 0.1)
+    table = page.files_table
+    assert table.rowCount() == 2
+    buttons = [table.cellWidget(r, 4).findChild(QPushButton) for r in range(2)]
+    assert all(b is not None and b.text() for b in buttons)
+    for b in buttons:                                   # natural size with room around it, not the whole cell
+        assert b.width() < table.columnWidth(4) and b.height() < table.rowHeight(0)

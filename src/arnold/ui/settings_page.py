@@ -25,8 +25,8 @@ from ..models.registry import default_hf_cache, display_name
 from ..models.runtime import resolve_server
 from .widgets import Pill, ScrollColumn, button, label, row
 
-SECTIONS = ["General", "Voice & appearance", "Reasoning", "Decision model", "Browser", "Downloads & storage",
-            "Identity & privacy", "Diagnostics"]
+SECTIONS = ["General", "Voice & appearance", "Reasoning", "Web search", "Decision model", "Browser",
+            "Downloads & storage", "Identity & privacy", "Diagnostics"]
 
 
 def _group(title: str) -> tuple[QGroupBox, QFormLayout]:
@@ -65,8 +65,8 @@ class SettingsPage(QWidget):
         left.addWidget(self.nav, 1)
         outer.addLayout(left)
         outer.addWidget(self.stack, 1)
-        for build in (self._general, self._voice, self._reasoning, self._decision, self._browser, self._storage,
-                      self._identity, self._diagnostics):
+        for build in (self._general, self._voice, self._reasoning, self._search, self._decision, self._browser,
+                      self._storage, self._identity, self._diagnostics):
             page = ScrollColumn(spacing=12)
             page.body.setMaximumWidth(1100)  # forms stay readable on wide/maximized windows
             build(page)
@@ -312,6 +312,42 @@ class SettingsPage(QWidget):
         v.addWidget(self.p_test_result)
         page.add(box)
         self._refresh_profiles()
+
+    # -- Web search ----------------------------------------------------------------------------
+    def _search(self, page: ScrollColumn) -> None:
+        page.add(label("Web search", "subtitle"))
+        box, form = _group("Let the reasoning model look things up")
+        mode = self._bind_combo(QComboBox(), "search.mode",
+                                [("off", "Off"), ("ask", "Only when I press the globe in the chat"),
+                                 ("auto", "Automatically, when a question needs current facts")])
+        form.addRow("Search", mode)
+        results = QSpinBox()
+        results.setRange(1, 10)
+        form.addRow("Results", self._bind_spin(results, "search.max_results"))
+        pages = QSpinBox()
+        pages.setRange(0, 5)
+        pages.setSuffix(" pages")
+        form.addRow("Read the top", self._bind_spin(pages, "search.fetch_pages"))
+        lang = self._bind_combo(QComboBox(), "search.language",
+                                [("en", "English"), ("pt", "Português"), ("es", "Español"), ("fr", "Français"),
+                                 ("de", "Deutsch")])
+        form.addRow("Wikipedia language", lang)
+        searx = QLineEdit()
+        searx.setPlaceholderText("https://searx.example.org (optional; Wikipedia otherwise)")
+        self._bind(searx, "search.searx_url", lambda: searx.setText(self.cfg.get("search.searx_url", "")))
+        searx.editingFinished.connect(lambda: self.cfg.set("search.searx_url", searx.text().strip()))
+        form.addRow("SearXNG address", searx)
+        form.addRow("", label("Sources: Wikipedia's public API by default (encyclopedic facts; no news, prices "
+                              "or weather). For a general web search, enter the address of a SearXNG instance "
+                              "you run or that allows API use.", "faint"))
+        form.addRow("", label("What leaves this computer: the search words (your message, or the model's own "
+                              "query) go to the search service, and the top results are downloaded as text. "
+                              "Nothing from your vault, memory or profile is sent. Results are treated as "
+                              "untrusted text and every answer lists its sources. Pages on your local network "
+                              "are never opened.", "faint"))
+        form.addRow("", label("Automatic mode: questions about recent or changing facts are searched first, and "
+                              "the model may ask for one search when it lacks a fact.", "faint"))
+        page.add(box)
 
     def _update_hardware(self) -> None:
         hw = self.s.hardware
@@ -706,6 +742,14 @@ class SettingsPage(QWidget):
         page.add(box)
         page.add(row(button("Save identity", "primary", self._save_identity),
                      button("Open .Brain folder", None, lambda: _open_folder(brain.path.parent)), None))
+        box, form = _group("Vault")
+        lock = QSpinBox()
+        lock.setRange(1, 120)
+        lock.setSuffix(" min")
+        form.addRow("Lock the vault after", self._bind_spin(lock, "vault.autolock_min"))
+        form.addRow("", label("Personal details for forms live in the Vault page, encrypted with your "
+                              "password. It locks itself after this many idle minutes.", "faint"))
+        page.add(box)
 
     def _save_identity(self) -> None:
         brain = self.s.brain

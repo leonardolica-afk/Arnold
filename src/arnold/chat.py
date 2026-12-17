@@ -12,7 +12,11 @@ from typing import Optional
 from PySide6.QtCore import QObject, Signal
 
 from .core import tasks as task_states
+from .core import websearch
+from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
+from .core.projects import project_prompt
+from .core.vault import vault_prompt
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
@@ -38,6 +42,7 @@ class ChatSession(QObject):
     phase = Signal()                       # a meaningful new phase (reasoning finished, answer begins)
     visual_ready = Signal(str, str, bool)  # conversation id, message id, open it now (explicit request)
     visual_busy = Signal(bool)             # the structured visual pass is running
+    searching = Signal(str)                # the query being searched on the web ("" = done)
 
     def __init__(self, services, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -55,21 +60,79 @@ class ChatSession(QObject):
         self.composer.skipped.connect(self._on_visual_skipped)
         self._turn_plan: Optional[tuple] = None          # (plan, question, current, endpoint) of the running turn
         self._visual_job: Optional[dict] = None
+        self._turn_ctx: Optional[dict] = None             # what a search needs to ask the model again
+        self._search_token: Optional[object] = None
+        self.search_next = False                          # the composer's globe: search for the next message
+        self.search_fn = websearch.search                 # replaced in tests (no network)
         last = self.s.config.get("general.last_conversation", "") if hasattr(self.s, "config") else ""
         self.conversation = (self.store.load(last) if last else None) or Conversation()
+        self.projects = getattr(services, "projects", None)
+        if self.projects is not None and self.conversation.project and not self.projects.get(self.conversation.project):
+            self.conversation.project = ""            # its project was deleted
         services.tasks.changed.connect(self._on_task_changed)
 
     # -- conversations -----------------------------------------------------
     @property
     def busy(self) -> bool:
-        return self._request is not None
+        return self._request is not None or self._search_token is not None
 
-    def new_conversation(self) -> None:
+    @property
+    def searching_web(self) -> bool:
+        return self._search_token is not None
+
+    def new_conversation(self, project_id: Optional[str] = None) -> None:
         self.stop()
         if self.conversation.messages:
             self.store.save(self.conversation)
+        project = self.conversation.project if project_id is None else project_id
         self.conversation = Conversation()
+        self.conversation.project = project            # a new chat stays in the project you are in
         self.conversation_changed.emit()
+
+    @property
+    def project(self) -> Optional[dict]:
+        if self.projects is None or not self.conversation.project:
+            return None
+        return self.projects.get(self.conversation.project)
+
+    def move_to_project(self, project_id: str) -> None:
+        """Put the current conversation in a project ("" = none); saved at once when it has messages."""
+        if project_id and (self.projects is None or self.projects.get(project_id) is None):
+            raise ValueError("That project no longer exists.")
+        self.conversation.project = project_id
+        if self.conversation.messages:
+            self.store.save(self.conversation)
+        self.conversation_changed.emit()
+
+    def delete_project(self, project_id: str) -> None:
+        """Delete a project; its conversations stay, without a project."""
+        if self.projects is None:
+            return
+        for item in self.store.list():
+            if item.get("project") == project_id:
+                self.store.set_project(item["id"], "")
+        self.projects.delete(project_id)
+        if self.conversation.project == project_id:
+            self.conversation.project = ""
+            self.conversation_changed.emit()
+
+    def _system(self, local: bool = False, **kwargs) -> str:
+        parts = [self.s.brain.system_prompt(**kwargs), project_prompt(self.project)]
+        if self.s.config.get("search.mode", "off") == "auto":
+            parts.append(websearch.MODEL_HINT)
+        if local:
+            parts.append(self._vault_section())
+        return "\n\n".join(p for p in parts if p)
+
+    def _vault_section(self) -> str:
+        """The unlocked vault, for local models only and only when the user allowed it."""
+        vault = getattr(self.s, "vault", None)
+        if vault is None or not vault.unlocked or not self.s.config.get("vault.share_with_local", False):
+            return ""
+        try:
+            return vault_prompt(vault.profile_lines())
+        except Exception:  # noqa: BLE001 - locked in between: simply nothing
+            return ""
 
     def open(self, conv_id: str) -> bool:
         conv = self.store.load(conv_id)
@@ -200,9 +263,13 @@ class ChatSession(QObject):
             self.message_added.emit(note)
             self._save()
             return False
+        mode = self.s.config.get("search.mode", "off")
+        query = text if mode != "off" and (self.search_next or (mode == "auto" and websearch.wants_search(text))) \
+            else None
+        self.search_next = False
         include_private = endpoint.kind == "local" or bool(self.s.config.get("privacy.share_profile_with_api"))
-        system = self.s.brain.system_prompt(include_private=include_private, spoken=self._spoken(),
-                                            diagrams=self.visual_mode != "off")
+        system = self._system(local=endpoint.kind == "local", include_private=include_private,
+                              spoken=self._spoken(), diagrams=self.visual_mode != "off")
         max_tokens = int(self.s.config.get("reasoning.max_tokens", 1024))
         reserve = min(max_tokens, max(256, endpoint.context_tokens // 4))
         prompt = f"{text}\n\n{plan.note}" if plan.note else text   # the note reaches the model only
@@ -226,7 +293,12 @@ class ChatSession(QObject):
         self.message_added.emit(assistant)
         self._user_id, self._assistant_id = user["id"], assistant["id"]
         self._turn_plan = (plan, text, current, endpoint)
-        self._start_request(endpoint, messages, max_tokens)
+        self._turn_ctx = {"endpoint": endpoint, "system": system, "prompt": prompt, "max_tokens": max_tokens,
+                          "reserve": reserve, "searched": False}
+        if query:
+            self._run_search(query)
+        else:
+            self._start_request(endpoint, messages, max_tokens)
         if "visual" in meta:                         # complete and validated: it may appear while Arnold talks
             # A new subject replaces what is on screen; a turn about the visual on screen never covers it.
             self.visual_ready.emit(self.conversation.id, assistant["id"], plan.explicit or current is None)
@@ -387,7 +459,7 @@ class ChatSession(QObject):
         instruction = (f"[Arnold was just opened by the user. Local time: {when}. {history} Greet them in one "
                        "short spoken sentence, in character. At most one question. Do not mention these "
                        "notes.]")
-        system = self.s.brain.system_prompt(include_private=True, spoken=self._spoken(), diagrams=False)
+        system = self._system(include_private=True, spoken=self._spoken(), diagrams=False)
         messages = [{"role": "system", "content": system}, {"role": "user", "content": instruction}]
         assistant = self.conversation.add("assistant", "", status="streaming", backend=endpoint.label,
                                           endpoint_kind=endpoint.kind, kind="greeting")
@@ -397,6 +469,9 @@ class ChatSession(QObject):
         return True
 
     def stop(self) -> None:
+        if self._search_token is not None:
+            self._search_token = None
+            self._finish_without_request("stopped")
         if self._request is not None:
             self._request.cancel()
         self.composer.cancel()
@@ -410,6 +485,9 @@ class ChatSession(QObject):
             if self._reasoned and not message["content"]:
                 self.phase.emit()          # the model finished thinking and starts the answer
             message["content"] += chunk
+            if self._may_request_search() and message["content"].lstrip().startswith("[") and \
+                    "[search".startswith(message["content"].lstrip()[:7].lower()):
+                return                     # possibly "[search: …]": not shown or spoken
             self.message_updated.emit(message["id"])
 
     def _on_finished(self, request: ChatRequest, result: dict) -> None:
@@ -419,6 +497,11 @@ class ChatSession(QObject):
         request.deleteLater()
         user = self.conversation.find(self._user_id)
         message = self.conversation.find(self._assistant_id)
+        wanted = websearch.requested_query(result.get("text", "")) if result.get("ok") else None
+        if wanted and message is not None and self._may_request_search():
+            message["content"] = ""
+            self._run_search(wanted)        # the model asked to look it up: search, then ask again
+            return
         if message is not None:
             message["elapsed_s"] = result.get("elapsed_s")
             message["first_token_s"] = result.get("first_token_s")
@@ -456,6 +539,86 @@ class ChatSession(QObject):
             self._after_answer(message)
         else:
             self._turn_plan = None
+
+    # -- web search ---------------------------------------------------------------
+    def _may_request_search(self) -> bool:
+        ctx = self._turn_ctx
+        return bool(ctx and not ctx["searched"] and self.s.config.get("search.mode", "off") == "auto")
+
+    def _run_search(self, query: str) -> None:
+        ctx = self._turn_ctx
+        ctx["searched"] = True
+        message = self.conversation.find(self._assistant_id)
+        if message is not None:
+            message["searching"] = query
+            self.message_updated.emit(message["id"])
+        token = object()
+        self._search_token = token
+        cfg = self.s.config
+        max_results = int(cfg.get("search.max_results", 5) or 5)
+        pages = int(cfg.get("search.fetch_pages", 2) or 0)
+        searx = str(cfg.get("search.searx_url", "") or "")
+        lang = str(cfg.get("search.language", "en") or "en")
+        fn = self.search_fn
+        self.searching.emit(query)
+        self.busy_changed.emit(True)
+        run_in_background(lambda: fn(query, max_results, pages, searx, lang=lang),
+                          lambda found: self._on_search(token, found),
+                          lambda err: self._on_search(token, websearch.Search(query, error=f"Web search failed: {err}")))
+
+    def _on_search(self, token: object, found) -> None:
+        if token is not self._search_token:
+            return                          # stopped, or superseded by a new turn
+        self._search_token = None
+        self.searching.emit("")
+        ctx = self._turn_ctx
+        message = self.conversation.find(self._assistant_id)
+        if message is None or ctx is None:
+            self.busy_changed.emit(False)
+            return
+        message.pop("searching", None)
+        message["sources"] = [{"title": r.title, "url": r.url} for r in found.results]
+        if found.results:
+            extra = websearch.prompt_block(found)
+        else:
+            message["search_error"] = found.error
+            extra = (f"[The web search for \"{found.query}\" failed: {found.error} Answer from what you know "
+                     "and say that you could not check the web.]")
+        endpoint = ctx["endpoint"]
+        prompt = f"{ctx['prompt']}\n\n{extra}"
+        try:
+            messages, dropped = fit_messages(ctx["system"], self.conversation.context_messages(), prompt,
+                                             endpoint.context_tokens, ctx["reserve"])
+        except ContextTooSmall:
+            try:                            # results too long for this context: snippets only
+                found.results = [websearch.Result(r.title, r.url, r.snippet) for r in found.results]
+                messages, dropped = fit_messages(ctx["system"], self.conversation.context_messages(),
+                                                 f"{ctx['prompt']}\n\n{websearch.prompt_block(found)}",
+                                                 endpoint.context_tokens, ctx["reserve"])
+            except ContextTooSmall as exc:
+                message["content"] = str(exc)
+                self._finish_without_request("error")
+                return
+        message["dropped_context"] = dropped
+        self.message_updated.emit(message["id"])
+        self._start_request(endpoint, messages, ctx["max_tokens"])
+
+    def _finish_without_request(self, status: str) -> None:
+        """End the turn while no model request runs (stopped or failed during a search)."""
+        self.searching.emit("")
+        user = self.conversation.find(self._user_id)
+        message = self.conversation.find(self._assistant_id)
+        if message is not None:
+            message.pop("searching", None)
+            message["status"] = status
+            self.message_updated.emit(message["id"])
+            self._remember(message)
+        if user is not None:
+            user["status"] = "ok" if status == "stopped" else "failed"
+            self._remember(user)
+        self._turn_plan = None
+        self._save()
+        self.busy_changed.emit(False)
 
     # -- browser tasks ---------------------------------------------------------
     def propose_browser_task(self, goal: str, start_url: str = "") -> Optional[dict]:

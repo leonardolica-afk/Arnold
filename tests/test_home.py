@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from arnold.core.credentials import CredentialStore
+from arnold.ui import motion
 from helpers import pump, wait_until
 
 
@@ -77,3 +78,30 @@ def test_rail_navigation_keeps_home_alive(qapp, home):
         assert window.stack.currentWidget() is window.pages[name] and window.rail.current == name
     window.show_page("chat")
     assert window.stack.currentWidget() is window.home and window.home.chat_open
+
+
+def test_a_hidden_stage_stops_its_frames_and_resumes_when_shown(qapp, keyring_backend):
+    """The living eye animates forever; nobody sees it on another page, so it must cost nothing there."""
+    from arnold.core.credentials import CredentialStore
+    from arnold.services import Services
+    from arnold.ui import theme
+    from arnold.ui.main_window import MainWindow
+
+    theme.apply(qapp)
+    services = Services(credentials=CredentialStore(backend=keyring_backend))
+    window = MainWindow(services)
+    window.show()
+    pump(qapp, 0.2)
+    window.show_page("settings", animated=False)
+    window.stage.kick()                                     # even when woken while hidden…
+    pump(qapp, 0.2)
+    assert window.stage._token is None                      # …a hidden stage unregisters at its next frame
+    window.show_page("home", animated=False)
+    window.stage.eye.on_turn(motion.clock(), "t1")         # something to animate
+    window.stage.kick()
+    pump(qapp, 0.05)
+    assert window.stage._token is not None                  # shown and moving again
+    window.close()
+    pump(qapp, 0.2)
+    assert window.stage._token is None                      # closed: no ticking leftovers
+    services.shutdown()

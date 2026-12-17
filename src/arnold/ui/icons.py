@@ -235,7 +235,55 @@ def _path_check(p: QPainterPath) -> None:
     p.lineTo(18.5, 7.5)
 
 
-_PATHS = {"copy": _path_copy, "replay": _path_replay, "check": _path_check, "home": _path_home, "memory": _path_memory, "models": _path_models, "browser": _path_browser,
+def _path_bell(p: QPainterPath) -> None:
+    p.moveTo(6, 16.5)
+    p.lineTo(6, 11)
+    p.cubicTo(6, 7.4, 8.7, 5, 12, 5)
+    p.cubicTo(15.3, 5, 18, 7.4, 18, 11)
+    p.lineTo(18, 16.5)
+    p.lineTo(19.5, 18)
+    p.lineTo(4.5, 18)
+    p.closeSubpath()
+    p.moveTo(10.2, 20.2)
+    p.quadTo(12, 21.6, 13.8, 20.2)
+    p.moveTo(12, 3.4)
+    p.lineTo(12, 5)
+
+
+def _path_lock(p: QPainterPath) -> None:
+    p.addRoundedRect(QRectF(5.5, 10.5, 13, 9.5), 2.5, 2.5)
+    p.moveTo(8.5, 10.5)
+    p.lineTo(8.5, 7.5)
+    p.cubicTo(8.5, 5.5, 10, 4, 12, 4)
+    p.cubicTo(14, 4, 15.5, 5.5, 15.5, 7.5)
+    p.lineTo(15.5, 10.5)
+    p.moveTo(12, 14)
+    p.lineTo(12, 16.5)
+
+
+def _path_folder(p: QPainterPath) -> None:
+    p.moveTo(4, 7.5)
+    p.quadTo(4, 5.5, 6, 5.5)
+    p.lineTo(9.5, 5.5)
+    p.lineTo(11.5, 7.5)
+    p.lineTo(18, 7.5)
+    p.quadTo(20, 7.5, 20, 9.5)
+    p.lineTo(20, 16.5)
+    p.quadTo(20, 18.5, 18, 18.5)
+    p.lineTo(6, 18.5)
+    p.quadTo(4, 18.5, 4, 16.5)
+    p.closeSubpath()
+
+
+def _path_globe(p: QPainterPath) -> None:
+    p.addEllipse(QRectF(4, 4, 16, 16))
+    p.addEllipse(QRectF(8.5, 4, 7, 16))
+    p.moveTo(4.5, 12)
+    p.lineTo(19.5, 12)
+
+
+_PATHS = {"bell": _path_bell, "lock": _path_lock, "folder": _path_folder, "globe": _path_globe,
+          "copy": _path_copy, "replay": _path_replay, "check": _path_check, "home": _path_home, "memory": _path_memory, "models": _path_models, "browser": _path_browser,
           "settings": _path_settings, "logs": _path_logs, "pulse": _path_pulse, "mic": _path_mic,
           "stop": _path_stop, "chat": _path_chat, "close": _path_close, "minimize": _path_minimize,
           "maximize": _path_maximize, "restore": _path_restore, "send": _path_send, "plus": _path_plus,

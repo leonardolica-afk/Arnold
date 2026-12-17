@@ -16,8 +16,8 @@ from typing import Optional
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
                                QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QProgressBar,
-                               QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
-                               QWidget)
+                               QPushButton, QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
+                               QVBoxLayout, QWidget)
 
 from ..models import compat
 from ..models.downloads import ACTIVE_STATES, CANCELLED, COMPLETED, FAILED, QUEUED, RUNNING, VERIFYING
@@ -124,7 +124,8 @@ class ModelsPage(QWidget):
         self.q.returnPressed.connect(self.search)
         self.author = QLineEdit()
         self.author.setPlaceholderText("Publisher (optional)")
-        self.author.setMaximumWidth(180)
+        self.author.setMaximumWidth(150)
+        self.q.setMinimumWidth(200)
         self.author.returnPressed.connect(self.search)
         self.sort = QComboBox()
         for text, value in SORTS:
@@ -137,6 +138,7 @@ class ModelsPage(QWidget):
         self.only_chat.setChecked(True)
         self.only_chat.toggled.connect(lambda _c: self._render_results())
         self.btn_search = button("Search", "primary", self.search)
+        box.addWidget(self._build_recommended())
         box.addLayout(row(self.q, self.author, self.sort, self.size, self.only_chat, self.btn_search))
         chips = QHBoxLayout()
         chips.setSpacing(6)
@@ -163,6 +165,63 @@ class ModelsPage(QWidget):
         box.addWidget(split, 1)
         self._show_details_placeholder("Select a model to see its files, licence and compatibility.")
         return page
+
+    def _build_recommended(self) -> QWidget:
+        card = Card(margins=14, spacing=10)
+        head = QHBoxLayout()
+        head.setSpacing(10)
+        head.addWidget(label("Recommended for this PC", "section", wrap=False))
+        self.rec_status = label("", "faint", wrap=False)
+        head.addWidget(self.rec_status, 1)
+        self.btn_recheck = button("Check again", "link", lambda: self.s.recommender.check(manual=True),
+                                  "Ask Hugging Face again (popular and trending GGUF chat models)")
+        head.addWidget(self.btn_recheck)
+        card.box.addLayout(head)
+        self.rec_row = QHBoxLayout()
+        self.rec_row.setSpacing(10)
+        card.box.addLayout(self.rec_row)
+        self.s.recommender.changed.connect(self._render_recommended)
+        self._render_recommended()
+        return card
+
+    def _render_recommended(self) -> None:
+        rec = self.s.recommender
+        clear_layout(self.rec_row)
+        items = rec.items
+        if rec.busy:
+            self.rec_status.setText("Checking Hugging Face…")
+        elif rec.error:
+            self.rec_status.setText(rec.error + (f" Last result: {rec.checked[:10]}." if items else ""))
+        elif rec.checked:
+            self.rec_status.setText(f"From Hugging Face, {rec.checked[:10]} · re-checked when the hardware "
+                                    "changes or weekly")
+        else:
+            self.rec_status.setText("Not checked yet: needs the hardware probe and an internet connection.")
+        self.btn_recheck.setEnabled(not rec.busy)
+        for item in items[:3]:
+            tile = QPushButton()
+            tile.setObjectName("recTile")
+            tile.setCursor(Qt.CursorShape.PointingHandCursor)
+            tile.setToolTip(f"{item['id']}\n{item.get('file', '')}\nClick to see its files")
+            tile.setMinimumHeight(64)
+            tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            lay = QVBoxLayout(tile)
+            lay.setContentsMargins(12, 8, 12, 8)
+            lay.setSpacing(2)
+            name = label(item["id"].split("/")[-1], None, wrap=False)
+            name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            why = label(f"{item.get('quant', '')} · {item.get('why', '')}", "faint", wrap=True)
+            why.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            lay.addWidget(name)
+            lay.addWidget(why)
+            tile.clicked.connect(lambda _c=False, rid=item["id"]: self._open_repo(rid))
+            self.rec_row.addWidget(tile, 1)
+        if not items:
+            self.rec_row.addWidget(label("No recommendation yet.", "muted"))
+
+    def _open_repo(self, repo_id: str) -> None:
+        self._repo_seq = self.s.hub.repo(repo_id)
+        self._show_details_placeholder(f"Loading {repo_id}…")
 
     def search(self) -> None:
         self._searched_once = True

@@ -14,7 +14,8 @@ from typing import Optional
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QKeyEvent, QPainter, QPen, QTextOption
-from PySide6.QtWidgets import (QComboBox, QFrame, QGraphicsEffect, QHBoxLayout, QLabel, QMenu, QMessageBox,
+from PySide6.QtWidgets import (QComboBox, QFrame, QGraphicsEffect, QHBoxLayout, QInputDialog, QLabel, QMenu,
+                               QMessageBox,
                                QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget)
 
 from ..core import tasks as TS
@@ -102,6 +103,21 @@ class Composer(QPlainTextEdit):
                                         else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         fm = self.fontMetrics()
         self.setFixedHeight(int(lines * fm.lineSpacing() + 2 * self.document().documentMargin() + 6))
+
+    def setPlaceholderText(self, text: str) -> None:  # noqa: N802 - Qt API
+        self._placeholder = text
+        self._fit_placeholder()
+
+    def _fit_placeholder(self) -> None:
+        """A narrow composer gets a short placeholder instead of one that wraps and clips."""
+        full = getattr(self, "_placeholder", "")
+        room = self.viewport().width() - 2 * int(self.document().documentMargin()) - 4
+        text = full if self.fontMetrics().horizontalAdvance(full) <= room else "Message…"
+        super().setPlaceholderText(text)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_placeholder()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt API
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not (
@@ -192,8 +208,17 @@ class MessageBubble(QFrame):
         self.chip = _Chip("Show visual")
         self.chip.hide()
         self.chip.clicked.connect(lambda: self.show_diagram.emit(self.message_id))
+        self.sources = QLabel("")
+        self.sources.setWordWrap(True)
+        self.sources.setTextFormat(Qt.TextFormat.RichText)
+        self.sources.setOpenExternalLinks(True)          # the user clicks: their own browser opens it
+        self.sources.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse |
+                                             Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.sources.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
+        self.sources.hide()
         box.addWidget(self.header)
         box.addWidget(self.body)
+        box.addWidget(self.sources)
         box.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignLeft)
         box.addWidget(self.footer)
         self.actions = QHBoxLayout()
@@ -269,6 +294,7 @@ class MessageBubble(QFrame):
                 else:                       # imaginary "[Screen shows …]" blocks are hidden (same offsets)
                     self.body.setText(mdlite.render(claims.mask(content), heard, theme.TEXT, T.text.unspoken_alpha))
             has_visual = isinstance(message.get("visual"), dict) or bool(mdlite.extract_diagrams(content))
+            self._set_sources(message.get("sources") or [])
         elif role == "task":
             self.header.setText(f"{SENDER_NAMES['task']}  ·  {when}")
             self.body.setText(f"**Goal:** {content}" + (f"\n\n{message['plan']}" if message.get("plan") else ""))
@@ -282,8 +308,12 @@ class MessageBubble(QFrame):
             self.body.setText(content)
         footer = []
         if role == "assistant":
-            if status == "streaming" and content:
+            if message.get("searching"):
+                footer.append(f"searching the web for “{message['searching'][:60]}”…")
+            elif status == "streaming" and content:
                 footer.append("writing…")
+            if message.get("search_error"):
+                footer.append(f"web search failed: {message['search_error']}")
             if self.drawing:
                 footer.append("drawing a visual…")
             elif status == "stopped":
@@ -325,6 +355,22 @@ class MessageBubble(QFrame):
 
         if role == "user":
             self._fit_bubble()
+
+    def _set_sources(self, sources: list) -> None:
+        from html import escape
+        from urllib.parse import urlsplit
+
+        rows = []
+        for i, src in enumerate(sources[:10], 1):
+            url = str(src.get("url", ""))
+            if not url.startswith(("http://", "https://")):
+                continue
+            host = (urlsplit(url).hostname or "").removeprefix("www.")
+            title = escape(str(src.get("title", "")).strip()[:90] or host)
+            rows.append(f'[{i}] <a href="{escape(url, quote=True)}" style="color:{theme.FOCUS}; '
+                        f'text-decoration:none">{title}</a> <span style="color:{theme.FAINT}">{escape(host)}</span>')
+        self.sources.setText("Sources<br>" + "<br>".join(rows) if rows else "")
+        self.sources.setVisible(bool(rows))
 
     # -- hover tools (Arnold's replies) -----------------------------------------------------------
     def enterEvent(self, event) -> None:  # noqa: N802
@@ -469,7 +515,7 @@ class ChatPage(QWidget):
         self.input = Composer()
         self.input.setPlaceholderText("Message Arnold…")
         self.input.setTabChangesFocus(True)
-        self.input.setStyleSheet(f"QPlainTextEdit {{ background: transparent; color: {theme.TEXT}; border: none; }}")
+        self.input.setStyleSheet(f"QPlainTextEdit {{ background: transparent; color: {theme.TEXT}; border: none; padding: 0px; }}")
         self.input.submit.connect(self._send)
         self.input.escape.connect(self._on_escape)
         self.input.installEventFilter(self)
@@ -478,13 +524,16 @@ class ChatPage(QWidget):
         self.btn_browse = IconButton("browser", "Run this message as a browser task (you authorize it first)",
                                      size=QSize(34, 34))
         self.btn_browse.clicked.connect(self._propose_task)
+        self.btn_search = IconButton("globe", "Search the web for this message", size=QSize(34, 34))
+        self.btn_search.setCheckable(True)
+        self.btn_search.toggled.connect(self._on_search_toggle)
         self.btn_send = IconButton("send", "Send (Enter)", size=QSize(34, 34))
         self.btn_send.clicked.connect(self._send)
         self.btn_stop = IconButton("stop", "Stop (Esc)", size=QSize(34, 34))
         self.btn_stop.clicked.connect(self._stop)
         self.btn_stop.hide()
         comp.addWidget(self.input, 1, Qt.AlignmentFlag.AlignVCenter)
-        for b in (self.btn_mic, self.btn_browse, self.btn_send, self.btn_stop):
+        for b in (self.btn_mic, self.btn_search, self.btn_browse, self.btn_send, self.btn_stop):
             comp.addWidget(b, 0, Qt.AlignmentFlag.AlignBottom)
         outer.addWidget(self.composer)
 
@@ -500,6 +549,7 @@ class ChatPage(QWidget):
             self.director.heard_changed.connect(self._mark_dirty)
             self.director.speech_started.connect(lambda *_: self._heard_timer.start())
         self.refresh_backend()
+        self._update_search_button()
         self._rebuild()
 
     # -- compact mode ------------------------------------------------------------------------------
@@ -517,6 +567,8 @@ class ChatPage(QWidget):
     def _on_config(self, key: str) -> None:
         if key.startswith("reasoning.") or key.startswith("identity"):
             self.refresh_backend()
+        if key.startswith("search"):
+            self._update_search_button()
 
     def refresh_backend(self) -> None:
         cfg = self.s.config
@@ -612,6 +664,7 @@ class ChatPage(QWidget):
         return self.director.heard_until(message_id)
 
     def _rebuild(self) -> None:
+        self._update_title()
         self.transcript.clear()
         self._bubbles.clear()
         conv = self.session.conversation
@@ -723,6 +776,8 @@ class ChatPage(QWidget):
             self.close_requested.emit()
 
     def _on_busy(self, busy: bool) -> None:
+        if busy and self.btn_search.isChecked():
+            self.btn_search.setChecked(False)      # the globe applies to one message
         self.btn_send.setVisible(not busy)
         self.btn_stop.setVisible(busy)
         self.btn_browse.setEnabled(not busy)
@@ -741,22 +796,124 @@ class ChatPage(QWidget):
             self._mark_dirty(message_id)
             bubble._rendered = None
 
-    def _new_chat(self) -> None:
-        self.session.new_conversation()
+    def _on_search_toggle(self, on: bool) -> None:
+        self.session.search_next = bool(on)
+        self.btn_search.active_tint = theme.FOCUS if on else None
+        self.btn_search.update()
+
+    def _update_search_button(self) -> None:
+        mode = self.s.config.get("search.mode", "off")
+        self.btn_search.setVisible(mode != "off")
+        self.btn_search.setToolTip("Search the web for this message" if mode == "ask" else
+                                   "Search the web for this message (Arnold also searches on its own when needed)")
+        if mode == "off" and self.btn_search.isChecked():
+            self.btn_search.setChecked(False)
+
+    def _new_chat(self, project_id: Optional[str] = None) -> None:
+        self.session.new_conversation(project_id)
         self.input.setFocus()
 
     def _show_history(self) -> None:
         menu = QMenu(self)
-        items = self.s.conversations.list()[:25]
-        if not items:
-            menu.addAction("No saved conversations").setEnabled(False)
-        for item in items:
-            when = item["updated"][:16].replace("T", " ")
-            action = menu.addAction(f"{item['title'][:50]}  —  {when}")
-            action.triggered.connect(lambda _c=False, cid=item["id"]: self.session.open(cid))
-        menu.addSeparator()
-        menu.addAction("Delete this conversation").triggered.connect(self._delete_current)
+        self._fill_history(menu)
         menu.exec(self.btn_history.mapToGlobal(self.btn_history.rect().bottomLeft()))
+
+    def _fill_history(self, menu: QMenu) -> None:
+        """Projects (each a submenu with its chats), then chats without a project, then actions."""
+        store = getattr(self.s, "projects", None)
+        items = self.s.conversations.list()
+        projects = store.list() if store is not None else []
+        current = self.session.conversation
+
+        def add_chat(target: QMenu, item: dict) -> None:
+            when = item["updated"][:16].replace("T", " ")
+            mark = "• " if item["id"] == current.id else ""
+            action = target.addAction(f"{mark}{item['title'][:48]}  —  {when}")
+            action.triggered.connect(lambda _c=False, cid=item["id"]: self.session.open(cid))
+
+        if store is not None:
+            head = menu.addAction("Projects")
+            head.setEnabled(False)
+            for project in projects:
+                sub = menu.addMenu(project["name"])
+                sub.addAction("New chat in this project").triggered.connect(
+                    lambda _c=False, pid=project["id"]: self._new_chat(pid))
+                chats = [i for i in items if i.get("project") == project["id"]][:30]
+                if chats:
+                    sub.addSeparator()
+                for item in chats:
+                    add_chat(sub, item)
+                sub.addSeparator()
+                sub.addAction("Rename…").triggered.connect(lambda _c=False, p=project: self._rename_project(p))
+                sub.addAction("Instructions…").triggered.connect(
+                    lambda _c=False, p=project: self._edit_instructions(p))
+                sub.addAction("Delete project…").triggered.connect(lambda _c=False, p=project: self._delete_project(p))
+            menu.addAction("New project…").triggered.connect(self._new_project)
+            menu.addSeparator()
+            head = menu.addAction("Recent chats")
+            head.setEnabled(False)
+        loose = [i for i in items if not i.get("project") or (store is not None and store.get(i["project"]) is None)]
+        if not loose:
+            menu.addAction("No saved conversations").setEnabled(False)
+        for item in loose[:25]:
+            add_chat(menu, item)
+        menu.addSeparator()
+        if store is not None and projects:
+            move = menu.addMenu("Move this chat to")
+            for project in projects:
+                act = move.addAction(project["name"])
+                act.setCheckable(True)
+                act.setChecked(current.project == project["id"])
+                act.triggered.connect(lambda _c=False, pid=project["id"]: self.session.move_to_project(pid))
+            move.addSeparator()
+            none = move.addAction("No project")
+            none.setCheckable(True)
+            none.setChecked(not current.project)
+            none.triggered.connect(lambda _c=False: self.session.move_to_project(""))
+        menu.addAction("Delete this conversation").triggered.connect(self._delete_current)
+
+    def _new_project(self) -> None:
+        name, ok = QInputDialog.getText(self, "New project", "Project name:")
+        if not ok or not name.strip():
+            return
+        try:
+            project = self.s.projects.create(name)
+        except ValueError as exc:
+            QMessageBox.warning(self, "New project", str(exc))
+            return
+        if self.session.conversation.messages:
+            self._new_chat(project["id"])
+        else:
+            self.session.move_to_project(project["id"])
+
+    def _rename_project(self, project: dict) -> None:
+        name, ok = QInputDialog.getText(self, "Rename project", "Project name:", text=project["name"])
+        if ok and name.strip():
+            try:
+                self.s.projects.update(project["id"], name=name)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Rename project", str(exc))
+            self._update_title()
+
+    def _edit_instructions(self, project: dict) -> None:
+        text, ok = QInputDialog.getMultiLineText(
+            self, f"Instructions · {project['name']}",
+            "Arnold follows these in every chat of this project (sent to the model that answers):",
+            project.get("instructions", ""))
+        if ok:
+            self.s.projects.update(project["id"], instructions=text)
+
+    def _delete_project(self, project: dict) -> None:
+        if QMessageBox.question(self, "Delete project",
+                                f'Delete the project "{project["name"]}"? Its chats are kept, without a project.'
+                                ) == QMessageBox.StandardButton.Yes:
+            self.session.delete_project(project["id"])
+
+    def _update_title(self) -> None:
+        project = self.session.project
+        name = "" if project is None else project["name"]
+        self.title.setText("Chat" if not name else f"Chat · {name if len(name) <= 22 else name[:21] + '…'}")
+        self.title.setToolTip("" if project is None else f"Project: {project['name']}")
 
     def _delete_current(self) -> None:
         if QMessageBox.question(self, "Delete conversation",

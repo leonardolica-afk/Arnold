@@ -30,6 +30,7 @@ class Conversation:
         self.created: str = data.get("created") or _now()
         self.updated: str = data.get("updated") or self.created
         self.messages: list[dict[str, Any]] = [m for m in data.get("messages", []) if isinstance(m, dict)]
+        self.project: str = str(data.get("project") or "")       # core/projects.py id, "" = none
 
     def add(self, role: str, content: str, **meta: Any) -> dict:
         message = {"id": uuid.uuid4().hex[:12], "role": role, "content": content, "ts": _now(), **meta}
@@ -70,7 +71,7 @@ class Conversation:
 
     def to_dict(self) -> dict:
         return {"id": self.id, "title": self.title, "created": self.created,
-                "updated": self.updated, "messages": self.messages}
+                "updated": self.updated, "project": self.project, "messages": self.messages}
 
 
 class ConversationStore:
@@ -95,9 +96,17 @@ class ConversationStore:
             data = read_json(path)
             if isinstance(data, dict) and data.get("id"):
                 items.append({"id": data["id"], "title": data.get("title", ""),
-                              "updated": data.get("updated", ""),
+                              "updated": data.get("updated", ""), "project": str(data.get("project") or ""),
                               "messages": len(data.get("messages", []))})
         return sorted(items, key=lambda item: item["updated"], reverse=True)
+
+    def set_project(self, conv_id: str, project_id: str) -> bool:
+        conv = self.load(conv_id)
+        if conv is None:
+            return False
+        conv.project = project_id
+        self.save(conv)
+        return True
 
     def delete(self, conv_id: str) -> None:
         try:

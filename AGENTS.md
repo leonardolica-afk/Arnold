@@ -38,8 +38,14 @@ Each step must end with:
   `planner.py`, `catalog.py` (narrow per-type requests), `lenient.py` (tolerant JSON), `normalize.py`,
   `templates.py` (model-free visuals), `geo.py`, `composer.py`; page source in `visual/web/`, built page
   in `visual/assets/`),
-  `ui/` (since the redesign: `motion.py`, `tuning.py`, `eye/`, `stage.py`, `layout_host.py`,
-  `activity.py`, `chrome.py`, `winframe.py`, `visual_host.py`, `visual_controller.py`, pages).
+  `ui/` (since the redesign: `motion.py`, `tuning.py`, `eye/` (`gaze.py`: organic gaze), `stage.py`,
+  `layout_host.py`, `activity.py`, `chrome.py` (header, bell + notifications panel), `polish.py`
+  (scrollbar style, wheel guard), `winframe.py`, `visual_host.py`, `visual_controller.py`, pages incl.
+  `vault_page.py`).
+- Since 0.01 pre-alpha: `core/notices.py` (notifications, OS reachability), `core/projects.py`
+  (conversation folders), `core/vault.py` (encrypted personal details), `core/websearch.py`
+  (opt-in search: Wikipedia API / SearXNG), `models/recommend.py` + `recommender.py` (3 models for
+  this hardware), `visual/gallery.py` ("what can you draw"). Mistakes and lessons: `docs/LESSONS.md`.
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:
   `docs/UI.md` (design spec: `UI Kit/ARNOLD_UI.md`, not in Git). Third-party pins: `docs/UPSTREAMS.md`.
 
@@ -76,3 +82,7 @@ Each step must end with:
   the page never receives chat history, memory, credentials or files; clicks never call a model;
   the eye hands off only after `rendered` for the current revision; no JSON or bracketed context
   notes in the transcript or the voice; fixtures are never shown in normal use.
+- Vault: contents never reach an API model, a local model only with `vault.share_with_local` while
+  unlocked; nothing logs the password or the details. Web search is off by default; results are
+  untrusted data with sources; only official APIs; private addresses are never fetched.
+- Anything that animates indefinitely stops when hidden or minimized (`Stage._tick`).

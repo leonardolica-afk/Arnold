@@ -26,7 +26,7 @@ from . import tuning, winframe
 from .activity import ActivityAdapter
 from .browser_page import BrowserPage
 from .chat_page import ChatPage
-from .chrome import Header, NavRail, StatusPanel
+from .chrome import Header, NavRail, NotificationsPanel, StatusPanel
 from .layout_host import SplitHost
 from .logs_page import LogsPage
 from .memory_page import MemoryPage
@@ -34,6 +34,7 @@ from .models_page import ModelsPage
 from .pages import PageStack
 from .settings_page import SettingsPage
 from .stage import Stage
+from .vault_page import VaultPage
 from .tuning import T
 from .visual_controller import VisualController
 
@@ -42,9 +43,9 @@ from .visual_controller import VisualController
 MIN_WINDOW_W, MIN_WINDOW_H = 960, 620
 
 NAV = [("home", "home", "Home"), ("memory", "memory", "Memory"), ("models", "models", "Models"),
-       ("browser", "browser", "Browser"), ("settings", "settings", "Settings")]
+       ("browser", "browser", "Browser"), ("vault", "lock", "Vault"), ("settings", "settings", "Settings")]
 NAV_BOTTOM = [("logs", "logs", "Logs")]
-PAGES = ["home", "memory", "models", "browser", "settings", "logs"]
+PAGES = ["home", "memory", "models", "browser", "vault", "settings", "logs"]
 ALIASES = {"chat": "home"}
 
 
@@ -80,11 +81,12 @@ class MainWindow(QMainWindow):
         self.memory = MemoryPage(services)
         self.models = ModelsPage(services)
         self.browser = BrowserPage(services)
+        self.vault = VaultPage(services)
         self.settings = SettingsPage(services)
         self.logs = LogsPage(services)
         self.stack = PageStack()
         self.pages = {"home": self.home, "memory": self.memory, "models": self.models, "browser": self.browser,
-                      "settings": self.settings, "logs": self.logs}
+                      "vault": self.vault, "settings": self.settings, "logs": self.logs}
         for name in PAGES:
             self.stack.addWidget(self.pages[name])
         self.pages["chat"] = self.home            # the chat lives on Home, beside the stage
@@ -100,6 +102,10 @@ class MainWindow(QMainWindow):
         self.status_voice: QLabel = self.status_panel.voice
         self.status_download: QLabel = self.status_panel.download
         self.header.status_clicked.connect(self._show_status_panel)
+        self.notices_panel = NotificationsPanel(services.notices, self)
+        self.header.bell.clicked.connect(self._show_notices)
+        services.notices.added.connect(lambda _id: self._refresh_bell())
+        services.notices.changed.connect(self._refresh_bell)
 
         self.activity = ActivityAdapter(services, self.stage, self.header, self.chat, self)
         self.visuals = VisualController(services, self.stage, self.chat, self)
@@ -247,6 +253,8 @@ class MainWindow(QMainWindow):
 
     def changeEvent(self, event) -> None:  # noqa: N802
         super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and not self.isMinimized():
+            self.stage.kick()                       # restored: the stage paused while minimized
         if event.type() == QEvent.Type.WindowStateChange and self._frame is not None:
             self.header.btn_max.set_icon("restore" if self.isMaximized() else "maximize")
             self.header.btn_max.setToolTip("Restore" if self.isMaximized() else "Maximize")
@@ -306,6 +314,19 @@ class MainWindow(QMainWindow):
         self.status_panel.move(anchor.mapToGlobal(QPoint(0, anchor.height() + 6)))
         self.status_panel.show()
 
+    def _refresh_bell(self) -> None:
+        n = self.s.notices
+        self.header.bell.set_badge(n.worst_unread, n.unread)
+        if self.notices_panel.isVisible():
+            self.notices_panel.rebuild()
+
+    def _show_notices(self) -> None:
+        self.notices_panel.rebuild()
+        anchor = self.header.bell
+        pos = anchor.mapToGlobal(QPoint(anchor.width(), anchor.height() + 6))
+        self.notices_panel.move(pos.x() - self.notices_panel.width(), pos.y())
+        self.notices_panel.show()
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt API
         if self.s.config.get("general.remember_window"):
             self.s.config.set("general.geometry", bytes(self.saveGeometry().toBase64()).decode())
@@ -314,5 +335,6 @@ class MainWindow(QMainWindow):
             tuning.unsubscribe(self._on_tuning)
             if self.stage.host is not None:
                 self.stage.host.shutdown()          # the visual page goes before Qt tears down WebEngine
+            self.vault.lock()                       # saves pending edits, then forgets the key
             self.s.shutdown()
         event.accept()

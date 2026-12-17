@@ -110,6 +110,22 @@ DEFAULTS: dict[str, Any] = {
     "privacy": {
         "share_profile_with_api": False,
     },
+    "vault": {
+        "share_with_local": False,        # local models may read the unlocked vault (never API models)
+        "autolock_min": 5,                # lock after this many idle minutes
+    },
+    "search": {
+        "mode": "off",                    # off | ask (per message, globe button) | auto (recent-fact questions)
+        "max_results": 5,
+        "fetch_pages": 2,                 # how many result pages to read (text only)
+        "searx_url": "",                  # optional SearXNG instance (JSON API) instead of Wikipedia
+        "language": "en",                 # Wikipedia language edition
+    },
+    "recommend": {
+        "fingerprint": "",                # hardware the last recommendation was made for
+        "checked": "",                    # ISO time of the last Hub check
+        "items": [],                      # the last recommendation (shown until replaced)
+    },
     "migrations": [],
 }
 
