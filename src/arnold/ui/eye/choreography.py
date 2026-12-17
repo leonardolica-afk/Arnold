@@ -34,10 +34,12 @@ class EyePose:
     gy: float
     hx: float              # aperture centre offset, in units of R
     hy: float
-    intensity: float       # light brightness (0..1, rendering parameter)
+    intensity: float       # light brightness (0..1; up to T.light.max_intensity while a loud voice overdrives it)
     red: float             # 0 = white, 1 = red
     point_alpha: float     # 0 before readiness, 1 once revealed
     activity: str
+    spin: float = 0.0      # radians the inner mesh has turned while speaking (the rim never turns)
+    ripples: tuple = ()    # phases 0..1 of the rings travelling out from the light (voice onsets)
 
 
 class EyeController:
@@ -53,6 +55,10 @@ class EyeController:
         self.hy = Follower(0.0, T.glance.trail_tau_ms * MS)
         self.envelope = 0.0
         self._env_t: Optional[float] = None
+        self.spin = 0.0                        # speaking: the mesh turns with the voice (integrated, see sample)
+        self._ripples: list[float] = []        # start times of the rings still travelling
+        self._last_ripple = -math.inf
+        self._recent: list[tuple[float, float]] = []   # (time, envelope) inside the onset window
         self.level_at: Callable[[float], Optional[float]] = lambda _t: None   # rms at a playback time
         self.levels_available = True
         self.muted = False
@@ -239,6 +245,7 @@ class EyeController:
             return
         self.reduced = reduced
         if reduced:
+            self.spin, self._ripples = 0.0, []
             self._next_glance = None
             for track in (self.gx, self.gy):
                 track.set(0.0)
@@ -304,8 +311,31 @@ class EyeController:
             self.envelope, _ = voice_step(rms, self.envelope, step * 1000.0, muted=self.muted, stale=stale,
                                           floor_db=v.floor_db, range_db=v.range_db, attack_ms=v.attack_ms,
                                           release_ms=v.release_ms)
+            if not self.reduced:
+                self._speech_motion(t, step)
         self._env_t = t
         return self.envelope
+
+    def _speech_motion(self, t: float, step: float) -> None:
+        """Integrated with the envelope (same 5 ms steps), so it is the same at any frame rate."""
+        sp = T.speech
+        # The inner mesh twists with the voice and relaxes back when it is quiet: bounded, and the
+        # radial rows are straight again after speech (no spiral left behind).
+        self.spin += step * (sp.spin * self.envelope - self.spin / sp.spin_relax_s)
+        if not self.speaking:
+            self._recent.clear()
+            if abs(self.spin) < 0.005 and self.envelope < 0.002:
+                self.spin = 0.0                          # under a third of a pixel: done, no more frames
+            return
+        window = sp.ripple_window_ms * MS
+        self._recent.append((t, self.envelope))
+        while self._recent and self._recent[0][0] < t - window:
+            self._recent.pop(0)
+        low = min(e for _, e in self._recent)
+        if self.envelope - low >= sp.ripple_rise and t - self._last_ripple >= sp.ripple_gap_ms * MS:
+            self._last_ripple = t                       # a syllable onset: a ring leaves the light
+            self._ripples.append(t)
+            self._recent = [(t, self.envelope)]
 
     def sample(self, now: float) -> EyePose:
         self._plan_glances(now)
@@ -314,19 +344,27 @@ class EyeController:
         hx = self.hx.advance(now, lambda t: ratio * self.gx.value(t))
         hy = self.hy.advance(now, lambda t: ratio * self.gy.value(t))
         env = self._advance_envelope(now)
-        voice_brightness = T.light.idle + T.light.voice_gain * env
+        L = T.light
+        voice_brightness = L.idle + L.voice_gain * env
         vw = self.voice_weight.value(now)
         intensity = self.base.value(now) * (1.0 - vw) + voice_brightness * vw
-        return EyePose(focus=self.focus.value(now), gx=gx, gy=gy, hx=hx, hy=hy,
-                       intensity=max(0.0, min(1.0, intensity)), red=max(0.0, min(1.0, self.red.value(now))),
-                       point_alpha=self.reveal.value(now), activity=self.activity)
+        focus = self.focus.value(now)
+        if not self.reduced:
+            focus *= 1.0 + T.speech.iris_gain * env * vw          # the opening breathes with the voice
+        life = T.speech.ripple_ms * MS
+        self._ripples = [t0 for t0 in self._ripples if now - t0 < life]
+        ripples = tuple((now - t0) / life for t0 in self._ripples if now >= t0)
+        return EyePose(focus=focus, gx=gx, gy=gy, hx=hx, hy=hy,
+                       intensity=max(0.0, min(L.max_intensity, intensity)), red=max(0.0, min(1.0, self.red.value(now))),
+                       point_alpha=self.reveal.value(now), activity=self.activity, spin=self.spin,
+                       ripples=ripples if vw > 0.01 else ())
 
     def animating(self, now: float) -> bool:
         """True while anything visible is still changing (frames needed)."""
         tracks = (self.focus, self.red, self.base, self.voice_weight, self.reveal, self.gx, self.gy)
         if any(t.active(now) for t in tracks):
             return True
-        if self.speaking or self.envelope > 0.002:
+        if self.speaking or self.envelope > 0.002 or self._ripples or self.spin != 0.0:
             return True
         r = T.glance.trail_ratio
         if abs(self.hx.x - r * self.gx.value(now)) > 1e-4 or abs(self.hy.x - r * self.gy.value(now)) > 1e-4:

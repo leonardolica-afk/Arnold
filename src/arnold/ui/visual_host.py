@@ -45,7 +45,8 @@ MAX_MESSAGE = 4096                     # bytes accepted from the page per call
 ORBIT_IDS = ("planet", "satellite", "path")
 
 # Runs in the page (main world) after the document is parsed. It only relays: present/focus/
-# reset/snapshot/opacity/reduced motion from the host, and select/close/change events back.
+# story/grid/history/reset/snapshot/opacity/reduced motion from the host, and select/close/change/
+# page/history events back (every value type-checked here and again in ``_on_event``).
 BRIDGE_JS = r"""
 (function () {
   if (window.__arnoldBridge) return;
@@ -55,19 +56,24 @@ BRIDGE_JS = r"""
     var host = channel.objects.arnoldHost;
     window.addEventListener("arnold-viz", function (e) {
       var d = e.detail || {};
-      if (d.type !== "select" && d.type !== "close" && d.type !== "change") return;
+      if (["select", "close", "change", "page", "history"].indexOf(d.type) < 0) return;
       host.event(JSON.stringify({rev: shown, type: d.type,
         id: typeof d.id === "string" ? d.id : null,
         speed: typeof d.speed === "number" ? d.speed : null,
-        gravity: typeof d.gravity === "number" ? d.gravity : null}));
+        gravity: typeof d.gravity === "number" ? d.gravity : null,
+        index: typeof d.index === "number" ? d.index : null,
+        dir: typeof d.dir === "number" ? d.dir : null}));
     });
-    host.presentRequested.connect(function (rev, text) {
+    host.presentRequested.connect(function (rev, text, story) {
       var spec;
       try { spec = JSON.parse(text); } catch (err) { host.failed(rev, "bad json"); return; }
-      window.ArnoldViz.present(spec).then(function () { shown = rev; host.rendered(rev); },
+      window.ArnoldViz.present(spec, {story: !!story}).then(function () { shown = rev; host.rendered(rev); },
         function (err) { host.failed(rev, String((err && err.message) || err).slice(0, 160)); });
     });
     host.focusRequested.connect(function (id) { try { window.ArnoldViz.focus(id); } catch (e) {} });
+    host.storyRequested.connect(function (i) { try { window.ArnoldViz.story(i); } catch (e) {} });
+    host.gridRequested.connect(function () { try { window.ArnoldViz.grid(); } catch (e) {} });
+    host.historyRequested.connect(function (i, n) { try { window.ArnoldViz.history(i, n); } catch (e) {} });
     host.resetRequested.connect(function () { try { window.ArnoldViz.reset(); } catch (e) {} });
     host.snapshotRequested.connect(function (req) {
       var snap = {};
@@ -113,8 +119,11 @@ def _finite(value, lo: float, hi: float) -> Optional[float]:
 
 class _Bridge(QObject):
     """The only object the page can reach. Signals go to the page; slots come from it."""
-    presentRequested = Signal(int, str)
+    presentRequested = Signal(int, str, bool)      # revision, spec JSON, a board starts as a storyboard
     focusRequested = Signal(str)
+    storyRequested = Signal(int)                  # show board panel i alone (following the voice)
+    gridRequested = Signal()
+    historyRequested = Signal(int, int)           # this visual's place among the conversation's visuals
     resetRequested = Signal()
     snapshotRequested = Signal(int)
     opacityRequested = Signal(float)
@@ -155,6 +164,8 @@ class VisualHost(QObject):
     failed = Signal(int, str)              # revision, reason (the previous view is kept)
     selected = Signal(int, str)            # revision, item id (verified against the spec)
     changed = Signal(int, dict)            # revision, {"speed", "gravity"} (orbit sliders)
+    panel_turned = Signal(int, int)        # revision, board panel: the user turned the page (or switched mode)
+    history_requested = Signal(int)        # -1 / +1: the previous or next visual of the conversation
     close_requested = Signal()
     snapshot_ready = Signal(int, dict)     # request id, {"revision", "selected", ...}
     crashed = Signal(str)
@@ -170,7 +181,8 @@ class VisualHost(QObject):
         self._interceptor = None
         self._loaded = False
         self._ready = False
-        self._pending: Optional[tuple[int, str]] = None
+        self._pending: Optional[tuple[int, str, bool]] = None
+        self._history = (0, 0)
         self._revision = 0                 # last requested
         self.shown_revision = 0            # last rendered
         self._specs: dict[int, dict] = {}  # revision -> spec (current and the one on screen)
@@ -273,8 +285,9 @@ class VisualHost(QObject):
     def active(self) -> bool:
         return self.view is not None
 
-    def present(self, spec: dict) -> int:
-        """Request a validated spec; returns its revision (0 when the host is unavailable)."""
+    def present(self, spec: dict, story: bool = False) -> int:
+        """Request a validated spec; returns its revision (0 when the host is unavailable). ``story``:
+        a board starts with its first panel alone (the voice will turn the pages)."""
         if not self._ensure():
             return 0
         self._revision += 1
@@ -283,12 +296,37 @@ class VisualHost(QObject):
         for old in [r for r in self._specs if r not in (rev, self.shown_revision)]:
             self._specs.pop(old, None)
         text = json.dumps(spec, ensure_ascii=True, allow_nan=False)
+        story = bool(story) and spec.get("kind") == "board"
         self.resume()
         if self._ready:
-            self._bridge.presentRequested.emit(rev, text)
+            self._bridge.presentRequested.emit(rev, text, story)
         else:
-            self._pending = (rev, text)
+            self._pending = (rev, text, story)
         return rev
+
+    def _board_size(self) -> int:
+        spec = self._specs.get(self.shown_revision) or {}
+        return len(spec.get("panels") or []) if spec.get("kind") == "board" else 0
+
+    def show_panel(self, index: int) -> bool:
+        """Story mode on panel ``index`` of the board on screen."""
+        if not self._ready or not isinstance(index, int) or isinstance(index, bool) \
+                or not 0 <= index < self._board_size():
+            return False
+        self._bridge.storyRequested.emit(index)
+        return True
+
+    def show_grid(self) -> bool:
+        if not self._ready or not self._board_size():
+            return False
+        self._bridge.gridRequested.emit()
+        return True
+
+    def set_history(self, index: int, count: int) -> None:
+        """Where this visual sits among the conversation's visuals (the page's ‹ n / N › control)."""
+        self._history = (int(index), int(count))
+        if self._ready:
+            self._bridge.historyRequested.emit(*self._history)
 
     @property
     def current_revision(self) -> int:
@@ -407,10 +445,12 @@ class VisualHost(QObject):
         self._bridge.reducedMotionRequested.emit(self._reduced)
         self.ready.emit()
         if self._pending is not None:
-            rev, text = self._pending
+            rev, text, story = self._pending
             self._pending = None
             if rev == self._revision:
-                self._bridge.presentRequested.emit(rev, text)
+                self._bridge.presentRequested.emit(rev, text, story)
+        if self._history[1]:
+            self._bridge.historyRequested.emit(*self._history)
 
     def _on_rendered(self, revision: int) -> None:
         if revision != self._revision:       # superseded while it was being drawn
@@ -452,6 +492,14 @@ class VisualHost(QObject):
             speed, gravity = _finite(data.get("speed"), 0.65, 1.35), _finite(data.get("gravity"), 0.65, 1.5)
             if speed is not None and gravity is not None:
                 self.changed.emit(self.shown_revision, {"speed": speed, "gravity": gravity})
+        elif kind == "page":
+            index = data.get("index")
+            if isinstance(index, int) and not isinstance(index, bool) and 0 <= index < self._board_size():
+                self.panel_turned.emit(self.shown_revision, index)
+        elif kind == "history":
+            step = data.get("dir")
+            if step in (-1, 1) and not isinstance(step, bool):
+                self.history_requested.emit(int(step))
 
     def _on_snapshot(self, request: int, text: str) -> None:
         timer = self._snap_waiting.pop(request, None)
@@ -469,6 +517,12 @@ class VisualHost(QObject):
         selected = snap.get("selected")
         out = {"revision": self.shown_revision, "kind": spec.get("kind"),
                "selected": selected if isinstance(selected, str) and self._valid_id(spec, selected) else None}
+        if spec.get("kind") == "board":
+            pages, page = snap.get("pages"), snap.get("page")
+            ok = all(isinstance(v, int) and not isinstance(v, bool) for v in (pages, page))
+            out["mode"] = snap.get("mode") if snap.get("mode") in ("story", "grid") else None
+            out["page"] = page if ok and 0 <= page < pages <= len(spec.get("panels") or []) else None
+            out["pages"] = pages if out["page"] is not None else None
         if spec.get("kind") == "orbit":
             out["speed"] = _finite(snap.get("speed"), 0.65, 1.35)
             out["gravity"] = _finite(snap.get("gravity"), 0.65, 1.5)

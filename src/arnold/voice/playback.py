@@ -23,6 +23,15 @@ log = logging.getLogger(__name__)
 
 SAMPLE_RATE = 24000
 BYTES_PER_SAMPLE = 2
+# Audio queued in the device ahead of the listener. The player is fed from the GUI thread, and
+# dragging a window border on Windows blocks that thread for hundreds of milliseconds (a modal size
+# loop that re-lays out and repaints on every step). With 120 ms here the voice ran dry and stopped
+# mid-word whenever the window was resized (measured: a 600 ms stall gave ~490 ms of silence and
+# shifted the rest of the speech late). The device keeps playing what it holds while the GUI thread
+# is busy, ``processedUSecs`` still follows what is actually played (measured with 1.5 s: the clock
+# advanced 0.60 s during a 0.60 s stall), and ``stop()`` drops the whole buffer at once, so a large
+# buffer costs no latency on Stop.
+DEVICE_BUFFER_S = 1.5
 
 
 @dataclass
@@ -125,7 +134,7 @@ class QtOutput:
         from PySide6.QtMultimedia import QAudioSink
 
         self._sink = QAudioSink(self._device, self._format)
-        self._sink.setBufferSize(int(SAMPLE_RATE * 0.12) * BYTES_PER_SAMPLE)
+        self._sink.setBufferSize(int(SAMPLE_RATE * DEVICE_BUFFER_S) * BYTES_PER_SAMPLE)
         self._io = self._sink.start()
 
     def free_bytes(self) -> int:

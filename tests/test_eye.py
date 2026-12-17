@@ -136,8 +136,12 @@ def test_speech_takes_the_light_home_and_stops_glances():
     assert late.gx == pytest.approx(0.0, abs=1e-9) and late.activity == SPEAKING
     assert late.red == pytest.approx(0.0)
     settled = eye.sample(3.0)
-    assert settled.intensity == pytest.approx(0.66, abs=0.01)           # follows the voice level
+    # follows the voice level: -24 dBFS is 2/3 of the range (v2 levels: 0.165 + 1.375 * 2/3)
+    assert settled.intensity == pytest.approx(T.light.idle + T.light.voice_gain * 2 / 3, abs=0.01)
+    assert settled.intensity == pytest.approx(1.08, abs=0.01)
     eye.level_at = lambda _t: None                                       # silence between sentences
+    for t in (3.5, 4.0):                     # frames keep coming (a gap over 1 s counts as a suspended window)
+        eye.sample(t)
     assert eye.sample(4.5).intensity == pytest.approx(T.light.idle, abs=0.01)
     assert eye.sample(4.5).red == 0.0                                    # silences never turn red
 
@@ -246,3 +250,104 @@ def test_stage_handoff_channels_never_show_two_lights(qapp):
         ch = stage.channels(0.0)
         assert not (ch["eye_point"] > 0.0 and ch["corner"] > 0.0), p
     stage.close()
+
+
+# -- the eye while Arnold talks (v2: brighter peaks, the iris breathing, rings and a twist) ------------------------
+def _speaking(level_at, seed: int = 3, reduced: bool = False) -> EyeController:
+    eye = EyeController(seed=seed, reduced_motion=reduced)
+    eye.on_usable(-5.0)
+    eye.level_at = level_at
+    eye.on_speech_start(0.0)
+    return eye
+
+
+def _syllables(t: float):
+    """A voice: 160 ms syllables at -12 dBFS with 140 ms gaps."""
+    return 10 ** (-12 / 20) if (t % 0.3) < 0.16 else None
+
+
+def _play(eye: EyeController, until: float, hz: float):
+    pose, t = None, 0.0
+    while t < until - 1e-12:
+        t = min(until, t + 1.0 / hz)
+        pose = eye.sample(t)
+    return pose
+
+
+def test_a_loud_voice_overdrives_the_light_and_widens_the_iris():
+    eye = _speaking(lambda _t: 10 ** (-12 / 20))                        # loud and steady
+    pose = _play(eye, 2.0, 60)
+    assert pose.intensity == pytest.approx(T.light.idle + T.light.voice_gain, abs=0.01)   # 1.54, never clipped
+    assert pose.focus == pytest.approx(1.0 + T.speech.iris_gain, abs=0.005)               # the opening breathes
+    quiet = _speaking(lambda _t: None)
+    assert _play(quiet, 2.0, 60).focus == pytest.approx(1.0, abs=1e-6)
+
+
+def test_rings_leave_the_light_on_syllables_only():
+    eye = _speaking(_syllables)
+    starts = set()
+    for i in range(1, 181):                                              # 3 s at 60 Hz
+        for phase in eye.sample(i / 60).ripples:
+            starts.add(round(i / 60 - phase * T.speech.ripple_ms / 1000, 2))
+    assert 6 <= len(starts) <= 11                                        # about one per syllable (10 in 3 s)
+    steady = _speaking(lambda _t: 10 ** (-12 / 20))
+    rings = {len(steady.sample(i / 60).ripples) for i in range(60, 181)}
+    assert rings == {0}                                                  # a held tone is not a syllable
+    calm = _speaking(_syllables, reduced=True)
+    assert all(not calm.sample(i / 60).ripples and calm.sample(i / 60).spin == 0.0 for i in range(1, 121))
+
+
+def test_the_twist_is_bounded_and_relaxes_after_speech():
+    eye = _speaking(lambda _t: 10 ** (-12 / 20))
+    spins = [eye.sample(i / 60).spin for i in range(1, 301)]
+    bound = T.speech.spin * T.speech.spin_relax_s
+    assert max(spins) <= bound + 1e-6 and spins[-1] > 0.6 * bound
+    eye.on_speech_end(5.0)
+    eye.level_at = lambda _t: None
+    pose = _run_from(eye, 5.0, 9.0, 60)
+    assert abs(pose.spin) < 0.02                                         # straight rows again, no spiral left
+    _run_from(eye, 9.0, 10.0, 60)
+    assert eye.spin == 0.0 and not eye.animating(10.0)                  # and then no more frames for it
+
+
+def _run_from(eye: EyeController, start: float, until: float, hz: float):
+    pose, t = None, start
+    while t < until - 1e-12:
+        t = min(until, t + 1.0 / hz)
+        pose = eye.sample(t)
+    return pose
+
+
+def test_speaking_motion_is_the_same_at_any_frame_rate():
+    a, b = _speaking(_syllables), _speaking(_syllables)
+    pa, pb = _play(a, 2.37, 30), _play(b, 2.37, 144)
+    assert pa.spin == pytest.approx(pb.spin, abs=1e-9)
+    assert pa.ripples == pytest.approx(pb.ripples, abs=1e-9)
+    assert pa.focus == pytest.approx(pb.focus, abs=1e-9) and pa.intensity == pytest.approx(pb.intensity, abs=1e-9)
+
+
+def test_the_brightest_light_stays_inside_the_repainted_rect(qapp):
+    # Only the eye's rect is repainted each frame: a halo, bloom or ring drawn outside it would
+    # leave trails on the stage.
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QImage, QPainter
+
+    from arnold.ui.eye.choreography import EyePose
+    from arnold.ui.eye.renderer import EyeRenderer
+
+    renderer = EyeRenderer()
+    dims = G.dimensions(900, 700, T.eye)
+    center = QPointF(450, 350)
+    pose = EyePose(focus=1.0 + T.speech.iris_gain, gx=0.0, gy=0.0, hx=0.0, hy=0.0, intensity=T.light.max_intensity,
+                   red=0.0, point_alpha=1.0, activity=SPEAKING, spin=0.4, ripples=(0.1, 0.5, 0.95))
+    img = QImage(900, 700, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(0)
+    p = QPainter(img)
+    renderer.paint_eye(p, center, dims, pose, 1.0)
+    p.end()
+    rect = renderer.eye_rect(center, dims).toAlignedRect()
+    outside = [(x, y) for y in range(0, 700, 3) for x in range(0, 900, 3)
+               if not rect.contains(x, y) and img.pixel(x, y) != 0]
+    assert not outside
+    inside = img.pixelColor(int(center.x()), int(center.y()))
+    assert inside.alpha() > 0                                           # and it did draw the light

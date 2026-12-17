@@ -234,16 +234,22 @@ def test_switching_conversations_closes_a_visual_from_another_one(qapp, win):
     assert win.ctl.context is None
 
 
-def test_automatic_visuals_never_cover_the_current_one(qapp, win):
+def test_a_late_visual_of_an_older_reply_never_covers_the_newest_one(qapp, win):
+    conv = win.s.chat.conversation
     first = add_visual_message(win, fixture("graph"))
-    open_and_render(qapp, win, first)
     second = add_visual_message(win, fixture("chart"))
-    win.s.chat.visual_ready.emit(win.s.chat.conversation.id, second["id"], False)   # auto
+    open_and_render(qapp, win, second)                                    # the newest reply's visual
+    win.s.chat.visual_ready.emit(conv.id, first["id"], False)              # an older reply's visual, late (auto)
     pump(qapp, 0.2)
-    assert win.stage.owner["message_id"] == first["id"]
-    win.s.chat.visual_ready.emit(win.s.chat.conversation.id, second["id"], True)    # explicit
-    assert wait_until(qapp, lambda: win.stage.owner["message_id"] == second["id"], 2)
+    assert win.stage.owner["message_id"] == second["id"]
+    # A new reply's visual replaces what is on screen even when it was not asked for explicitly: the
+    # screen follows the conversation (a visual that stayed behind read as "it failed to update").
+    third = add_visual_message(win, fixture("plot_line"))
+    win.s.chat.visual_ready.emit(conv.id, third["id"], False)
+    assert wait_until(qapp, lambda: win.stage.owner["message_id"] == third["id"], 2)
     assert win.stage.p.target == 1.0                                    # graphic to graphic: corner light stays
+    win.s.chat.visual_ready.emit(conv.id, second["id"], True)            # explicit (the chip): always shown
+    assert wait_until(qapp, lambda: win.stage.owner["message_id"] == second["id"], 2)
 
 
 def test_hidden_stage_suspends_the_page(qapp, win):
@@ -270,7 +276,7 @@ def test_highlights_follow_real_playback_only(qapp, win, monkeypatch):
                      status="ok")
     heard = {"at": 0}
     d = win.ctl.director
-    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False))
+    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True))
     monkeypatch.setattr(d, "heard_until", lambda mid: heard["at"] if mid == reply["id"] else None)
     win.ctl._on_message_added(reply)
     win.ctl._advance_cues()
@@ -284,3 +290,83 @@ def test_highlights_follow_real_playback_only(qapp, win, monkeypatch):
     heard["at"] = len(reply["content"])
     win.ctl._advance_cues()
     assert host.focused[1:] == ["input", "check", "view"]               # once each, in spoken order
+
+
+# -- storyboards: a board's panels follow the voice; history pages through the conversation --------------------
+STORY_ANSWER = ("Productivity grew far faster than wages since 1970; by 2020 the gap was wide. "
+                "The market share is split four ways, with A holding the most. "
+                "In the space race, Sputnik flew in 1957, Gagarin in 1961 and Apollo landed in 1969. "
+                "Key figures: revenue and users both grew.")
+
+
+def test_story_anchors_follow_the_order_the_answer_talks_in():
+    from arnold.visual import story
+
+    board = fixture("board")
+    offsets = story.anchors(STORY_ANSWER, board)
+    assert offsets[0] == 0 and offsets == sorted(offsets) and len(set(offsets)) == 4
+    assert STORY_ANSWER[offsets[1]:].startswith("The market share")
+    assert STORY_ANSWER[offsets[2]:].startswith("In the space race")
+    assert STORY_ANSWER[offsets[3]:].startswith("Key figures")
+    assert story.panel_at(offsets, STORY_ANSWER.index("Gagarin")) == 2
+    # no sign in the text: the panels still come in order, spread over the answer
+    vague = "One. Two. Three. Four. Five. Six. Seven. Eight."
+    spread = story.anchors(vague, board)
+    assert spread[0] == 0 and spread == sorted(spread) and len(set(spread)) == 4
+
+
+def _speaking_reply(win, monkeypatch, spec, text):
+    conv = win.s.chat.conversation
+    conv.add("user", "Tell me everything", status="ok")
+    reply = conv.add("assistant", text, status="ok", visual={"id": "v1", "rev": 1, "spec": spec, "origin": "model"})
+    heard = {"at": 0}
+    d = win.ctl.director
+    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True))
+    monkeypatch.setattr(d, "heard_until", lambda mid: heard["at"] if mid == reply["id"] else None)
+    return reply, heard
+
+
+def test_a_spoken_board_turns_its_pages_with_the_voice(qapp, win, monkeypatch):
+    reply, heard = _speaking_reply(win, monkeypatch, fixture("board"), STORY_ANSWER)
+    open_and_render(qapp, win, reply)
+    host = win.stage.host
+    assert host.stories == [host.shown_revision]                       # opened one panel at a time
+    for word, panel in (("market share", 1), ("Sputnik", 2), ("Key figures", 3)):
+        heard["at"] = STORY_ANSWER.index(word) + 2
+        win.ctl._advance_story()
+        assert host.panels[-1] == panel, word
+    assert host.panels == [1, 2, 3]                                     # each page once, in order
+
+
+def test_the_user_takes_the_pages_and_the_voice_stops_turning_them(qapp, win, monkeypatch):
+    reply, heard = _speaking_reply(win, monkeypatch, fixture("board"), STORY_ANSWER)
+    open_and_render(qapp, win, reply)
+    host = win.stage.host
+    host.user_turns_page(3)
+    heard["at"] = STORY_ANSWER.index("Sputnik")
+    win.ctl._advance_story()
+    assert host.panels == []                                            # the user's page stays
+
+
+def test_a_board_that_is_not_being_spoken_shows_all_its_panels(qapp, win):
+    msg = add_visual_message(win, fixture("board"), text=STORY_ANSWER)
+    open_and_render(qapp, win, msg)
+    host = win.stage.host
+    assert host.stories == [] and host.panels == []
+
+
+def test_the_page_pages_through_the_conversations_visuals(qapp, win):
+    conv = win.s.chat.conversation
+    first = add_visual_message(win, fixture("graph"))
+    conv.add("assistant", "No picture here.", status="ok")
+    second = conv.add("assistant", "And a chart.", status="ok",
+                      visual={"id": "v2", "rev": 1, "spec": fixture("chart"), "origin": "model"})
+    open_and_render(qapp, win, second)
+    host = win.stage.host
+    assert host.history[-1] == (1, 2)                                   # "2 / 2"
+    host.user_asks_history(-1)
+    assert wait_until(qapp, lambda: win.stage.owner and win.stage.owner["message_id"] == first["id"], 2)
+    assert host.history[-1] == (0, 2) and win.sent == []                # no model involved
+    host.user_asks_history(-1)                                          # nothing before the first
+    pump(qapp, 0.2)
+    assert win.stage.owner["message_id"] == first["id"]

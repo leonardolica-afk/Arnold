@@ -22,3 +22,9 @@ benchmarks/runs/
 *.log
 .env
 .env.*
+
+# Local archives and stray npm installs (never commit)
+*.rar
+node_modules/
+package.json
+package-lock.json

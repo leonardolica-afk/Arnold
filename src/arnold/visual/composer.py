@@ -31,7 +31,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, Signal
 
 from ..llm.protocol import json_schema_format
-from . import catalog, choose, claims, geo, lenient, normalize, templates
+from . import catalog, choose, claims, extract, fit, geo, lenient, normalize, templates
 from .spec import VisualError, checked_proposal, model_schema
 
 log = logging.getLogger(__name__)
@@ -168,9 +168,16 @@ def local_panel(type_id: str, question: str, answer: str, pt: bool) -> Optional[
         exprs = templates.expressions_in(question)
         lo, hi = templates.range_in(question)
         return templates.function_plot(exprs, lo, hi, pt) if exprs else None
-    if type_id == "globe":
-        ids = geo.mentioned(question)
-        return templates.globe_for(ids, pt) if ids else None
+    if type_id in ("globe", "map"):
+        ids = geo.mentioned(question) or geo.fuzzy_mentioned(question)
+        if not ids and fit.LOCATION.search(question or ""):
+            ids = geo.mentioned(answer[:1500])[:6]     # "where is the Eiffel Tower?": the answer names France
+        if not ids:
+            regions = fit.signals(question).regions
+            ids = [c for r in regions for c in fit.REGIONS.get(r, [])]
+        if type_id == "map" and (len(ids) < 2 or not fit.LOCATION.search(question or "")):
+            return None                                # a map of values by country needs the model's figures
+        return templates.globe_for(ids, pt, flat=type_id == "map") if ids else None
     return None
 
 
@@ -187,6 +194,7 @@ class Job:
     base: Optional[dict] = None            # graph edit: the current diagram
     revise: Optional[tuple] = None         # (type_id, current spec): edit of another panel type
     illustrative: bool = False             # legacy example chart
+    signals: Optional[fit.Signals] = None  # what the question and answer offer a picture (``fit``)
     # running state
     built: list = field(default_factory=list)
     errors: list = field(default_factory=list)
@@ -237,6 +245,7 @@ class VisualComposer(QObject):
         self.cancel()
         self._token, self._endpoint, self._job = token, endpoint, job
         job.answer = claims.strip(job.answer or "")      # never draw from an imaginary "[Screen shows …]"
+        job.signals = fit.signals(job.question, job.answer)
         if job.illustrative:
             self._ask(CHART_RULES, f"Request: {job.question}\n\nAnswer given: {job.answer[:2000]}\n\n"
                                    "Return the JSON object now.", _chart_example_schema(), "example")
@@ -250,11 +259,28 @@ class VisualComposer(QObject):
                       f"Current panel:\n{json.dumps(current, ensure_ascii=False)[:6000]}\n\nRequested change: "
                       f"{job.question}\n\nReturn the updated JSON object now.", schema, "revise")
         elif job.panels is None:
-            self._ask(catalog.decide_prompt(job.decide_types),
-                      f"Question: {job.question}\n\nAnswer: {job.answer[:1500]}\n\nReturn the JSON object now.",
-                      catalog.decide_schema(job.decide_types), "decide")
+            # Only the types that fit this question and answer are offered (a location never gets a
+            # flowchart, a story without figures never gets a chart); none fit: no request at all.
+            types = [t for t in (job.decide_types or fit.allowed(job.signals, job.force))
+                     if fit.fits(t, job.signals, job.force)]
+            if not types:
+                log.info("decide: no visual type fits this question and answer")
+                self._skip()
+                return
+            job.decide_types = types
+            hint = fit.best(job.signals, job.force)
+            note = f"Arnold's own reading suggests: {hint}.\n\n" if hint else ""
+            self._ask(catalog.decide_prompt(types),
+                      f"Question: {job.question}\n\nAnswer: {job.answer[:1500]}\n\n{note}Return the JSON object now.",
+                      catalog.decide_schema(types), "decide")
         else:
+            job.panels = fit.check_panels(job.panels, job.signals, job.force) or job.panels
             self._next_panel()
+
+    def _skip(self) -> None:
+        token = self._token
+        self._job = None
+        self.skipped.emit(token)
 
     # -- requests ----------------------------------------------------------------------------------
     def _ask(self, system: str, user: str, schema: Optional[dict], stage: str) -> None:
@@ -297,8 +323,8 @@ class VisualComposer(QObject):
                 job.index += 1
                 job.repaired = False
                 self._next_panel()
-            elif job.stage == "decide" and job.force:
-                job.panels = [("flowchart", "")]
+            elif job.stage == "decide" and job.force and fit.best(job.signals, True):
+                job.panels = [(fit.best(job.signals, True), "")]      # Arnold's own choice, never a default type
                 self._next_panel()
             else:
                 self._finish()
@@ -338,9 +364,7 @@ class VisualComposer(QObject):
         except lenient.LenientError:
             visual, panels = job.force, []
         if not visual and not job.force:
-            token = self._token
-            self._job = None
-            self.skipped.emit(token)
+            self._skip()
             return
         if not job.force and not choose.quantitative(job.question, job.answer):
             # nothing measurable was asked or answered: a data chart could only hold invented numbers
@@ -349,12 +373,17 @@ class VisualComposer(QObject):
                 log.info("decide: data panels %s dropped (nothing quantitative)", dropped)
             panels = [(t, f) for t, f in panels if t not in dropped]
             if not panels and dropped:
-                token = self._token
-                self._job = None
-                self.skipped.emit(token)
+                self._skip()
                 return
+        chosen = [t for t, _ in panels]
+        panels = fit.check_panels(panels, job.signals, job.force)
+        if [t for t, _ in panels] != chosen:
+            log.info("decide: model chose %s; kept %s (types must fit the question)", chosen, [t for t, _ in panels])
         if not panels:
-            best = choose.suggest(job.question).best or "flowchart"
+            best = fit.best(job.signals, job.force)
+            if best is None:
+                self._skip()                               # nothing fits: no visual rather than a wrong one
+                return
             panels = [(best, "")]
         job.panels = panels[:3]
         self._next_panel()
@@ -398,12 +427,28 @@ class VisualComposer(QObject):
                 return
             log.info("panel %s given up after one repair: %s", type_id, exc)
             job.errors.append(str(exc))
+            self._extracted(type_id)
             job.index += 1
             self._next_panel()
             return
         job.built.append(spec)
         job.index += 1
         self._next_panel()
+
+    def _extracted(self, type_id: str) -> bool:
+        """The model's panel failed: the same type read straight from the answer, when the answer holds it."""
+        job = self._job
+        try:
+            spec = extract.for_type(type_id, job.question, job.answer, job.pt)
+            if spec is None:
+                return False
+            spec = checked_proposal(spec)
+        except VisualError as exc:
+            log.info("answer extraction for %s not usable: %s", type_id, exc)
+            return False
+        log.info("panel %s read from the answer text (model output unusable)", type_id)
+        job.built.append(spec)
+        return True
 
     def _on_single(self, raw: str) -> None:
         job = self._job
@@ -431,6 +476,12 @@ class VisualComposer(QObject):
         if job is None:
             return
         job.built = [p for b in job.built for p in (b["panels"] if b.get("kind") == "board" else [b])]
+        if not job.built and job.signals is not None and not (job.base or job.revise or job.illustrative):
+            self._job = job                               # last resort: a fitting type the answer itself holds
+            for type_id in fit.ranked(job.signals, job.force)[:4]:
+                if self._extracted(type_id):
+                    break
+            self._job = None
         if not job.built:
             reason = job.errors[-1] if job.errors else "The model could not draw it."
             self.failed.emit(token, reason)

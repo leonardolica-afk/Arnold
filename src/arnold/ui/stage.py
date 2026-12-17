@@ -152,9 +152,10 @@ class Stage(QWidget):
     def preparing(self) -> bool:
         return self._pending is not None
 
-    def show_visual(self, spec: dict, owner: Optional[dict] = None) -> bool:
+    def show_visual(self, spec: dict, owner: Optional[dict] = None, story: bool = False) -> bool:
         """Request a visual. ``spec`` must already be validated (``checked_proposal``). Returns False
-        (and emits ``graphic_failed``) when it cannot be requested; the current view is kept."""
+        (and emits ``graphic_failed``) when it cannot be requested; the current view is kept.
+        ``story``: a board opens on its first panel alone (the voice turns its pages)."""
         owner = dict(owner or {}, spec=spec)
         if (self.owner is not None and self._same(self.owner, owner) and self.host is not None
                 and self.host.shown_revision and self._pending is None):
@@ -165,7 +166,7 @@ class Stage(QWidget):
             self.graphic_failed.emit("Visual answers need Qt WebEngine, which is not available.")
             return False
         host.set_reduced_motion(reduced_motion())
-        rev = host.present(spec)
+        rev = host.present(spec, story=story)
         if not rev:
             self.graphic_failed.emit("The visual view could not be created.")
             return False

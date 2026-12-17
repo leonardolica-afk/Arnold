@@ -5,9 +5,12 @@ Layers (ARNOLD_UI.md section 04), back to front:
     guides       two whisper-thin rings, hairlines that stop short of the rim, ticks and
                  registration points, plus the soft rim glow (cached per radius)
     shell        the point field: one cached unit polygon per weight bin, drawn per row
-                 under a transform (radius and aperture offset change; identities don't)
+                 under a transform (radius, aperture offset and the speaking twist change;
+                 identities don't)
+    ripples      while speaking, thin rings travel from the light to the opening (additive)
     spill        localized warm light around a red point (additive)
-    light        halo, body and a tiny sharp heart (additive halo)
+    light        halo, body and a tiny sharp heart (additive halo); above intensity 1 a loud
+                 voice overdrives it: larger halo and body plus a wide bloom
 
 Colours are mixed in linear light and clamped, so the white-to-red travel never passes
 through a muddy grey.
@@ -226,6 +229,9 @@ class EyeRenderer:
                 p.setOpacity(1.0)
             self._paint_shell(p, center, dims, pose, shell_alpha)
         if point_alpha > 0.002 and pose.point_alpha > 0.002:
+            if pose.ripples:
+                self.paint_ripples(p, self.light_position(center, dims, pose), dims, pose,
+                                   point_alpha * pose.point_alpha)
             self.paint_light(p, self.light_position(center, dims, pose), dims, pose.intensity, pose.red,
                              point_alpha * pose.point_alpha, dims.white_halo, dims.red_halo, dims.core_d,
                              spill=shell_alpha)
@@ -275,17 +281,47 @@ class EyeRenderer:
             lin = tone_color(row.tone)
             if pose.red > 0.001:   # inner rows catch a little of the warm light
                 lin = mix(lin, warm, pose.red * T.light.red_spill * 0.55 * (1.0 - row.u) ** 1.5)
-            p.setTransform(QTransform(radius, 0, 0, radius, cx, cy) * base)
+            if pose.spin:
+                # the speaking twist: inner rows turn with the voice, the rim (w = 0) stays put
+                a = pose.spin * row.w
+                c, s = math.cos(a) * radius, math.sin(a) * radius
+                p.setTransform(QTransform(c, s, -s, c, cx, cy) * base)
+            else:
+                p.setTransform(QTransform(radius, 0, 0, radius, cx, cy) * base)
             for b, poly in enumerate(polys):
                 pen.setColor(qcolor(lin, row.alpha * G.bin_weight(b, bins, e.alpha_jitter) * shell_alpha))
                 p.setPen(pen)
                 p.drawPoints(poly)
         p.setTransform(base)
 
+    def paint_ripples(self, p: QPainter, pos: QPointF, dims: G.Dimensions, pose: EyePose, alpha: float) -> None:
+        """Rings leaving the light at the voice's onsets, fading as they reach the opening's edge."""
+        sp = T.speech
+        start = dims.core_d
+        end = max(start + 2.0, dims.opening(pose.focus) * 0.96)
+        col = mix(linear(T.light.white_halo), linear(T.light.white), 0.35)
+        strength = min(1.0, pose.intensity) * alpha * sp.ripple_alpha * (1.0 - pose.red)
+        if strength <= 0.002:
+            return
+        p.save()
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        pen = QPen()
+        pen.setCosmetic(True)
+        for phase in pose.ripples:
+            eased = 1.0 - (1.0 - phase) ** 2                  # leaves quickly, slows near the edge
+            r = start + (end - start) * eased
+            pen.setWidthF(1.6 - 0.8 * phase)
+            pen.setColor(qcolor(col, strength * (1.0 - phase) ** 1.5))
+            p.setPen(pen)
+            p.drawEllipse(pos, r, r)
+        p.restore()
+
     def paint_light(self, p: QPainter, pos: QPointF, dims: Optional[G.Dimensions], intensity: float, red: float,
                     alpha: float, white_halo: float, red_halo: float, core_d: float, spill: float = 1.0) -> None:
         L = T.light
-        I = clamp(intensity)
+        I = clamp(intensity, 0.0, L.max_intensity)
+        over = max(0.0, I - 1.0)                               # a loud voice overdrives the light
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
@@ -302,8 +338,17 @@ class EyeRenderer:
             p.setBrush(g)
             p.drawEllipse(pos, sr, sr)
         # halo (wide, near-transparent) and body
-        halo_r = white_halo + (red_halo - white_halo) * red
+        halo_r = (white_halo + (red_halo - white_halo) * red) * (1.0 + L.overdrive_halo * over)
         halo_col = mix(linear(L.white_halo), linear(L.red_inner), red)
+        if over > 0.001 and L.bloom > 0:
+            bloom_r = halo_r * 1.6
+            b = L.bloom * over * alpha
+            g = QRadialGradient(pos, bloom_r)
+            g.setColorAt(0.0, qcolor(halo_col, b * 0.5))
+            g.setColorAt(0.35, qcolor(halo_col, b * 0.22))
+            g.setColorAt(1.0, qcolor(halo_col, 0.0))
+            p.setBrush(g)
+            p.drawEllipse(pos, bloom_r, bloom_r)
         a = L.halo_gain * I * alpha
         g = QRadialGradient(pos, halo_r)
         g.setColorAt(0.0, qcolor(halo_col, a * 0.55))
@@ -312,7 +357,7 @@ class EyeRenderer:
         g.setColorAt(1.0, qcolor(halo_col, 0.0))
         p.setBrush(g)
         p.drawEllipse(pos, halo_r, halo_r)
-        body_r = max(core_d * 1.6, 4.0)
+        body_r = max(core_d * 1.6, 4.0) * (1.0 + L.overdrive_body * over)
         body_col = mix(linear(L.white), linear(L.red_inner), red)
         g = QRadialGradient(pos, body_r)
         g.setColorAt(0.0, qcolor(body_col, min(1.0, (0.25 + 0.9 * I) * alpha)))

@@ -32,7 +32,9 @@ def test_streamed_sentences_become_ordered_chunks_with_raw_spans():
     chunks = stream(text)
     assert [c.index for c in chunks] == list(range(len(chunks)))
     assert chunks[0].text == "Sure."                          # the first sentence goes out at once
-    assert any("e.g. the start-up ones." in c.text for c in chunks)   # no split on the abbreviation
+    # no split on the abbreviation (raw span), and the voice says the words, not the letters "e g"
+    assert any("e.g. the start-up ones." in text[c.start:c.end] for c in chunks)
+    assert any("for example the start-up ones." in c.text for c in chunks)
     for c in chunks:
         assert speakable(text[c.start:c.end]) == c.text
     assert chunks[-1].end == len(text)
@@ -51,6 +53,51 @@ def test_a_sentence_is_held_until_its_end_is_certain():
     assert seg.feed("Hello there") == []
     assert [c.text for c in seg.feed("Hello there. How")] == ["Hello there."]
     assert [c.text for c in seg.feed("Hello there. How are you?", final=True)] == ["How are you?"]
+
+
+@pytest.mark.parametrize("lang, raw, said", [
+    # markdown and symbols are never read as characters
+    ("en", "**Bold** and *italic* and `code` and ~~strike~~.", "Bold and italic and code and strike."),
+    ("en", "# Title\n## Sub\nText here.", "Title. Sub. Text here."),
+    ("en", "Steps:\n1. Boil water\n2. Add salt", "Steps: Boil water. Add salt"),
+    ("en", "Input -> Process -> Output", "Input to Process to Output"),
+    ("en", "A => B, C <- D, E <-> F", "A, so B, C from D, E and F"),
+    ("en", "Great job! \U0001F389\U0001F680 Keep going.", "Great job! Keep going."),
+    ("en", "See [the docs](https://example.com) or https://foo.bar/baz.", "See the docs or link"),
+    ("en", "| Country | GDP |\n|---|---|\n| Brazil | 2.1 |\n| Mexico | 1.8 |", "Country, GDP. Brazil, 2.1. Mexico, 1.8."),
+    ("en", "> A quote here.\n---\nAfter rule.", "A quote here. After rule."),
+    ("en", "Note[1] and footnote[^2].", "Note and footnote."),
+    ("en", "• First\n• Second\n✓ Done", "First. Second. Done"),
+    # numbers, units, money and math are said as words
+    ("en", "Growth was ~5% (2020-2021) vs. 3% before.", "Growth was about 5 percent, 2020 to 2021, versus 3 percent before."),
+    ("en", "It is 3 x 4 = 12 and 10 / 2 = 5.", "It is 3 times 4 equals 12 and 10 over 2 equals 5."),
+    ("en", "Temperature: 25 °C, or 77°F; the angle is 90°.",
+     "Temperature: 25 degrees Celsius, or 77 degrees Fahrenheit; the angle is 90 degrees."),
+    ("en", "Speed: 120 km/h; area 9.8 km²; mass 70kg.",
+     "Speed: 120 kilometers per hour; area 9.8 square kilometers; mass 70 kilograms."),
+    ("en", "The cost is $1.5B and €200 per month.", "The cost is 1.5 billion dollars and 200 euros per month."),
+    ("en", "It costs $5. Then $1,200,000 more.", "It costs 5 dollars. Then 1,200,000 dollars more."),
+    ("en", "Use $x^2 + y^2 = z^2$ and \\frac{a}{b}.", "Use x squared plus y squared equals z squared and a over b."),
+    ("en", "Item #3 is ≥ 10 and ≤ 20, ≠ 15, ± 2.",
+     "Item number 3 is at least 10 and at most 20, is not 15, plus or minus 2."),
+    ("en", "The value is −5 and 5 - 3 = 2.", "The value is minus 5 and 5 minus 3 equals 2."),
+    ("en", "The O(n log n) algorithm.", "The O of n log n algorithm."),
+    ("en", "Rock & roll.", "Rock and roll."),
+    ("en", "He said \"hello\" and 'goodbye'. It's fine.", "He said hello and goodbye. It's fine."),
+    # Portuguese voice: the same symbols in Portuguese words
+    ("pt", "A temperatura é 25 °C e a velocidade 80 km/h, ex.: 10–20%.",
+     "A temperatura é 25 graus Celsius e a velocidade 80 quilômetros por hora, por exemplo 10 a 20 por cento."),
+    ("pt", "Custa R$ 5 mil, cerca de ~30% a mais; Brasil → Argentina.",
+     "Custa 5 mil reais, cerca de 30 por cento a mais; Brasil para Argentina."),
+])
+def test_the_voice_says_words_not_symbols(lang, raw, said):
+    assert speakable(raw, lang) == said
+
+
+def test_the_segmenter_speaks_symbols_in_the_voice_language():
+    seg = SpeechSegmenter("pt-br")
+    chunks = seg.feed("A taxa subiu ~5% em 2023 → 2024.", final=True)
+    assert [c.text for c in chunks] == ["A taxa subiu cerca de 5 por cento em 2023 para 2024."]
 
 
 def test_language_hint():
@@ -113,6 +160,23 @@ def test_player_reports_what_was_heard_and_rejects_stale_audio(qapp):
     player.stop()
     assert player.level_at(__import__("time").monotonic()) is None
     assert not player.enqueue("late", "m1", 0, 1, tone(-24.0, 0.1), pid)     # nothing resurrects it
+
+
+def test_a_busy_gui_thread_does_not_interrupt_the_voice(qapp):
+    # Resizing the window blocks the GUI thread that feeds the speaker (Windows' modal size loop
+    # repaints on every step): the voice stopped mid-word with a 120 ms device buffer.
+    from arnold.voice.playback import DEVICE_BUFFER_S, SAMPLE_RATE, AudioPlayer, FakeOutput
+
+    assert DEVICE_BUFFER_S >= 1.0
+    now = {"t": 100.0}
+    player = AudioPlayer(FakeOutput(clock=lambda: now["t"], buffer_samples=int(SAMPLE_RATE * DEVICE_BUFFER_S)),
+                         latency_ms=0.0)
+    pid = player.begin()
+    assert player.enqueue("a", "m1", 0, 40, tone(-24.0, 2.0), pid)      # 2 s of speech
+    player._timer.stop()                                                 # GUI thread blocked: nothing is fed
+    now["t"] += 0.8
+    assert player.heard_samples() / SAMPLE_RATE == pytest.approx(0.8, abs=0.02)   # it played on, on time
+    player.stop()
 
 
 # -- the worker protocol ---------------------------------------------------------------------------------------

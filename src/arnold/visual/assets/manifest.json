@@ -1,6 +1,6 @@
 {
   "page": "arnold-visual-board",
-  "stage_sha256": "af27cf428ebaaaf1437a7689e64f621781e13a475747e03ae0ec6ca6e2826405",
+  "stage_sha256": "484b045543a03b4a6e8aa538edf9ab240e6209cf7d4c08fe08dcebf15a663722",
   "script_hashes": [
     "sha256-HizuNayF4XqLArSCYuzOVptDn6AiLzMr55/0UHVX3U4=",
     "sha256-tmslrrTfhOMxmdwhaUAU0zbSIsvZ3rDlp8FL1qoND9A=",
@@ -8,7 +8,7 @@
     "sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=",
     "sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=",
     "sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=",
-    "sha256-MCTzXWgOF1oT5FlgXWaLzwUFbZQTECtDTfIbdVzZ5ME="
+    "sha256-mKG43Z6QqqM1i5keVYzbCe8UDkjokhV9JNgkr1T9eg4="
   ],
   "libraries": {
     "echarts": "6.1.0",
@@ -19,13 +19,13 @@
     "world-atlas": "2.0.2"
   },
   "sources": {
-    "page.html": "fb3ae5bf7bfba2e542a9f3ac6a6ad47ee9d44e6788cdf15a30396a3a9510699b",
-    "board.css": "a9a415949cadc00eb89c6f5e3bd99c2fcd802d763e6b86d0d8bf9bdb32c4a287",
-    "core.js": "263a2c4ece68e6afcfa336698d0af4a778298a99a905bcba4fc637c698939f40",
+    "page.html": "4436cae43c205745d8589ba86f622d27597a5a9d7358a15730ac57cc5a5578fa",
+    "board.css": "45a9e0000922678752d1f554c18e566d8cab6ba2648a9d546e0e3e4d25820b0e",
+    "core.js": "9bf99ca13ccf20ec54623b600ebc90f205c6317db9f916e42b427de2d121488c",
     "r_chart.js": "2d6b653fab35d1bd8aeeabff7a3008ca06bc8b21a3a4358e2001fc0590dff379",
     "r_graph.js": "108065598a2ee78b304f48b46b71a16c0e9e092629a11208795e5b31bf49bde8",
     "r_geo.js": "2f21c63f12aef5bfd5234a18aba9edc7b237a50db4076dfa972234fd1bd44e03",
-    "r_scene.js": "c4a7684f73d754418969feed1a10d1f01c54dbd2565efa23d10969cd105a72e1",
+    "r_scene.js": "42038c6ca669cdf5d395b3ad799ce8c583e39f26dd3dc85ea56f1c11a446c62c",
     "r_sim.js": "313894507e9afb4a49f0edbfca08ab5b385bf6c63b677ff145c913a938e2db20",
     "r_info.js": "123a7de3b9c7ac419e414475092164e890e014cd45c234fdf6b74657c07e5e26"
   },

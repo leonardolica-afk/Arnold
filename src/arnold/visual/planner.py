@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import catalog, choose, data, geo, intent, normalize
+from . import catalog, choose, data, fit, geo, intent, normalize
 from .spec import describe, format_number, item_label
 
 MODES = ("off", "request", "auto")
@@ -39,6 +39,10 @@ def note(*parts: str) -> str:
     return NOTE_PREFIX + " ".join(p.strip() for p in parts if p.strip()) + "]"
 
 
+# Notes for a visual that does not exist yet are no longer sent: told "a diagram will follow", small
+# models wrote their answer for the diagram (numbered steps of their own reasoning) or talked about a
+# picture that might never appear. A pass now gets the plain question; only what is really on screen
+# (or a change to it) is described to the model. The texts stay for ``claims`` (a model may echo them).
 GRAPH_NOTE = note("Arnold will draw a diagram of your explanation after you answer. Explain in a few clear steps; "
                   "keep it short; do not mention the diagram or this note.")
 VISUAL_NOTE = note("Arnold will show an interactive visual beside your answer after you reply. Answer normally in "
@@ -101,6 +105,9 @@ def type_of(spec: dict) -> Optional[str]:
 
 _CHART_WORDS = re.compile(r"\b(?:as|into|to|in|like|em|como|num|numa|de)\s+(?:a\s+|an\s+|um\s+|uma\s+|o\s+)?"
                           r"([\w ]{2,24}?)(?:\s+(?:chart|graph|plot|gr[aá]fico))?\s*[.!?]?$", re.I)
+_MAKE_IT = re.compile(r"\b(?:make|turn|change|show|switch|convert|draw|redo|fa[cç]a|transforme|mude|mostre)\s+"
+                      r"(?:it|this|that|them|isso|isto)\s+(?:into\s+|to\s+|as\s+|in\s+|em\s+|como\s+|num\s+|numa\s+)?"
+                      r"(?:a\s+|an\s+|um\s+|uma\s+)?([\w ]{2,24}?)(?:\s+(?:chart|graph|plot|gr[aá]fico))?\s*[.!?]?$", re.I)
 _SIM_SET = re.compile(r"\b(wavelength|separation|slits?|length|gravity|damping|angle|speed|velocity|frequency|"
                       r"freq_x|freq_y|phase|harmonics|mass|stiffness|amplitude|comprimento de onda|separa[cç][aã]o|"
                       r"comprimento|gravidade|amortecimento|[aâ]ngulo|velocidade|frequ[eê]ncia|fase|harm[oô]nicos|"
@@ -139,7 +146,7 @@ def _edit(text: str, it: intent.Intent, current: dict, pt: bool) -> Optional[Pla
         reply = (f"Velocidade {s}, gravidade {g}." if pt else f"Speed {s}, gravity {g}.")
         return Plan("edit", kind, new, reply=reply, edit_of=True)
     if kind == "plot" and spec["chart"] != "xy" and len(text) < 80:
-        m = _CHART_WORDS.search(text.strip())
+        m = _CHART_WORDS.search(text.strip()) or _MAKE_IT.search(text.strip())
         target = normalize.fuzzy(m.group(1), normalize.CHART_ALIASES) if m else None
         if target and target not in ("xy", spec["chart"]):
             new = choose.convert_plot(spec, target)
@@ -181,8 +188,10 @@ def _on_screen(current: dict) -> str:
     return f"On screen now: {describe(current['spec'])}"
 
 
-def instant(sug: choose.Suggestion, text: str, pt: bool, explicit: bool) -> Optional[tuple[str, dict]]:
+def instant(sug: choose.Suggestion, text: str, pt: bool, explicit: bool,
+            sig: Optional["fit.Signals"] = None) -> Optional[tuple[str, dict]]:
     """A template visual for the message's subject, ready now (no model)."""
+    from . import templates
     from .composer import local_panel
     from .spec import VisualError, checked_proposal
 
@@ -198,6 +207,16 @@ def instant(sug: choose.Suggestion, text: str, pt: bool, explicit: bool) -> Opti
                 return type_id, checked_proposal(spec)
             except VisualError:
                 continue
+    # A place the cue words did not catch exactly ("where is Slovakya?", "show me Scandinavia"):
+    # the fit signals have it (close spellings, regions and their countries).
+    if sig is not None and sig.geographic and (sig.location or explicit) and not sig.process:
+        ids = list(sig.places) or [c for r in sig.regions for c in fit.REGIONS.get(r, [])]
+        if ids:
+            flat = len(ids) >= 3
+            try:
+                return ("map" if flat else "globe"), checked_proposal(templates.globe_for(ids, pt, flat=flat))
+            except VisualError:
+                return None
     return None
 
 
@@ -269,7 +288,7 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
             "speed and gravity sliders in normalized units (circular when speed squared equals gravity, escape "
             "at twice). Explain briefly and invite the user to change speed or gravity."))
     if allowed:
-        ready = instant(sug, text, pt, it.explicit)
+        ready = instant(sug, text, pt, it.explicit, fit.signals(text))
         if ready is not None:
             type_id, spec = ready
             what = WHAT.get(type_id) or ("simulation" if catalog.CATALOG[type_id]["kind"] == "sim" else "visual")
@@ -284,31 +303,33 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
             return Plan("none", "chart", explicit=True, types=sug.types, note=note(
                 "The user asked for a chart but gave no values. Do not invent numbers: ask for the values "
                 "(for example \"A 84, B 91, C 126\") or offer a diagram of the idea instead."))
-        panels = _panels(sug)
+        sig = fit.signals(text)
+        panels = _panels(sug, sig, explicit=True)
         kind = catalog.CATALOG[panels[0][0]]["kind"] if panels else None
-        if kind == "graph" or (panels is None and it.kind in ("graph", None) and not _knowable(text, sug)):
-            return Plan("pass", "graph", explicit=True, types=sug.types, panels=panels or [("flowchart", "")],
-                        note=GRAPH_NOTE)
-        return Plan("pass", kind, explicit=True, types=sug.types, panels=panels, note=VISUAL_NOTE)
+        # Nothing settled by the wording: the model chooses after the answer, among the types that fit
+        # (never a flowchart by default: "show me X" is not a procedure unless X is one).
+        return Plan("pass", kind, explicit=True, types=sug.types, panels=panels)
     if it.process and it.kind == "graph" and (mode == "request" or choose.gate(text)):
         # "How does X work?" / "explain me how you work": asking for an explanation of a process is
         # asking for its diagram too (both modes, any endpoint). Not forced over a visual on screen.
-        panels = _panels(sug)
-        if panels is None or catalog.CATALOG[panels[0][0]]["kind"] != "graph":
-            panels = [("flowchart", "")]
-        return Plan("pass", "graph", types=sug.types, panels=panels, note=GRAPH_NOTE)
+        sig = fit.signals(text)
+        panels = _panels(sug, sig)
+        if not panels or catalog.CATALOG[panels[0][0]]["kind"] != "graph":
+            panels = [("flowchart", "")] + [p for p in (panels or []) if p[0] != "flowchart"][:1]
+        return Plan("pass", "graph", types=sug.types, panels=panels)
     if mode == "auto" and allowed:
-        panels = _panels(sug)
+        sig = fit.signals(text)
+        panels = _panels(sug, sig)
         if panels and sug.strength() >= 4 and catalog.CATALOG[panels[0][0]]["kind"] != "graph":
-            return Plan("pass", catalog.CATALOG[panels[0][0]]["kind"], types=sug.types, panels=panels,
-                        note=VISUAL_NOTE)
+            return Plan("pass", catalog.CATALOG[panels[0][0]]["kind"], types=sug.types, panels=panels)
         kind = catalog.CATALOG[panels[0][0]]["kind"] if panels else None
         return Plan("maybe", kind, types=sug.types, panels=panels)
     return Plan(types=sug.types)
 
 
-def _panels(sug: choose.Suggestion) -> Optional[list]:
-    """The cue words' choice: one panel, or a geography + data pair; None when the model should decide."""
+def _panels(sug: choose.Suggestion, sig: Optional["fit.Signals"] = None, explicit: bool = False) -> Optional[list]:
+    """The cue words' choice: one panel, or two that show different things (a place + its figures, a
+    procedure + its trend); None when the model should decide. Every type is checked by ``fit``."""
     if not sug.types or sug.strength() < 2:
         return None
     best = sug.best
@@ -319,7 +340,17 @@ def _panels(sug: choose.Suggestion) -> Optional[list]:
             panels.append((second, ""))
     elif best in catalog.DATA_TYPES and sug.countries and "map" in sug.scores and best != "map":
         panels.append(("map", ""))
-    return panels
+    elif best in fit.GRAPHS and len(sug.types) > 1:
+        second = sug.types[1]                         # "how does inflation work and how did it change since 2000?"
+        if second in catalog.DATA_TYPES + ("timeline",) and sug.scores[second] >= 3:
+            panels.append((second, ""))
+    if sig is not None:
+        # Before the answer exists only what the question settles is checked (a place, a procedure, a
+        # simulation's subject); dates, figures and lists are checked again with the answer (composer).
+        decided = [t for t, _ in panels if t in fit.GRAPHS or t in ("globe", "map") or t in fit.TEMPLATES]
+        if decided and not all(fit.fits(t, sig, explicit) for t in decided):
+            panels = fit.check_panels(panels, sig, explicit)
+    return panels or None
 
 
 def _knowable(text: str, sug: choose.Suggestion) -> bool:
@@ -347,16 +378,18 @@ _TOPIC = re.compile(r"\b(explain|tell me about|describe|overview of|history of|w
 
 
 def worth_a_visual(question: str, answer: str) -> bool:
-    """Auto mode, broader than a diagram: structure, or figures (numbers, years, places) worth showing."""
-    if worth_a_diagram(question, answer):
-        return True
+    """Auto mode: is there a visual that fits this question and answer, and enough answer to draw from?
+    (``fit``: places, a procedure, dated events, figures, options, kinds, aspects... never just length.)"""
     if not answer or "```" in answer or not choose.gate(question):
         return False
+    sig = fit.signals(question, answer)
+    if not fit.allowed(sig):
+        return False
+    if sig.geographic or sig.process or sig.cues and max(sig.cues.values()) >= 3:
+        return len(answer) >= 60
     if _TOPIC.search(question) and len(answer) >= 150:
         return True                                  # a subject explained at length: let the decide pass judge
     if len(answer) < 220:
         return False
-    figures = len(re.findall(r"\b\d[\d.,]*\s*(?:%|percent|million|billion|km|kg|years?|anos?)?", answer))
-    years = len(set(re.findall(r"\b(1[5-9]\d\d|20\d\d)\b", answer)))
-    places = len(geo.mentioned(answer[:1500]))
-    return figures >= 4 or years >= 3 or places >= 2
+    return sig.numbers >= 4 or sig.dates >= 3 or len(sig.answer_places) >= 2 or sig.list_items >= 3 or \
+        worth_a_diagram(question, answer)

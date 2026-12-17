@@ -15,6 +15,10 @@
   about the visual is spoken, items are focused as the voice reaches the words that name them
   (``SpeechDirector.heard_until``: real playback, no invented timing). Without speech only the
   explicit focus is shown; keyboard ‹ › on the page always works.
+* Storyboards: a board for the reply being spoken opens one panel at a time and turns to the next
+  panel when the voice reaches the part of the answer it shows (``visual.story.anchors``), until
+  the user turns a page or switches to all panels; without speech a board shows all its panels.
+* History: the page's ‹ n / N › moves between the visuals of this conversation's replies.
 """
 from __future__ import annotations
 
@@ -24,19 +28,10 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, QTimer
 
-from ..visual import intent
+from ..visual import intent, story
 from ..visual.spec import VisualError, checked_proposal, from_legacy_diagram
 from ..visual.spec import _items as spec_items
 from . import mdlite
-
-# Short follow-ups that change the visual on screen: another chart type, globe/map, a parameter.
-VISUAL_EDIT = re.compile(
-    r"\b(?:as|into|to|em|como|num|numa)\s+(?:a\s+|an\s+|um\s+|uma\s+)?(?:pie|donut|doughnut|bars?|line|area|"
-    r"treemap|funnel|radar|scatter|heat ?map|stacked|grouped|horizontal|polar|waterfall|pareto|pizza|rosca|barras|"
-    r"linha|[aá]rea|funil)\b|\b(?:flat|2d|3d) (?:map|view|globe)\b|\bmapa plano\b|\bglobo\b|"
-    r"\b(?:set|change|make|increase|decrease|mude|aumente|diminua|coloque)\b.{0,30}\b(?:wavelength|separation|"
-    r"slits?|length|gravity|damping|angle|speed|frequency|phase|harmonics|mass|stiffness|amplitude|comprimento|"
-    r"gravidade|[aâ]ngulo|velocidade|frequ[eê]ncia|fase|harm[oô]nicos|massa|rigidez)\b", re.I)
 
 log = logging.getLogger(__name__)
 SNAPSHOT_TIMEOUT_MS = 400
@@ -59,6 +54,10 @@ class VisualController(QObject):
         self._cue_timer = QTimer(self)
         self._cue_timer.setInterval(60)
         self._cue_timer.timeout.connect(self._advance_cues)
+        self._story: Optional[dict] = None            # {"message_id", "host_revision", "anchors", "current"}
+        self._story_timer = QTimer(self)
+        self._story_timer.setInterval(120)
+        self._story_timer.timeout.connect(self._advance_story)
         self.chat.visual_ready.connect(self._on_visual_ready)
         self.chat.conversation_changed.connect(self._on_conversation_changed)
         self.chat.message_added.connect(self._on_message_added)
@@ -95,7 +94,12 @@ class VisualController(QObject):
         if found is None:
             return False
         spec, owner = found
-        return self.stage.show_visual(spec, owner)
+        return self.stage.show_visual(spec, owner, story=self._being_spoken(message_id) and spec.get("kind") == "board")
+
+    def _being_spoken(self, message_id: str) -> bool:
+        d = self.director
+        u = getattr(d, "utterance", None) if d is not None else None
+        return u is not None and not u.finished and u.message_id == message_id
 
     def offer_reply(self, message: dict) -> bool:
         """A finished reply with an older ```diagram block (models that still write one): an
@@ -111,9 +115,17 @@ class VisualController(QObject):
         if conversation_id != self.chat.conversation.id:
             return
         auto = not open_now
-        if auto and (self.stage.graphic_visible or self.stage.preparing):
-            return                                    # never cover the user's current visual; the chip offers it
+        if auto and (self.stage.graphic_visible or self.stage.preparing) and not self._is_latest(message_id):
+            self._show_history()                      # one more visual to page back to
+            return                                    # a late visual of an older turn never covers the current one
         self.open_message(message_id)
+
+    def _is_latest(self, message_id: str) -> bool:
+        """The newest assistant reply of the conversation: its visual always replaces what is on screen."""
+        for message in reversed(self.chat.conversation.messages):
+            if message.get("role") == "assistant":
+                return message.get("id") == message_id
+        return False
 
     def _on_conversation_changed(self) -> None:
         if self.stage.graphic_visible or self.stage.preparing:
@@ -121,6 +133,7 @@ class VisualController(QObject):
             if owner.get("conversation_id") != self.chat.conversation.id:
                 self.stage.close_graphic()
         self._stop_cues()
+        self._stop_story()
 
     # -- what the page reports ----------------------------------------------------------------
     def _bind_host(self) -> None:
@@ -131,6 +144,8 @@ class VisualController(QObject):
         host.selected.connect(self._on_selected)
         host.changed.connect(self._on_changed)
         host.snapshot_ready.connect(self._on_snapshot)
+        host.panel_turned.connect(self._on_panel_turned)
+        host.history_requested.connect(self._on_history)
 
     def _on_shown(self, owner: dict) -> None:
         self._bind_host()
@@ -138,10 +153,15 @@ class VisualController(QObject):
         self.context = {k: owner.get(k) for k in ("conversation_id", "message_id", "visual_id", "rev",
                                                   "host_revision")}
         self.context.update(spec=spec, selected=None, speed=spec.get("speed"), gravity=spec.get("gravity"))
+        self._stop_story()
+        if spec.get("kind") == "board" and self._being_spoken(owner.get("message_id", "")):
+            self._start_story(owner)
+        self._show_history()
 
     def _on_closed(self) -> None:
         self.context = None
         self._stop_cues()
+        self._stop_story()
 
     def _current(self, revision: int) -> bool:
         return self.context is not None and self.context.get("host_revision") == revision
@@ -154,11 +174,87 @@ class VisualController(QObject):
         if self._current(revision):
             self.context.update(speed=values["speed"], gravity=values["gravity"])
 
+    # -- the storyboard: a board's panels follow the voice ----------------------------------------
+    def _start_story(self, owner: dict) -> None:
+        message = self.chat.conversation.find(owner.get("message_id", ""))
+        if message is None:
+            return
+        offsets = story.anchors(message.get("content", ""), owner["spec"])
+        self._story = {"message_id": message["id"], "host_revision": owner.get("host_revision"),
+                       "anchors": offsets, "current": 0}
+        self._story_timer.start()
+        self._advance_story()                         # the voice may already be past the first part
+
+    def _stop_story(self) -> None:
+        self._story_timer.stop()
+        self._story = None
+
+    def _advance_story(self) -> None:
+        st = self._story
+        if st is None or self.context is None or self.context.get("host_revision") != st["host_revision"]:
+            self._stop_story()
+            return
+        if not self._being_spoken(st["message_id"]):
+            self._story_timer.stop()                  # speech over: the last panel stays, the pager remains
+            return
+        heard = self.director.heard_until(st["message_id"])
+        if heard is None:
+            return
+        panel = story.panel_at(st["anchors"], heard)
+        if panel != st["current"] and self.stage.host is not None and self.stage.host.show_panel(panel):
+            st["current"] = panel
+
+    def _on_panel_turned(self, revision: int, index: int) -> None:
+        if self._story is not None and self._story["host_revision"] == revision:
+            self._stop_story()                        # the user took the pages: the voice no longer turns them
+
+    # -- history: the visuals of this conversation ------------------------------------------------
+    def _visual_messages(self) -> list[str]:
+        out = []
+        for m in self.chat.conversation.messages:
+            if m.get("role") != "assistant":
+                continue
+            if isinstance(m.get("visual"), dict) or "```diagram" in (m.get("content") or ""):
+                out.append(m["id"])
+        return out
+
+    def _show_history(self) -> None:
+        host = self.stage.host
+        if host is None or self.context is None:
+            return
+        ids = self._visual_messages()
+        mid = self.context.get("message_id")
+        if mid in ids:
+            host.set_history(ids.index(mid), len(ids))
+        else:
+            host.set_history(0, 0)
+
+    def _on_history(self, step: int) -> None:
+        if self.context is None:
+            return
+        ids = self._visual_messages()
+        mid = self.context.get("message_id")
+        if mid not in ids:
+            return
+        target = ids.index(mid) + step
+        if 0 <= target < len(ids):
+            self.open_message(ids[target])
+
     # -- sending ------------------------------------------------------------------------------
     def refers_to_visual(self, text: str) -> bool:
-        it = intent.read(text)
-        return bool(it.deictic or it.style or it.speed is not None or it.gravity is not None or it.keep
-                    or it.graph_edit or VISUAL_EDIT.search(text or ""))
+        spec = (self.context or {}).get("spec") or {}
+        labels = [label for _, label, _ in self._safe_items(spec)]
+        kind = spec.get("kind", "")
+        if kind == "sim" and intent.VISUAL_EDIT.search(text or ""):
+            return True
+        return intent.about_visual(text, kind, labels)
+
+    @staticmethod
+    def _safe_items(spec: dict) -> list:
+        try:
+            return spec_items(spec) if spec else []
+        except (KeyError, TypeError, ValueError):
+            return []
 
     def submit(self, text: str, via: str = "") -> bool:
         text = (text or "").strip()
@@ -268,11 +364,17 @@ class VisualController(QObject):
                 if m:
                     cues.append((m.start(), item))
             self._cues = sorted(cues)
+        if self._story is not None:
+            self._advance_story()                     # turn the page first: a cue may name the next panel's item
         heard = d.heard_until(self._cue_message)
         if heard is None:
             return
         fired = None
         while self._cues and self._cues[0][0] <= heard:
-            fired = self._cues.pop(0)[1]
+            item = self._cues.pop(0)[1]
+            st = self._story
+            if st is not None and not item.startswith(f"p{st['current']}."):
+                continue                              # a storyboard only lights up the panel on screen
+            fired = item
         if fired is not None:
             self.stage.host.focus_item(fired)

@@ -66,7 +66,9 @@ def test_show_me_produces_a_validated_diagram_after_the_answer(qapp, world):
     assert len(posts) == 2
     answer_req, visual_req = posts[0]["payload"], posts[1]["payload"]
     last_user = answer_req["messages"][-1]["content"]
-    assert last_user.startswith("Show me how voice input") and "[Screen note: Arnold will draw a diagram of your explanation" in last_user
+    # No note about a diagram that does not exist yet: told one would follow, small models wrote their answer
+    # as numbered steps of their own reasoning. The question goes to the model as the user wrote it.
+    assert last_user == "Show me how voice input becomes an answer."
     assert "Never write JSON" in answer_req["messages"][0]["content"]
     assert "response_format" not in answer_req                       # the answer itself is unconstrained text
     fmt = visual_req["response_format"]
@@ -219,7 +221,7 @@ def test_explain_how_you_work_draws_a_diagram_and_hides_the_fake_one(qapp, world
     system = posts[0]["payload"]["messages"][0]["content"]
     assert "words only" in system and "can show" not in system and "square brackets" not in system
     assert "never tell the user that you are unable to show" in system           # no "I can't show 3D" refusals
-    assert "Arnold will draw a diagram" in posts[0]["payload"]["messages"][-1]["content"]
+    assert posts[0]["payload"]["messages"][-1]["content"] == USER_ASK     # no "a diagram will follow" note
     assert "Screen shows" not in posts[1]["payload"]["messages"][1]["content"]   # never drawn from the fake claim
     reply = world.chat.conversation.messages[-1]
     assert same_graph(reply["visual"]["spec"]) and world.ready[-1][2] is True    # a new subject: shown
@@ -339,4 +341,76 @@ def test_a_board_keeps_the_panels_that_worked(qapp, world):
     posts = turn(qapp, world, "Compare the GDP of Brazil and Argentina")
     spec = world.chat.conversation.messages[-1]["visual"]["spec"]
     assert len(posts) == 4                                               # answer, bar, map, one map repair
-    assert spec["kind"] == "plot" and spec["categories"] == ["Brazil", "Argentina"]   # the map failed: the bar stays
+    # The model's map failed twice: the map is read from the countries the question names (no values
+    # invented), and the bar the model made stays beside it.
+    assert spec["kind"] == "board" and [p["kind"] for p in spec["panels"]] == ["plot", "map"]
+    assert spec["panels"][0]["categories"] == ["Brazil", "Argentina"]
+    assert [c["label"] for c in spec["panels"][1]["countries"]] == ["Brazil", "Argentina"]
+    assert all("value" not in c for c in spec["panels"][1]["countries"])
+
+
+# -- the right kind of visual: the fit veto and the fallbacks ---------------------------------------------------
+ROME_WHY = ("There was no single cause; historians list several that worked together.\n"
+            "1. Political instability: emperors changed often and civil wars drained the treasury.\n"
+            "2. Economic decline: heavy taxes, inflation and shrinking trade.\n"
+            "3. Pressure from Germanic peoples and the Huns on the frontiers.\n"
+            "4. The split into an eastern and a western empire in 395 AD.\n")
+
+
+def test_a_flowchart_the_model_picks_for_reasons_becomes_a_mind_map(qapp, world):
+    # Seen in use: asked why something happened, small models drew their own reasoning as a flowchart.
+    world.s.config.set("visual.mode", "auto")
+    decide = {"visual": True, "title": "Why Rome fell", "panels": [{"type": "flowchart", "focus": "my reasoning"}]}
+    mind = {"title": "Why Rome fell", "summary": "Four causes that worked together.",
+            "nodes": [{"id": "rome", "label": "Fall of Rome", "detail": "The western empire ended in 476."},
+                      {"id": "politics", "label": "Unstable politics", "detail": "Emperors changed often."},
+                      {"id": "economy", "label": "Economic decline", "detail": "Taxes and inflation."},
+                      {"id": "invasions", "label": "Invasions", "detail": "Germanic peoples and the Huns."},
+                      {"id": "split", "label": "East-West split", "detail": "Two empires from 395."}],
+            "edges": [{"source": "rome", "target": t} for t in ("politics", "economy", "invasions", "split")]}
+    world.server.script = [ROME_WHY, json.dumps(decide), json.dumps(mind)]
+    posts = turn(qapp, world, "Why did the Roman Empire fall?")
+    assert len(posts) == 3                                               # answer, decide, the mind map
+    schema = posts[1]["payload"]["response_format"]["json_schema"]["schema"]
+    offered = schema["properties"]["panels"]["items"]["properties"]["type"]["enum"]
+    assert "flowchart" not in offered and "mind_map" in offered         # only the types that fit are offered
+    prompt = posts[2]["payload"]["messages"][0]["content"]
+    assert "Type: mind_map" in prompt and "Making tea" not in prompt    # its own pattern, not a chain of steps
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    assert spec["kind"] == "graph" and spec["layout"] == "radial" and spec["nodes"][0]["label"] == "Fall of Rome"
+
+
+def test_an_opinion_gets_no_visual_and_no_extra_request(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["Here is how I see it.\n1. First, the risks grow with capability.\n2. Second, alignment "
+                           "is not solved yet.\n3. Third, regulation moves slowly.\n4. Finally, cooperation between "
+                           "labs helps a lot, and that is why I am cautiously optimistic about it overall."]
+    posts = turn(qapp, world, "What do you think about AI safety?")
+    assert len(posts) == 1                                               # reasoning is not drawn
+    assert "visual" not in world.chat.conversation.messages[-1]
+
+
+def test_where_is_a_country_in_europe_is_a_globe_in_both_languages(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    for question, country in (("Where is Hungary located in Europe?", "348"), ("Onde fica a Hungria na Europa?", "348"),
+                              ("where is slovakya?", "703")):
+        world.server.script = ["It is a landlocked country in Central Europe. First it borders Austria; then "
+                               "Slovakia; finally Romania and Serbia."]
+        posts = turn(qapp, world, question)
+        assert len(posts) == 1, question                                 # the globe needs no model at all
+        spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+        assert spec["kind"] == "globe" and spec["countries"][0]["id"] == country, question
+
+
+def test_a_panel_the_model_cannot_write_is_read_from_the_answer(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    answer = ("The internet grew out of research networks.\n- 1969: ARPANET sends its first message.\n"
+              "- 1983: ARPANET adopts TCP/IP.\n- 1991: Tim Berners-Lee opens the World Wide Web.\n"
+              "- 2007: The iPhone brings the web to phones.")
+    decide = {"visual": True, "title": "The internet", "panels": [{"type": "timeline", "focus": "milestones"}]}
+    world.server.script = [answer, json.dumps(decide), "not json", "still not json"]
+    posts = turn(qapp, world, "What is the history of the internet?")
+    assert len(posts) == 4                                               # answer, decide, panel, one repair
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    # the dates and events are the answer's own (nothing invented), in order
+    assert spec["kind"] == "timeline" and [e["date"] for e in spec["events"]] == ["1969", "1983", "1991", "2007"]

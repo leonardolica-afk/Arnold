@@ -17,7 +17,7 @@ Layout (ARNOLD_UI.md section 02)::
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QByteArray, QEvent, QPoint, Qt
+from PySide6.QtCore import QByteArray, QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QVBoxLayout, QWidget
 
@@ -246,6 +246,9 @@ class MainWindow(QMainWindow):
         if event.type() == QEvent.Type.WindowStateChange and self._frame is not None:
             self.header.btn_max.set_icon("restore" if self.isMaximized() else "maximize")
             self.header.btn_max.setToolTip("Restore" if self.isMaximized() else "Maximize")
+            # once the new state has settled, let Windows compute the frame again: a frame computed
+            # mid-transition left the native frame and caption buttons showing under the header
+            QTimer.singleShot(0, self._frame.refresh)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

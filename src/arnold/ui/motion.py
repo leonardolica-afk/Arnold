@@ -327,8 +327,9 @@ def voice_level(rms: float, floor_db: float = -48.0, range_db: float = 36.0) -> 
 
 def voice_step(rms: float, previous: float, elapsed_ms: float, muted: bool = False, stale: bool = False,
                floor_db: float = -48.0, range_db: float = 36.0, attack_ms: float = 65.0,
-               release_ms: float = 230.0, idle: float = 0.22, gain: float = 0.66) -> tuple[float, float]:
-    """ARNOLD_UI.md section 09: returns (envelope, brightness)."""
+               release_ms: float = 230.0, idle: float = 0.165, gain: float = 1.375) -> tuple[float, float]:
+    """ARNOLD_UI.md section 09: returns (envelope, brightness). Defaults = ``tuning.Light`` (v2: the rest
+    floor 25 % lower than the spec's 0.22, the loudest voice 75 % brighter than its 0.88)."""
     level = 0.0 if (muted or stale) else voice_level(rms, floor_db, range_db)
     tau_ms = attack_ms if level > previous else release_ms
     k = 1.0 - math.exp(-max(0.0, elapsed_ms) / tau_ms)

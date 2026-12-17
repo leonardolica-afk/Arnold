@@ -235,12 +235,16 @@ DECIDE_RULES = """You choose the visual that best explains an answer on Arnold's
 Return exactly one JSON object: {"visual": true or false, "title": "...", "panels": [{"type": "...", "focus": "..."}]}
 - "visual": false when a picture adds nothing: greetings, small talk, a single fact or number (a price, a date,
   a name, a definition), translations, code, jokes, opinions, or a short answer.
-- otherwise "visual": true and 1 panel (2 or 3 only when they show clearly different things, for example a
-  globe plus a chart of figures).
-- "type" is one id from the catalog below; pick the type whose rule fits the data best:
-  change over time -> line (several measures -> line with several series); shares of a whole -> donut or pie;
-  ranking -> bar_horizontal; steps/algorithm -> flowchart; a place -> globe; dated events -> timeline;
-  X vs Y in words -> compare; a physical phenomenon with a simulation in the catalog -> that simulation.
+- otherwise "visual": true and 1 panel. Use 2 or 3 panels only when the answer covers clearly different things
+  one after the other (for example where a country is, then how its population changed); list them in the order
+  the answer talks about them: they are shown in that order while Arnold speaks.
+- "type" is one id from the catalog below (only the types that fit this answer are listed); pick the one whose
+  rule fits best: a place -> globe (several places, or values by country -> map); change over time -> line;
+  shares of a whole -> donut; ranking -> bar_horizontal; dated events -> timeline; X vs Y in words -> compare;
+  causes, factors or aspects of a topic -> mind_map; kinds of something -> hierarchy; a procedure with steps or
+  decisions -> flowchart; a physical phenomenon with a simulation in the catalog -> that simulation.
+- Never use a flowchart for something that is not a procedure: not for a place, a history, a list of facts, or
+  the reasoning behind your answer.
 - "focus": a few words saying what this panel shows.
 - "title": at most 72 characters.
 Catalog:
@@ -248,9 +252,10 @@ Catalog:
 Examples:
 Q: how much does a Lamborghini cost? -> {"visual": false, "title": "", "panels": []}
 Q: thanks, that's great -> {"visual": false, "title": "", "panels": []}
-Q: where is Italy? -> {"visual": true, "title": "Italy on the globe", "panels": [{"type": "globe", "focus": "Italy in southern Europe"}]}
+Q: where is Hungary in Europe? -> {"visual": true, "title": "Hungary in Central Europe", "panels": [{"type": "globe", "focus": "Hungary and its neighbours"}]}
 Q: how did productivity and wages change since the 1970s? -> {"visual": true, "title": "Productivity vs wages since 1970", "panels": [{"type": "line", "focus": "productivity and wage indexes by decade"}]}
 Q: how does binary search work? -> {"visual": true, "title": "Binary search", "panels": [{"type": "flowchart", "focus": "the loop that halves the range"}]}
+Q: why did the Roman Empire fall? -> {"visual": true, "title": "Why Rome fell", "panels": [{"type": "mind_map", "focus": "the main causes"}]}
 Q: explain the double slit experiment -> {"visual": true, "title": "Double-slit interference", "panels": [{"type": "double_slit", "focus": "interference fringes"}]}
 Q: compare the economies of Brazil and Mexico -> {"visual": true, "title": "Brazil and Mexico", "panels": [{"type": "map", "focus": "the two countries"}, {"type": "bar_grouped", "focus": "GDP, population and GDP per person"}]}"""
 
@@ -280,6 +285,40 @@ COMPOSE_EXAMPLE = {
                  '"shape": "end"}], "edges": [{"source": "start", "target": "boil"}, {"source": "boil", "target": '
                  '"steep"}, {"source": "steep", "target": "strong"}, {"source": "strong", "target": "serve", '
                  '"label": "yes"}, {"source": "strong", "target": "steep", "label": "no"}]}',
+    # One example per diagram shape: given the flowchart's chain of steps as the pattern for every
+    # diagram, small models drew causes, kinds and cycles as a chain of steps too.
+    "mind_map": '{"title": "Planning a picnic (pattern only)", "summary": "What to think about before a picnic.", '
+                '"nodes": [{"id": "picnic", "label": "Picnic", "detail": "The central topic."}, {"id": "food", '
+                '"label": "Food and drink", "detail": "Easy to carry, nothing that melts."}, {"id": "place", "label": '
+                '"Place", "detail": "Shade and a flat spot."}, {"id": "weather", "label": "Weather", "detail": '
+                '"Check the forecast the day before."}, {"id": "rain", "label": "Rain plan", "detail": "A covered '
+                'spot or another day."}], "edges": [{"source": "picnic", "target": "food"}, {"source": "picnic", '
+                '"target": "place"}, {"source": "picnic", "target": "weather"}, {"source": "weather", "target": '
+                '"rain"}]}',
+    "hierarchy": '{"title": "Clubs of a school (pattern only)", "summary": "The clubs grouped by kind.", "nodes": '
+                 '[{"id": "clubs", "label": "School clubs", "detail": "Every club of the school."}, {"id": "sports", '
+                 '"label": "Sports", "detail": "Clubs that train and compete."}, {"id": "arts", "label": "Arts", '
+                 '"detail": "Clubs that make and perform."}, {"id": "chess", "label": "Chess club", "detail": '
+                 '"Meets on Mondays."}, {"id": "football", "label": "Football club", "detail": "Trains twice a '
+                 'week."}, {"id": "drama", "label": "Drama club", "detail": "Puts on a play each term."}], "edges": '
+                 '[{"source": "clubs", "target": "sports"}, {"source": "clubs", "target": "arts"}, {"source": '
+                 '"sports", "target": "chess"}, {"source": "sports", "target": "football"}, {"source": "arts", '
+                 '"target": "drama"}]}',
+    "cycle": '{"title": "A library book on loan (pattern only)", "summary": "A book goes out and comes back to the '
+             'shelf.", "nodes": [{"id": "shelf", "label": "On the shelf", "detail": "Ready to borrow."}, {"id": '
+             '"borrowed", "label": "Borrowed", "detail": "Checked out for three weeks."}, {"id": "returned", '
+             '"label": "Returned", "detail": "Dropped at the desk."}, {"id": "sorted", "label": "Sorted", "detail": '
+             '"Checked and put on the cart."}], "edges": [{"source": "shelf", "target": "borrowed"}, {"source": '
+             '"borrowed", "target": "returned"}, {"source": "returned", "target": "sorted"}, {"source": "sorted", '
+             '"target": "shelf"}]}',
+    "network": '{"title": "A community garden (pattern only)", "summary": "Who and what the garden connects.", '
+               '"nodes": [{"id": "gardeners", "label": "Gardeners", "detail": "Volunteers who share the work."}, '
+               '{"id": "shed", "label": "Tool shed", "detail": "Shared tools."}, {"id": "beds", "label": "Raised '
+               'beds", "detail": "Vegetables and herbs."}, {"id": "compost", "label": "Compost", "detail": "Made '
+               'from garden waste."}, {"id": "tank", "label": "Rain tank", "detail": "Collects water from the '
+               'roof."}], "edges": [{"source": "gardeners", "target": "shed"}, {"source": "gardeners", "target": '
+               '"beds"}, {"source": "beds", "target": "compost", "label": "waste"}, {"source": "compost", "target": '
+               '"beds", "label": "soil"}, {"source": "tank", "target": "beds", "label": "water"}]}',
     "donut": '{"title": "A sample monthly budget (pattern only)", "summary": "Housing takes the largest share.", '
              '"unit": "%", "items": [{"label": "Housing", "value": 37}, {"label": "Food", "value": 23}, '
              '{"label": "Transport", "value": 14}, {"label": "Other", "value": 26}]}',
@@ -311,7 +350,10 @@ def _example_numbers() -> set:
 
 
 EXAMPLE_NUMBERS = _example_numbers()
-EXAMPLE_LABELS = {"making tea", "boil water", "steep", "strong enough?", "hill park", "weekends", "weekdays"}
+EXAMPLE_LABELS = {"making tea", "boil water", "steep", "strong enough?", "hill park", "weekends", "weekdays",
+                  "picnic", "food and drink", "rain plan", "school clubs", "chess club", "football club",
+                  "drama club", "on the shelf", "borrowed", "returned", "sorted", "gardeners", "tool shed",
+                  "raised beds", "rain tank"}
 
 
 def copies_example(spec: dict) -> bool:

@@ -272,7 +272,8 @@ def test_auto_mode_shows_templates_at_once_and_skips_single_facts():
 
 def test_auto_mode_promises_a_data_visual_or_lets_the_model_decide():
     p = planner.plan("How did worker productivity and wages change since the 70's?", "auto")
-    assert p.action == "pass" and p.panels == [("line", "")] and p.note == planner.VISUAL_NOTE
+    # No note about a visual that does not exist yet (small models wrote their answer for it): plain question.
+    assert p.action == "pass" and p.panels == [("line", "")] and p.note == ""
     p = planner.plan("Tell me about the Roman Empire", "auto")
     assert p.action == "maybe" and p.kind == "timeline"     # a weak cue: only a hint, the model decides later
     p = planner.plan("GDP of Brazil, Argentina, Chile and Peru", "auto")
@@ -431,14 +432,22 @@ def test_every_catalog_type_has_a_rule_and_a_schema_or_a_template():
             json.dumps(entry["schema"])
             assert "pattern" not in json.dumps(entry["schema"])           # grammar-friendly
     assert "@" not in catalog.decide_prompt() and "@" not in catalog.compose_prompt("line")
-    for t in ("line", "flowchart", "donut", "globe", "timeline", "compare", "stats", "cycle"):
+    for t in ("line", "flowchart", "donut", "globe", "timeline", "compare", "stats", "cycle", "mind_map",
+              "hierarchy", "network"):
         json.loads(catalog.example_for(t))                               # the shown examples are valid JSON
-        if t in ("line", "flowchart", "donut", "cycle"):                 # fictional patterns: a copy is refused
+        if t in ("line", "flowchart", "donut", "cycle", "mind_map", "hierarchy", "network"):
+            # fictional patterns: a copy is refused
             with pytest.raises(VisualError, match="format example"):
                 composer.finish_panel(t, catalog.example_for(t))
             assert composer.finish_panel(t, json.dumps(_not_a_copy(json.loads(catalog.example_for(t)))))
         elif catalog.CATALOG[t]["kind"] != "globe":
             assert composer.finish_panel(t, catalog.example_for(t))       # real facts: pass the whole pipeline
+    # every diagram shape has its own pattern: a mind map is never shown a chain of steps to copy
+    graph_examples = {t: catalog.example_for(t) for t in ("flowchart", "cycle", "mind_map", "hierarchy", "network")}
+    assert len(set(graph_examples.values())) == len(graph_examples)
+    for t in ("mind_map", "hierarchy"):
+        edges = json.loads(graph_examples[t])["edges"]
+        assert len({e["source"] for e in edges}) < len(edges)          # branches from one node, not a chain
 
 
 def _not_a_copy(obj):

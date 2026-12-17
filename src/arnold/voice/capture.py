@@ -80,6 +80,9 @@ class MicRecorder(QObject):
         fmt.setChannelCount(1)
         fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
         self._source = QAudioSource(device, fmt, self)
+        # Read from the GUI thread every 30 ms: a window resize can block that thread for a second, and
+        # with Qt's small default buffer the words spoken meanwhile were lost (see playback.DEVICE_BUFFER_S).
+        self._source.setBufferSize(RATE * 2 * 2)
         self._io = self._source.start()
         if self._io is None or self._source.error() != QAudio.Error.NoError:
             self._teardown()

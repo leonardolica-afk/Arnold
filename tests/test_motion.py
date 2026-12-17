@@ -147,15 +147,26 @@ def _settle(db: float, muted: bool = False, stale: bool = False) -> float:
     return bright
 
 
-@pytest.mark.parametrize("db, brightness", [(-300, 0.22), (-48, 0.22), (-36, 0.44), (-24, 0.66), (-12, 0.88),
-                                            (-3, 0.88)])
+# v2 (the user's request): the rest floor 25 % below the spec's 0.22 and the loudest voice 75 % above its
+# 0.88; between them the light still follows the level linearly (spec section 09, -48..-12 dBFS).
+@pytest.mark.parametrize("db, brightness", [(-300, 0.165), (-48, 0.165), (-36, 0.6233), (-24, 1.0817),
+                                            (-12, 1.54), (-3, 1.54)])
 def test_voice_brightness_table(db, brightness):
     assert _settle(db) == pytest.approx(brightness, abs=0.005)
 
 
+def test_v2_light_levels_are_the_requested_ones():
+    from arnold.ui.tuning import Light
+
+    light = Light()
+    assert light.idle == pytest.approx(0.22 * 0.75)
+    assert light.idle + light.voice_gain == pytest.approx(0.88 * 1.75)
+    assert light.max_intensity >= light.idle + light.voice_gain       # the peak is never clipped
+
+
 def test_mute_and_stale_levels_settle_to_the_floor():
-    assert _settle(-12, muted=True) == pytest.approx(0.22, abs=0.005)
-    assert _settle(-12, stale=True) == pytest.approx(0.22, abs=0.005)
+    assert _settle(-12, muted=True) == pytest.approx(0.165, abs=0.005)
+    assert _settle(-12, stale=True) == pytest.approx(0.165, abs=0.005)
 
 
 def test_attack_is_faster_than_release():

@@ -33,14 +33,201 @@ class Chunk:
     text: str           # what the voice says
 
 
-def speakable(raw: str) -> str:
+# -- what the voice says ---------------------------------------------------------------------------
+# The synthesizer reads what it is given: "*", "#", "|", "->" and "(" come out as noises or as words
+# ("asterisk", "slash"), and markdown leaks in from the model's habits. ``speakable`` turns the raw
+# text into the sentence a person would say, in English or Portuguese (``lang`` from the voice).
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF\uFE0F\u200D\u20E3]+")
+_TAG = re.compile(r"</?[a-zA-Z][^<>]{0,60}>")
+_TABLE_RULE = re.compile(r"^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$", re.M)
+_HRULE = re.compile(r"^[ \t]*(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$", re.M)
+_QUOTE = re.compile(r"^[ \t]*>+[ \t]?", re.M)
+_FOOTNOTE = re.compile(r"\[\^?\d{1,3}\]")
+_LATEX = re.compile(r"\\\(|\\\)|\\\[|\\\]|\$\$|\$(?!\s?\d)")
+_WORDS = {
+    "en": {"to": " to ", "from": " from ", "and": " and ", "so": ", so ", "times": " times ", "div": " divided by ",
+           "pm": " plus or minus ", "about": "about ", "ne": " is not ", "le": " at most ", "ge": " at least ",
+           "lt": " less than ", "gt": " more than ", "eq": " equals ", "plus": " plus ", "minus": " minus ",
+           "range": " to ", "per": " per ", "or": " or ", "deg": " degrees", "degC": " degrees Celsius",
+           "degF": " degrees Fahrenheit", "number": "number ", "squared": " squared", "cubed": " cubed",
+           "power": " to the power of ", "sqrt": "the square root of ", "over": " over ", "pi": "pi",
+           "infinity": "infinity", "percent": " percent", "of": "of"},
+    "pt": {"to": " para ", "from": " de ", "and": " e ", "so": ", então ", "times": " vezes ",
+           "div": " dividido por ", "pm": " mais ou menos ", "about": "cerca de ", "ne": " diferente de ",
+           "le": " no máximo ", "ge": " pelo menos ", "lt": " menor que ", "gt": " maior que ", "eq": " igual a ",
+           "plus": " mais ", "minus": " menos ", "range": " a ", "per": " por ", "or": " ou ", "deg": " graus",
+           "degC": " graus Celsius", "degF": " graus Fahrenheit", "number": "número ", "squared": " ao quadrado",
+           "cubed": " ao cubo", "power": " elevado a ", "sqrt": "a raiz quadrada de ", "over": " sobre ",
+           "pi": "pi", "infinity": "infinito", "percent": " por cento", "of": "de"},
+}
+_ABBREVIATIONS = {
+    "en": [(r"\be\.g\.", "for example"), (r"\bi\.e\.", "that is"), (r"\betc\.", "et cetera"),
+           (r"\bvs\.?(?=\s)", "versus"), (r"\bapprox\.", "approximately"), (r"\bno\.(?=\s*\d)", "number"),
+           (r"\bDr\.(?=\s+[A-Z])", "Doctor"), (r"\bMr\.(?=\s+[A-Z])", "Mister"), (r"\bMrs\.(?=\s+[A-Z])", "Missus"),
+           (r"\bMs\.(?=\s+[A-Z])", "Miz"), (r"\bcf\.", "compare"), (r"\bw/o\b", "without"), (r"\bw/(?=\s)", "with")],
+    "pt": [(r"\bex\.:?", "por exemplo"), (r"\bp\.\s?ex\.", "por exemplo"), (r"\betc\.", "etcétera"),
+           (r"\bvs\.?(?=\s)", "versus"), (r"\baprox\.", "aproximadamente"), (r"\bn[º°o]\.?(?=\s*\d)", "número "),
+           (r"\bSr\.(?=\s+[A-Z])", "senhor"), (r"\bSra\.(?=\s+[A-Z])", "senhora"), (r"\bDr\.(?=\s+[A-Z])", "doutor"),
+           (r"\bDra\.(?=\s+[A-Z])", "doutora"), (r"\bobs\.:?", "observação:")],
+}
+_UNITS = {
+    "en": [("km/h", "kilometers per hour"), ("m/s²", "meters per second squared"), ("m/s", "meters per second"),
+           ("km²", "square kilometers"), ("m²", "square meters"), ("km³", "cubic kilometers"), ("m³", "cubic meters"),
+           ("kWh", "kilowatt hours"), ("mph", "miles per hour"), ("km", "kilometers"), ("cm", "centimeters"),
+           ("mm", "millimeters"), ("kg", "kilograms"), ("mg", "milligrams"), ("GHz", "gigahertz"),
+           ("MHz", "megahertz"), ("kHz", "kilohertz"), ("Hz", "hertz"), ("GB", "gigabytes"), ("MB", "megabytes"),
+           ("TB", "terabytes"), ("KB", "kilobytes"), ("ms", "milliseconds"), ("kW", "kilowatts"), ("MW", "megawatts"),
+           ("GW", "gigawatts"), ("mL", "milliliters"), ("ml", "milliliters"), ("lbs", "pounds"), ("ft", "feet"),
+           ("min", "minutes"), ("hrs", "hours"), ("yrs", "years"), ("sec", "seconds"),
+           ("in", None), ("m", "meters"), ("g", "grams"), ("L", "liters"), ("h", "hours")],
+    "pt": [("km/h", "quilômetros por hora"), ("m/s²", "metros por segundo ao quadrado"), ("m/s", "metros por segundo"),
+           ("km²", "quilômetros quadrados"), ("m²", "metros quadrados"), ("km³", "quilômetros cúbicos"),
+           ("m³", "metros cúbicos"), ("kWh", "quilowatts-hora"), ("km", "quilômetros"), ("cm", "centímetros"),
+           ("mm", "milímetros"), ("kg", "quilos"), ("mg", "miligramas"), ("GHz", "gigahertz"), ("MHz", "megahertz"),
+           ("kHz", "quilohertz"), ("Hz", "hertz"), ("GB", "gigabytes"), ("MB", "megabytes"), ("TB", "terabytes"),
+           ("ms", "milissegundos"), ("kW", "quilowatts"), ("MW", "megawatts"), ("GW", "gigawatts"),
+           ("mL", "mililitros"), ("ml", "mililitros"), ("min", "minutos"), ("seg", "segundos"), ("m", "metros"),
+           ("g", "gramas"), ("L", "litros"), ("h", "horas")],
+}
+_CURRENCY = {"en": [(r"R\$", "reais"), (r"US\$|\$", "dollars"), ("€", "euros"), ("£", "pounds"), ("¥", "yen"),
+                    ("₹", "rupees")],
+             "pt": [(r"R\$", "reais"), (r"US\$|\$", "dólares"), ("€", "euros"), ("£", "libras"), ("¥", "ienes"),
+                    ("₹", "rúpias")]}
+_MAGNITUDE = r"(?:\s*(?:thousand|million|billion|trillion|mil|milh(?:ão|ões|ao|oes)|bilh(?:ão|ões|ao|oes)|" \
+             r"trilh(?:ão|ões|ao|oes)|bn|mn|[kKMBT](?![a-zA-Z])))?"
+_FRACTIONS = {"en": {"1/2": "one half", "1/3": "one third", "2/3": "two thirds", "1/4": "one quarter",
+                     "3/4": "three quarters", "1/10": "one tenth"},
+              "pt": {"1/2": "meio", "1/3": "um terço", "2/3": "dois terços", "1/4": "um quarto",
+                     "3/4": "três quartos", "1/10": "um décimo"}}
+_MAG_WORD = {"en": {"k": " thousand", "K": " thousand", "M": " million", "B": " billion", "bn": " billion",
+                    "mn": " million", "T": " trillion"},
+             "pt": {"k": " mil", "K": " mil", "M": " milhões", "B": " bilhões", "bn": " bilhões", "mn": " milhões",
+                    "T": " trilhões"}}
+_NUM = r"\d+(?:[.,]\d+)*"
+
+
+def _lang(lang: str) -> str:
+    return "pt" if (lang or "").lower().startswith("pt") else "en"
+
+
+def _table_row(m: re.Match) -> str:
+    cells = [c.strip() for c in m.group(0).strip().strip("|").split("|")]
+    return ", ".join(c for c in cells if c) + "."
+
+
+def _latex(text: str, w: dict) -> str:
+    text = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", lambda m: f"{m.group(1)}{w['over']}{m.group(2)}", text)
+    text = re.sub(r"\\sqrt\{([^{}]*)\}", lambda m: w["sqrt"] + m.group(1), text)
+    text = re.sub(r"\\(?:times|cdot)\b", w["times"], text)
+    text = re.sub(r"\\(?:approx|sim)\b", " ~", text)
+    text = re.sub(r"\\(?:leq?|le)\b", " ≤ ", text)
+    text = re.sub(r"\\(?:geq?|ge)\b", " ≥ ", text)
+    text = re.sub(r"\\(?:neq?)\b", " ≠ ", text)
+    text = re.sub(r"\\pi\b", " pi ", text)
+    text = re.sub(r"\\infty\b", " " + w["infinity"] + " ", text)
+    text = re.sub(r"\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]*)\}", r"\1", text)
+    text = re.sub(r"\\([a-zA-Z]+)", r"\1", text)                 # \alpha -> alpha, \Delta -> Delta
+    return text
+
+
+def speakable(raw: str, lang: str = "en") -> str:
+    """The words to say for a piece of the reply (markdown, symbols and units spelled out, never read)."""
+    L = _lang(lang)
+    w = _WORDS[L]
     text = _LINK.sub(r"\1", raw)
     text = _URL.sub("link", text)
+    text = _TAG.sub(" ", text)
+    text = _EMOJI.sub(" ", text)
+    text = _FOOTNOTE.sub("", text)
+    text = _TABLE_RULE.sub("", text)
+    text = re.sub(r"^[ \t]*\|.*\|[ \t]*$", _table_row, text, flags=re.M)
+    text = _HRULE.sub("", text)
+    text = _QUOTE.sub("", text)
     text = _HEAD.sub("", text)
     text = _LIST.sub("", text)
     text = _EMPH.sub("", text)
     text = re.sub(r"(?<!\w)_(\S[^_]*?)_(?!\w)", r"\1", text)      # _italic_ but not snake_case
-    return _SPACE.sub(" ", text).strip()
+    # currency before the number: "$5 billion" -> "5 billion dollars", "R$ 20" -> "20 reais"
+    for sym, word in _CURRENCY[L]:
+        text = re.sub(r"(?:" + sym + r")\s?(" + _NUM + r")(" + _MAGNITUDE + r")",
+                      lambda m, word=word: f"{m.group(1)}{_MAG_WORD[L].get(m.group(2).strip(), m.group(2))} {word}",
+                      text)
+    text = _LATEX.sub(" ", text)
+    if "\\" in text:
+        text = _latex(text, w)
+    for pattern, said in _ABBREVIATIONS[L]:
+        text = re.sub(pattern, said, text)
+    text = re.sub(r"\band/or\b", "and or", text)
+    text = re.sub(r"\be/ou\b", "e ou", text)
+    text = re.sub(r"\b(about|around|roughly|approximately|cerca de|aproximadamente|uns|umas)\s*[~≈∼]\s*", r"\1 ",
+                  text, flags=re.I)
+    text = re.sub(r"(?<=[\w)%])[ \t]*\n+", ". ", text)                        # a line end is a sentence end
+    #                                                   ("Steps:\n" keeps its colon: a pause, not a stop)
+    # numbers with a short magnitude: "2.1B" -> "2.1 billion", "300k" -> "300 thousand"
+    text = re.sub(r"\b(" + _NUM + r")(k|K|M|B|T|bn|mn)\b", lambda m: m.group(1) + _MAG_WORD[L][m.group(2)], text)
+    # temperatures and angles
+    text = re.sub(r"(\d)\s?°\s?C\b", r"\1" + w["degC"], text)
+    text = re.sub(r"(\d)\s?°\s?F\b", r"\1" + w["degF"], text)
+    text = re.sub(r"(\d)\s?°", r"\1" + w["deg"], text)
+    # units after a number
+    for unit, said in _UNITS[L]:
+        if said is None:
+            continue
+        text = re.sub(r"(?<=\d)\s?" + re.escape(unit) + r"(?![\w²³/])", " " + said, text)
+    # powers and roots
+    text = re.sub(r"(\w)\s?(?:\^2|²)", r"\1" + w["squared"], text)
+    text = re.sub(r"(\w)\s?(?:\^3|³)", r"\1" + w["cubed"], text)
+    text = re.sub(r"(\w)\s?\^\s?\{?(-?\w+)\}?", lambda m: m.group(1) + w["power"] + m.group(2), text)
+    text = re.sub(r"√\s?(\w+)", lambda m: w["sqrt"] + m.group(1), text)
+    # fractions, ratios, dates and "and/or"
+    for frac, said in _FRACTIONS[L].items():
+        text = re.sub(r"(?<![\d/])" + re.escape(frac) + r"(?![\d/])", said, text)
+    text = re.sub(r"\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b", r"\1 \2 \3", text)           # a date, digit groups
+    text = re.sub(r"\b24/7\b", "twenty four seven" if L == "en" else "24 horas por dia", text)
+    text = re.sub(r"(?<=\d)\s?/\s?(?=\d)", w["over"], text)
+    text = re.sub(r"(?<=[A-Za-zÀ-ÿ])\s?/\s?(?=[A-Za-zÀ-ÿ])", w["per"] if False else w["or"], text)
+    # arrows and math between things
+    text = re.sub(r"\s*(?:<->|<=>|↔|⇔)\s*", w["and"], text)
+    text = re.sub(r"\s*(?:=>|⇒|⟹)\s*", w["so"], text)
+    text = re.sub(r"\s*(?:-+>|→|⟶|➔|➜|➝|►|▶|⇨)\s*", w["to"], text)
+    text = re.sub(r"\s*(?:<-+|←|⟵)\s*", w["from"], text)
+    text = re.sub(r"(?<=\d)\s?[×x]\s?(?=\d)", w["times"], text)
+    text = re.sub(r"\s?[×÷]\s?", lambda m: w["times"] if "×" in m.group(0) else w["div"], text)
+    text = re.sub(r"\s?±\s?", w["pm"], text)
+    text = re.sub(r"(?:~|≈|∼)\s?(?=\d)", w["about"], text)
+    text = re.sub(r"\s?≠\s?", w["ne"], text)
+    text = re.sub(r"\s?(?:≤|<=)\s?", w["le"], text)
+    text = re.sub(r"\s?(?:≥|>=)\s?", w["ge"], text)
+    text = re.sub(r"(?<=[\w)])\s?<\s?(?=[\w(])", w["lt"], text)
+    text = re.sub(r"(?<=[\w)])\s?>\s?(?=[\w(])", w["gt"], text)
+    text = re.sub(r"(?<=[\w)])\s?=\s?(?=[\w(-])", w["eq"], text)
+    text = re.sub(r"(?<=\d)\s?\+\s?(?=\d)", w["plus"], text)
+    text = re.sub(r"(?<=[\w)])\s+\+\s+(?=[\w(])", w["plus"], text)                # "x^2 + y^2"
+    text = re.sub(r"\bC\+\+", "C plus plus", text)
+    text = re.sub(r"(?<=\d)\s?[−–]\s?(?=\d)", w["range"], text)                    # "10–20" is a range
+    text = re.sub(r"(?<=\d)\s+-\s+(?=\d)", w["minus"], text)                       # "5 - 3"
+    text = re.sub(r"(?<=\d)-(?=\d)", w["range"], text)                             # "1990-2000"
+    text = re.sub(r"(?<![\w])−\s?(?=\d)", w["minus"].strip() + " ", text)
+    text = re.sub(r"(?<=\d)\s?\*\s?(?=\d)", w["times"], text)
+    text = re.sub(r"#\s?(?=\d)", w["number"], text)
+    text = text.replace("∞", " " + w["infinity"] + " ").replace("π", " pi ")
+    text = re.sub(r"(\d)\s?%", r"\1" + w["percent"], text)
+    text = text.replace("&", w["and"])
+    # f(x), O(n log n): a function of something, not a pause
+    text = re.sub(r"\b([A-Za-z])\(([^()]{1,30})\)", lambda m: f"{m.group(1)} {w['of']} {m.group(2)}", text)
+    # brackets read as pauses; symbols that have no sound are dropped
+    text = re.sub(r"\s*\(\s*", ", ", text)
+    text = re.sub(r"\s*\)\s*", ", ", text)
+    text = re.sub(r"\s+[—–-]{1,2}\s+|\s*—\s*", ", ", text)
+    text = re.sub(r"[\[\]{}<>|*#_~^`\\•·▪◦●○■□✓✔✗✘★☆→←↑↓]+", " ", text)
+    text = re.sub(r"[“”\"«»]|(?<!\w)['‘’]|['‘’](?!\w)", "", text)
+    text = text.replace("...", "…")
+    text = _SPACE.sub(" ", text).strip()
+    text = re.sub(r"\s+([,.;:!?…])", r"\1", text)
+    text = re.sub(r"([,;:])(?:\s*[,;:])+", r"\1", text)                            # ", ," -> ","
+    text = re.sub(r"^[,;:.\s]+|[,;\s]+$", "", text)                                # a final ":" is a pause
+    text = re.sub(r",\s*([.!?…])", r"\1", text)
+    return text
 
 
 def _is_abbreviation(text: str, dot: int) -> bool:
@@ -56,10 +243,11 @@ class SpeechSegmenter:
     MERGE_BELOW = 10       # later tiny sentences ride along with the next one
     LONG = 220             # no boundary this long: cut at a comma or a space
 
-    def __init__(self) -> None:
+    def __init__(self, lang: str = "en") -> None:
         self.pos = 0
         self.count = 0
         self.in_fence = False
+        self.lang = lang                # "en" or "pt..." (the voice's language): how symbols are said
 
     def feed(self, text: str, final: bool = False) -> list[Chunk]:
         text = claims.mask(text)        # imaginary "[Screen shows …]" blocks are never spoken (same offsets)
@@ -94,7 +282,7 @@ class SpeechSegmenter:
             if cut is None:
                 break
             raw = text[self.pos:cut]
-            said = speakable(raw)
+            said = speakable(raw, self.lang)
             if said and any(ch.isalnum() for ch in said):
                 chunks.append(Chunk(self.count, self.pos, cut, said))
                 self.count += 1

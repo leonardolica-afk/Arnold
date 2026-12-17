@@ -192,6 +192,35 @@ def _mention_pattern() -> re.Pattern:
     return re.compile(r"\b(" + "|".join(re.escape(k) for k in keys) + r")\b")
 
 
+_NOT_COUNTRIES = {"hungry", "chilly", "chili", "turkey", "jordan", "guinea", "where", "there", "their", "these",
+                  "region", "europe", "located", "which", "while", "about", "place", "capital", "border", "borders",
+                  "country", "countries", "plain", "chain", "nigher", "cuban", "malty", "maltese", "peruse",
+                  "iranian", "monacle", "canadian", "mexican", "italian", "german", "french", "british", "chinese",
+                  "russian", "brazilian", "indian", "spanish", "portuguese", "polish", "swedish", "danish",
+                  "finnish", "greek", "irish", "dutch", "swiss", "austrian", "hungarian", "romanian", "serbian"}
+
+
+def fuzzy_mentioned(text: str, limit: int = 4) -> list[str]:
+    """Countries written with a small spelling slip ("Slovakya", "Hungery", "Switzerlnd"), for a message
+    that asks where something is. Only words of 5+ letters that are not ordinary words; close matches only."""
+    import difflib
+
+    index = _index()
+    keys = [k for k in index if len(k) >= 5 and " " not in k]
+    out: list[str] = []
+    for word in re.findall(r"[a-z]{5,}", _fold(text or "")):
+        if word in _NOT_COUNTRIES or word in index:
+            continue
+        close = difflib.get_close_matches(word, keys, n=1, cutoff=0.84)
+        if close:
+            cid = index[close[0]]
+            if cid and cid not in out:
+                out.append(cid)
+        if len(out) >= limit:
+            break
+    return out
+
+
 def mentioned(text: str, limit: int = 12) -> list[str]:
     """Country ids named in ``text``, in order of first mention, without repeats."""
     folded = _fold(text or "")

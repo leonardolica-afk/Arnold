@@ -1,8 +1,14 @@
 /* Arnold visual page: validation, the responsive board, selection and the host contract.
  *
- * The host (Python) only ever calls window.ArnoldViz.{present, focus, reset, snapshot,
- * setReducedMotion, dispose} with validated data, and only hears "arnold-viz" events of three
- * types: select, close, change. Nothing here fetches, evaluates or navigates anything.
+ * The host (Python) only ever calls window.ArnoldViz.{present, focus, story, grid, history, reset,
+ * snapshot, setReducedMotion, dispose} with validated data, and only hears "arnold-viz" events of
+ * five types: select, close, change, page (the user turned a board's page) and history (the user
+ * asked for the previous/next visual of the conversation). Nothing here fetches, evaluates or
+ * navigates anything.
+ *
+ * A board shows its panels either together ("grid": as many per page as fit) or one at a time
+ * ("story": each panel full size, in the order the answer talks about them; the host turns the
+ * pages as the voice reaches each part, until the user turns one).
  * Renderers register in AV.renderers[kind] = function (body, spec, ctx) -> instance, where an
  * instance is {ready: Promise, items: [{id, label, detail}], hint, resize(), focus(id), reset(),
  * snapshot(), dispose()} (everything but ready/items optional).
@@ -104,7 +110,9 @@
   AV.fmt = function (v, digits) {
     if (typeof v !== "number" || !isFinite(v)) return String(v);
     var a = Math.abs(v);
-    var d = digits != null ? digits : (a >= 100 ? 0 : a >= 10 ? 1 : 2);
+    // small magnitudes keep two significant digits (0.0012, not 0)
+    var d = digits != null ? digits : (a >= 100 ? 0 : a >= 10 ? 1 : a >= 0.01 || a === 0 ? 2 :
+                                       Math.min(8, Math.ceil(-Math.log10(a)) + 1));
     return v.toLocaleString("en-US", {maximumFractionDigits: d}).replace(/,/g, " ");
   };
   AV.short = function (v) {
@@ -114,6 +122,19 @@
     return AV.fmt(v);
   };
   AV.quiet = function () { return document.body.classList.contains("quiet"); };
+  /* Width in px of text in the page font (canvas measure, cached): renderers size labels with it. */
+  AV.textWidth = (function () {
+    var ctx = null, cache = {};
+    return function (s, size, weight) {
+      var key = (weight || 400) + "|" + size + "|" + s;
+      if (cache[key] == null) {
+        if (!ctx) ctx = document.createElement("canvas").getContext("2d");
+        ctx.font = (weight || 400) + " " + size + 'px "Segoe UI", Inter, system-ui, sans-serif';
+        cache[key] = ctx.measureText(String(s)).width;
+      }
+      return cache[key];
+    };
+  })();
   AV.webgl = (function () {
     var cached = null;
     return function () {
@@ -205,8 +226,9 @@
   };
 
   // -- the board --------------------------------------------------------------------------
-  var main, head, foot, stage, track, titleEl, summaryEl, details, pager, dots;
-  var state = {spec: null, panels: [], page: 0, pages: 1, sel: null, active: 0, gen: 0, ro: null, layoutKey: ""};
+  var main, head, foot, stage, track, titleEl, summaryEl, details, pager, dots, countEl, modeBtn, hist, histCount;
+  var state = {spec: null, panels: [], page: 0, pages: 1, sel: null, active: 0, gen: 0, ro: null, layoutKey: "",
+               mode: "grid"};
 
   function emit(type, extra) {
     var d = {type: type};
@@ -253,32 +275,86 @@
     return {per: per, pages: pages, rects: rects};
   };
 
+  /* One panel per page, full size: the storyboard Arnold walks through while it speaks. */
+  AV.storyLayout = function (n, W, H) {
+    var rects = [];
+    for (var i = 0; i < n; i++) rects.push({page: i, x: 0, y: 0, w: W, h: H});
+    return {per: 1, pages: Math.max(1, n), rects: rects};
+  };
+  function storyMode() { return state.mode === "story" && state.panels.length > 1; }
+
   function relayout() {
     if (!state.spec) return;
     var W = stage.clientWidth, H = stage.clientHeight;
     if (W < 2 || H < 2) return;
-    var L = AV.layout(state.panels.length, W, H);
+    var story = storyMode();
+    var L = story ? AV.storyLayout(state.panels.length, W, H) : AV.layout(state.panels.length, W, H);
+    main.classList.toggle("av-story", story);
     state.pages = L.pages;
+    if (state.page >= state.pages) state.page = state.pages - 1;     // before aria-hidden is decided
+    if (state.page < 0) state.page = 0;
     state.panels.forEach(function (p, i) {
       var r = L.rects[i];
       p.page = r.page;
       var s = p.el.style;
       s.left = (r.page * (W + 48) + r.x) + "px"; s.top = r.y + "px"; s.width = r.w + "px"; s.height = r.h + "px";
+      p.el.setAttribute("aria-hidden", String(r.page !== state.page));
     });
-    if (state.page >= state.pages) state.page = state.pages - 1;
     track.style.transform = "translateX(" + (-state.page * (W + 48)) + "px)";
-    pager.hidden = state.pages < 2;
+    drawPager();
+  }
+  /* The board's pager: always there for 2+ panels (one dot per panel in story mode, per page in
+     grid mode), a counter and the All/One switch. */
+  function drawPager() {
+    var n = state.panels.length;
+    pager.hidden = n < 2;
+    if (n < 2) return;
+    var story = storyMode();
     dots.textContent = "";
     for (var k = 0; k < state.pages; k++) {
-      var d = AV.el("i");
-      if (k === state.page) d.className = "on";
+      var d = AV.el("button", "av-dot" + (k === state.page ? " on" : ""));
+      d.type = "button";
+      var title = story && state.panels[k] ? state.panels[k].spec.title : "Page " + (k + 1);
+      d.setAttribute("aria-label", (story ? "Panel " : "") + (k + 1) + ": " + title);
+      d.title = title;
+      d.setAttribute("aria-current", String(k === state.page));
+      (function (page) { d.addEventListener("click", function () { userPage(page); }); })(k);
       dots.appendChild(d);
     }
+    countEl.textContent = (state.page + 1) + " / " + state.pages;
+    countEl.hidden = state.pages < 2;
+    modeBtn.textContent = story ? "All" : "One by one";
+    modeBtn.setAttribute("aria-label", story ? "Show all panels together" : "Show one panel at a time");
+    document.getElementById("av-pprev").disabled = state.page <= 0;
+    document.getElementById("av-pnext").disabled = state.page >= state.pages - 1;
   }
   function goPage(p) {
-    if (p < 0 || p >= state.pages || p === state.page) return;
+    if (p < 0 || p >= state.pages || p === state.page) return false;
     state.page = p;
+    if (storyMode()) {
+      state.active = p;                       // the panel on screen is the one ‹ › step through
+      if (!state.sel || state.sel.pi !== p) { state.sel = null; setDetails(null); }
+      markActive();
+    }
     relayout();
+    return true;
+  }
+  /* The user turned the page: the host stops turning pages with the voice. */
+  function userPage(p) {
+    if (goPage(p)) emit("page", {index: storyMode() ? p : firstPanelOn(p)});
+  }
+  function firstPanelOn(page) {
+    for (var i = 0; i < state.panels.length; i++) if (state.panels[i].page === page) return i;
+    return 0;
+  }
+  function setMode(mode, fromUser) {
+    if (mode !== "story" && mode !== "grid") return;
+    var keep = state.active;
+    state.mode = mode;
+    relayout();
+    var target = storyMode() ? keep : (state.panels[keep] ? state.panels[keep].page : 0);
+    if (state.page !== target) { state.page = -1; goPage(target); }
+    if (fromUser) emit("page", {index: keep});
   }
 
   function setDetails(item) {
@@ -323,6 +399,7 @@
   }
 
   function teardown() {
+    state.mode = "grid";
     state.panels.forEach(function (p) {
       if (p.ro) p.ro.disconnect();
       try { if (p.inst && p.inst.dispose) p.inst.dispose(); } catch (e) { /* already gone */ }
@@ -387,12 +464,13 @@
   }
 
   var api = {
-    present: function (spec) {
+    present: function (spec, opts) {
       try { AV.validate(spec); } catch (err) { return Promise.reject(err); }
       var gen = ++state.gen;
       teardown();
       state.spec = spec;
       var panels = spec.kind === "board" ? spec.panels : [spec];
+      state.mode = opts && opts.story && panels.length > 1 ? "story" : "grid";
       main.classList.toggle("av-board", panels.length > 1);
       main.classList.toggle("av-single", panels.length === 1);
       head.hidden = false; foot.hidden = false;
@@ -419,6 +497,24 @@
       var ref = parseGid(g);
       return !!ref && selectItem(ref.pi, ref.id, false);
     },
+    /* Story mode on panel i (the host follows the voice through a board). */
+    story: function (i) {
+      if (!isBoard() || typeof i !== "number" || i < 0 || i >= state.panels.length) return false;
+      if (state.mode !== "story") { state.active = i; setMode("story", false); }
+      goPage(i);
+      return state.page === i;
+    },
+    grid: function () { if (isBoard()) setMode("grid", false); return true; },
+    /* The conversation's visuals: index (0-based) of the one on screen and how many there are. */
+    history: function (index, count) {
+      var ok = typeof index === "number" && typeof count === "number" && count >= 2 && index >= 0 && index < count;
+      hist.hidden = !ok;
+      if (!ok) return false;
+      histCount.textContent = (index + 1) + " / " + count;
+      document.getElementById("av-hprev").disabled = index <= 0;
+      document.getElementById("av-hnext").disabled = index >= count - 1;
+      return true;
+    },
     reset: function () {
       state.sel = null;
       state.panels.forEach(function (p) { try { if (p.inst && p.inst.reset) p.inst.reset(); } catch (e) { /* cosmetic */ } });
@@ -426,7 +522,8 @@
       setDetails(null);
     },
     snapshot: function () {
-      var snap = {selected: state.sel ? gid(state.sel.pi, state.sel.id) : null};
+      var snap = {selected: state.sel ? gid(state.sel.pi, state.sel.id) : null, mode: state.mode,
+                  page: state.page, pages: state.pages};
       if (!isBoard() && state.panels[0] && state.panels[0].inst && state.panels[0].inst.snapshot) {
         var extra = state.panels[0].inst.snapshot() || {};
         Object.keys(extra).forEach(function (k) { snap[k] = extra[k]; });
@@ -454,20 +551,27 @@
     details = document.getElementById("av-details");
     pager = document.getElementById("av-pager");
     dots = document.getElementById("av-dots");
+    countEl = document.getElementById("av-count");
+    modeBtn = document.getElementById("av-mode");
+    hist = document.getElementById("av-hist");
+    histCount = document.getElementById("av-hcount");
     document.getElementById("av-close").addEventListener("click", function () { emit("close"); });
     document.getElementById("av-reset").addEventListener("click", function () { api.reset(); });
     document.getElementById("av-prev").addEventListener("click", function () { step(-1); });
     document.getElementById("av-next").addEventListener("click", function () { step(1); });
-    document.getElementById("av-pprev").addEventListener("click", function () { goPage(state.page - 1); });
-    document.getElementById("av-pnext").addEventListener("click", function () { goPage(state.page + 1); });
+    document.getElementById("av-pprev").addEventListener("click", function () { userPage(state.page - 1); });
+    document.getElementById("av-pnext").addEventListener("click", function () { userPage(state.page + 1); });
+    modeBtn.addEventListener("click", function () { setMode(storyMode() ? "grid" : "story", true); });
+    document.getElementById("av-hprev").addEventListener("click", function () { emit("history", {dir: -1}); });
+    document.getElementById("av-hnext").addEventListener("click", function () { emit("history", {dir: 1}); });
     window.addEventListener("keydown", function (e) {
       var tag = (e.target && e.target.tagName) || "";
       if (e.key === "Escape") { emit("close"); return; }
       if (tag === "INPUT") return;
       if (e.key === "ArrowRight") step(1);
       else if (e.key === "ArrowLeft") step(-1);
-      else if (e.key === "PageDown") goPage(state.page + 1);
-      else if (e.key === "PageUp") goPage(state.page - 1);
+      else if (e.key === "PageDown") userPage(state.page + 1);
+      else if (e.key === "PageUp") userPage(state.page - 1);
     });
     var pending = false;
     new ResizeObserver(function () {

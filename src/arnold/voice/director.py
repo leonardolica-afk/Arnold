@@ -127,6 +127,7 @@ class SpeechDirector(QObject):
         final = status != "streaming"
         if not u.voice and (content.strip() or final):
             u.voice, u.lang = self._choose_voice(content)
+            u.segmenter.lang = u.lang
         for chunk in u.segmenter.feed(content, final=final):
             req = self.voice.speak(chunk.text, u.voice, u.lang, float(self.config.get("voice.speed", 1.0)))
             if not req:

@@ -189,7 +189,7 @@ def test_process_questions_are_drawn_with_any_model():
             for endpoint in ("local", "api"):              # the same with a local model or an external API
                 p = planner.plan(text, mode, endpoint_kind=endpoint)
                 assert (p.action, p.kind, p.explicit) == ("pass", "graph", False), (text, mode, endpoint)
-                assert "Arnold will draw a diagram" in p.note
+                assert p.panels[0][0] == "flowchart" and p.note == ""    # drawn after a normal answer
         assert planner.plan(text, "off").action == "none", text
     for text in ("how are you?", "how much is 2+2?", "how old is the universe?", "hi", "thanks, that works"):
         assert not intent.read(text).process, text

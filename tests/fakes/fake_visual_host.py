@@ -2,8 +2,9 @@
 
 ``present`` renders asynchronously on the next event-loop turn (like the real page), unless
 ``auto_render`` is off or ``fail_next`` is set. Test helpers emulate what the page reports:
-``user_selects``, ``user_changes``, ``user_closes``. Everything the host would forward to the page
-is recorded (``presented``, ``focused``, ``opacity``...).
+``user_selects``, ``user_changes``, ``user_closes``, ``user_turns_page``, ``user_asks_history``.
+Everything the host would forward to the page is recorded (``presented``, ``focused``, ``panels``,
+``history``, ``opacity``...).
 """
 from __future__ import annotations
 
@@ -18,6 +19,8 @@ class FakeVisualHost(QObject):
     failed = Signal(int, str)
     selected = Signal(int, str)
     changed = Signal(int, dict)
+    panel_turned = Signal(int, int)
+    history_requested = Signal(int)
     close_requested = Signal()
     snapshot_ready = Signal(int, dict)
     crashed = Signal(str)
@@ -30,7 +33,10 @@ class FakeVisualHost(QObject):
         self.auto_render = True
         self.fail_next = ""
         self.presented: list = []           # (revision, spec)
+        self.stories: list = []             # revisions presented as storyboards
         self.focused: list = []
+        self.panels: list = []              # story panels shown, in order ("grid" when switched back)
+        self.history: list = []             # (index, count) told to the page
         self.opacity = 0.0
         self.opacity_log: list = []
         self.suspended = False
@@ -58,11 +64,13 @@ class FakeVisualHost(QObject):
     def spec(self, revision: int):
         return self._specs.get(revision)
 
-    def present(self, spec: dict) -> int:
+    def present(self, spec: dict, story: bool = False) -> int:
         self._revision += 1
         rev = self._revision
         self._specs[rev] = spec
         self.presented.append((rev, spec))
+        if story and spec.get("kind") == "board":
+            self.stories.append(rev)
         self.suspended = False
         fail, self.fail_next = self.fail_next, ""
         if fail:
@@ -95,6 +103,25 @@ class FakeVisualHost(QObject):
 
     def reset_view(self) -> None:
         self.resets += 1
+
+    def _board_size(self) -> int:
+        spec = self._specs.get(self.shown_revision) or {}
+        return len(spec.get("panels") or []) if spec.get("kind") == "board" else 0
+
+    def show_panel(self, index: int) -> bool:
+        if not 0 <= index < self._board_size():
+            return False
+        self.panels.append(index)
+        return True
+
+    def show_grid(self) -> bool:
+        if not self._board_size():
+            return False
+        self.panels.append("grid")
+        return True
+
+    def set_history(self, index: int, count: int) -> None:
+        self.history.append((index, count))
 
     def request_snapshot(self, timeout_ms: int = 400) -> int:
         if self.shown_revision == 0:
@@ -147,3 +174,10 @@ class FakeVisualHost(QObject):
 
     def user_closes(self) -> None:
         self.close_requested.emit()
+
+    def user_turns_page(self, index: int) -> None:
+        if 0 <= index < self._board_size():
+            self.panel_turned.emit(self.shown_revision, index)
+
+    def user_asks_history(self, step: int) -> None:
+        self.history_requested.emit(step)

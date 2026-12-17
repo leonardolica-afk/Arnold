@@ -81,11 +81,16 @@ class Light:
     red_center: str = "#FFE2D6"
     red_inner: str = "#F35642"
     red_outer: str = "#8B281F"
-    idle: float = 0.22                # fixed white floor
+    idle: float = 0.165               # fixed white floor (0.22 until v2: 25 % dimmer at rest)
     listening: float = 0.28
     thinking: float = 0.52
-    voice_gain: float = 0.66          # brightness = idle + voice_gain * envelope
+    voice_gain: float = 1.375         # brightness = idle + voice_gain * envelope: the loudest voice peaks at
+    #                                   1.54, 75 % above the 0.88 of v1 (above 1 the light overdrives)
+    max_intensity: float = 1.6
     halo_gain: float = 0.85           # halo opacity at intensity 1
+    overdrive_halo: float = 0.35      # per unit of intensity above 1: the halo grows by this (x radius)...
+    overdrive_body: float = 0.45      # ... the body by this ...
+    bloom: float = 0.32               # ... and a wide soft bloom of this opacity appears
     red_spill: float = 0.9            # warm spill on the mesh and opening at full red
     red_drift: float = 0.0            # +/- relative luminance drift in long red holds (ships off)
 
@@ -144,6 +149,18 @@ class Voice:
     stale_ms: float = 120.0
     window_ms: float = 30.0           # RMS window
     output_latency_ms: float = 60.0   # added to the sink's own buffer when mapping the playback cursor
+
+
+@dataclass
+class Speech:                         # the eye while Arnold talks (none of it with reduced motion)
+    iris_gain: float = 0.06           # the opening widens with the voice (aperture x1.06 at full level)
+    spin: float = 0.6                 # rad/s of twist at full level (inner rows most, the rim never) ...
+    spin_relax_s: float = 0.8         # ... relaxing back with this time constant: ~0.35 rad while talking
+    ripple_rise: float = 0.2          # an envelope rise this large within ripple_window_ms starts a ring
+    ripple_window_ms: float = 90.0
+    ripple_gap_ms: float = 240.0      # at most one new ring per gap
+    ripple_ms: float = 950.0          # a ring's travel from the light to the edge of the opening
+    ripple_alpha: float = 0.32
 
 
 @dataclass
@@ -207,6 +224,7 @@ class Tuning:
     choreo: Choreo = field(default_factory=Choreo)
     glance: Glance = field(default_factory=Glance)
     voice: Voice = field(default_factory=Voice)
+    speech: Speech = field(default_factory=Speech)
     graphic: Graphic = field(default_factory=Graphic)
     layout: Layout = field(default_factory=Layout)
     motion: Motion = field(default_factory=Motion)

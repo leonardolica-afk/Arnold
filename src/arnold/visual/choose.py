@@ -348,6 +348,7 @@ def quantitative(question: str, answer: str = "") -> bool:
     # and not dates: "476 AD", "27 BC", "the 3rd century", "1969" are when, not how much
     text = re.sub(r"\b\d+\s*(?:BC|AD|BCE|CE|a\.?C\.?|d\.?C\.?)\b|\b\d+(?:st|nd|rd|th)\b|\b(?:1[0-9]|20)\d\d\b(?!\s*%)",
                   " ", answer)
+    text = re.sub(r"^\s*(?:\d{1,2}[.)]|step \d+|passo \d+)\s", " ", text, flags=re.M | re.I)   # list numbers
     return len(re.findall(r"(?<![A-Za-z])\b\d[\d.,]*(?![A-Za-z\d])", text)) >= 4
 
 

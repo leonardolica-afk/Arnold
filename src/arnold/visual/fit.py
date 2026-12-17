@@ -1,0 +1,418 @@
+"""Which visual types fit a question and its answer (pure, English and Portuguese).
+
+A model asked "what would you draw?" tends to pick the same type for everything, most often a
+flowchart of its own reasoning. These checks keep every type to its job, whoever proposed it:
+
+``signals(question, answer)`` reads what the text offers a picture: places and regions, an
+ordered procedure, dated events, quantities, options compared, parts of a whole, kinds of
+something, a cycle, several aspects of a topic, relationships, a time series.
+``fits(type_id, sig)`` is the veto: a flowchart needs a procedure, a timeline dated events, a
+globe a place, a data chart something measurable, a simulation its own subject. It is applied
+to the catalog offered to the model (``allowed``), to the model's choice, and to every fallback.
+``ranked(sig)`` orders the fitting types locally (no model): the fallback when the model's choice
+is vetoed or fails, and the hint for the decide request.
+
+"Where is Hungary in Europe?" therefore can only become a globe or a map, "How does binary search
+work?" a flowchart, "Why did Rome fall?" a mind map (or a timeline when the answer is dated), and
+"How much does a Lamborghini cost?" nothing at all.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Optional
+
+from . import catalog, choose, geo
+
+_F = re.I | re.U
+
+LOCATION = re.compile(
+    r"\b(where(?:'s|\s+is|\s+are|\s+was|\s+were|\s+does|\s+do|abouts)?|located|location|situated|placed|"
+    r"position(?:ed)?|lies|in which (?:part|region|continent|country)|which (?:part|region|continent|side|country)|"
+    r"what (?:part|region|continent|side)|neighbo(?:u)?r\w*|borders?|bordering|next to|close to|on (?:a|the) "
+    r"(?:map|globe)|maps?|globe|geograph\w*|onde|localiza\w*|situad[oa]s?|em que (?:parte|regi[aã]o|continente|"
+    r"pa[ií]s)|qual (?:parte|regi[aã]o|continente|lado)|vizinh\w*|fronteir\w*|faz divisa|no mapa|no globo|mapas?|"
+    r"globo|geogr\w*)\b", _F)
+REGIONS = {
+    # name (folded) -> member countries to highlight when the region itself is the subject
+    "scandinavia": ["578", "752", "208"], "escandinavia": ["578", "752", "208"],
+    "nordic countries": ["578", "752", "208", "246", "352"], "paises nordicos": ["578", "752", "208", "246", "352"],
+    "baltic states": ["233", "428", "440"], "paises balticos": ["233", "428", "440"],
+    "benelux": ["056", "528", "442"], "iberian peninsula": ["724", "620"], "peninsula iberica": ["724", "620"],
+    "british isles": ["826", "372"], "ilhas britanicas": ["826", "372"],
+    "balkans": ["070", "191", "688", "499", "807", "008", "100", "705"], "balcas": ["070", "191", "688", "499",
+                                                                                 "807", "008", "100", "705"],
+    "middle east": ["682", "368", "364", "760", "400", "422", "376", "887", "512", "784", "634", "414", "048"],
+    "oriente medio": ["682", "368", "364", "760", "400", "422", "376", "887", "512", "784", "634", "414", "048"],
+    "southeast asia": ["764", "704", "116", "418", "104", "458", "702", "360", "608"],
+    "sudeste asiatico": ["764", "704", "116", "418", "104", "458", "702", "360", "608"],
+    "central asia": ["398", "860", "795", "417", "762"], "asia central": ["398", "860", "795", "417", "762"],
+    "central america": ["320", "084", "340", "222", "558", "188", "591"],
+    "america central": ["320", "084", "340", "222", "558", "188", "591"],
+    "horn of africa": ["231", "706", "232", "262"], "chifre da africa": ["231", "706", "232", "262"],
+    "maghreb": ["504", "012", "788", "434"], "magreb": ["504", "012", "788", "434"],
+    # continents: context for a place ("Hungary in Europe"), not highlighted as a whole
+    "europe": [], "europa": [], "asia": [], "africa": [], "oceania": [], "north america": [],
+    "south america": [], "latin america": [], "america do sul": [], "america do norte": [],
+    "america latina": [], "eastern europe": [], "western europe": [], "southern europe": [],
+    "northern europe": [], "central europe": [], "europa oriental": [], "europa ocidental": [],
+    "leste europeu": [], "europa central": [], "the mediterranean": [], "mediterraneo": [],
+    "the caribbean": [], "caribe": [], "antarctica": ["010"], "antartida": ["010"],
+}
+_REGION_RE = re.compile(r"\b(" + "|".join(sorted((re.escape(k) for k in REGIONS), key=len, reverse=True)) + r")\b")
+
+PROCEDURE = re.compile(
+    r"\b(how to|steps?|stages|phases|procedure|algorithm|recipe|workflow|pipeline|instructions?|tutorial|"
+    r"walk me through|step[- ]by[- ]step|decision tree|flow ?chart|process(?:es)?|lifecycle|life cycle|"
+    r"passos?|etapas?|fases|procedimento|algoritmo|receita|fluxo de trabalho|instru[cç][oõ]es|passo a passo|"
+    r"fluxograma|processos?|como fazer|como se faz)\b", _F)
+HISTORY = re.compile(
+    r"\b(history|historical|timeline|chronolog\w*|when did|when was|evolution|origins?|rise and fall|fall of|"
+    r"rise of|biography|milestones|centur(?:y|ies)|era|dynasty|empire|war|revolution|hist[oó]ri\w*|linha do tempo|"
+    r"cronolog\w*|quando (?:foi|aconteceu|surgiu)|evolu[cç][aã]o|origem|origens|ascens[aã]o|queda d|biografia|"
+    r"marcos|s[eé]culos?|dinastia|imp[eé]rio|guerra|revolu[cç][aã]o)\b", _F)
+COMPARE = re.compile(
+    r"\b(compar\w*|vs\.?|versus|differences?|different from|differ|better|worse|pros and cons|advantages and "
+    r"disadvantages|which is (?:better|bigger|larger|faster|cheaper)|diferen[cç]as?|melhor|pior|"
+    r"pr[oó]s e contras|vantagens e desvantagens|qual [eé] (?:melhor|maior|mais))\b", _F)
+PARTS = re.compile(
+    r"\b(share|shares|percentage|percent|proportion|breakdown|composition|made of|consists? of|distribution of|"
+    r"budget|split|mix|fatia|porcentagem|percentual|propor[cç][aã]o|composi[cç][aã]o|feit[oa] de|distribui[cç][aã]o|"
+    r"or[cç]amento|divis[aã]o|matriz)\b", _F)
+KINDS = re.compile(
+    r"\b(types? of|kinds? of|sorts? of|categories|classification|classif\w+|taxonom\w*|hierarch\w*|family tree|"
+    r"org(?:anization(?:al)?)? chart|branches of|tipos? de|categorias|classifica\w*|taxonomia|hierarqui\w*|"
+    r"[aá]rvore geneal[oó]gica|organograma|ramos d)\b", _F)
+CYCLE = re.compile(r"\b(cycles?|cyclic\w*|loops?|feedback|recurring|repeats?|over and over|ciclos?|c[ií]clic\w*|"
+                   r"retroalimenta\w*|se repete)\b", _F)
+ASPECTS = re.compile(
+    r"\b(causes?|reasons?|why (?:did|do|does|is|are|was|were)|factors?|aspects?|effects?|consequences?|impacts?|"
+    r"benefits?|features?|characteristics?|components?|parts of|elements?|principles?|ideas?|overview|summary|"
+    r"main points|key points|pillars?|causas?|motivos?|raz[oõ]es|por ?que|fatores|aspectos|efeitos|consequ[eê]ncias|"
+    r"impactos|benef[ií]cios|caracter[ií]sticas|componentes|elementos|princ[ií]pios|ideias|vis[aã]o geral|resumo|"
+    r"pontos principais|pilares)\b", _F)
+RELATIONS = re.compile(
+    r"\b(relationships?|relations?|relate[sd]?|connect\w*|links? between|interact\w*|architecture|ecosystem|network|"
+    r"structure of|depend\w*|food (?:web|chain)|rela[cç][aã]o|rela[cç][oõ]es|conex\w*|conect\w*|intera[cç]\w*|"
+    r"arquitetura|ecossistema|rede|estrutura d|depend\w*|cadeia alimentar)\b", _F)
+TIME_SERIES = re.compile(
+    r"\b(since|over (?:the )?(?:years|decades|time|centur\w*|last)|trend|growth|grew|evolution of|changed?|per year|"
+    r"annual\w*|yearly|by year|decades?|from \d{4} to \d{4}|between \d{4} and \d{4}|desde|ao longo|tend[eê]ncia|"
+    r"crescimento|cresceu|evolu[cç][aã]o d|mudou|por ano|anual|d[eé]cadas?|de \d{4} a \d{4})\b", _F)
+CORRELATION = re.compile(r"\b(correlat\w*|relationship between|scatter|depends on|versus|vs\.?|rela[cç][aã]o entre|"
+                         r"dispers[aã]o)\b", _F)
+SPREAD = re.compile(r"\b(distribution|spread|histogram|bell curve|quartiles?|median|outliers?|variance|"
+                    r"distribui[cç][aã]o|histograma|mediana|quartis?)\b", _F)
+FLOWS = re.compile(r"\b(flows?|where (?:does|do) .{0,30} (?:go|come from)|sources? and uses?|ends? up|sankey|"
+                   r"fluxos?|para onde vai|de onde vem)\b", _F)
+RANKING = re.compile(r"\b(largest|biggest|smallest|highest|lowest|top \d+|ranking|ranked|most|least|maiores|"
+                     r"menores|mais|menos)\b", _F)
+HOW_TO = re.compile(r"\b(how|como|guide|guia|plan|plano|roadmap|set ?up|install\w*|instal\w*|configur\w*|fix|"
+                    r"troubleshoot\w*|consert\w*|resolv\w*|what should (?:i|we) do|o que (?:eu )?devo fazer)\b", _F)
+TOPIC = re.compile(r"\b(explain|tell me about|describe|overview|what (?:is|are|was|were)|teach me|"
+                   r"explique|expli(?:ca|que)|fale sobre|me conte|descreva|o que (?:[eé]|s[aã]o|foi|foram))\b", _F)
+
+_LIST_ITEM = re.compile(r"^\s*(?:[-*•▪◦]|\d{1,2}[.)]|[a-z][.)])\s+\S", re.M)
+_NUMBERED = re.compile(r"^\s*(?:\d{1,2}[.)]|step \d+|passo \d+|etapa \d+)\s*\S", re.M | re.I)
+_ORDINAL = re.compile(r"(?:^|[.!?:;]\s+|\n\s*)(?:\*\*)?(first(?:ly)?|second(?:ly)?|third(?:ly)?|then|next|after that|"
+                      r"afterwards|finally|lastly|primeiro|segundo|terceiro|depois|em seguida|por fim|finalmente|"
+                      r"por [uú]ltimo)\b", re.I)
+_YEAR = re.compile(r"\b(1[0-9]{3}|20[0-9]{2})(?:s)?\b")
+_ERA = re.compile(r"\b(\d{1,4})\s*(?:BC|AD|BCE|CE|a\.\s?C\.|d\.\s?C\.)", re.I)
+_CENTURY = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)[\s-]+century\b|\bs[eé]culo\s+([IVXLC]+|\d{1,2})\b", re.I)
+_PERCENT = re.compile(r"\b\d+(?:[.,]\d+)?\s*(?:%|percent\b|por cento\b)", re.I)
+
+# kinds of catalog types
+GRAPHS = ("flowchart", "cycle", "hierarchy", "mind_map", "network")
+TEMPLATES = tuple(t for t, e in catalog.CATALOG.items() if e.get("template") or e["kind"] in ("sim", "orbit"))
+PARTS_TYPES = ("pie", "donut", "treemap", "sunburst", "proportion", "bar_stacked", "area_stacked")
+TIME_TYPES = ("line", "area", "area_stacked", "bar_race")
+
+
+@dataclass
+class Signals:
+    question: str = ""
+    places: list = field(default_factory=list)        # country ids named in the question
+    answer_places: list = field(default_factory=list)  # ... and in the answer
+    regions: list = field(default_factory=list)       # region names (folded) in the question
+    location: bool = False                            # asks where something is
+    process: bool = False                             # asks how something is done / works, for steps
+    steps: int = 0                                    # ordered steps written in the answer
+    numbered: int = 0                                 # ... as a numbered list ("1.", "Step 2")
+    dates: int = 0                                    # distinct dated events in the answer
+    history: bool = False
+    quantities: bool = False
+    numbers: int = 0                                  # figures in the answer (dates excluded)
+    percents: int = 0
+    compare: bool = False
+    parts: bool = False
+    kinds: bool = False
+    cycle: bool = False
+    aspects: bool = False
+    relations: bool = False
+    time_series: bool = False
+    correlation: bool = False
+    spread: bool = False
+    flows: bool = False
+    ranking: bool = False
+    topic: bool = False
+    list_items: int = 0
+    named: Optional[str] = None                       # a type the user named ("as a timeline", "mind map")
+    cues: dict = field(default_factory=dict)          # choose.suggest scores for the question
+
+    @property
+    def geographic(self) -> bool:
+        """A place is the subject (or the answer is about places the question asks to locate)."""
+        if self.places or any(REGIONS.get(r) for r in self.regions):
+            return True
+        return self.location and bool(self.regions or self.answer_places)
+
+
+_NAMED = [
+    ("mind_map", r"mind ?maps?|mapa mental|concept map|mapa conceitual"),
+    ("flowchart", r"flow ?charts?|fluxogramas?|process diagram|diagrama de processo|decision tree"),
+    ("timeline", r"time ?lines?|linha do tempo|cronologia"),
+    ("hierarchy", r"tree diagram|org(?:anization(?:al)?)? chart|organograma|hierarchy diagram|family tree|"
+                  r"[aá]rvore geneal[oó]gica"),
+    ("cycle", r"cycle diagram|diagrama de ciclo"),
+    ("network", r"network diagram|diagrama de rede"),
+    ("globe", r"globe|globo|3d (?:earth|map)"),
+    ("map", r"(?<!mind )(?<!mental )\bmap\b|world map|mapa(?! mental| conceitual)|mapa-?m[uú]ndi"),
+    ("compare", r"comparison table|tabela comparativa|side[- ]by[- ]side table|table|tabela"),
+    ("stats", r"key figures|in numbers|em n[uú]meros|kpis?"),
+    ("line", r"line (?:chart|graph)|gr[aá]fico de linhas?"),
+    ("bar", r"bar (?:chart|graph)|column chart|gr[aá]fico de barras|bars|barras"),
+    ("pie", r"pie(?: chart)?|pizza"),
+    ("donut", r"donut|doughnut|rosca"),
+    ("scatter", r"scatter(?: ?plot)?|dispers[aã]o"),
+    ("radar", r"radar(?: chart)?|spider chart|teia"),
+    ("heatmap", r"heat ?map|mapa de calor"),
+    ("sankey", r"sankey"),
+    ("treemap", r"tree ?map"),
+    ("histogram", r"histogram|histograma"),
+    ("funnel", r"funnel|funil"),
+    ("waterfall", r"waterfall|cascata"),
+    ("gauge", r"gauge|speedometer|veloc[ií]metro"),
+    ("bar_race", r"bar race|race chart|corrida de barras"),
+]
+_NAMED_RE = [(t, re.compile(r"\b(?:" + p + r")\b", _F)) for t, p in _NAMED]
+
+
+def named_type(text: str) -> Optional[str]:
+    """The visual type the user named in the message, if any ("show it as a timeline")."""
+    for type_id, pattern in _NAMED_RE:
+        if pattern.search(text or ""):
+            return type_id
+    return None
+
+
+def _count_dates(answer: str) -> int:
+    found = set()
+    for m in _YEAR.finditer(answer):
+        found.add(m.group(1))
+    for m in _ERA.finditer(answer):
+        found.add(m.group(0).lower())
+    for m in _CENTURY.finditer(answer):
+        found.add(m.group(0).lower())
+    return len(found)
+
+
+def _count_steps(answer: str) -> int:
+    numbered = len(_NUMBERED.findall(answer))
+    ordinals = {m.group(1).lower() for m in _ORDINAL.finditer(answer)}
+    return max(numbered, len(ordinals))
+
+
+def _numbers(answer: str) -> int:
+    text = re.sub(r"\b\d+\s*(?:BC|AD|BCE|CE|a\.?C\.?|d\.?C\.?)\b|\b\d+(?:st|nd|rd|th)\b|\b(?:1[0-9]|20)\d\d\b(?!\s*%)",
+                  " ", answer)
+    text = _LIST_ITEM.sub(" ", text)                 # "1." of a numbered list is not a figure
+    return len(re.findall(r"(?<![A-Za-z])\b\d[\d.,]*(?![A-Za-z\d])", text))
+
+
+def signals(question: str, answer: str = "") -> Signals:
+    q = question or ""
+    a = answer or ""
+    s = Signals(question=q)
+    s.places = geo.mentioned(q)
+    s.answer_places = geo.mentioned(a[:2500])
+    folded = geo._fold(q)
+    s.regions = list(dict.fromkeys(m.group(1) for m in _REGION_RE.finditer(folded)))
+    if not s.places and LOCATION.search(q):
+        s.places = geo.fuzzy_mentioned(q)            # "where is Slovakya?": a close spelling after a location word
+    s.location = bool(LOCATION.search(q))
+    s.process = bool(choose.PROCESS.search(q) or PROCEDURE.search(q))
+    s.steps = _count_steps(a)
+    s.numbered = len(_NUMBERED.findall(a))
+    s.dates = _count_dates(a)
+    s.history = bool(HISTORY.search(q))
+    s.numbers = _numbers(a)
+    s.percents = len(_PERCENT.findall(a))
+    s.quantities = choose.quantitative(q, a)
+    s.compare = bool(COMPARE.search(q)) or (len(s.places) >= 2 and not s.location)
+    s.parts = bool(PARTS.search(q))
+    s.kinds = bool(KINDS.search(q))
+    s.cycle = bool(CYCLE.search(q)) or (s.process and len(re.findall(r"\b(cycle|ciclo)\b", a[:2000], re.I)) >= 2)
+    s.aspects = bool(ASPECTS.search(q))
+    s.relations = bool(RELATIONS.search(q))
+    s.time_series = bool(TIME_SERIES.search(q))
+    s.correlation = bool(CORRELATION.search(q))
+    s.spread = bool(SPREAD.search(q))
+    s.flows = bool(FLOWS.search(q))
+    s.ranking = bool(RANKING.search(q))
+    s.topic = bool(TOPIC.search(q))
+    s.list_items = len(_LIST_ITEM.findall(a))
+    s.named = named_type(q)
+    s.cues = choose.suggest(q).scores
+    return s
+
+
+def fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
+    """May ``type_id`` show this question and answer? (the veto; True = allowed)"""
+    entry = catalog.CATALOG.get(type_id)
+    if entry is None:
+        return False
+    if s.named == type_id:
+        return True                                   # the user asked for exactly this
+    kind = entry["kind"]
+    cue = s.cues.get(type_id, 0)
+    if type_id in TEMPLATES or kind == "scene" or type_id == "function":
+        return cue >= 3                               # a simulation or 3D model of its own subject only
+    geographic = s.geographic
+    # places in the answer of a history or topic question ("the empire spanned Italy, Spain, Egypt...")
+    spread = len(s.answer_places) >= 3 and (s.history or s.topic or s.compare)
+    if type_id == "globe":
+        return geographic or (s.location and bool(s.answer_places)) or spread
+    if type_id == "map":
+        return geographic and (len(s.places) + len(s.answer_places) >= 2 or bool(s.regions) or s.quantities) \
+            or (len(s.places) >= 2 and s.quantities) or spread
+    if s.location and geographic and type_id in GRAPHS and not (s.process or s.kinds or s.relations or
+                                                                 CYCLE.search(s.question)):
+        return False                                  # "where is X?": a place, never a diagram of the answer
+    if type_id == "flowchart":
+        if s.process or cue >= 3:
+            return True
+        # an answer written as numbered steps to a "how do I...?" question ("How do I renew a passport?"),
+        # never "first, then, finally" reasoning, an opinion, reasons, kinds, comparisons, a history or an overview
+        return s.numbered >= 4 and bool(HOW_TO.search(s.question)) and \
+            not (s.topic or s.history or s.aspects or s.kinds or s.compare)
+    if type_id == "cycle":
+        return s.cycle or cue >= 3
+    if type_id == "hierarchy":
+        return s.kinds or cue >= 3
+    if type_id == "network":
+        return s.relations or cue >= 3
+    if type_id == "mind_map":
+        if s.process and not s.aspects:
+            return False                              # a procedure is a flowchart, not a cloud of ideas
+        return s.aspects or s.kinds or cue >= 3 or (s.topic and s.list_items >= 3) or explicit
+    if type_id == "timeline":
+        return s.dates >= 3 or (s.history and s.dates >= 2) or (cue >= 3 and s.dates >= 2)
+    if type_id == "compare":
+        return s.compare
+    if type_id == "proportion":
+        return s.percents >= 1 and (s.parts or bool(re.search(r"\b\d+\s*(?:in|out of|em cada|de cada)\s*\d+\b",
+                                                                  s.question, re.I)))
+    if type_id == "stats":
+        return s.quantities and s.numbers >= 2
+    # data charts: only with something measurable, and only the families that suit it
+    if not s.quantities:
+        return False
+    if type_id in TIME_TYPES:
+        return s.time_series or s.dates >= 3 or cue >= 3
+    if type_id in ("pie", "donut", "treemap", "sunburst"):
+        return s.parts or s.percents >= 2 or cue >= 3
+    if type_id in ("scatter", "bubble"):
+        return s.correlation or cue >= 3
+    if type_id in ("histogram", "boxplot"):
+        return s.spread or cue >= 3
+    if type_id == "sankey":
+        return s.flows or cue >= 3
+    if type_id in ("funnel", "waterfall", "pareto", "heatmap", "polar_bar", "combo", "gauge", "radar", "dumbbell"):
+        return cue >= 1 or explicit
+    return True                                       # bar, bar_horizontal, bar_grouped, bar_stacked
+
+
+def allowed(s: Signals, explicit: bool = False) -> list[str]:
+    """The catalog types that may show this turn, best first (empty: no visual fits)."""
+    if not explicit and not choose.gate(s.question):
+        return []                                     # small talk, a price, a translation: nothing to draw
+    order = ranked(s, explicit)
+    rest = [t for t in catalog.TYPE_IDS if t not in order and fits(t, s, explicit)]
+    return order + rest
+
+
+def ranked(s: Signals, explicit: bool = False) -> list[str]:
+    """The fitting types in the order Arnold itself would choose them (no model)."""
+    score: dict[str, float] = {}
+
+    def add(t: str, v: float) -> None:
+        score[t] = score.get(t, 0.0) + v
+
+    for t, v in s.cues.items():
+        add(t, v)
+    if s.named:
+        add(s.named, 10)
+    if s.geographic:
+        many = len(s.places) >= 3 or any(REGIONS.get(r) for r in s.regions) or \
+            (not s.places and len(s.answer_places) >= 3)
+        add("map" if many else "globe", 6 if s.location else 3)
+        add("globe" if many else "map", 2)
+    if s.process:
+        add("flowchart", 5)
+    elif s.numbered >= 4:
+        add("flowchart", 2)
+    if s.cycle:
+        add("cycle", 5)
+    if s.dates >= 3:
+        add("timeline", 4 + (2 if s.history else 0))
+    if s.quantities:
+        if s.time_series:
+            add("line", 4)
+        if s.parts or s.percents >= 2:
+            add("donut", 3)
+        if s.ranking:
+            add("bar_horizontal", 3)
+        if s.compare and (len(s.places) >= 2 or s.numbers >= 4):
+            add("bar_grouped", 3)
+        if s.numbers >= 2:
+            add("stats", 1.5)
+        add("bar", 1)
+    if s.compare:
+        add("compare", 3 if not s.quantities else 1.5)
+    if s.kinds:
+        add("hierarchy", 4)
+    if s.aspects:
+        add("mind_map", 3.5)
+    elif s.topic and s.list_items >= 3:
+        add("mind_map", 2)
+    if s.relations:
+        add("network", 3)
+    fitting = [t for t in score if score[t] > 0 and fits(t, s, explicit)]
+    return sorted(fitting, key=lambda t: (-score[t], catalog.TYPE_IDS.index(t)))
+
+
+def best(s: Signals, explicit: bool = False) -> Optional[str]:
+    order = ranked(s, explicit)
+    return order[0] if order else None
+
+
+def check_panels(panels: list, s: Signals, explicit: bool = False) -> list:
+    """The model's [(type, focus)] with every unfitting type replaced by the best fitting one not used
+    yet, or dropped when nothing else fits. Order and focus are kept."""
+    out: list = []
+    order = ranked(s, explicit)
+    for type_id, focus in panels:
+        if fits(type_id, s, explicit):
+            choice = type_id
+        else:
+            # a stand-in shows something new: not a second view of the same place (globe and map)
+            used = {x for x, _ in out} | ({"globe", "map"} if {"globe", "map"} & {x for x, _ in out} else set())
+            choice = next((t for t in order if t not in used and t != type_id), None)
+        if choice and choice not in [x for x, _ in out]:
+            out.append((choice, focus if choice == type_id else ""))
+    if s.location and s.geographic and not s.process and out and out[0][0] not in ("globe", "map"):
+        geo_type = next((t for t in order if t in ("globe", "map")), None)
+        if geo_type:                                  # "where is X?" starts with the place itself
+            out = [(geo_type, "")] + [p for p in out if p[0] != geo_type]
+    return out[:3]

@@ -34,6 +34,9 @@
       camera.position.set(t.x + cam.radius * s * Math.sin(cam.theta), t.y + cam.radius * Math.cos(cam.phi),
                           t.z + cam.radius * s * Math.cos(cam.theta));
       camera.lookAt(t);
+      // The labels are projected before render(), which is where three.js would refresh the camera's
+      // matrices: without this they used the previous frame's camera and trailed the orbit.
+      camera.updateMatrixWorld();
     }
     var v = new THREE.Vector3();
     function updateLabels() {
@@ -42,9 +45,10 @@
         l.get(v);
         v.project(camera);
         var visible = v.z < 1 && v.x > -1.1 && v.x < 1.1 && v.y > -1.1 && v.y < 1.1;
-        l.div.style.opacity = visible ? "1" : "0";
-        l.div.style.left = ((v.x + 1) / 2 * w) + "px";
-        l.div.style.top = ((1 - v.y) / 2 * h) + "px";
+        if (visible !== l.shown) { l.div.style.opacity = visible ? "1" : "0"; l.shown = visible; }
+        // a transform moves the label without a page layout each frame (left/top did one per label)
+        l.div.style.transform = "translate3d(" + ((v.x + 1) / 2 * w).toFixed(1) + "px," +
+                                ((1 - v.y) / 2 * h).toFixed(1) + "px,0) translate(-50%,-140%)";
       });
     }
     var down = null, moved = false;
@@ -81,7 +85,7 @@
       label: function (text, get, cls) {
         var div = AV.el("div", cls || null, text);
         labels.appendChild(div);
-        var l = {div: div, get: get};
+        var l = {div: div, get: get, shown: null};
         labelList.push(l);
         return div;
       },

@@ -252,3 +252,89 @@ def test_a_board_pages_its_panels_and_prefixes_their_ids(qapp, env):
     host.set_geometry(host.view.geometry().adjusted(0, 0, -500, -300))
     pump(qapp, 0.8)
     assert js(qapp, host, "document.querySelectorAll('.av-panel').length") == len(board["panels"])
+
+
+def board_state(qapp, host, log) -> dict:
+    req = host.request_snapshot(2000)
+    assert wait_until(qapp, lambda: log["snap"] and log["snap"][-1][0] == req, 5)
+    return log["snap"][-1][1]
+
+
+def test_a_spoken_board_shows_one_panel_at_a_time_and_reports_the_users_turns(qapp, env):
+    host, log = env
+    turned = []
+    host.panel_turned.connect(lambda r, i: turned.append((r, i)))
+    board = fixture("board")
+    n = len(board["panels"])
+    rev = host.present(board, story=True)
+    assert wait_until(qapp, lambda: rev in log["rendered"], 30)
+    s = board_state(qapp, host, log)
+    assert (s["mode"], s["page"], s["pages"]) == ("story", 0, n)
+    assert js(qapp, host, "document.querySelectorAll('#av-dots .av-dot').length") == n      # one dot per panel
+    assert js(qapp, host, "document.getElementById('av-count').textContent") == f"1 / {n}"
+    assert js(qapp, host, "document.querySelectorAll('.av-panel[aria-hidden=\"false\"]').length") == 1
+    assert js(qapp, host, "document.getElementById('av-pprev').disabled") is True
+
+    assert host.show_panel(2)                                   # the voice turns the page: no event back
+    pump(qapp, 0.3)
+    assert board_state(qapp, host, log)["page"] == 2 and turned == []
+    assert not host.show_panel(n) and not host.show_panel(-1) and not host.show_panel(True)
+
+    js(qapp, host, "document.querySelectorAll('#av-dots .av-dot')[1].click(); true")       # the user does
+    pump(qapp, 0.3)
+    assert turned == [(rev, 1)] and board_state(qapp, host, log)["page"] == 1
+    js(qapp, host, "document.getElementById('av-pnext').click(); true")
+    pump(qapp, 0.3)
+    assert turned[-1] == (rev, 2)
+    js(qapp, host, "document.getElementById('av-mode').click(); true")                     # "All"
+    pump(qapp, 0.3)
+    s = board_state(qapp, host, log)
+    assert s["mode"] == "grid" and turned[-1] == (rev, 2) and s["pages"] < n
+    assert js(qapp, host, "document.querySelectorAll('.av-panel[aria-hidden=\"false\"]').length") > 1
+
+    count = len(turned)                                         # forged turns are refused
+    for bad in ({"type": "page", "index": n}, {"type": "page", "index": -1}, {"type": "page", "index": True},
+                {"type": "page", "index": "1"}, {"type": "page", "index": 1.5}, {"type": "page"}):
+        dispatch(qapp, host, bad)
+    assert len(turned) == count
+
+    host.show_panel(3)                                          # story again; a resize keeps the panel
+    pump(qapp, 0.3)
+    host.set_geometry(host.view.geometry().adjusted(0, 0, -300, -150))
+    pump(qapp, 0.6)
+    s = board_state(qapp, host, log)
+    assert (s["mode"], s["page"]) == ("story", 3)
+    assert js(qapp, host, "document.querySelectorAll('.av-panel[aria-hidden=\"false\"]').length") == 1
+
+    show(qapp, host, log, fixture("graph"))                     # a single visual: no pager, no story
+    assert js(qapp, host, "document.getElementById('av-pager').hidden") is True
+    assert not host.show_panel(0) and not host.show_grid()
+
+
+def test_the_history_control_pages_through_the_conversation(qapp, env):
+    host, log = env
+    steps = []
+    host.history_requested.connect(steps.append)
+    show(qapp, host, log, fixture("chart"))
+    hidden = "document.getElementById('av-hist').hidden"
+    assert js(qapp, host, hidden) is True                       # one visual so far: nothing to page
+    host.set_history(1, 3)
+    pump(qapp, 0.3)
+    assert js(qapp, host, hidden) is False
+    assert js(qapp, host, "document.getElementById('av-hcount').textContent") == "2 / 3"
+    js(qapp, host, "document.getElementById('av-hprev').click(); true")
+    js(qapp, host, "document.getElementById('av-hnext').click(); true")
+    pump(qapp, 0.3)
+    assert steps == [-1, 1]
+    for bad in ({"type": "history", "dir": 2}, {"type": "history", "dir": True}, {"type": "history", "dir": "1"},
+                {"type": "history", "dir": -1.5}, {"type": "history"}):
+        dispatch(qapp, host, bad)
+    assert steps == [-1, 1]
+    host.set_history(2, 3)                                      # the last one: next is disabled
+    pump(qapp, 0.3)
+    assert js(qapp, host, "document.getElementById('av-hnext').disabled") is True
+    rev = show(qapp, host, log, fixture("graph"))               # survives a new visual and a reload
+    assert js(qapp, host, hidden) is False and rev
+    host.set_history(0, 1)
+    pump(qapp, 0.3)
+    assert js(qapp, host, hidden) is True

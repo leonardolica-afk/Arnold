@@ -23,9 +23,11 @@ EXPLICIT = re.compile(
 ORBIT = re.compile(r"\b(orbit\w*|satellite\w*|kepler|[oó]rbita\w*|sat[eé]lite\w*)\b", _F)
 CHART = re.compile(r"\b(plot\w*|chart|bar ?chart|line ?chart|bars|histogram|trend|over time|gr[aá]fico|barras|"
                    r"tend[eê]ncia|plot[ae]r?)\b", _F)
-GRAPH = re.compile(r"\b(diagram|flow ?chart|mind ?map|map|flow|pipeline|architecture|steps?|process|stages?|"
+GRAPH = re.compile(r"\b(diagram|flow ?chart|mind ?map|flow|pipeline|architecture|steps?|process|stages?|"
                    r"how (?:does|do|is|are)\b.*\b(?:work|made|built|become|connect)\w*|relationship|connect\w*|"
-                   r"diagrama|fluxo\w*|mapa|arquitetura|etapas?|processo|passos?|como funciona)\b", _F)
+                   r"diagrama|fluxo\w*|mapa mental|arquitetura|etapas?|processo|passos?|como funciona)\b", _F)
+# A map or globe is geography, not a diagram ("show me on a map where Hungary is").
+GEO = re.compile(r"\b(?<!mind )(?:maps?|globe|mapa(?! mental)|globo|where (?:is|are)|onde (?:fica|est[aá]))\b", _F)
 # "How does X work?", "explain me how you work", "walk me through…": a process worth a diagram in Auto mode.
 PROCESS = re.compile(
     r"\bhow\s+(?!much\b|many\b|long\b|old\b|far\b|big\b)(?:does\s+|do\s+|is\s+|are\s+)?(?:[\w'-]+\s+){0,5}?(?:works?|functions?|is (?:made|built)|"
@@ -104,3 +106,51 @@ def read(text: str) -> Intent:
     if KEEP_GRAVITY.search(text):
         it.keep.add("gravity")
     return it
+
+
+# -- does a message refer to the visual on screen? -----------------------------------------------
+# Short follow-ups that change the visual on screen: another chart type, globe/map, a parameter.
+VISUAL_EDIT = re.compile(
+    r"\b(?:as|into|to|em|como|num|numa)\s+(?:a\s+|an\s+|um\s+|uma\s+)?(?:pie|donut|doughnut|bars?|line|area|"
+    r"treemap|funnel|radar|scatter|heat ?map|stacked|grouped|horizontal|polar|waterfall|pareto|pizza|rosca|barras|"
+    r"linha|[aá]rea|funil)\b|\b(?:flat|2d|3d) (?:map|view|globe)\b|\bmapa plano\b|\bglobo\b|"
+    r"\b(?:set|change|make|increase|decrease|mude|aumente|diminua|coloque)\b.{0,30}\b(?:wavelength|separation|"
+    r"slits?|length|gravity|damping|angle|speed|frequency|phase|harmonics|mass|stiffness|amplitude|comprimento|"
+    r"gravidade|[aâ]ngulo|velocidade|frequ[eê]ncia|fase|harm[oô]nicos|massa|rigidez)\b", _F)
+VISUAL_NOUN = re.compile(
+    r"\b(chart|graph|plot|diagram|flow ?chart|map|globe|visual|picture|figure|table|timeline|bars?|slices?|nodes?|"
+    r"steps?|boxes|arrows?|axis|legend|simulation|orbit|panel|gr[aá]fico|diagrama|fluxograma|mapa|globo|imagem|"
+    r"figura|tabela|linha do tempo|barras?|fatias?|n[oó]s|passos?|etapas?|caixas?|setas?|eixo|legenda|"
+    r"simula[cç][aã]o|[oó]rbita|painel)\b", _F)
+PRONOUN_EDIT = re.compile(
+    r"\b(?:make|turn|change|show|put|draw|redo|switch|convert|add|remove|delete|drop|rename|simplify|expand|split|"
+    r"merge|fa[cç]a|transforme|mude|mostre|coloque|desenhe|refa[cç]a|troque|converta|adicione|remova|apague|"
+    r"renomeie|simplifique|expanda)\b.{0,24}\b(?:it|this|that|them|isso|isto|ele|ela|eles|elas)\b", _F)
+
+
+def about_visual(text: str, kind: str = "", labels=()) -> bool:
+    """Does this message talk about (or change) the visual on screen, rather than ask something new?
+
+    Ordinary words are not enough: "line" in "the poverty line", "add" or "more detail" in a new question
+    once made every follow-up an edit of the diagram (and its answer one short sentence). It takes a
+    pointer ("this step", "what is that?"), a short command naming the visual ("as bars", "flat map",
+    "add a step to the diagram", "make it bigger"), a parameter of the simulation on screen, or the name
+    of one of its items."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    it = read(t)
+    if it.deictic:
+        return True
+    short = len(t) <= 90
+    if short and VISUAL_EDIT.search(t):
+        return True
+    if kind == "orbit" and (it.speed is not None or it.gravity is not None or it.keep):
+        return True
+    named = any(len(lab) >= 4 and re.search(r"(?<!\w)" + re.escape(lab) + r"(?!\w)", t, re.I) for lab in labels)
+    if (it.graph_edit or it.style) and short and (VISUAL_NOUN.search(t) or PRONOUN_EDIT.search(t) or named):
+        return True
+    if short and PRONOUN_EDIT.search(t) and (VISUAL_NOUN.search(t) or CHART.search(t)):
+        return True                                   # "make it a pie chart", "turn this into a table"
+    return False
+

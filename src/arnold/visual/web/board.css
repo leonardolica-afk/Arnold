@@ -39,11 +39,24 @@ h1{font-weight:450;letter-spacing:-.035em;font-size:clamp(20px,2.1vw,30px);line-
 .inspect{display:flex;gap:7px}.inspect button{font:22px/1 sans-serif;padding:0;width:34px;height:34px;border-color:#333942}
 .details{flex:1;font-size:14px;color:#b1bac4;overflow-wrap:anywhere;min-width:0}
 .details b{color:#e8f5ff;font-weight:500;margin-right:14px}
-.av-pager{display:flex;align-items:center;gap:6px}
+.av-pager{display:flex;align-items:center;gap:6px;flex:none}
 .av-pager button{padding:4px 9px}
-#av-dots{display:flex;gap:6px}
-#av-dots i{width:7px;height:7px;border-radius:50%;background:#46505c;transition:background .2s,transform .2s}
-#av-dots i.on{background:var(--accent);transform:scale(1.25)}
+.av-pager button:disabled{opacity:.35;cursor:default;background:transparent}
+#av-dots{display:flex;gap:2px}
+#av-dots .av-dot{width:22px;height:22px;padding:0;border-radius:50%;display:grid;place-items:center}
+#av-dots .av-dot:before{content:"";width:7px;height:7px;border-radius:50%;background:#46505c;transition:background .2s,transform .2s}
+#av-dots .av-dot.on:before{background:var(--accent);transform:scale(1.3)}
+#av-count{font-size:12.5px;color:#8f9aa6;font-variant-numeric:tabular-nums;min-width:38px;text-align:center}
+.av-pager .mode{border-color:#333942;font-size:12.5px;padding:4px 10px;white-space:nowrap}
+.av-hist{display:flex;align-items:center;gap:2px;margin-right:6px}
+.av-hist button{font:20px/1 sans-serif;padding:0;width:30px;height:30px}
+.av-hist button:disabled{opacity:.3;cursor:default;background:transparent}
+#av-hcount{font-size:12.5px;color:#8f9aa6;font-variant-numeric:tabular-nums;min-width:40px;text-align:center}
+/* story mode: one panel at a time, drawn like a single visual with its own title */
+.av-story .av-panel{background:transparent;border-color:transparent;box-shadow:none;padding:0}
+.av-story .av-panel-head{padding:0 2px 8px}
+.av-story .av-panel-head h2{font-size:17px}
+.av-story .av-panel-head span{font-size:13.5px}
 #notice{position:fixed;bottom:1rem;left:50%;transform:translate(-50%);background:#15191e;border:1px solid #5c6571;
   border-radius:8px;padding:10px 16px;max-width:95vw;width:max-content;font-size:14px}
 /* controls shared by simulations and 3D scenes */
@@ -63,8 +76,8 @@ h1{font-weight:450;letter-spacing:-.035em;font-size:clamp(20px,2.1vw,30px);line-
 .av-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .av-has-ctl .av-canvas,.av-has-ctl .av-fill{top:0;bottom:auto;height:calc(100% - var(--ctl,58px))}
 .av-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-.av-labels div{position:absolute;transform:translate(-50%,-140%);font-size:12px;color:#dce8f3;white-space:nowrap;
-  text-shadow:0 1px 3px #000,0 0 8px #000;transition:opacity .2s}
+.av-labels div{position:absolute;left:0;top:0;transform:translate(-50%,-140%);will-change:transform;font-size:12px;
+  color:#dce8f3;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 8px #000;transition:opacity .2s}
 .av-labels div.hl{color:#fff;font-weight:600}
 .av-readout{position:absolute;top:6px;right:8px;font-size:12px;color:#a9bccc;text-align:right;pointer-events:none;
   font-variant-numeric:tabular-nums;line-height:1.45}
@@ -95,5 +108,5 @@ h1{font-weight:450;letter-spacing:-.035em;font-size:clamp(20px,2.1vw,30px);line-
 .av-waffle.sel .t b{color:var(--accent)}
 .quiet *,.quiet *:before,.quiet *:after{transition:none!important;animation:none!important}
 @media(max-width:760px){main{padding:16px 12px 0}.av-head p{font-size:13px}.av-foot{gap:10px;padding-right:44px;min-height:64px}
-  .details{font-size:13px}.details b{display:block}}
+  .details{font-size:13px}.details b{display:block}#av-count{display:none}.av-pager .mode{padding:4px 7px}}
 @media(max-height:540px){main{padding-top:10px}.av-stage{margin:6px 0}.av-foot{min-height:50px;padding-top:6px;padding-bottom:6px}.av-head p{display:none}}
