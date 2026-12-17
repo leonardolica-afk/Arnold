@@ -119,7 +119,7 @@
     });
     return pos;
   }
-  function radialPositions(spec, adj) {
+  function radialPositions(spec, adj, kx, ky) {
     var degree = {};
     spec.nodes.forEach(function (n) { degree[n.id] = adj.out[n.id].length + adj.inn[n.id].length; });
     var root = spec.nodes[0].id;
@@ -141,7 +141,7 @@
     var pos = {}, ring = 190;
     function place(v, depth, a0, a1) {
       var a = (a0 + a1) / 2;
-      pos[v] = depth === 0 ? {x: 0, y: 0} : {x: Math.cos(a) * ring * depth * 1.05, y: Math.sin(a) * ring * depth * 0.78};
+      pos[v] = depth === 0 ? {x: 0, y: 0} : {x: Math.cos(a) * ring * depth * kx, y: Math.sin(a) * ring * depth * ky};
       var start = a0;
       children[v].forEach(function (c) {
         var span = (a1 - a0) * leaves[c] / leaves[v];
@@ -152,13 +152,94 @@
     place(root, 0, -Math.PI, Math.PI);
     return pos;
   }
-  function cyclePositions(spec) {
+  function cyclePositions(spec, kx, ky) {
     var n = spec.nodes.length, pos = {}, r = Math.max(150, n * 34);
     spec.nodes.forEach(function (node, i) {
       var a = -Math.PI / 2 + 2 * Math.PI * i / n;
-      pos[node.id] = {x: Math.cos(a) * r * 1.25, y: Math.sin(a) * r * 0.85};
+      pos[node.id] = {x: Math.cos(a) * r * 1.19 * kx, y: Math.sin(a) * r * 1.09 * ky};
     });
     return pos;
+  }
+  /* The longest loop of a small graph (a training loop, a feedback cycle) as node ids in order; [] if none.
+     Each loop is walked once, from its first node in the spec; the search is capped for safety. */
+  function longestCycle(spec, adj) {
+    var ids = spec.nodes.map(function (n) { return n.id; }), index = {}, best = [], path = [], on = {}, steps = 0;
+    if (ids.length > 16) return [];
+    ids.forEach(function (id, i) { index[id] = i; });
+    function walk(start, v) {
+      adj.out[v].forEach(function (w) {
+        if (++steps > 40000) return;
+        if (w === start) { if (path.length >= 3 && path.length > best.length) best = path.slice(); }
+        else if (!on[w] && index[w] > index[start]) { on[w] = 1; path.push(w); walk(start, w); path.pop(); on[w] = 0; }
+      });
+    }
+    ids.forEach(function (s) { on[s] = 1; path = [s]; walk(s, s); on[s] = 0; });
+    return best;
+  }
+  /* A loop on an ellipse and everything else outside it, next to what it feeds or comes from (the data
+     and the ground truth beside the training loop), one ring further out per step away from the loop. */
+  function loopPositions(spec, adj, loop, kx, ky) {
+    var m = loop.length, r = Math.max(150, m * 34), pos = {}, angle = {}, ring = {}, taken = {}, queue = [];
+    loop.forEach(function (id, i) {
+      angle[id] = -Math.PI / 2 + 2 * Math.PI * i / m; ring[id] = 0; queue.push(id);
+    });
+    while (queue.length) {
+      var v = queue.shift();
+      adj.out[v].concat(adj.inn[v]).forEach(function (w) {
+        if (ring[w] != null) return;
+        ring[w] = ring[v] + 1;
+        var key = v + "/" + ring[w], k = taken[key] || 0;
+        taken[key] = k + 1;
+        angle[w] = angle[v] + (k ? (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.42 : 0);
+        queue.push(w);
+      });
+    }
+    var loose = spec.nodes.filter(function (n) { return ring[n.id] == null; });
+    loose.forEach(function (n, i) { ring[n.id] = 1; angle[n.id] = Math.PI / 2 + (i + 1) * 2 * Math.PI / (loose.length + 1); });
+    // Each outer node turns toward all its neighbours (not only the one it was found from), then the nodes
+    // of a ring keep a minimum spacing: short edges, no two boxes on the same spot.
+    var outer = spec.nodes.filter(function (n) { return ring[n.id] > 0; }).map(function (n) { return n.id; });
+    for (var pass = 0; pass < 3; pass++) {
+      outer.forEach(function (v) {
+        var sx = 0, sy = 0;
+        adj.out[v].concat(adj.inn[v]).forEach(function (w) { sx += Math.cos(angle[w]); sy += Math.sin(angle[w]); });
+        if (Math.hypot(sx, sy) > 0.35) angle[v] = Math.atan2(sy, sx);
+      });
+    }
+    var rings = {};
+    outer.forEach(function (v) { (rings[ring[v]] = rings[ring[v]] || []).push(v); });
+    Object.keys(rings).forEach(function (k) {
+      var list = rings[k], gap = 0.42 * (r + 175) / (r + k * 175);
+      list.sort(function (a, b) { return angle[a] - angle[b]; });
+      for (var i = 1; i < list.length; i++) angle[list[i]] = Math.max(angle[list[i]], angle[list[i - 1]] + gap);
+    });
+    spec.nodes.forEach(function (n) {
+      var rr = r + ring[n.id] * 175;
+      pos[n.id] = {x: Math.cos(angle[n.id]) * rr * 1.19 * kx, y: Math.sin(angle[n.id]) * rr * 1.09 * ky};
+    });
+    return pos;
+  }
+  function overlaps(pos, sizes) {
+    var ids = Object.keys(pos);
+    for (var i = 0; i < ids.length; i++) {
+      for (var j = i + 1; j < ids.length; j++) {
+        var a = pos[ids[i]], b = pos[ids[j]], sa = sizes[ids[i]], sb = sizes[ids[j]];
+        if (Math.abs(a.x - b.x) < (sa.w + sb.w) / 2 + 12 && Math.abs(a.y - b.y) < (sa.h + sb.h) / 2 + 8) return true;
+      }
+    }
+    return false;
+  }
+  /* Radial and circular layouts come in a few proportions: the one drawn largest in this panel wins
+     (a wide board cell gets a wide, flat ellipse) as long as no two nodes overlap; ties keep the usual. */
+  function bestShape(make, sizes, W, H) {
+    var best = null;
+    [[1.05, 0.78], [1.2, 0.62], [1.35, 0.5], [1.5, 0.42], [0.92, 0.95]].forEach(function (k, i) {
+      var pos = make(k[0], k[1]);
+      if (i > 0 && overlaps(pos, sizes)) return;
+      var score = Math.min(1, fitScale(bbox(pos, sizes), W, H)) - i * 0.002;
+      if (!best || score > best.score) best = {pos: pos, score: score};
+    });
+    return best.pos;
   }
   function bbox(pos, sizes) {
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -187,9 +268,22 @@
 
   function computePositions(spec, sizes, W, H) {
     var adj = adjacency(spec), acyc = acyclicEdges(spec, adj), kind = inferLayout(spec, adj, acyc.cyclic);
-    if (kind === "radial") return {pos: radialPositions(spec, adj), kind: kind, curve: "bezier"};
-    if (kind === "cycle") return {pos: cyclePositions(spec), kind: kind, curve: "bezier"};
-    if (kind === "network") return {pos: null, kind: kind, curve: "bezier"};
+    if (kind === "radial") {
+      return {pos: bestShape(function (kx, ky) { return radialPositions(spec, adj, kx, ky); }, sizes, W, H), kind: kind, curve: "bezier"};
+    }
+    if (kind === "cycle") {
+      return {pos: bestShape(function (kx, ky) { return cyclePositions(spec, kx, ky); }, sizes, W, H), kind: kind, curve: "bezier"};
+    }
+    // A network built on a loop (a training loop, a feedback cycle) is drawn as that loop; any other network
+    // (a food web, a supply chain, two-way links) in layers like a flow, its cycle-closing edges curved back.
+    // Deterministic either way: the same graph is always drawn the same way.
+    if (kind === "network" && acyc.cyclic) {
+      var loop = longestCycle(spec, adj);
+      if (loop.length >= 3 && loop.length * 2 >= spec.nodes.length) {
+        return {pos: bestShape(function (kx, ky) { return loopPositions(spec, adj, loop, kx, ky); }, sizes, W, H),
+                kind: kind, curve: "bezier"};
+      }
+    }
     var rows = layers(spec, acyc.edges);
     var options = [];
     var lr = layeredPositions(spec, sizes, rows, "LR"), tb = layeredPositions(spec, sizes, rows, "TB");
@@ -252,16 +346,12 @@
     var elements = spec.nodes.map(function (n) {
       var s = sizes[n.id];
       return {group: "nodes", data: {id: n.id, label: n.label, w: s.w, h: s.h, tw: s.tw, shape: n.shape || "process", group: n.group || ""},
-              position: plan.pos ? plan.pos[n.id] : undefined};
+              position: plan.pos[n.id]};
     }).concat(spec.edges.map(function (e, i) {
       return {group: "edges", data: {id: "e" + i, source: e.source, target: e.target, label: e.label || "", curve: plan.curve}};
     }));
     var cy = cytoscape({container: holder, elements: elements, style: style(spec), minZoom: 0.25, maxZoom: 2.2,
                         boxSelectionEnabled: false, autoungrabify: false, layout: {name: "preset"}});
-    if (!plan.pos) {
-      cy.layout({name: "cose", animate: false, randomize: false, nodeRepulsion: function () { return 9000; },
-                 idealEdgeLength: function () { return 110; }, padding: 30, fit: false}).run();
-    }
     function fit() { cy.resize(); cy.fit(undefined, 28); if (cy.zoom() > 1.35) { cy.zoom(1.35); cy.center(); } }
     fit();
     if (!AV.quiet()) {

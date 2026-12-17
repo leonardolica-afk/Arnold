@@ -58,9 +58,10 @@ ORBIT_TEXT = {
            "Mude a velocidade de lançamento ou a gravidade para explorar a trajetória. Arraste para girar."),
 }
 INSTANT = ("double_slit", "pendulum", "projectile", "vectorscope", "harmonics", "spring", "wave", "orbit",
-           "solar_system", "atom", "shapes", "function", "globe")
+           "solar_system", "molecule", "atom", "surface", "shapes", "function", "globe")
 WHAT = {"globe": "3D globe", "solar_system": "3D model of the solar system", "atom": "3D model of the atom",
-        "shapes": "3D view of the shapes", "function": "plot of the function", "orbit": "orbit simulation"}
+        "shapes": "3D view of the shapes", "function": "plot of the function", "orbit": "orbit simulation",
+        "molecule": "3D model of the molecule", "surface": "3D surface plot"}
 MY_DATA = re.compile(r"\b(my|our|mine|ours|meu|minha|meus|minhas|nosso|nossa|nossos|nossas)\b", re.I)
 
 
@@ -78,6 +79,43 @@ class Plan:
     panels: Optional[list] = None      # [(catalog type, focus)] for a pass; None = the model decides
     revise: Optional[tuple] = None     # (catalog type, current spec) for a model edit of a v2 panel
     types: list = field(default_factory=list)   # the ranked suggestion (logs, tests)
+
+
+_SCENE_WHAT = {"solar_system": "3D model of the solar system", "atom": "3D model of the atom",
+               "shapes": "3D view of the shapes", "molecule": "3D model of the molecule", "model": "3D model",
+               "surface": "3D surface plot"}
+
+
+def what_is(spec: dict) -> str:
+    """What a spec is, in a few words ("bar chart", "3D globe", "set of 3 visuals")."""
+    kind = spec.get("kind")
+    if kind == "plot":
+        return "function plot" if spec.get("chart") == "xy" else f"{spec.get('chart', '').replace('_', ' ')} chart"
+    if kind == "scene":
+        return _SCENE_WHAT.get(spec.get("scene", ""), "3D view")
+    if kind == "board":
+        return f"set of {len(spec.get('panels', []))} visuals"
+    return {"graph": "diagram", "chart": "chart", "orbit": "orbit simulation", "globe": "3D globe",
+            "map": "world map", "sim": "simulation", "stats": "set of key figures", "timeline": "timeline",
+            "compare": "comparison table", "proportion": "proportion chart"}.get(kind, "visual")
+
+
+# An explicit pass is drawn before the answer (ChatSession._draw_first), so this note is not sent with
+# the question: the answer gets shown_note() with the real chart instead. Kept for the one-form check.
+EXAMPLE_NOTE = note("An illustrative example chart is labelled as illustrative. Keep the answer short.")
+
+
+def shown_note(spec: dict) -> str:
+    """For the answer after an explicit visual was drawn: what is really on screen, with its figures."""
+    return note(SHOWN_NOTE.format(what=what_is(spec), desc=describe(spec)[:900]),
+                "If you mention figures, use the ones shown.")
+
+
+def unavailable_note(reason: str = "") -> str:
+    """For the answer after an explicit visual could not be drawn: say so, never describe a picture."""
+    why = f" ({reason.strip().rstrip('.')[:160]})" if reason.strip() else ""
+    return note(f"No visual could be drawn for this request{why}. Say so in one short sentence, then answer in "
+                "words. Do not describe or promise a picture.")
 
 
 def orbit_spec(speed: float = 1.0, gravity: float = 1.0, portuguese: bool = False) -> dict:
@@ -196,6 +234,8 @@ def instant(sug: choose.Suggestion, text: str, pt: bool, explicit: bool,
     from .spec import VisualError, checked_proposal
 
     for type_id in sug.types[:3]:
+        if sug.scores[type_id] < sug.strength():
+            break                                   # a better type needs the model ("a rainbow cube": a model)
         if type_id not in INSTANT:
             continue
         strong = sug.scores[type_id] >= (3 if explicit else 4) or (type_id == "globe" and sug.countries)
@@ -208,8 +248,11 @@ def instant(sug: choose.Suggestion, text: str, pt: bool, explicit: bool,
             except VisualError:
                 continue
     # A place the cue words did not catch exactly ("where is Slovakya?", "show me Scandinavia"):
-    # the fit signals have it (close spellings, regions and their countries).
-    if sig is not None and sig.geographic and (sig.location or explicit) and not sig.process:
+    # the fit signals have it (close spellings, regions and their countries). Not when the cue words
+    # ranked something else first: "the GDP of Brazil, Argentina and Chile" is a chart of the figures
+    # (with a map of them), never four highlighted countries without a number.
+    place_first = not sug.types or sug.best in ("globe", "map")
+    if sig is not None and sig.geographic and (sig.location or explicit) and not sig.process and place_first:
         ids = list(sig.places) or [c for r in sig.regions for c in fit.REGIONS.get(r, [])]
         if ids:
             flat = len(ids) >= 3
@@ -252,6 +295,7 @@ def _user_plot(series: data.Series, text: str, pt: bool) -> Optional[dict]:
 def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: str = "local") -> Plan:
     if mode not in MODES or mode == "off":
         return Plan()
+    text = intent.fix_typos(text)                   # "a bar chat" is a bar chart (analysis only)
     it = intent.read(text)
     pt = data.looks_portuguese(text)
     if current is not None:
@@ -291,7 +335,8 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
             "An interactive orbit simulation is on screen: a satellite around a central body, with launch "
             "speed and gravity sliders in normalized units (circular when speed squared equals gravity, escape "
             "at twice). Explain briefly and invite the user to change speed or gravity."))
-    if allowed:
+    named = fit.named_type(text)
+    if allowed and (named is None or named in ("globe", "map", "molecule", "surface")):   # "as a pie chart" is not a globe
         ready = instant(sug, text, pt, it.explicit, fit.signals(text))
         if ready is not None:
             type_id, spec = ready
@@ -300,15 +345,23 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
                 SHOWN_NOTE.format(what=what, desc=describe(spec)[:400])))
     if it.explicit:
         if it.kind == "chart" and it.example:
-            return Plan("pass", "chart", illustrative=True, explicit=True, types=sug.types, note=note(
-                "An illustrative example chart will be drawn after your answer and labelled as illustrative. "
-                "Keep the answer short."))
-        if it.kind == "chart" and (MY_DATA.search(text) or not _knowable(text, sug)):
+            return Plan("pass", "chart", illustrative=True, explicit=True, types=sug.types, note=EXAMPLE_NOTE)
+        if it.kind == "chart" and (MY_DATA.search(text) or LIVE.search(text)):
+            # the user's own figures, or live ones (today's weather, prices right now): never made up
             return Plan("none", "chart", explicit=True, types=sug.types, note=note(
                 "The user asked for a chart but gave no values. Do not invent numbers: ask for the values "
                 "(for example \"A 84, B 91, C 126\") or offer a diagram of the idea instead."))
+        if not subject_words(text):
+            # "can you show me a line graph?", "show me what you can draw": no subject to draw. A chart type
+            # gets a labelled example chart; anything else the gallery of what the engine draws.
+            if it.kind == "chart":
+                return Plan("pass", "chart", illustrative=True, explicit=True, types=sug.types, note=EXAMPLE_NOTE)
+            spec = checked_proposal(gallery.board(pt))
+            return Plan("show", "board", spec, explicit=True, note=note(gallery.note(pt)))
         sig = fit.signals(text)
-        panels = _panels(sug, sig, explicit=True)
+        named = fit.named_type(text)
+        # A type the user named ("in a bar chart", "as a timeline") is what they get; otherwise the cue words.
+        panels = [(named, "")] if named in catalog.CATALOG else _panels(sug, sig, explicit=True)
         kind = catalog.CATALOG[panels[0][0]]["kind"] if panels else None
         # Nothing settled by the wording: the model chooses after the answer, among the types that fit
         # (never a flowchart by default: "show me X" is not a procedure unless X is one).
@@ -357,12 +410,34 @@ def _panels(sug: choose.Suggestion, sig: Optional["fit.Signals"] = None, explici
     return panels or None
 
 
-def _knowable(text: str, sug: choose.Suggestion) -> bool:
-    """Is this about public, general knowledge (so approximate figures can be shown, labelled as such)?"""
-    return bool(sug.countries) or any(t in sug.scores for t in ("line", "donut", "bar_horizontal", "histogram",
-                                                                "sankey", "stats", "proportion", "timeline")) or \
-        bool(re.search(r"\b(world|global|mundo|mundial|history|hist[oó]ria|planets?|elements?|countries|pa[ií]ses|"
-                       r"cities|cidades|since|desde|population|popula[cç][aã]o|gdp|pib)\b", text, re.I))
+# Figures nobody can know from general knowledge: what happens now, today or next (a model would make
+# them up). General knowledge (GPU memory sizes, populations, prices over years...) is charted with the
+# label "approximate figures from the model's knowledge; not verified".
+LIVE = re.compile(r"\b(today|tonight|tomorrow|right now|at the moment|live|real[- ]time|forecast|this (?:week|weekend|"
+                  r"morning|afternoon|evening)|next (?:week|month|year)|hoje|amanh[aã]|agora|neste momento|ao vivo|"
+                  r"tempo real|previs[aã]o|esta semana|semana que vem|pr[oó]xim[oa] (?:semana|m[eê]s|ano))\b", re.I)
+
+# Words that ask for a visual but say nothing about its subject ("can you show me a cool diagram?").
+_FILLER = set("""
+a an the some any something anything stuff thing things one this that these those it them me you your yours i we us
+my our can could would will please pls just now more also again then so ok okay hey hi hello arnold see look show
+draw plot chart charts graph graphs diagram diagrams visual visuals visualization visualize visualise picture image
+render display give make create build demo demonstrate example examples sample samples cool nice awesome interesting
+amazing beautiful fun funny creative impressive fancy random simple quick little big what how if whether in on of
+with for to from into as at by about engine engines line lines bar bars pie donut area scatter flowchart flow mind
+map maps globe 3d model models interactive kind kinds type types sort sorts like want wanna let lets let's do does
+did is are be been was were have has had there here very really mostrar mostre mostra me um uma uns umas o os as
+algo alguma algum coisa coisas legal bonito interessante desenhe desenha desenhar gráfico grafico gráficos graficos
+diagrama diagramas exemplo exemplos visualização visualizacao motor de do da em no na com para por você voce pode
+consegue quero ver and or but e ou mas timeline timelines table tables tree cycle network hierarchy
+sankey heatmap histogram radar gauge funnel treemap mindmap chronology waterfall boxplot bubble
+""".split())
+
+
+def subject_words(text: str) -> list[str]:
+    """The words of a request that name what to draw (empty: the request names no subject)."""
+    words = re.findall(r"[a-zà-ÿ0-9']+", (text or "").lower())
+    return [w for w in words if w not in _FILLER and not w.isdigit() and len(w) > 1]
 
 
 def worth_a_diagram(question: str, answer: str) -> bool:
@@ -389,8 +464,8 @@ def worth_a_visual(question: str, answer: str) -> bool:
     sig = fit.signals(question, answer)
     if not fit.allowed(sig):
         return False
-    if sig.geographic or sig.process or sig.cues and max(sig.cues.values()) >= 3:
-        return len(answer) >= 60
+    if sig.geographic or sig.process or sig.cues and max(sig.cues.values()) >= 3 or sig.cues.get("compare", 0) >= 2:
+        return len(answer) >= 60                     # (compare >= 2: "compare X and Y", "vs", "pros and cons")
     if _TOPIC.search(question) and len(answer) >= 150:
         return True                                  # a subject explained at length: let the decide pass judge
     if len(answer) < 220:

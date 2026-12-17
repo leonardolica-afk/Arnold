@@ -18,7 +18,7 @@ import math
 import re
 from typing import Any, Optional
 
-from . import geo, templates
+from . import chem, geo, templates
 from .spec import CATEGORICAL, PARTS_OF_WHOLE, POINTS, PLANETS, SIM_PARTS
 
 MODEL_SOURCE = ("Approximate figures from the model's knowledge; not verified",
@@ -992,7 +992,14 @@ def sim_params(sim: str, raw: Any) -> dict:
     return out
 
 
-def normalize_scene(obj: dict, scene: str, *, pt: bool = False, question: str = "") -> Optional[dict]:
+def normalize_scene(obj: dict, scene: str, *, pt: bool = False, question: str = "", title: str = "",
+                    summary: str = "") -> Optional[dict]:
+    if scene == "molecule":
+        return normalize_molecule(obj, pt=pt, question=question)
+    if scene == "model":
+        return normalize_model(obj, pt=pt, title=title, summary=summary)
+    if scene == "surface":
+        return normalize_surface(obj, pt=pt, question=question)
     if scene == "solar_system":
         hl = _first(obj, "highlight", "planet", "focus", "selected")
         pid = templates.planet_in(str(hl)) if hl else templates.planet_in(question)
@@ -1012,6 +1019,126 @@ def normalize_scene(obj: dict, scene: str, *, pt: bool = False, question: str = 
     if not names:
         names = templates.shapes_in(question)
     return templates.shapes(names, pt)
+
+
+def normalize_molecule(obj: dict, *, pt: bool = False, question: str = "") -> Optional[dict]:
+    """A molecule: a table molecule when the reply or the question names one (exact by construction),
+    otherwise the model's atoms and bonds, checked against valence (raises VisualError for a repair)."""
+    from .spec import VisualError
+
+    name = clean(_first(obj, "name", "molecule", "title", "nome"), 40)
+    formula = clean(_first(obj, "formula", "formula_text", "formula_molecular"), 24)
+    key = chem.molecule_in(name) or chem.molecule_in(formula) or chem.molecule_in(question)
+    if key:
+        return chem.molecule(key, pt)
+    atoms = _first(obj, "atoms", "elements", "atomos")
+    bonds = _first(obj, "bonds", "links", "connections", "ligacoes") or []
+    if not isinstance(atoms, list) or not atoms:
+        return None
+    try:
+        atoms_, bonds_ = chem.from_model(name, atoms, bonds if isinstance(bonds, list) else [], formula)
+    except chem.ChemError as exc:
+        raise VisualError(str(exc)) from None
+    have = chem.counts(atoms_)
+    shown = formula if chem.formula_counts(formula) == have else chem.hill(have)
+    note = ("Átomos e ligações descritos pelo modelo (valências conferidas); forma 3D aproximada." if pt else
+            "Atoms and bonds as the model described them (valences checked); 3D shape approximated.")
+    return chem.spec_for(atoms_, bonds_, name or shown, shown, note, pt)
+
+
+def _vec3(value: Any, default: list[float], lo: float, hi: float) -> list[float]:
+    if isinstance(value, dict):
+        value = [_first(value, "x", "width", "w"), _first(value, "y", "height", "h"), _first(value, "z", "depth", "d")]
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        value = [value, value, value]
+    if not isinstance(value, list):
+        return list(default)
+    out = []
+    for k in range(3):
+        v = num(value[k]) if k < len(value) else None
+        out.append(round(min(hi, max(lo, v)), 4) if v is not None and math.isfinite(v) else default[k])
+    return out
+
+
+def normalize_model(obj: dict, *, pt: bool = False, title: str = "", summary: str = "") -> Optional[dict]:
+    """A 3D object built from simple solids (typed parts only: shape, place, size, turn, colour, finish).
+    The whole model is centred and scaled to a standard size, so any units the model used work."""
+    from .spec import VisualError
+
+    t, s = _head(obj, title, summary or ("Arraste para girar; selecione uma parte." if pt else
+                                         "Drag to turn; select a part."))
+    raw_parts = _first(obj, "parts", "objects", "shapes", "items", "components", "pecas", "partes") or []
+    parts = []
+    for i, raw in enumerate(raw_parts[:40] if isinstance(raw_parts, list) else []):
+        if not isinstance(raw, dict):
+            continue
+        shape = fuzzy(_first(raw, "shape", "type", "geometry", "primitive", "forma"), templates.SHAPE_ALIASES)
+        if shape is None:
+            shape = fuzzy(_first(raw, "label", "name"), templates.SHAPE_ALIASES, "box")
+        label = clean(_first(raw, "label", "name", "part", "nome") or shape.replace("_", " ").capitalize(), 32)
+        part = {"shape": shape, "label": label or "Part",
+                "position": _vec3(_first(raw, "position", "pos", "center", "centre", "at", "posicao"), [0, 0, 0],
+                                  -1000, 1000),
+                "size": _vec3(_first(raw, "size", "scale", "dimensions", "dims", "tamanho"), [1, 1, 1], 0.001, 1000),
+                "color": templates.model_color(_first(raw, "color", "colour", "cor"), i)}
+        rot = _first(raw, "rotation", "rotate", "rot", "angles", "rotacao")
+        if rot is not None:
+            r = _vec3(rot, [0, 0, 0], -720, 720)
+            if any(r):
+                part["rotation"] = [round(((v + 180) % 360) - 180, 2) for v in r]
+        finish = fuzzy(_first(raw, "finish", "material", "surface", "acabamento"), templates.FINISH_ALIASES)
+        if finish is None and isinstance(_first(raw, "color", "colour"), str):
+            finish = fuzzy(_first(raw, "color", "colour"), templates.FINISH_ALIASES)   # "gold", "glass"
+        if finish:
+            part["finish"] = finish
+        detail = clean(_first(raw, "detail", "description", "note", "descricao"), 160)
+        if detail:
+            part["detail"] = detail
+        parts.append(part)
+    if not parts:
+        raise VisualError("The 3D model needs its parts (shape, position, size and colour for each).")
+    for p in parts:
+        if "detail" not in p:
+            same = sum(1 for q in parts if q["label"] == p["label"])
+            p["detail"] = templates.part_detail(p["shape"], p.get("finish"), same, pt)
+    # centre on the ground at the origin and scale the largest extent to 6 units
+    lo = [min(p["position"][k] - p["size"][k] / 2 for p in parts) for k in range(3)]
+    hi = [max(p["position"][k] + p["size"][k] / 2 for p in parts) for k in range(3)]
+    extent = max(hi[k] - lo[k] for k in range(3)) or 1.0
+    scale = 6.0 / extent
+    centre = [(lo[k] + hi[k]) / 2 for k in range(3)]
+    for p in parts:
+        p["position"] = [round((p["position"][k] - centre[k]) * scale, 3) for k in range(3)]
+        p["size"] = [round(max(0.01, min(50.0, p["size"][k] * scale)), 3) for k in range(3)]
+    spec = {"version": 2, "kind": "scene", "scene": "model", "title": t, "summary": s, "parts": parts}
+    motion = fuzzy(_first(obj, "motion", "animation", "animate", "movimento"),
+                   {"spin": ["spin", "rotate", "turn", "spinning", "girar", "rotating"],
+                    "float": ["float", "hover", "bob", "flutuar"], "none": ["none", "static", "still", "nenhum"]})
+    if motion and motion != "none":
+        spec["motion"] = motion
+    return spec
+
+
+def normalize_surface(obj: dict, *, pt: bool = False, question: str = "") -> Optional[dict]:
+    """z = f(x, y) from the model's formula (or the question's), sampled here."""
+    from .spec import VisualError
+
+    expr = _first(obj, "expression", "function", "formula", "equation", "z", "f")
+    exprs = [str(expr)] if isinstance(expr, (str, int, float)) and not isinstance(expr, bool) else []
+    exprs += templates.surface_expressions_in(question)
+    lo, hi = num(_first(obj, "x_min", "xmin", "from")), num(_first(obj, "x_max", "xmax", "to"))
+    ylo, yhi = num(_first(obj, "y_min", "ymin")), num(_first(obj, "y_max", "ymax"))
+    if lo is None or hi is None:
+        lo, hi = templates.range_in(question)
+    for e in exprs:
+        e = re.sub(r"^\s*(?:z|f\s*\(\s*x\s*,\s*y\s*\))\s*=\s*", "", e.strip())[:80]
+        spec = templates.surface_plot(e, lo, hi, pt, clean(_first(obj, "title"), 72), ylo, yhi)
+        if spec is not None:
+            return spec
+    if exprs:
+        raise VisualError("The formula could not be read: write z as a function of x and y with + - * / ^, "
+                          "parentheses and sin, cos, exp, sqrt, abs (for example \"sin(x) * cos(y)\").")
+    return None
 
 
 def normalize_stats(obj: dict, *, pt: bool = False, title: str = "", summary: str = "",
@@ -1196,7 +1323,7 @@ def normalize(type_id: str, obj: Any, *, pt: bool = False, question: str = "", t
     if kind in ("globe", "map"):
         return normalize_geo(obj, kind, pt=pt, title=title, summary=summary, source=source)
     if kind == "scene":
-        return normalize_scene(obj, entry["scene"], pt=pt, question=question)
+        return normalize_scene(obj, entry["scene"], pt=pt, question=question, title=title, summary=summary)
     if kind == "sim":
         params = sim_params(entry["sim"], _first(obj, "params", "parameters") or obj)
         waveform = fuzzy(_first(obj, "waveform", "wave", "shape"),

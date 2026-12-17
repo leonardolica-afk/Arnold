@@ -1011,7 +1011,10 @@
      "enum": [
       "solar_system",
       "shapes",
-      "atom"
+      "atom",
+      "molecule",
+      "model",
+      "surface"
      ]
     },
     "bodies": {
@@ -1134,6 +1137,375 @@
       "protons",
       "neutrons",
       "shells"
+     ],
+     "additionalProperties": false
+    },
+    "molecule": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 40,
+       "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+      },
+      "formula": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 24,
+       "pattern": "^[A-Za-z0-9()+-]*$"
+      },
+      "atoms": {
+       "type": "array",
+       "minItems": 1,
+       "maxItems": 90,
+       "items": {
+        "type": "object",
+        "properties": {
+         "el": {
+          "type": "string",
+          "pattern": "^[A-Z][a-z]?$"
+         },
+         "x": {
+          "type": "number",
+          "minimum": -80,
+          "maximum": 80
+         },
+         "y": {
+          "type": "number",
+          "minimum": -80,
+          "maximum": 80
+         },
+         "z": {
+          "type": "number",
+          "minimum": -80,
+          "maximum": 80
+         },
+         "charge": {
+          "type": "number",
+          "minimum": -4,
+          "maximum": 4
+         }
+        },
+        "required": [
+         "el",
+         "x",
+         "y",
+         "z"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "bonds": {
+       "type": "array",
+       "minItems": 0,
+       "maxItems": 140,
+       "items": {
+        "type": "object",
+        "properties": {
+         "a": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 89
+         },
+         "b": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 89
+         },
+         "order": {
+          "enum": [
+           1,
+           1.5,
+           2,
+           3
+          ]
+         }
+        },
+        "required": [
+         "a",
+         "b",
+         "order"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "legend": {
+       "type": "array",
+       "minItems": 1,
+       "maxItems": 24,
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "pattern": "^(el-[A-Z][a-z]?|bonds)$"
+         },
+         "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+         },
+         "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+         }
+        },
+        "required": [
+         "id",
+         "label",
+         "detail"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "name",
+      "formula",
+      "atoms",
+      "bonds",
+      "legend"
+     ],
+     "additionalProperties": false
+    },
+    "parts": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 40,
+     "items": {
+      "type": "object",
+      "properties": {
+       "shape": {
+        "enum": [
+         "box",
+         "sphere",
+         "cylinder",
+         "cone",
+         "torus",
+         "capsule",
+         "pyramid",
+         "hemisphere",
+         "torus_knot",
+         "tetrahedron",
+         "octahedron",
+         "dodecahedron",
+         "icosahedron",
+         "prism"
+        ]
+       },
+       "label": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 32,
+        "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+       },
+       "detail": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+       },
+       "position": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+         "type": "number",
+         "minimum": -50,
+         "maximum": 50
+        }
+       },
+       "size": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+         "type": "number",
+         "minimum": 0.01,
+         "maximum": 50
+        }
+       },
+       "rotation": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+         "type": "number",
+         "minimum": -360,
+         "maximum": 360
+        }
+       },
+       "color": {
+        "type": "string",
+        "pattern": "^(#[0-9a-f]{6}|rainbow)$"
+       },
+       "finish": {
+        "enum": [
+         "matte",
+         "glossy",
+         "metal",
+         "glass",
+         "glow"
+        ]
+       }
+      },
+      "required": [
+       "shape",
+       "label",
+       "position",
+       "size",
+       "color"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "motion": {
+     "enum": [
+      "none",
+      "spin",
+      "float"
+     ]
+    },
+    "surface": {
+     "type": "object",
+     "properties": {
+      "expression": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 80,
+       "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+      },
+      "detail": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+      },
+      "x_min": {
+       "type": "number",
+       "minimum": -1000000.0,
+       "maximum": 1000000.0
+      },
+      "x_max": {
+       "type": "number",
+       "minimum": -1000000.0,
+       "maximum": 1000000.0
+      },
+      "y_min": {
+       "type": "number",
+       "minimum": -1000000.0,
+       "maximum": 1000000.0
+      },
+      "y_max": {
+       "type": "number",
+       "minimum": -1000000.0,
+       "maximum": 1000000.0
+      },
+      "n": {
+       "type": "number",
+       "minimum": 8,
+       "maximum": 64
+      },
+      "z": {
+       "type": "array",
+       "minItems": 64,
+       "maxItems": 4096,
+       "items": {
+        "type": "number",
+        "minimum": -1000000000000.0,
+        "maximum": 1000000000000.0
+       }
+      },
+      "z_min": {
+       "type": "number",
+       "minimum": -1000000000000.0,
+       "maximum": 1000000000000.0
+      },
+      "z_max": {
+       "type": "number",
+       "minimum": -1000000000000.0,
+       "maximum": 1000000000000.0
+      },
+      "holes": {
+       "type": "array",
+       "minItems": 0,
+       "maxItems": 4096,
+       "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 4095
+       }
+      },
+      "clipped": {
+       "type": "boolean"
+      },
+      "points": {
+       "type": "array",
+       "minItems": 0,
+       "maxItems": 4,
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+         },
+         "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+         },
+         "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+         },
+         "x": {
+          "type": "number",
+          "minimum": -1000000.0,
+          "maximum": 1000000.0
+         },
+         "y": {
+          "type": "number",
+          "minimum": -1000000.0,
+          "maximum": 1000000.0
+         },
+         "z": {
+          "type": "number",
+          "minimum": -1000000000000.0,
+          "maximum": 1000000000000.0
+         }
+        },
+        "required": [
+         "id",
+         "label",
+         "detail",
+         "x",
+         "y",
+         "z"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "expression",
+      "detail",
+      "x_min",
+      "x_max",
+      "y_min",
+      "y_max",
+      "n",
+      "z",
+      "z_min",
+      "z_max",
+      "points"
      ],
      "additionalProperties": false
     }

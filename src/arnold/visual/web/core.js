@@ -81,6 +81,23 @@
       spec.series.forEach(function (s) {
         if (s.values.length !== spec.categories.length) fail("plot", "series and categories differ in length");
       });
+    } else if (spec.kind === "scene" && spec.scene === "molecule") {
+      var m = spec.molecule, pairs = {};
+      if (!m) fail("scene", "needs its molecule");
+      m.bonds.forEach(function (b) {
+        if (b.a % 1 || b.b % 1 || b.a >= m.atoms.length || b.b >= m.atoms.length || b.a === b.b) fail("molecule", "has a bad bond");
+        var k = Math.min(b.a, b.b) + "-" + Math.max(b.a, b.b);
+        if (pairs[k]) fail("molecule", "repeats a bond");
+        pairs[k] = 1;
+      });
+    } else if (spec.kind === "scene" && spec.scene === "model") {
+      if (!spec.parts) fail("scene", "needs its parts");
+    } else if (spec.kind === "scene" && spec.scene === "surface") {
+      var s = spec.surface;
+      if (!s) fail("scene", "needs its surface");
+      if (s.n % 1 || s.z.length !== s.n * s.n) fail("surface", "grid is incomplete");
+      if (!(s.x_max > s.x_min) || !(s.y_max > s.y_min) || s.z_max < s.z_min) fail("surface", "has bad ranges");
+      (s.holes || []).forEach(function (h) { if (h % 1 || h >= s.n * s.n) fail("surface", "lists a gap outside its grid"); });
     }
   }
   AV.validate = function (spec) {
@@ -107,6 +124,15 @@
     return e;
   };
   AV.color = function (i) { return AV.PALETTE[((i % AV.PALETTE.length) + AV.PALETTE.length) % AV.PALETTE.length]; };
+  /* Magnitude: one hue, dark to light for low to high (the sequential blue of the dataviz palette, stepped
+     for a dark stage). Surfaces and maps read "more" the same way; never a rainbow. */
+  AV.RAMP = ["#0f4a96", "#1757ac", "#2370cd", "#338ced", "#6aabf1", "#9dc8f7", "#cce3fd"];
+  AV.ramp = function (t) {                          // [r, g, b] at t in 0..1
+    t = Math.max(0, Math.min(1, isFinite(t) ? t : 0.5)) * (AV.RAMP.length - 1);
+    var i = Math.min(AV.RAMP.length - 2, Math.floor(t)), f = t - i;
+    var a = parseInt(AV.RAMP[i].slice(1), 16), b = parseInt(AV.RAMP[i + 1].slice(1), 16);
+    return [16, 8, 0].map(function (s) { var x = (a >> s) & 255, y = (b >> s) & 255; return Math.round(x + (y - x) * f); });
+  };
   AV.fmt = function (v, digits) {
     if (typeof v !== "number" || !isFinite(v)) return String(v);
     var a = Math.abs(v);

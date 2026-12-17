@@ -134,6 +134,8 @@ class FakeOpenAI:
                     if isinstance(step, tuple) and step[0] == "delay":        # ("delay", seconds, reply)
                         time.sleep(step[1])
                         step = step[2]
+                    if isinstance(step, tuple) and step[0] == "think":   # ("think", reasoning, reply, finish)
+                        return self._think(step[1], step[2], step[3])
                     if isinstance(step, tuple) and step[0] == "needs_plain":   # 400 only for response_format
                         if "response_format" in payload:
                             outer.script.insert(0, step)
@@ -157,6 +159,19 @@ class FakeOpenAI:
                     self._send(200, json.dumps(body).encode())
                 except (ConnectionError, OSError):
                     pass
+
+            def _think(self, reasoning: str, reply: str, finish: str) -> None:
+                """A reasoning model's streamed reply: thinking, then (maybe) an answer, then a finish reason."""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                chunks = [{"reasoning_content": reasoning}] + ([{"content": reply}] if reply else [])
+                for delta in chunks:
+                    self.wfile.write(f"data: {json.dumps({'choices': [{'delta': delta}]})}\n\n".encode())
+                final = {"choices": [{"delta": {}, "finish_reason": finish}]}
+                self.wfile.write(f"data: {json.dumps(final)}\n\ndata: [DONE]\n\n".encode())
+                self.wfile.flush()
 
             def _stream(self, mode: str, reply: str) -> None:
                 self.send_response(200)

@@ -492,3 +492,34 @@ def test_the_ray_mesh_paints_thick_visible_strokes(qapp):
     step = math.tau * r / 720
     assert len(runs) >= T.eye.min_rays * 0.8
     assert sum(runs) / len(runs) * step >= 2.2
+
+
+def test_spiralled_rays_stay_straight_strokes(qapp):
+    """The rifling twist turns the inner end of each ray; the stroke stays ONE straight segment
+    (no S-bend through the rows that looked distorted near the rim) and the rim end never moves."""
+    from PySide6.QtCore import QPointF
+
+    from arnold.ui.eye.choreography import EyePose
+    from arnold.ui.eye.renderer import EyeRenderer
+
+    renderer = EyeRenderer()
+    dims = G.dimensions(1000, 1000, T.eye)
+    c = QPointF(150, 150)
+    w_in = renderer.rows()[0].w
+    pose = EyePose(T.eye.focus_strong, 0, 0, 0.0, 0.0, 0.0, 0, 0.0, IDLE, spin=0.3)
+    straight = [s for g in renderer.ray_segments(c, dims, pose, 0.0) for s in g]
+    twisted = [s for g in renderer.ray_segments(c, dims, pose, 0.6) for s in g]
+    assert len(twisted) == G.ray_count(dims.D, T.eye)
+    assert all(len(seg) == 4 for seg in twisted)                  # one segment per ray: straight by construction
+    for (a0, b0, a1, b1), (x0, y0, x1, y1) in zip(straight, twisted):
+        assert (x1, y1) == pytest.approx((a1, b1), abs=0.5)       # the rim end does not move with the twist
+        assert math.hypot(x0 - c.x(), y0 - c.y()) < math.hypot(x1 - c.x(), y1 - c.y())
+        turned = math.atan2(y0 - c.y(), x0 - c.x()) - math.atan2(b0 - c.y(), a0 - c.x())
+        turned = (turned + math.pi) % math.tau - math.pi
+        assert turned == pytest.approx(0.6 * w_in, abs=1e-6)      # the inner end carries the whole twist
+    # parallax: the inner end follows the aperture's offset, the rim end stays put
+    shifted = EyePose(T.eye.focus_strong, 0, 0, 0.1, -0.05, 0.0, 0, 0.0, IDLE, spin=0.3)
+    moved = [s for g in renderer.ray_segments(c, dims, shifted, 0.6) for s in g]
+    for (x0, y0, x1, y1), (m0, n0, m1, n1) in zip(twisted, moved):
+        assert (m0 - x0, n0 - y0) == pytest.approx((0.1 * dims.R * w_in, -0.05 * dims.R * w_in), abs=1e-6)
+        assert (m1, n1) == pytest.approx((x1, y1), abs=0.5)

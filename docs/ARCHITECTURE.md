@@ -40,7 +40,7 @@ GUI process (.venv, Python 3.14, PySide6)
 | `browser/` | `policy.py` (shared), `controller.py` (GUI side), `worker/` (runs in venv-browser) | the worker never imports Qt |
 | `decision/` | Laya request format, decision server (venv-laya), GUI-side runtime | the server never imports Qt |
 | `voice/` | pinned speech models, the voice worker (runs in venv-voice), sentence segmenter, levels, playback clock, mic capture, `VoiceService`, `SpeechDirector` | the worker never imports Qt |
-| `visual/` | visual answers: schema and validator (`spec.py`), intent and type choice (`intent.py`, `choose.py`), the user's own numbers (`data.py`), the per-turn plan (`planner.py`), the type catalog and narrow requests (`catalog.py`), tolerant parsing (`lenient.py`, `normalize.py`), model-free visuals (`templates.py`, `geo.py`), the bounded passes (`composer.py`), page source (`web/`) and the built page (`assets/stage.html`) | no widgets; see "Visual answers" below |
+| `visual/` | visual answers: schema and validator (`spec.py`), intent and type choice (`intent.py`, `choose.py`, the fit veto `fit.py`, numbers written as words `numwords.py`), the user's own numbers (`data.py`), molecules (`chem.py`), the per-turn plan (`planner.py`), the type catalog and narrow requests (`catalog.py`), tolerant parsing (`lenient.py`, `normalize.py`), model-free visuals (`templates.py`, `geo.py`), the bounded passes (`composer.py`), page source (`web/`) and the built page (`assets/stage.html`) | no widgets; see "Visual answers" below |
 | `ui/` | main window and chrome, Home (eye stage + chat split), Memory, Models, Browser, Settings and Logs pages, motion system, eye, tuning, theme, widgets, `visual_host.py` (the isolated web view) and `visual_controller.py` | pages render state; logic lives in services. See "Interface" below and `docs/UI.md` |
 | `services.py` | composition root: builds every long-lived service once | dependency injection by constructor |
 | `chat.py` | the chat core (`ChatSession`) | Chat page renders it |
@@ -211,7 +211,7 @@ working guide with every tunable is `docs/UI.md`.
 Arnold can answer with an interactive visual beside its words. Spec v2 has 13 kinds: `graph`
 (flowchart, cycle, tree, mind map, network), `chart` and `orbit` (v1, kept), `plot` (28 chart
 types on ECharts), `globe` and `map` (Natural Earth countries, capitals, arcs), `scene` (solar
-system, basic 3D shapes, atoms), `sim` (double slit, pendulum, projectile, vectorscope,
+system, basic 3D shapes, atoms, molecules, models built from solids, surfaces z = f(x, y)), `sim` (double slit, pendulum, projectile, vectorscope,
 harmonics, spring, wave), `stats`, `timeline`, `compare`, `proportion`, and `board` (2–4 panels
 shown side by side, in a grid or as pages, re-laid out with an animation when the window size
 changes). Setting `visual.mode`: `auto` (default since v2: a visual when it helps, not for prices,
@@ -231,14 +231,20 @@ to a model is counted (an API request is billed).
   numbers the user wrote become a chart with the exact values; model-free templates draw at once:
   globe/map from named countries (`geo.py`), solar system and planets, atoms of all 118 elements
   (`templates.ELEMENTS`, shells by Madelung order with exceptions), basic shapes, the seven
-  simulations, and function plots from a safe expression compiler (`templates.compile_expr`: a
-  whitelist of operators, functions and constants; nothing is evaluated by Python). Cue words
-  score every catalog type (English and Portuguese); single facts and prices are gated out.
-* **Stage 2, after the answer** (`composer.VisualComposer.run`): if the cues are not enough, one
-  small *decide* request picks visual yes/no and up to 4 types from `catalog.CATALOG` (48 types);
+  simulations, function plots and surfaces from a safe expression compiler (`templates.compile_expr`,
+  `compile_expr2`: a whitelist of operators, functions and constants; nothing is evaluated by Python),
+  and molecules named or written as a formula (`chem.MOLECULES`: 62 molecules from SMILES, laid out
+  in 3D with VSEPR geometry). Cue words score every catalog type (English and Portuguese); single
+  facts and prices are gated out.
+* **Stage 2, with the model** (`composer.VisualComposer.run`): an explicit request ("show me", "draw",
+  "plot") is drawn *before* the answer, which is then told what is on screen (or that nothing could be
+  drawn); otherwise the pass runs after the answer. If the cues are not enough, one
+  small *decide* request picks visual yes/no and up to 3 types from `catalog.CATALOG` (52 types);
   then one narrow-schema request per panel (`response_format` json_schema of that type only;
   a plain retry if the backend refuses it). At most 6 requests per turn; one repair per panel;
-  a board keeps the panels that succeeded.
+  a board keeps the panels that succeeded. Structured requests switch a reasoning model's thinking
+  off (`enable_thinking: false` when the GGUF template supports it); answers get a thinking allowance
+  on top of Max tokens (`chat.THINK_ALLOWANCE`).
 * **Tolerant reading** (`lenient.py`, `normalize.py`): model text is parsed as data, never run:
   `<think>`, fences, comments, single/smart quotes, unquoted keys, `=`/`=>`, missing or trailing
   commas, Python literals, truncated output; depth ≤ 40, 200 000 characters. Numbers accept

@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from . import geo, templates
+from . import geo, numwords, templates
 from .normalize import clean
 
 _SENT = re.compile(r"(?<=[.!?])\s+(?=[\"'“(\[]?[A-Z0-9À-Ý])|\n+")
@@ -211,7 +211,7 @@ def for_type(type_id: str, question: str, answer: str, pt: bool = False) -> Opti
     fn = EXTRACTORS.get(type_id)
     if fn is None:
         return None
-    spec = fn(question, answer, pt)
+    spec = fn(question, numwords.digits(answer or ""), pt)
     if spec is not None and type_id == "hierarchy":
         spec["layout"] = "tree"
     if spec is not None and type_id == "map" and spec.get("kind") == "globe":

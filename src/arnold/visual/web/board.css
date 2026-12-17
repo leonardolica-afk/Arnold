@@ -79,8 +79,16 @@ h1{font-weight:450;letter-spacing:-.035em;font-size:clamp(20px,2.1vw,30px);line-
 .av-labels div{position:absolute;left:0;top:0;transform:translate(-50%,-140%);will-change:transform;font-size:12px;
   color:#dce8f3;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 8px #000;transition:opacity .2s}
 .av-labels div.hl{color:#fff;font-weight:600}
+.av-labels div.av-atom{font-size:11px;font-weight:650;color:#fff;text-shadow:0 0 3px #000,0 0 6px #000}
+.av-labels div.av-axis{font-size:11.5px;color:#93a1b0}
+.av-callouts{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.av-callouts line{stroke:#8fa3b8;stroke-width:1;opacity:.6}
+.av-callouts line.hl{stroke:#d8eeff;opacity:1}
+.av-callout{position:absolute;left:0;top:0;font-size:12px;font-weight:500;color:#dce8f3;white-space:nowrap;
+  pointer-events:none;will-change:transform;text-shadow:0 1px 3px #000,0 0 8px #000;transition:opacity .2s}
+.av-callout.hl{color:#fff;font-weight:600}
 .av-readout{position:absolute;top:6px;right:8px;font-size:12px;color:#a9bccc;text-align:right;pointer-events:none;
-  font-variant-numeric:tabular-nums;line-height:1.45}
+  font-variant-numeric:tabular-nums;line-height:1.45;text-shadow:0 1px 3px #000,0 0 8px #000}
 /* infographics */
 .av-stats{position:absolute;inset:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
   align-content:center;overflow:auto;padding:4px}

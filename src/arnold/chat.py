@@ -27,6 +27,10 @@ from .visual.spec import VisualError, checked_proposal, item_ids
 log = logging.getLogger(__name__)
 
 
+THINK_ALLOWANCE = 3072      # tokens a local reasoning model may think on top of the answer's "Max tokens"
+_THINKS: dict[str, bool] = {}
+
+
 def _visual_record(spec: dict, origin: str, visual_id: str = "", rev: int = 1) -> dict:
     import uuid
 
@@ -52,6 +56,7 @@ class ChatSession(QObject):
         self.memory = getattr(services, "memory", None)   # long-term event log (core/memory.py), optional
         self._request: Optional[ChatRequest] = None
         self._reasoned = False
+        self._last_send: Optional[tuple] = None          # (endpoint, messages, max_tokens, think) of the request
         self._assistant_id = ""
         self._user_id = ""
         self.composer = VisualComposer(self.client, self)
@@ -74,7 +79,12 @@ class ChatSession(QObject):
     # -- conversations -----------------------------------------------------
     @property
     def busy(self) -> bool:
-        return self._request is not None or self._search_token is not None
+        return self._request is not None or self._search_token is not None or self.drawing_first
+
+    @property
+    def drawing_first(self) -> bool:
+        """An explicit visual request is being drawn before Arnold answers."""
+        return bool(self._visual_job and self._visual_job.get("first"))
 
     @property
     def searching_web(self) -> bool:
@@ -272,7 +282,8 @@ class ChatSession(QObject):
                               spoken=self._spoken(), diagrams=self.visual_mode != "off")
         max_tokens = int(self.s.config.get("reasoning.max_tokens", 1024))
         reserve = min(max_tokens, max(256, endpoint.context_tokens // 4))
-        prompt = f"{text}\n\n{plan.note}" if plan.note else text   # the note reaches the model only
+        # The note reaches the model only. A visual drawn first gets its note (what is on screen) once drawn.
+        prompt = f"{text}\n\n{plan.note}" if plan.note and not self._visual_first(plan, current) else text
         try:
             messages, dropped = fit_messages(system, self.conversation.context_messages(), prompt,
                                              endpoint.context_tokens, reserve)
@@ -294,8 +305,14 @@ class ChatSession(QObject):
         self._user_id, self._assistant_id = user["id"], assistant["id"]
         self._turn_plan = (plan, text, current, endpoint)
         self._turn_ctx = {"endpoint": endpoint, "system": system, "prompt": prompt, "max_tokens": max_tokens,
-                          "reserve": reserve, "searched": False}
-        if query:
+                          "reserve": reserve, "searched": False, "query": query}
+        if self._visual_first(plan, current):
+            # An explicit request ("show me…", "draw…", "plot…") is drawn BEFORE the answer: the answer is
+            # then told what is really on screen (or that nothing could be drawn), so it can neither claim
+            # a picture that does not exist nor end before the picture appears.
+            self._turn_plan = None
+            self._draw_first(plan, text, current, endpoint, assistant)
+        elif query:
             self._run_search(query)
         else:
             self._start_request(endpoint, messages, max_tokens)
@@ -316,24 +333,63 @@ class ChatSession(QObject):
                 return
         elif plan.action != "pass":
             return
+        job = self._job_for(plan, question, answer, current)
+        self._visual_job = {"conversation_id": self.conversation.id, "message_id": message["id"], "plan": plan,
+                            "current": current}
+        self.visual_busy.emit(True)
+        self.composer.run(message["id"], endpoint, job)
+
+    @staticmethod
+    def _job_for(plan, question: str, answer: str, current: Optional[dict]):
         from .visual.composer import Job
         from .visual.data import looks_portuguese
 
         pt = looks_portuguese(question)
         if plan.illustrative:
-            job = Job(question, answer, pt, panels=[], illustrative=True)
-        elif plan.revise is not None and current is not None:
-            job = Job(question, answer, pt, panels=[], revise=plan.revise)
-        elif plan.edit_of and current is not None and current["spec"]["kind"] == "graph":
-            job = Job(question, answer, pt, panels=[], base=current["spec"])
-        else:
-            # "maybe": a weak cue is only a hint; the model decides whether and what to draw (one small request).
-            panels = list(plan.panels) if plan.panels and plan.action == "pass" else None
-            job = Job(question, answer, pt, panels=panels, force=plan.explicit or plan.action == "pass")
-        self._visual_job = {"conversation_id": self.conversation.id, "message_id": message["id"], "plan": plan,
-                            "current": current}
+            return Job(question, answer, pt, panels=[], illustrative=True)
+        if plan.revise is not None and current is not None:
+            return Job(question, answer, pt, panels=[], revise=plan.revise)
+        if plan.edit_of and current is not None and current["spec"]["kind"] == "graph":
+            return Job(question, answer, pt, panels=[], base=current["spec"])
+        # "maybe": a weak cue is only a hint; the model decides whether and what to draw (one small request).
+        panels = list(plan.panels) if plan.panels and plan.action == "pass" else None
+        return Job(question, answer, pt, panels=panels, force=plan.explicit or plan.action == "pass")
+
+    @staticmethod
+    def _visual_first(plan, current: Optional[dict]) -> bool:
+        """Explicit new visuals are drawn before the answer; edits of the visual on screen keep their order."""
+        return plan.action == "pass" and plan.explicit and not plan.edit_of and plan.revise is None
+
+    def _draw_first(self, plan, text: str, current: Optional[dict], endpoint, assistant: dict) -> None:
+        job = self._job_for(plan, text, "", current)
+        self._visual_job = {"conversation_id": self.conversation.id, "message_id": assistant["id"], "plan": plan,
+                            "current": current, "first": True}
         self.visual_busy.emit(True)
-        self.composer.run(message["id"], endpoint, job)
+        self.busy_changed.emit(True)
+        self.composer.run(assistant["id"], endpoint, job)     # may finish at once (templates): see the handlers
+
+    def _answer_after_visual(self, note: str) -> None:
+        """The visual of an explicit request is on screen (or could not be drawn): now the answer."""
+        ctx = self._turn_ctx
+        message = self.conversation.find(self._assistant_id)
+        if ctx is None or message is None:
+            self.busy_changed.emit(False)
+            return
+        if note:
+            ctx["prompt"] = f"{ctx['prompt']}\n\n{note}"        # reaches the model only, never the transcript
+        if ctx.get("query"):
+            self._run_search(ctx["query"])                    # the search continues with the same prompt
+            return
+        endpoint = ctx["endpoint"]
+        try:
+            messages, dropped = fit_messages(ctx["system"], self.conversation.context_messages(), ctx["prompt"],
+                                             endpoint.context_tokens, ctx["reserve"])
+        except ContextTooSmall as exc:
+            message["content"] = str(exc)
+            self._finish_without_request("error")
+            return
+        message["dropped_context"] = dropped
+        self._start_request(endpoint, messages, ctx["max_tokens"])
 
     def _end_visual_job(self) -> Optional[dict]:
         job, self._visual_job = self._visual_job, None
@@ -350,6 +406,8 @@ class ChatSession(QObject):
             self.store.load(job["conversation_id"])
         message = conv.find(token) if conv is not None else None
         if message is None:
+            if job.get("first"):
+                self.busy_changed.emit(False)
             return
         plan, current = job["plan"], job["current"]
         if plan.edit_of and current is not None:
@@ -360,12 +418,16 @@ class ChatSession(QObject):
         if conv is self.conversation:
             self.message_updated.emit(message["id"])
             self.visual_ready.emit(conv.id, message["id"], plan.explicit or current is None)
+            if job.get("first"):
+                self._answer_after_visual(planner.shown_note(message["visual"]["spec"]))
 
     def _on_visual_skipped(self, token: str) -> None:
         job = self._visual_job
         if job is not None and job["message_id"] == token:
             self._end_visual_job()                   # the model judged that no visual helps here
             log.info("visual skipped: the model decided a picture adds nothing")
+            if job.get("first"):
+                self._answer_after_visual(planner.unavailable_note(""))
 
     def _on_visual_failed(self, token: str, reason: str) -> None:
         job = self._visual_job
@@ -373,6 +435,9 @@ class ChatSession(QObject):
             return
         self._end_visual_job()
         log.info("visual not shown: %s", reason)
+        if job.get("first"):
+            self._answer_after_visual(planner.unavailable_note(reason))   # the answer itself says so
+            return
         # the answer was told a diagram would follow ("pass"), so its absence is always explained
         if (job["plan"].explicit or job["plan"].action == "pass") and job["conversation_id"] == self.conversation.id:
             note = self.conversation.add("notice", f"I couldn't draw that one ({reason.rstrip('.')}). "
@@ -380,11 +445,32 @@ class ChatSession(QObject):
             self.message_added.emit(note)
             self._save()
 
-    def _start_request(self, endpoint, messages: list[dict], max_tokens: int) -> None:
+    def _local_thinks(self) -> bool:
+        """Does the loaded local model think before it answers (a reasoning chat template)?"""
+        model = getattr(self.s.runtime, "model", None)
+        path = model.get("path", "") if isinstance(model, dict) else ""
+        if not path:
+            return False
+        if path not in _THINKS:
+            from .models.gguf import template_thinks
+            _THINKS[path] = template_thinks(path)
+        return _THINKS[path]
+
+    def _start_request(self, endpoint, messages: list[dict], max_tokens: int, think: bool = True) -> None:
         stream = bool(self.s.config.get("reasoning.stream", True))
+        self._last_send = (endpoint, messages, max_tokens, think)
+        extra = None
+        budget = max_tokens
+        if endpoint.kind == "local":
+            if not think:
+                extra = {"chat_template_kwargs": {"enable_thinking": False}}
+            elif self._local_thinks():
+                # The token limit counts the thinking too: "Max tokens" is the answer's budget, so a
+                # reasoning model gets room to think on top (local inference costs nothing but time).
+                budget = max_tokens + THINK_ALLOWANCE
         request = self.client.send(endpoint, messages, stream=stream,
                                    temperature=float(self.s.config.get("reasoning.temperature", 0.7)),
-                                   max_tokens=max_tokens)
+                                   max_tokens=budget, extra=extra)
         self._request = request
         self._reasoned = False
         request.delta.connect(lambda chunk, r=request: self._on_delta(r, chunk))
@@ -465,10 +551,11 @@ class ChatSession(QObject):
                                           endpoint_kind=endpoint.kind, kind="greeting")
         self.message_added.emit(assistant)
         self._user_id, self._assistant_id = "", assistant["id"]
-        self._start_request(endpoint, messages, 120)
+        self._start_request(endpoint, messages, 120, think=False)      # one sentence: nothing to think about
         return True
 
     def stop(self) -> None:
+        drawing = self.drawing_first
         if self._search_token is not None:
             self._search_token = None
             self._finish_without_request("stopped")
@@ -476,6 +563,8 @@ class ChatSession(QObject):
             self._request.cancel()
         self.composer.cancel()
         self._end_visual_job()
+        if drawing:
+            self._finish_without_request("stopped")   # stopped while drawing, before any answer
 
     def _on_delta(self, request: ChatRequest, chunk: str) -> None:
         if request is not self._request:
@@ -501,6 +590,19 @@ class ChatSession(QObject):
         if wanted and message is not None and self._may_request_search():
             message["content"] = ""
             self._run_search(wanted)        # the model asked to look it up: search, then ask again
+            return
+        last = self._last_send
+        if (result.get("ok") and not (result.get("text") or "").strip()
+                and (result.get("reasoning") or "").strip() and last is not None and last[0].kind == "local"
+                and last[3] and message is not None):
+            # A reasoning model thought and never wrote the answer: it ran out of tokens ("length"), or it
+            # ended its turn after thinking ("stop", seen with a 27B model). Answer again without thinking
+            # rather than show an empty reply (once: the retry does not think, so it cannot loop).
+            log.info("the model thought but wrote no answer (%s); answering again without thinking",
+                     result.get("finish_reason"))
+            message["content"] = ""
+            message["thinking_cut"] = True
+            self._start_request(last[0], last[1], last[2], think=False)
             return
         if message is not None:
             message["elapsed_s"] = result.get("elapsed_s")

@@ -14,10 +14,34 @@ from typing import Optional
 
 _F = re.I | re.U
 
+# Misspelled visual words seen in real messages ("a bar chat", "a line grapha", "fluxogram"): fixed
+# for the analysis only (the stored message and what the model reads are never changed).
+_TYPOS = [
+    (re.compile(r"\b(bar|line|pie|area|donut|doughnut|radar|scatter|bubble|column|gantt|sankey|funnel|polar|"
+                r"spider|flow|org|race)\s*-?\s*(?:chat|chrt|cahrt|chatr|chaart|charrt|graf|grafh|grapha|graphe|"
+                r"grph|gragh)s?\b", _F), r"\1 chart"),
+    (re.compile(r"\b(?:grapha|graphe|grafh|gragh|grph|graff|graf)s?\b", _F), "graph"),
+    (re.compile(r"\b(?:diagran|diagramm|diagrame|diagarm|diagrm|diagam)s?\b", _F), "diagram"),
+    (re.compile(r"\b(?:fluxogram|fluxograph|fluxograme|flow-?cahrt|flowchat|flowchrt)s?\b", _F), "flowchart"),
+    (re.compile(r"\b(?:chrat|cahrt|chatr|chaart)s?\b", _F), "chart"),
+    (re.compile(r"\b3\s*d\s+(?:modle|moddel|modell|mdoel)s?\b", _F), "3d model"),
+    (re.compile(r"\b(?:visualisation|visualzation|visualizaton)\b", _F), "visualization"),
+    (re.compile(r"\bvisual\s+engineer\b", _F), "visual engine"),
+]
+
+
+def fix_typos(text: str) -> str:
+    """``text`` with misspelled chart and diagram words corrected (for the visual checks only)."""
+    for pattern, repl in _TYPOS:
+        text = pattern.sub(repl, text or "")
+    return text
+
 EXPLICIT = re.compile(
     r"\b(show me|help me (?:to )?visuali[sz]e|visuali[sz]e|draw|sketch|diagram|flow ?chart|mind ?map|map (?:it )?out|"
     r"illustrate|plot|chart|graph (?:of|showing|this|it|these|that)|(?:a|the) graph\b|simulat(?:e|ion)|"
     r"let me (?:experiment|play)|interactive|"
+    r"(?:make|build|create|render|model|sculpt|design|generate)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:\w+\s+){0,3}?(?:in\s+)?3d\b|"
+    r"(?:fa[cç]a|fazer|crie|criar|construa|construir|monte|renderiz\w*|model\w*)\s+(?:um\s+|uma\s+|o\s+|a\s+)?(?:\w+\s+){0,3}?(?:em\s+)?3d\b|"
     r"me mostr[ae]|mostr[ae]|visualiz[ae]r?|desenh[ae]|diagrama|fluxograma|mapa mental|ilustr[ae]|"
     r"plot[ae]r?|gr[aá]fico|simul[ae]|simula[cç][aã]o|quero experimentar)\b", _F)
 ORBIT = re.compile(r"\b(orbit\w*|satellite\w*|kepler|[oó]rbita\w*|sat[eé]lite\w*)\b", _F)
@@ -33,6 +57,19 @@ PROCESS = re.compile(
     r"\bhow\s+(?!much\b|many\b|long\b|old\b|far\b|big\b)(?:does\s+|do\s+|is\s+|are\s+)?(?:[\w'-]+\s+){0,5}?(?:works?|functions?|is (?:made|built)|"
     r"gets? (?:made|built)|happens|becomes?|turns? into|processed|produced|manufactured|grown|"
     r"recycled|generated|refined|brewed|distilled|transmitted|digested|treated|mined|made)\b|\bexpl\w*\s+(?:to\s+)?(?:me\s+)?how\b|"
+    r"\bhow\s+(?!much\b|many\b|long\b|old\b|far\b|big\b|fast\b|often\b|well\b|quickly\b|tall\b)(?:[\w'-]+\s+){1,6}?(?:learns|grows|evolves|develops|spreads|heals|reproduces|decays)\b|"
+    r"\bhow\s+(?:does|do)\s+(?!i\b|we\b|you\b)(?:[\w'-]+\s+){1,6}?(?:learn|grow|evolve|develop|spread|heal|reproduce|age|decay)\b|"
+    # how a thing does something: a mechanism ("how do vaccines train the immune system?"); a curated list of
+    # verbs, since "how do companies use AI?" is a list of uses and "how do X and Y compare?" a comparison
+    r"\bhow\s+(?:does|do)\s+(?!(?:i|we|you|one|people)\b)(?:[\w'-]+\s+){1,4}?(?:train|pump|make|produce|convert|"
+    r"transform|transmit|detect|sense|fight|kill|attack|digest|absorb|store|generate|fly|find|regulate|control|"
+    r"recogni[sz]e|remember|replicate|copy|cause|move|travel|break down|clean|filter|carry|send|communicate|navigate|"
+    r"breathe|survive|hunt|build|create|power|heat|cool|charge|predict)\b|"
+    r"\bcomo\s+(?:o|a|os|as|um|uma)\s+(?:[\w-]+\s+){0,3}?(?:treinam?|bombeiam?|produz(?:em)?|fabricam?|fazem|faz|"
+    r"criam?|transformam?|convertem?|transmitem?|detectam?|combatem?|digerem?|digere|absorvem?|armazenam?|geram?|"
+    r"voam?|encontram?|regulam?|reconhecem?|atacam?|replicam?|causam?|se movem|se move|viajam?|respiram?|constroem|"
+    r"constr[oó]i)\b|"
+    r"\bcomo\s+(?:[\w-]+\s+){0,5}?(?:aprende|aprendem|cresce|crescem|evolui|evoluem|se desenvolvem?|se espalham?|se reproduzem?|envelhecem?)\b|"
     r"\bwalk me through\b|\bwhat are the (?:steps|stages|parts|components)\b|"
     r"\bcomo\s+(?:[\w-]+\s+){0,4}?funcion\w*|\bexpli\w*\s+(?:\w+\s+){0,2}?como\b|"
     r"\bquais\s+(?:s[aã]o\s+)?(?:as\s+)?(?:etapas|partes|fases)\b", _F)

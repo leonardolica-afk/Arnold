@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from . import templates
+from . import chem, templates
 
 SHOWCASE = re.compile(
     r"\b(?:(?:show|give)\s+me\s+(?:some\s+)?(?:examples?|samples?|a\s+demo|what\s+(?:you\s+)?can)|"
@@ -42,8 +42,8 @@ def board(pt: bool = False) -> dict:
               else "Flows, mind maps, hierarchies, cycles."),
              ("geo", "Globo e mapas" if pt else "Globe and maps", "Países, capitais e rotas." if pt
               else "Countries, capitals and routes."),
-             ("scenes", "Cenas 3D" if pt else "3D scenes", "Sistema solar, átomos, sólidos." if pt
-              else "Solar system, atoms, solids."),
+             ("scenes", "Cenas 3D" if pt else "3D scenes", "Moléculas, átomos, sistema solar, modelos e superfícies 3D."
+              if pt else "Molecules, atoms, the solar system, 3D models and surfaces."),
              ("sims", "Simulações" if pt else "Simulations", "Pêndulo, ondas, órbitas." if pt
               else "Pendulum, waves, orbits."),
              ("info", "Infográficos" if pt else "Infographics", "Linhas do tempo, tabelas, números-chave." if pt
@@ -56,16 +56,17 @@ def board(pt: bool = False) -> dict:
                      [{"id": i, "label": label, "detail": detail} for i, label, detail in kinds],
             "edges": [{"source": "engine", "target": i} for i, _, _ in kinds]}
     globe = templates.globe_for(["076", "380", "392"], pt, title="Globo 3D" if pt else "3D globe")
-    solar = templates.solar_system(None, pt)
+    molecule = chem.molecule("caffeine", pt)
     return {"version": 2, "kind": "board",
             "title": "Exemplos do motor visual" if pt else "Visual engine examples",
-            "summary": ("Um gráfico, um mapa mental, um globo e uma cena 3D." if pt
-                        else "A chart, a mind map, a globe and a 3D scene."),
-            "panels": [line, mind, globe, solar]}
+            "summary": ("Um gráfico, um mapa mental, um globo e uma molécula 3D." if pt
+                        else "A chart, a mind map, a globe and a 3D molecule."),
+            "panels": [line, mind, globe, molecule]}
 
 
 def note(pt: bool = False) -> str:
     return ("A gallery of four example visuals is on screen: a line chart of example data (not real), a mind map "
             "of the kinds of visual you can draw, a 3D globe highlighting Brazil, Italy and Japan, and an "
-            "interactive 3D solar system. Describe exactly these four briefly and invite the user to ask about a "
+            "interactive 3D ball-and-stick model of the caffeine molecule. Describe exactly these four briefly and "
+            "invite the user to ask about a "
             "real topic. Do not promise or describe any other visual, live data or feature.")

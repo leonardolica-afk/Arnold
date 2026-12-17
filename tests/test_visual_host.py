@@ -236,6 +236,52 @@ def test_every_kind_renders_and_python_and_the_page_agree_on_its_items(qapp, env
         assert not host._valid_id(spec, "nope-1")
 
 
+CHART = "echarts.getInstanceByDom(document.querySelector('.av-body .av-fill'))"
+
+
+def test_wide_positive_ranges_get_a_log_axis_and_never_a_negative_one(qapp, env):
+    """GDP per person from 200 to 80 000 crowds into one corner on a linear axis: the page uses a log
+    axis and says so in the axis name. Values that are never negative never get a negative axis."""
+    from arnold.visual.spec import checked_proposal
+
+    host, log = env
+    xs = [200, 450, 900, 1500, 3000, 6000, 12000, 25000, 50000, 80000]
+    ys = [2, 9, 15, 24, 33, 41, 55, 63, 77, 90]
+    spec = {"version": 2, "kind": "plot", "chart": "scatter", "title": "Income and health", "summary": "Ten countries.",
+            "source": "Test data", "x_label": "GDP per person (USD)", "y_label": "Score",
+            "groups": [{"name": "Countries", "points": [{"x": x, "y": y} for x, y in zip(xs, ys)]}]}
+    show(qapp, host, log, checked_proposal(spec))
+    assert js(qapp, host, f"{CHART}.getOption().xAxis[0].type") == "log"
+    assert "log scale" in js(qapp, host, f"{CHART}.getOption().xAxis[0].name")
+    assert js(qapp, host, f"{CHART}.getOption().yAxis[0].type") == "value"           # 2 to 90: linear,
+    assert js(qapp, host, f"{CHART}.getModel().getComponent('yAxis', 0).axis.scale.getExtent()[0]") == 0  # from 0
+    show(qapp, host, log, checked_proposal(fixture("plot_scatter")))                 # 160 to 180 cm: linear
+    assert js(qapp, host, f"{CHART}.getOption().xAxis[0].type") == "value"
+
+
+def test_a_map_shades_its_values_in_one_hue_and_zooms_to_its_countries(qapp, env):
+    """Values per country read as more or less of one blue (dark to light), never as two hues; and a
+    map of Spain and Italy shows the Mediterranean, not the whole world."""
+    from arnold.visual.spec import checked_proposal
+
+    host, log = env
+    spec = {"version": 2, "kind": "map", "title": "Population", "summary": "Two countries.", "unit": "M",
+            "countries": [{"id": "380", "label": "Italy", "value": 59}, {"id": "724", "label": "Spain", "value": 48}]}
+    show(qapp, host, log, checked_proposal(spec))
+    pump(qapp, 1.0)                                                 # past the fade-in
+    probe = """(function () {
+      var cv = document.querySelector('.av-body canvas'), r = cv.width / cv.clientWidth, g = cv.getContext('2d');
+      var W = cv.clientWidth, H = cv.clientHeight, w = Math.min(180, W * 0.35);
+      function at(x, y) { return Array.from(g.getImageData(Math.round(x * r), Math.round(y * r), 1, 1).data); }
+      return JSON.stringify({corner: at(3, 3), low: at(16, H - 23), high: at(14 + w - 3, H - 23)}); })()"""
+    got = json.loads(js(qapp, host, probe))
+    assert got["corner"][3] == 255, got          # zoomed in: no empty space beyond the edge of the world
+    low, high = got["low"], got["high"]          # the legend's two ends
+    for c in (low, high):
+        assert c[2] > c[0] and c[2] >= c[1], got
+    assert sum(high[:3]) > sum(low[:3]) + 150, got
+
+
 def test_a_board_pages_its_panels_and_prefixes_their_ids(qapp, env):
     from arnold.visual.spec import item_ids
 

@@ -125,10 +125,14 @@
         if (multi && !compact) ser.endLabel = {show: true, formatter: s.name, color: color, fontSize: 11};
         if (kind === "combo" && needsSecondAxis(d)) ser.yAxisIndex = 1;
       } else {
-        Object.assign(ser, {barMaxWidth: 46, barCategoryGap: kind === "histogram" ? "3%" : "28%",
-                            itemStyle: {borderRadius: horizontal ? [0, 6, 6, 0] : [6, 6, 0, 0], color: grad(color, !horizontal)},
+        // A histogram's bins touch (a thin gap, no width cap): its shape is the message, not each bar.
+        var hist = kind === "histogram";
+        Object.assign(ser, {barCategoryGap: hist ? "2%" : "28%",
+                            itemStyle: {borderRadius: hist ? [3, 3, 0, 0] : horizontal ? [0, 6, 6, 0] : [6, 6, 0, 0],
+                                        color: grad(color, !horizontal)},
                             label: {show: few && !multi, position: horizontal ? "right" : "top", color: "#c9d6e2",
                                     fontSize: 11, formatter: function (p) { return AV.short(p.value); }}});
+        if (!hist) ser.barMaxWidth = 46;
         if (kind === "bar_stacked") { ser.stack = "total"; ser.itemStyle.borderRadius = 0; }
       }
       return ser;
@@ -330,11 +334,25 @@
     // Padded bounds rounded to a "nice" step so the axis ends on readable ticks.
     function step(v) { var s = ((v.max - v.min) || Math.abs(v.max) || 1) / 5, m = Math.pow(10, Math.floor(Math.log10(s))), f = s / m;
                        return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * m; }
-    function lo(v) { var st = step(v); return Math.floor((v.min - st * 0.4) / st) * st; }
+    function lo(v) { var st = step(v), x = Math.floor((v.min - st * 0.4) / st) * st; return v.min >= 0 ? Math.max(0, x) : x; }
     function hi(v) { var st = step(v); return Math.ceil((v.max + st * 0.4) / st) * st; }
-    o.xAxis = axis({type: "value", scale: true, name: spec.x_label || "", nameLocation: "middle", nameGap: 26, min: lo, max: hi,
+    var all = [];
+    spec.groups.forEach(function (g) { all = all.concat(g.points); });
+    /* Positive values spread over two orders of magnitude or more (GDP per person: 400 to 80 000) crowd
+       into one corner on a linear axis: a log axis then, also when the label asks for one, and said. */
+    function logAxis(key, name) {
+      var v = all.map(function (p) { return p[key]; });
+      var mn = Math.min.apply(null, v), mx = Math.max.apply(null, v);
+      if (kind === "xy" || !(mn > 0)) return null;
+      if (!/\blog/i.test(name || "") && !(v.length >= 8 && mx / mn >= 100)) return null;
+      return {type: "log", logBase: 10, name: /\blog/i.test(name || "") ? name : (name ? name + " (log scale)" : "log scale")};
+    }
+    var lx = logAxis("x", spec.x_label), ly = logAxis("y", spec.y_label);
+    o.xAxis = axis({type: lx ? "log" : "value", logBase: 10, scale: true, name: lx ? lx.name : spec.x_label || "",
+                    nameLocation: "middle", nameGap: 26, min: lx ? undefined : lo, max: lx ? undefined : hi,
                     axisLabel: {color: "#9fadbb", formatter: function (v) { return AV.short(v); }}});
-    o.yAxis = axis({type: "value", scale: true, name: spec.y_label || "", min: lo, max: hi,
+    o.yAxis = axis({type: ly ? "log" : "value", logBase: 10, scale: true, name: ly ? ly.name : spec.y_label || "",
+                    min: ly ? undefined : lo, max: ly ? undefined : hi,
                     axisLabel: {color: "#9fadbb", formatter: function (v) { return AV.short(v); }}});
     o.grid.bottom = spec.x_label ? 22 : 6;
     o.series = spec.groups.map(function (g, gi) {
@@ -351,7 +369,8 @@
               },
               itemStyle: {color: line ? color : color + "cc", borderColor: color, borderWidth: 1},
               label: {show: !compact && !line && g.points.length <= 16, formatter: function (pp) {
-                return g.points[pp.dataIndex].label || ""; }, position: "top", color: "#b9c6d2", fontSize: 10.5}};
+                return g.points[pp.dataIndex].label || ""; }, position: "top", color: "#b9c6d2", fontSize: 10.5},
+              labelLayout: {hideOverlap: true}};
     });
     if (kind === "xy") {
       o.tooltip.trigger = "axis";

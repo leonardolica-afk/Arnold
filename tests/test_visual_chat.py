@@ -60,22 +60,26 @@ def ctx_for(w, message, **extra):
             "rev": v["rev"], **extra}
 
 
-def test_show_me_produces_a_validated_diagram_after_the_answer(qapp, world):
-    world.server.script = [ANSWER, json.dumps(GRAPH)]
+def test_show_me_draws_a_validated_diagram_before_the_answer(qapp, world):
+    # An explicit request is drawn FIRST: the answer is then told what is really on screen, so it can
+    # neither claim a picture that does not exist ("I just sent a 3D torus") nor end before it appears.
+    world.server.script = [json.dumps(GRAPH), ANSWER]
     posts = turn(qapp, world, "Show me how voice input becomes an answer.")
     assert len(posts) == 2
-    answer_req, visual_req = posts[0]["payload"], posts[1]["payload"]
-    last_user = answer_req["messages"][-1]["content"]
-    # No note about a diagram that does not exist yet: told one would follow, small models wrote their answer
-    # as numbered steps of their own reasoning. The question goes to the model as the user wrote it.
-    assert last_user == "Show me how voice input becomes an answer."
-    assert "Never write JSON" in answer_req["messages"][0]["content"]
-    assert "response_format" not in answer_req                       # the answer itself is unconstrained text
+    visual_req, answer_req = posts[0]["payload"], posts[1]["payload"]
     fmt = visual_req["response_format"]
     props = fmt["json_schema"]["schema"]["properties"]                  # the narrow flowchart schema
     assert fmt["type"] == "json_schema" and {"nodes", "edges", "title", "summary"} <= set(props)
     assert props["nodes"]["items"]["properties"]["shape"]["enum"][0] == "start"
-    assert visual_req["stream"] is False and ANSWER in visual_req["messages"][1]["content"]
+    assert visual_req["stream"] is False and "No answer has been written yet" in visual_req["messages"][1]["content"]
+    assert visual_req["chat_template_kwargs"] == {"enable_thinking": False}     # local JSON: no thinking first
+    last_user = answer_req["messages"][-1]["content"]
+    assert last_user.startswith("Show me how voice input becomes an answer.\n\n[Screen note: An interactive "
+                                "diagram is on screen")
+    assert f"Diagram: {GRAPH['title']}." in last_user                    # what is shown, from the real spec
+    assert "Never write JSON" in answer_req["messages"][0]["content"]
+    assert "never say that you drew" in answer_req["messages"][0]["content"]
+    assert "response_format" not in answer_req and "chat_template_kwargs" not in answer_req
     messages = world.chat.conversation.messages
     assert [m["role"] for m in messages] == ["user", "assistant"]           # no duplicated history
     assert messages[0]["content"] == "Show me how voice input becomes an answer."   # the note never shows
@@ -91,34 +95,73 @@ def test_show_me_produces_a_validated_diagram_after_the_answer(qapp, world):
 
 
 def test_one_repair_then_the_text_answer_stands(qapp, world):
-    world.server.script = [ANSWER, '{"kind": "graph", "title": "x"}', json.dumps(GRAPH)]
+    world.server.script = ['{"kind": "graph", "title": "x"}', json.dumps(GRAPH), ANSWER]
     posts = turn(qapp, world, "Help me visualize how voice input becomes an answer")
-    assert len(posts) == 3 and "That is not valid" in posts[2]["payload"]["messages"][-1]["content"]
+    assert len(posts) == 3 and "That is not valid" in posts[1]["payload"]["messages"][-1]["content"]
     assert same_graph(world.chat.conversation.messages[-1]["visual"]["spec"])
-    world.server.script = [ANSWER, "no json here", '{"also": "bad"}']
+    world.server.script = ["no json here", '{"also": "bad"}', ANSWER]
     posts = turn(qapp, world, "Draw a diagram of the voice pipeline")
-    assert len(posts) == 3                                                   # answer + pass + one repair, then stop
+    assert len(posts) == 3                                                   # pass + one repair, then the answer
+    told = posts[2]["payload"]["messages"][-1]["content"]
+    assert "No visual could be drawn for this request" in told           # the answer itself explains it
     last = world.chat.conversation.messages
-    assert last[-2]["role"] == "assistant" and last[-2]["content"] == ANSWER and "visual" not in last[-2]
-    assert last[-1]["role"] == "notice" and "couldn't draw" in last[-1]["content"]
+    assert last[-1]["role"] == "assistant" and last[-1]["content"] == ANSWER and "visual" not in last[-1]
 
 
 def test_providers_without_json_schema_get_one_plain_retry(qapp, world):
-    world.server.script = [ANSWER, ("needs_plain", json.dumps(GRAPH))]
+    world.server.script = [("needs_plain", json.dumps(GRAPH)), ANSWER]
     posts = turn(qapp, world, "Show me how voice input becomes an answer.")
-    assert [("response_format" in p["payload"]) for p in posts] == [False, True, False]
+    assert [("response_format" in p["payload"]) for p in posts] == [True, False, False]
     assert same_graph(world.chat.conversation.messages[-1]["visual"]["spec"])
 
 
 def test_a_new_turn_supersedes_a_visual_still_being_drawn(qapp, world):
-    world.server.script = [ANSWER, ("delay", 1.0, json.dumps(GRAPH)), "Second answer."]
-    assert world.chat.send("Show me how voice input becomes an answer.")
+    # After the answer (a process question, drawn from the answer's steps): a new turn takes over.
+    long = "First, the mic records.\n1. Record\n2. Transcribe\n3. Reason\n4. Speak\nThen it is done. " * 4
+    world.server.script = [long, ("delay", 1.0, json.dumps(GRAPH)), "Second answer."]
+    assert world.chat.send("How does the voice pipeline work?")
     assert wait_until(qapp, lambda: world.busy == [True], 10)
     first = world.chat.conversation.messages[-1]
     assert world.chat.send("Never mind, what time is it?")
     assert wait_until(qapp, lambda: not world.chat.busy, 10)
     pump(qapp, 1.5)                                                          # the slow visual reply arrives late
     assert "visual" not in first and world.ready == [] and world.busy == [True, False]
+
+
+@pytest.mark.parametrize("finish", ["length", "stop"])
+def test_a_reasoning_model_that_thinks_but_writes_no_answer_is_asked_again_without_thinking(qapp, world, finish,
+                                                                                            monkeypatch):
+    # Seen with a 27B reasoning model: about 2000 tokens of thinking, then the end of the turn with no answer
+    # ("stop"), or the token limit ("length"). Either way the user would see an empty reply.
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
+    world.server.script = [("think", "Cats are independent, dogs need walks...", "", finish), "Cats: calm. Dogs: active."]
+    posts = turn(qapp, world, "hello there, how are you today?", settle=False)
+    assert len(posts) == 2
+    assert "chat_template_kwargs" not in posts[0]["payload"]
+    assert posts[1]["payload"]["chat_template_kwargs"] == {"enable_thinking": False}
+    reply = world.chat.conversation.messages[-1]
+    assert reply["content"] == "Cats: calm. Dogs: active." and reply["status"] == "ok" and reply["thinking_cut"]
+
+
+def test_an_empty_reply_without_thinking_is_not_asked_again(qapp, world, monkeypatch):
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
+    world.server.script = [("think", "", "", "stop")]                  # nothing at all: asking again changes nothing
+    posts = turn(qapp, world, "hello there, how are you today?", settle=False)
+    assert len(posts) == 1 and world.chat.conversation.messages[-1]["status"] == "ok"
+
+
+def test_stop_while_an_explicit_visual_is_drawn_first(qapp, world):
+    world.server.script = [("delay", 1.0, json.dumps(GRAPH)), ANSWER]
+    assert world.chat.send("Show me how voice input becomes an answer.")
+    assert wait_until(qapp, lambda: world.busy == [True] and len(world.server.posts()) == 1, 10)
+    assert world.chat.busy and world.chat.drawing_first                      # the visual request is in flight
+    assert world.chat.send("what time is it?") is False                      # one turn at a time, as while answering
+    world.chat.stop()
+    assert not world.chat.busy
+    pump(qapp, 1.5)                                                          # the late visual reply is ignored
+    user, reply = world.chat.conversation.messages[-2:]
+    assert reply["status"] == "stopped" and "visual" not in reply and world.ready == []
+    assert len(world.server.posts()) == 1                                    # no answer was requested
 
 
 def test_chart_from_the_users_values_and_bars_without_inference(qapp, world):
@@ -156,7 +199,7 @@ def test_orbit_edits_keep_the_live_gravity(qapp, world):
 
 
 def test_follow_up_about_a_selection_sends_only_verified_context(qapp, world):
-    world.server.script = [ANSWER, json.dumps(GRAPH), "It checks the request before drawing."]
+    world.server.script = [json.dumps(GRAPH), ANSWER, "It checks the request before drawing."]
     turn(qapp, world, "Show me how voice input becomes an answer.")
     shown = world.chat.conversation.messages[-1]
     posts = turn(qapp, world, "What happens at this step?", visual=ctx_for(world, shown, selected="check"))
@@ -341,12 +384,36 @@ def test_a_board_keeps_the_panels_that_worked(qapp, world):
     posts = turn(qapp, world, "Compare the GDP of Brazil and Argentina")
     spec = world.chat.conversation.messages[-1]["visual"]["spec"]
     assert len(posts) == 4                                               # answer, bar, map, one map repair
-    # The model's map failed twice: the map is read from the countries the question names (no values
-    # invented), and the bar the model made stays beside it.
+    # The model's map failed twice: the map is read from the countries the question names, and the bar
+    # the model made stays beside it. No value is invented: the map shows exactly the bar's own figures,
+    # with the bar's unit and its "approximate" source label.
     assert spec["kind"] == "board" and [p["kind"] for p in spec["panels"]] == ["plot", "map"]
-    assert spec["panels"][0]["categories"] == ["Brazil", "Argentina"]
-    assert [c["label"] for c in spec["panels"][1]["countries"]] == ["Brazil", "Argentina"]
-    assert all("value" not in c for c in spec["panels"][1]["countries"])
+    bar, where = spec["panels"]
+    assert bar["categories"] == ["Brazil", "Argentina"]
+    assert [c["label"] for c in where["countries"]] == ["Brazil", "Argentina"]
+    assert [c["value"] for c in where["countries"]] == bar["series"][0]["values"] == [2.1, 0.63]
+    assert where["unit"] == bar["unit"] and where["source"] == bar["source"] and "pprox" in where["source"]
+
+
+US_ENERGY = ("In the United States, energy comes mostly from fossil fuels, nuclear power and renewables. Oil powers "
+             "most vehicles, natural gas heats buildings and makes electricity, and much of it is lost as heat.")
+
+
+def test_a_measured_flow_keeps_the_sankey_the_model_chose(qapp, world):
+    # Seen with a 27B model: it chose a Sankey for "where does the energy come from and go", and the
+    # composer dropped it as "nothing quantitative" (its own check ignored that energy is measured).
+    world.s.config.set("visual.mode", "auto")
+    decide = {"visual": True, "title": "US energy flows", "panels": [{"type": "sankey", "focus": "sources to uses"}]}
+    sankey = {"title": "US energy flows", "summary": "Where the energy comes from and where it goes.", "unit": "%",
+              "links": [{"source": "Oil", "target": "Transport", "value": 28},
+                        {"source": "Natural gas", "target": "Buildings", "value": 20},
+                        {"source": "Natural gas", "target": "Industry", "value": 13},
+                        {"source": "Coal", "target": "Industry", "value": 10}]}
+    world.server.script = [US_ENERGY, json.dumps(decide), json.dumps(sankey)]
+    posts = turn(qapp, world, "where does the energy used in the US come from and where does it go?")
+    assert len(posts) == 3                                               # answer, decide, the sankey
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    assert spec["kind"] == "plot" and spec["chart"] == "sankey" and "pprox" in spec["source"]
 
 
 # -- the right kind of visual: the fit veto and the fallbacks ---------------------------------------------------

@@ -322,6 +322,13 @@ def _semantic(spec: dict) -> None:
                 raise VisualError("Particle counts must be whole numbers.")
             if sum(atom["shells"]) != atom["protons"]:
                 raise VisualError("A neutral atom has as many electrons as protons.")
+        elif scene == "molecule":
+            _semantic_molecule(spec.get("molecule"))
+        elif scene == "model":
+            if not spec.get("parts"):
+                raise VisualError("The 3D model needs its parts.")
+        elif scene == "surface":
+            _semantic_surface(spec.get("surface"))
     elif kind == "sim":
         if "waveform" in spec and spec["sim"] != "harmonics":
             raise VisualError("Only the harmonics simulation has a waveform.")
@@ -334,6 +341,62 @@ def _semantic(spec: dict) -> None:
             raise VisualError("Every comparison row needs one value per column.")
     elif kind == "proportion":
         _unique([x["label"] for x in spec["items"]], "a label")
+
+
+def _semantic_molecule(mol: Any) -> None:
+    from .templates import ELEMENTS
+
+    if not mol:
+        raise VisualError("The molecule needs its atoms and bonds.")
+    symbols = {s for s, _, _ in ELEMENTS}
+    atoms, n = mol["atoms"], len(mol["atoms"])
+    for a in atoms:
+        if a["el"] not in symbols:
+            raise VisualError(f"Unknown element {a['el']}.")
+        if int(a.get("charge", 0)) != a.get("charge", 0):
+            raise VisualError("A charge must be a whole number.")
+    degree = [0] * n
+    seen = set()
+    for b in mol["bonds"]:
+        i, j = b["a"], b["b"]
+        if int(i) != i or int(j) != j or not (0 <= i < n and 0 <= j < n):
+            raise VisualError("A bond points to an atom that does not exist.")
+        if i == j:
+            raise VisualError("An atom cannot bond to itself.")
+        key = (min(i, j), max(i, j))
+        if key in seen:
+            raise VisualError("The molecule repeats a bond.")
+        seen.add(key)
+        degree[int(i)] += 1
+        degree[int(j)] += 1
+    for k, a in enumerate(atoms):
+        if a["el"] == "H" and degree[k] > 1 or degree[k] > 8:
+            raise VisualError(f"Atom {k} ({a['el']}) has too many bonds.")
+    for i in range(n):
+        for j in range(i + 1, n):
+            if math.dist((atoms[i]["x"], atoms[i]["y"], atoms[i]["z"]), (atoms[j]["x"], atoms[j]["y"], atoms[j]["z"])) < 0.4:
+                raise VisualError("Two atoms of the molecule overlap.")
+    ids = [x["id"] for x in mol["legend"]]
+    _unique(ids, "a legend entry")
+    present = {a["el"] for a in atoms}
+    if {i[3:] for i in ids if i.startswith("el-")} != present:
+        raise VisualError("The legend must list each element of the molecule once.")
+
+
+def _semantic_surface(s: Any) -> None:
+    if not s:
+        raise VisualError("The surface needs its values.")
+    n = s["n"]
+    if int(n) != n or len(s["z"]) != n * n:
+        raise VisualError("The surface grid is incomplete.")
+    if not (s["x_min"] < s["x_max"] and s["y_min"] < s["y_max"]):
+        raise VisualError("The surface needs an x and y range.")
+    if s["z_min"] > s["z_max"]:
+        raise VisualError("The surface's z range is reversed.")
+    holes = s.get("holes", [])
+    if any(int(h) != h or h >= n * n for h in holes) or len(set(holes)) != len(holes):
+        raise VisualError("The surface lists a gap outside its grid.")
+    _unique([p["id"] for p in s["points"]], "a marked point")
 
 
 def _parse(proposal: Any, limit: int) -> Any:
@@ -447,6 +510,20 @@ def _items(spec: dict) -> list[tuple[str, str, str]]:
             return [(b["id"], b["label"], b["detail"]) for b in spec.get("bodies", [])]
         if spec["scene"] == "shapes":
             return [(f"shape-{i}", s["label"], s["detail"]) for i, s in enumerate(spec.get("shapes", []))]
+        if spec["scene"] == "molecule":
+            return [(x["id"], x["label"], x["detail"]) for x in spec["molecule"]["legend"]]
+        if spec["scene"] == "model":
+            # one entry per distinct label (four "Wheel" parts are one item), id of its first part (r_scene.js)
+            out, seen = [], set()
+            for i, p in enumerate(spec.get("parts", [])):
+                if p["label"] not in seen:
+                    seen.add(p["label"])
+                    out.append((f"part-{i}", p["label"], p.get("detail") or p["label"]))
+            return out
+        if spec["scene"] == "surface":
+            s = spec["surface"]
+            return [("surface", f"z = {s['expression']}"[:40], s["detail"])] + \
+                [(p["id"], p["label"], p["detail"]) for p in s["points"]]
         a = spec.get("atom") or {}
         out = [("nucleus", "Nucleus", f"{format_number(a.get('protons', 0))} protons and "
                                       f"{format_number(a.get('neutrons', 0))} neutrons")]
@@ -516,6 +593,12 @@ def describe(spec: dict) -> str:
         return f"{head} {_describe_plot(spec)} Source: {spec['source']}."
     if kind == "board":
         return f"{head} " + " ".join(f"Panel {k + 1}: {describe(p)}" for k, p in enumerate(spec["panels"]))
+    if kind == "scene" and spec.get("scene") == "molecule":
+        legend = spec["molecule"]["legend"]
+        return f"3D molecule: {head} " + "; ".join(f"{x['label']}: {x['detail']}" for x in legend) + "."
+    if kind == "scene" and spec.get("scene") == "surface":
+        s = spec["surface"]
+        return f"3D surface: {head} {s['detail']}. " + " ".join(f"{p['label']}: {p['detail']}." for p in s["points"])
     labels = ", ".join(label for _, label, _ in _items(spec)[:24])
     name = {"globe": "3D globe", "map": "World map", "scene": f"3D {spec.get('scene', '').replace('_', ' ')}",
             "sim": f"Interactive {spec.get('sim', '').replace('_', ' ')} simulation", "stats": "Key figures",

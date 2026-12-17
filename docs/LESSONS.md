@@ -3,6 +3,48 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-17 (b): visual engine with a 27B model, 3D types, straight iris rays
+
+### Mistakes (and the rule now)
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| With a reasoning model, charts "did not work at all" | The model thought until the token budget ran out: empty answers, truncated JSON | Reasoning models need a thinking allowance on top of the answer budget, and structured requests switch thinking off where the template allows it. Test with the reasoning model the user actually runs. |
+| The answer said "the chart is up there" when nothing was drawn | The answer came first and the visual after (or never) | An explicit visual request is drawn first; the answer is told what is really on screen. Never let text describe a picture that does not exist yet. |
+| The 27B ended a turn after 2000 tokens of thinking with no answer, and the user would have seen an empty reply | The retry for "thought but wrote nothing" assumed the only cause was the token limit | Handle the observed outcome (an empty answer after thinking), not one assumed cause of it. |
+| "Seventy eight percent" was not a figure; "bar chat" was not a chart | Answers are written to be spoken; users type fast | Read numbers written as words and fix common typos before routing (analysis only, never the transcript). |
+| "Draw a rainbow cube" became the plain shapes template | `instant()` took the first strong template even when a better type scored higher | A ready-made template wins only when it is the top-scoring type. |
+| The copy check rejected a valid line chart | The "(pattern only)" title rule meant for 3D models applied to every example | A guard written for one type is scoped to that type and tested on the others. |
+| Air composition, a GDP map without values, cats vs dogs and "how a neural network learns" went wrong with the 27B | Thresholds counted only bare numbers; a fallback ignored a better ranked type; a length gate punished a short witty answer; a noun ("network") named a visual type | Route by what is asked (a measure, a whole, options, a process verb), not by nouns that happen to name a type. Every new cue gets a negative test ("how do I learn Python?", "how can I sleep better?"). |
+| "Relationship between two measures" → network; "main causes" → Pareto; "salary range" → nothing | Cue words were added for one meaning and never checked against the others | Dry-run the planner on a prompt list before spending model time on it; it found three more routing errors in seconds. |
+| A model's base was drawn faint, a house was cut off, a label line ended on the roof | "Behind" was measured by distance from an elevated camera; the frame ignored the elevation; lines aimed at hidden centres | Decide visibility by what the camera sees (raycast), and fit 3D frames for the camera's real angle. |
+| Network diagrams came out lopsided and tiny | A force layout started with every node at the same point | Prefer deterministic layouts (layers, loops, rings) over force layouts; the same graph must be drawn the same way. |
+| Histogram bins drawn as thin, separate bars | A width cap shared with bar charts | Check each chart type's own anatomy (bins touch), not only that it renders. |
+| "Python vs Java" ranked a scatter second after the "relationship → scatter" fix | "vs" was already a correlation word, so the new rule fired on every comparison | Run a self-review of each routing change against the neighbouring cases and add those as assertions (they failed before the fix). |
+| A map of four countries' GDP showed the whole world in blue-to-orange | The zoom was only for maps without values; the value scale was multi-hue | One magnitude, one hue (the shared ramp), and the same framing rule for every map. |
+| "Distribution of adult heights" ranked a donut; "how are ages distributed" became a flowchart | One word, two meanings ("distribution" of a measure vs of a whole; "ages" noun vs verb), and a verb list extended without negative cases | When a cue word has two meanings, decide by what follows it (a measure noun, "by party"), and add the other meaning as a negative test in the same change. |
+| A web search test failed once in the full suite and passed alone | It changed the fake model's reply after seeing the search, while the follow-up request was already on its way | Give a fake server every reply of a turn up front (`script`); never change shared test state while a worker thread may read it. |
+| Screenshots of a board came out blank or half-sized | Chromium pauses animation frames while the window is covered; the shot was taken before the panels had settled | Before blaming the code, re-shoot with a longer wait or after a warm-up render; the app itself was fine. |
+
+### What worked (keep doing it)
+
+* **Real-model batches with the user's model**: 24 varied prompts, one JSON line each (plan, requests,
+  timing, spec). The log showed exactly where each failure started (a dropped panel, a skipped decision).
+* **Render the model's real output, then look at it**: every spec of the batch was screenshotted with
+  WebGL. Validation passed for all of them; the screenshots found the layout bugs.
+* **Failing test first** for each routing fix, using the model's own question and answer as fixtures.
+* **Typed 3D data only**: molecules, models and surfaces are data checked in Python (valences, VSEPR,
+  safe expressions, bounded sizes); no model-written code runs anywhere.
+* **Red check for page fixes**: the map and scatter tests were run against a temporary copy of the old
+  JavaScript (stage rebuilt) and failed there, then passed on the fix.
+
+### Open items carried forward
+
+* Edges of a network can still pass under an unrelated node in dense graphs.
+* A model part shared by several meshes with the same label is anchored on its first mesh only.
+* Figures the model supplies from general knowledge are labelled "approximate, not verified"; they are
+  not checked against a source.
+
 ## 2026-12-17 (0.01 pre-alpha → UI polish, notifications, projects, vault, recommendations, web search)
 
 ### Mistakes (and the rule now)

@@ -23,7 +23,9 @@
     var g = geo(), values = (spec.countries || []).filter(function (c) { return typeof c.value === "number"; });
     var lo = Infinity, hi = -Infinity;
     values.forEach(function (c) { lo = Math.min(lo, c.value); hi = Math.max(hi, c.value); });
-    var scale = values.length ? d3.scaleSequential(d3.interpolateRgbBasis(["#1d4e74", "#4aa3dc", "#9fe0ff", "#ffd27a", "#ff8f6b"]))
+    // A value per country is a magnitude: the shared one-hue ramp (from its second step, which stands
+    // out from the unlit land), never a multi-hue scale that reads as two kinds of thing.
+    var scale = values.length ? d3.scaleSequential(d3.interpolateRgbBasis(AV.RAMP.slice(1)))
       .domain([lo, hi === lo ? lo + 1 : hi]) : null;
     var items = [];
     (spec.countries || []).forEach(function (c) {
@@ -66,6 +68,28 @@
     ctx.strokeText(text, x, y);
     ctx.fillStyle = strong ? "#ffffff" : "#dce8f3";
     ctx.fillText(text, x, y);
+  }
+
+  /* Labels in priority order (places first, then countries). One that would overlap an earlier label or
+     a marker dot tries a few spots below or above its point and is left out if none is free; the
+     selected one always shows. dots: [[x, y], ...] of the markers drawn. */
+  function placeLabels(ctx, list, dots) {
+    var placed = (dots || []).map(function (p) { return [p[0] - 6, p[1] - 6, 12, 12]; });
+    function clash(b) {
+      return placed.some(function (q) { return b[0] < q[0] + q[2] && q[0] < b[0] + b[2] && b[1] < q[1] + q[3] && q[1] < b[1] + b[3]; });
+    }
+    list.forEach(function (l) {
+      ctx.font = (l.strong ? "600 " : "") + "12px Segoe UI, sans-serif";
+      var w = ctx.measureText(l.text).width + 6, offsets = [0].concat(l.alts || []);
+      for (var i = 0; i < offsets.length; i++) {
+        var y = l.y + offsets[i], box = [l.x - w / 2, y - 12, w, 16];
+        if (!clash(box) || (l.strong && i === offsets.length - 1)) {
+          placed.push(box);
+          label(ctx, l.text, l.x, y, l.strong);
+          return;
+        }
+      }
+    });
   }
 
   function interaction(canvas, onDrag, onZoom, onClick) {
@@ -135,7 +159,7 @@
         g2.shadowColor = AV.color(i + 3); g2.shadowBlur = 8;
         g2.beginPath(); path(line); g2.stroke(); g2.restore();
       });
-      var center = proj.invert([cx, cy]);
+      var center = proj.invert([cx, cy]), tags = [], dots = [];
       (spec.markers || []).forEach(function (m, i) {
         var ll = [m.lon, m.lat];
         if (d3.geoDistance(ll, center) > Math.PI / 2 - 0.02) return;
@@ -143,7 +167,8 @@
         g2.strokeStyle = "rgba(255,210,122," + (1 - pulse) * 0.8 + ")"; g2.lineWidth = 1.5;
         g2.beginPath(); g2.arc(p[0], p[1], 4 + pulse * 14, 0, 2 * Math.PI); g2.stroke();
         g2.fillStyle = isSel ? "#ffffff" : "#ffd27a"; g2.beginPath(); g2.arc(p[0], p[1], isSel ? 5.5 : 4.2, 0, 2 * Math.PI); g2.fill();
-        label(g2, m.label, p[0], p[1] - 11, isSel);
+        dots.push(p);
+        tags.push({text: m.label, x: p[0], y: p[1] - 11, strong: isSel, alts: [31]});
       });
       (spec.countries || []).forEach(function (cc) {
         var f = c.feature(cc.id, false);
@@ -151,8 +176,9 @@
         var ctr2 = d3.geoCentroid(f);
         if (d3.geoDistance(ctr2, center) > Math.PI / 2 - 0.15) return;
         var p = proj(ctr2);
-        label(g2, cc.label, p[0], p[1] + 4, sel === "country-" + cc.id);
+        tags.push({text: cc.label, x: p[0], y: p[1] + 4, strong: sel === "country-" + cc.id, alts: [20, -18, 36, -34]});
       });
+      placeLabels(g2, tags, dots);
       var shade = g2.createRadialGradient(cx - r * 0.45, cy - r * 0.5, r * 0.2, cx, cy, r * 1.02);
       shade.addColorStop(0, "#ffffff10"); shade.addColorStop(0.7, "#00000000"); shade.addColorStop(1, "#00000070");
       g2.fillStyle = shade; g2.beginPath(); path({type: "Sphere"}); g2.fill();
@@ -222,7 +248,7 @@
     var tgt = c.focusTarget(), born = performance.now();
     function fitProjection(W, H) {
       proj.fitExtent([[12, 12], [W - 12, H - 30]], {type: "Sphere"});
-      if (tgt && !(spec.countries || []).some(function (cc) { return typeof cc.value === "number"; })) {
+      if (tgt) {                                     // the countries shown, valued or not (far apart: the world)
         var b = d3.geoPath(proj).bounds(tgt), bw = b[1][0] - b[0][0], bh = b[1][1] - b[0][1];
         var k = Math.max(1, Math.min(8, 0.6 / Math.max(bw / W, bh / H)));
         var mx = (b[0][0] + b[1][0]) / 2, my = (b[0][1] + b[1][1]) / 2;
@@ -264,18 +290,23 @@
       g2.restore();
       g2.globalAlpha = fade;
       function toScreen(ll) { var p = proj(ll); return [p[0] * view.k + view.x, p[1] * view.k + view.y]; }
-      (spec.countries || []).forEach(function (cc) {
-        var f = c.feature(cc.id, false) || c.feature(cc.id, true);
-        if (!f) return;
-        var p = toScreen(d3.geoCentroid(f));
-        if (p[0] > 0 && p[0] < W && p[1] > 0 && p[1] < H) label(g2, cc.label, p[0], p[1] + 4, sel === "country-" + cc.id);
-      });
+      var tags = [], dots = [];
       (spec.markers || []).forEach(function (m, i) {
         var p = toScreen([m.lon, m.lat]), isSel = sel === "marker-" + i;
         g2.fillStyle = isSel ? "#ffffff" : "#ffd27a"; g2.beginPath(); g2.arc(p[0], p[1], isSel ? 5.5 : 4.2, 0, 2 * Math.PI); g2.fill();
         g2.strokeStyle = "#05090d"; g2.lineWidth = 1.2; g2.stroke();
-        label(g2, m.label, p[0], p[1] - 10, isSel);
+        dots.push(p);
+        tags.push({text: m.label, x: p[0], y: p[1] - 10, strong: isSel, alts: [30]});
       });
+      (spec.countries || []).forEach(function (cc) {
+        var f = c.feature(cc.id, false) || c.feature(cc.id, true);
+        if (!f) return;
+        var p = toScreen(d3.geoCentroid(f));
+        if (p[0] > 0 && p[0] < W && p[1] > 0 && p[1] < H) {
+          tags.push({text: cc.label, x: p[0], y: p[1] + 4, strong: sel === "country-" + cc.id, alts: [20, -18, 36, -34]});
+        }
+      });
+      placeLabels(g2, tags, dots);
       g2.globalAlpha = 1;
       drawLegend(g2, c, spec, 14, H - 26, Math.min(180, W * 0.35));
     }

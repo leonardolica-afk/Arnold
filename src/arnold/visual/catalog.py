@@ -95,6 +95,24 @@ SHAPES_SCHEMA = _obj({"shapes": _arr({"enum": ["cube", "cuboid", "sphere", "cyli
                                                "prism", "tetrahedron", "octahedron", "dodecahedron", "icosahedron"]},
                                      1, 6)}, ["shapes"])
 ATOM_SCHEMA = _obj({"element": _s(24)}, ["element"])
+_INDEX = {"type": "integer", "minimum": 0}
+MOLECULE_SCHEMA = _obj({"name": _s(40), "formula": _s(24), "atoms": _arr(_s(2), 1, 60),
+                        "bonds": _arr(_obj({"a": _INDEX, "b": _INDEX, "order": {"enum": [1, 2, 3]}},
+                                           ["a", "b", "order"]), 0, 80)},
+                       ["name", "formula", "atoms", "bonds"])
+_VEC3 = _arr(_N, 3, 3)
+MODEL_SCHEMA = _obj({**HEAD,
+                     "parts": _arr(_obj({"shape": {"enum": ["box", "sphere", "cylinder", "cone", "torus", "capsule",
+                                                            "pyramid", "hemisphere", "torus_knot", "tetrahedron",
+                                                            "octahedron", "dodecahedron", "icosahedron", "prism"]},
+                                         "label": _s(32), "position": _VEC3, "size": _VEC3, "rotation": _VEC3,
+                                         "color": _s(24),
+                                         "finish": {"enum": ["matte", "glossy", "metal", "glass", "glow"]}},
+                                        ["shape", "label", "position", "size", "color"]), 1, 30),
+                     "motion": {"enum": ["none", "spin", "float"]}},
+                    ["title", "summary", "parts"])
+SURFACE_SCHEMA = _obj({"title": _s(72), "expression": _s(80), "x_min": _N, "x_max": _N, "y_min": _N, "y_max": _N},
+                      ["title", "expression", "x_min", "x_max", "y_min", "y_max"])
 PLANET_SCHEMA = _obj({"highlight": {"enum": ["none", "mercury", "venus", "earth", "mars", "jupiter", "saturn",
                                              "uranus", "neptune"]}}, ["highlight"])
 STATS_SCHEMA = _obj({**HEAD,
@@ -199,6 +217,18 @@ CATALOG: dict[str, dict] = {
     "atom": _e("scene", "the structure of an atom of one element", ATOM_SCHEMA, template=True, scene="atom"),
     "shapes": _e("scene", "3D geometric solids (cube, sphere, pyramid...)", SHAPES_SCHEMA, template=True,
                  scene="shapes"),
+    "molecule": _e("scene", "the 3D structure of one molecule (water, CO2, caffeine...): its atoms and bonds",
+                   MOLECULE_SCHEMA, "atoms: every atom's element symbol, hydrogens included (the first atom is index 0). "
+                   "bonds: two atom indexes and the order 1, 2 or 3; every atom keeps its usual number of bonds (C 4, "
+                   "N 3, O 2, H 1).", scene="molecule"),
+    "model": _e("scene", "a 3D model of an object built from simple solids (a rocket, a house, a rainbow torus)",
+                MODEL_SCHEMA, "Build the object from 2 to 30 solids that touch. position is the centre [x, y, z] with "
+                "y up, size the width, height and depth, rotation in degrees [x, y, z]. A sloped roof is a prism: a triangle "
+                "as wide and tall as its size, as deep as the house, ridge on top. color: a colour name, "
+                "\"#rrggbb\" or \"rainbow\". Label every part (\"Wheel\", \"Roof\").", scene="model"),
+    "surface": _e("scene", "a 3D surface z = f(x, y) (a saddle, a paraboloid, ripples)", SURFACE_SCHEMA,
+                  "expression uses x and y with + - * / ^, parentheses, sin cos tan exp ln log sqrt abs, pi "
+                  "(for example \"sin(x) * cos(y)\").", scene="surface"),
     # simulations (templates)
     "double_slit": _e("sim", "wave interference, the double-slit experiment, diffraction", template=True,
                       sim="double_slit"),
@@ -217,7 +247,8 @@ CATALOG: dict[str, dict] = {
                    "Dates as written (\"1969\", \"May 1945\", \"300 BC\"), oldest first."),
     "compare": _e("compare", "a qualitative comparison of 2 to 4 options across criteria (X vs Y, pros and cons)",
                   COMPARE_SCHEMA, "Columns are the options; each row is one criterion with one short value per option."),
-    "proportion": _e("proportion", "one to four percentages of a population (\"1 in 4 people\")", PROPORTION_SCHEMA,
+    "proportion": _e("proportion", "how common something is: one to four separate rates in a population (\"1 in 4 "
+                     "people\", \"30% of adults\"), never the parts of one whole", PROPORTION_SCHEMA,
                      "Values are percentages from 0 to 100."),
 }
 
@@ -232,7 +263,7 @@ def catalog_text(types: Optional[list[str]] = None) -> str:
 
 
 DECIDE_RULES = """You choose the visual that best explains an answer on Arnold's screen, next to the text.
-Return exactly one JSON object: {"visual": true or false, "title": "...", "panels": [{"type": "...", "focus": "..."}]}
+Return exactly one compact JSON object (one line, no indentation): {"visual": true or false, "title": "...", "panels": [{"type": "...", "focus": "..."}]}
 - "visual": false when a picture adds nothing: greetings, small talk, a single fact or number (a price, a date,
   a name, a definition), translations, code, jokes, opinions, or a short answer.
 - otherwise "visual": true and 1 panel. Use 2 or 3 panels only when the answer covers clearly different things
@@ -240,6 +271,7 @@ Return exactly one JSON object: {"visual": true or false, "title": "...", "panel
   the answer talks about them: they are shown in that order while Arnold speaks.
 - "type" is one id from the catalog below (only the types that fit this answer are listed); pick the one whose
   rule fits best: a place -> globe (several places, or values by country -> map); change over time -> line;
+  where something comes from and where it goes (energy, money, materials) -> sankey;
   shares of a whole -> donut; ranking -> bar_horizontal; dated events -> timeline; X vs Y in words -> compare;
   causes, factors or aspects of a topic -> mind_map; kinds of something -> hierarchy; a procedure with steps or
   decisions -> flowchart; a physical phenomenon with a simulation in the catalog -> that simulation.
@@ -257,10 +289,13 @@ Q: how did productivity and wages change since the 1970s? -> {"visual": true, "t
 Q: how does binary search work? -> {"visual": true, "title": "Binary search", "panels": [{"type": "flowchart", "focus": "the loop that halves the range"}]}
 Q: why did the Roman Empire fall? -> {"visual": true, "title": "Why Rome fell", "panels": [{"type": "mind_map", "focus": "the main causes"}]}
 Q: explain the double slit experiment -> {"visual": true, "title": "Double-slit interference", "panels": [{"type": "double_slit", "focus": "interference fringes"}]}
-Q: compare the economies of Brazil and Mexico -> {"visual": true, "title": "Brazil and Mexico", "panels": [{"type": "map", "focus": "the two countries"}, {"type": "bar_grouped", "focus": "GDP, population and GDP per person"}]}"""
+Q: compare the economies of Brazil and Mexico -> {"visual": true, "title": "Brazil and Mexico", "panels": [{"type": "map", "focus": "the two countries"}, {"type": "bar_grouped", "focus": "GDP, population and GDP per person"}]}
+Q: what shape is a methane molecule? -> {"visual": true, "title": "Methane", "panels": [{"type": "molecule", "focus": "CH4, a tetrahedron"}]}
+Q: make a 3D model of a rocket -> {"visual": true, "title": "A rocket", "panels": [{"type": "model", "focus": "body, fins and nose cone"}]}"""
 
 COMPOSE_RULES = """You fill in one panel of an interactive visual on Arnold's screen, next to the answer.
-Return exactly one JSON object with the requested fields and nothing else (no prose, no code fences).
+Return exactly one compact JSON object (one line, no indentation) with the requested fields and nothing else
+(no prose, no code fences).
 Type: @TYPE@ - @USE@
 @HINT@
 Rules:
@@ -335,6 +370,17 @@ COMPOSE_EXAMPLE = {
     "stats": '{"title": "The Moon in numbers", "summary": "Size, distance and gravity.", "items": [{"label": '
              '"Distance", "value": 384400, "unit": "km", "detail": "Average distance from Earth."}, {"label": '
              '"Diameter", "value": 3474, "unit": "km", "detail": "About a quarter of Earth\'s."}]}',
+    "molecule": '{"name": "Formaldehyde", "formula": "CH2O", "atoms": ["C", "O", "H", "H"], "bonds": [{"a": 0, '
+                '"b": 1, "order": 2}, {"a": 0, "b": 2, "order": 1}, {"a": 0, "b": 3, "order": 1}]}',
+    "model": '{"title": "A desk lamp (pattern only)", "summary": "Base, arm, shade and bulb.", "parts": [{"shape": '
+             '"cylinder", "label": "Base", "position": [0, 0.1, 0], "size": [1.6, 0.2, 1.6], "rotation": [0, 0, 0], '
+             '"color": "#333333", "finish": "metal"}, {"shape": "cylinder", "label": "Arm", "position": [0.3, 1.2, 0], '
+             '"size": [0.12, 2.2, 0.12], "rotation": [0, 0, -15], "color": "silver", "finish": "metal"}, {"shape": '
+             '"cone", "label": "Shade", "position": [0.6, 2.4, 0], "size": [1.2, 0.8, 1.2], "rotation": [0, 0, 0], '
+             '"color": "red", "finish": "glossy"}, {"shape": "sphere", "label": "Bulb", "position": [0.6, 2.1, 0], '
+             '"size": [0.4, 0.4, 0.4], "rotation": [0, 0, 0], "color": "#fff2b0", "finish": "glow"}], "motion": '
+             '"spin"}',
+    "surface": '{"title": "A saddle", "expression": "x^2 - y^2", "x_min": -2, "x_max": 2, "y_min": -2, "y_max": 2}',
 }
 
 
@@ -357,7 +403,10 @@ EXAMPLE_LABELS = {"making tea", "boil water", "steep", "strong enough?", "hill p
 
 
 def copies_example(spec: dict) -> bool:
-    """Did the reply repeat a format example instead of answering? (numbers, or the example's own steps)"""
+    """Did the reply repeat a format example instead of answering? (numbers, the example's own steps, or for a
+    3D model, which has neither, the example's title kept word for word)"""
+    if spec.get("parts") and "pattern only" in str(spec.get("title", "")).lower():
+        return True
     seqs = [tuple(float(v) for v in s.get("values", [])) for s in spec.get("series") or []]
     if spec.get("items"):
         seqs.append(tuple(float(i.get("value", 0)) for i in spec["items"]))

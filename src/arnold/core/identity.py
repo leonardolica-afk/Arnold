@@ -157,8 +157,9 @@ class Brain:
                          "globes, maps, 3D models and simulations beside your answer, whenever they help. So never "
                          "tell the user that you are unable to show, draw or display something; answer in words and "
                          "leave the visuals to the app. You only know what is on screen when the user's message ends "
-                         "with a note from the app; then rely on that note without repeating it. Never write JSON, "
-                         "diagram code or chart data.")
+                         "with a note from the app; then rely on that note without repeating it. Without such a "
+                         "note nothing is on screen: never say that you drew, sent, are drawing or will show "
+                         "something, and never say \"here it is\". Never write JSON, diagram code or chart data.")
         else:
             lines.append("You answer in words only. You cannot draw, display or see pictures, and you never "
                          "describe an image, diagram or screen that you imagine.")

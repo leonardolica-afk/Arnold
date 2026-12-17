@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import catalog, choose, geo
+from . import catalog, choose, geo, numwords
 
 _F = re.I | re.U
 
@@ -99,16 +99,34 @@ TIME_SERIES = re.compile(
     r"\b(since|over (?:the )?(?:years|decades|time|centur\w*|last)|trend|growth|grew|evolution of|changed?|per year|"
     r"annual\w*|yearly|by year|decades?|from \d{4} to \d{4}|between \d{4} and \d{4}|desde|ao longo|tend[eê]ncia|"
     r"crescimento|cresceu|evolu[cç][aã]o d|mudou|por ano|anual|d[eé]cadas?|de \d{4} a \d{4})\b", _F)
+MEASURES_RELATED = re.compile(r"\b(correlat\w*|relationship between|rela[cç][aã]o entre|depends on|depende d[eo])\b", _F)
 CORRELATION = re.compile(r"\b(correlat\w*|relationship between|scatter|depends on|versus|vs\.?|rela[cç][aã]o entre|"
                          r"dispers[aã]o)\b", _F)
 SPREAD = re.compile(r"\b(distribution|spread|histogram|bell curve|quartiles?|median|outliers?|variance|"
-                    r"distribui[cç][aã]o|histograma|mediana|quartis?)\b", _F)
+                    r"(?:salary|salaries|price|income|wage|pay|age|rent) ranges?|range of (?:salaries|prices|incomes|"
+                    r"wages|ages|rents)|distribui[cç][aã]o|histograma|mediana|quartis?|faixas? salariai?s?)\b", _F)
+# "The distribution of adult heights" is the spread of one measured quantity (a histogram): its 68% and 95%
+# are not the parts of a whole, unlike "the distribution of seats by party".
+MEASURE_SPREAD = re.compile(
+    r"\b(?:distribution|spread) of (?:the |a )?(?:[\w'-]+ ){0,2}?(?:heights?|weights?|ages?|incomes?|salar(?:y|ies)|"
+    r"wages?|scores?|grades?|marks|prices?|temperatures?|sizes?|lengths?|durations?|lifespans?|life expectancy|"
+    r"rainfall|iq|speeds?|returns?|errors?|delays?|waiting times?|birth ?weights?|reaction times?|test results?)\b|"
+    r"\bdistribui[cç][aã]o d[aeo]s? (?:[\w-]+ ){0,2}?(?:alturas?|pesos?|idades?|rendas?|sal[aá]rios?|notas?|"
+    r"pre[cç]os?|temperaturas?|tamanhos?|dura[cç][oõ]es|velocidades?)\b", _F)
 FLOWS = re.compile(r"\b(flows?|where (?:does|do) .{0,30} (?:go|come from)|sources? and uses?|ends? up|sankey|"
                    r"fluxos?|para onde vai|de onde vem)\b", _F)
+# What flows and can be measured: "where does the energy used in the US come from and where does it go?"
+MEASURED_FLOW = re.compile(r"\b(energy|electricity|power|fuel|oil|gas|water|money|cash|budget|funds?|taxes|exports?|"
+                           r"imports?|trade|goods|food|carbon|emissions?|materials?|waste|migrants?|traffic|energia|"
+                           r"eletricidade|combust[ií]vel|petr[oó]leo|[aá]gua|dinheiro|or[cç]amento|impostos|exporta\w*|"
+                           r"importa\w*|com[eé]rcio|alimentos?|carbono|emiss[oõ]es|materiais|lixo|res[ií]duos|"
+                           r"migrantes)\b", _F)
 RANKING = re.compile(r"\b(largest|biggest|smallest|highest|lowest|top \d+|ranking|ranked|most|least|maiores|"
                      r"menores|mais|menos)\b", _F)
 HOW_TO = re.compile(r"\b(how|como|guide|guia|plan|plano|roadmap|set ?up|install\w*|instal\w*|configur\w*|fix|"
                     r"troubleshoot\w*|consert\w*|resolv\w*|what should (?:i|we) do|o que (?:eu )?devo fazer)\b", _F)
+WHOLE = re.compile(r"\b(made of|made up of|composition|composed of|consists? of|breakdown|composi[cç][aã]o|"
+                   r"feit[oa] de|compost[oa] de|formad[oa] por)\b", _F)
 TOPIC = re.compile(r"\b(explain|tell me about|describe|overview|what (?:is|are|was|were)|teach me|"
                    r"explique|expli(?:ca|que)|fale sobre|me conte|descreva|o que (?:[eé]|s[aã]o|foi|foram))\b", _F)
 
@@ -153,12 +171,16 @@ class Signals:
     time_series: bool = False
     correlation: bool = False
     spread: bool = False
+    measure_spread: bool = False                      # "the distribution of adult heights": one measure's spread
     flows: bool = False
     ranking: bool = False
     topic: bool = False
     list_items: int = 0
     named: Optional[str] = None                       # a type the user named ("as a timeline", "mind map")
     cues: dict = field(default_factory=dict)          # choose.suggest scores for the question
+    # No answer exists yet (an explicit request is drawn first): what the question asks for decides, and
+    # the model supplies the dates, figures and steps the answer-based checks would otherwise look for.
+    ahead: bool = False
 
     @property
     def geographic(self) -> bool:
@@ -176,6 +198,9 @@ _NAMED = [
                   r"[aá]rvore geneal[oó]gica"),
     ("cycle", r"cycle diagram|diagrama de ciclo"),
     ("network", r"network diagram|diagrama de rede"),
+    ("molecule", r"ball[- ]and[- ]stick|molecular (?:model|structure|geometry)|modelo molecular|estrutura molecular|"
+                 r"geometria molecular"),
+    ("surface", r"surface plots?|3d (?:surface|plot|graph)s?|gr[aá]ficos? 3d|superf[ií]cie 3d|gr[aá]fico de superf[ií]cie"),
     ("globe", r"globe|globo|3d (?:earth|map)"),
     ("map", r"(?<!mind )(?<!mental )\bmap\b|world map|mapa(?! mental| conceitual)|mapa-?m[uú]ndi"),
     ("compare", r"comparison table|tabela comparativa|side[- ]by[- ]side table|table|tabela"),
@@ -232,7 +257,7 @@ def _numbers(answer: str) -> int:
 
 def signals(question: str, answer: str = "") -> Signals:
     q = question or ""
-    a = answer or ""
+    a = numwords.digits(answer or "")                # "seventy eight percent" counts as a figure too
     s = Signals(question=q)
     s.places = geo.mentioned(q)
     s.answer_places = geo.mentioned(a[:2500])
@@ -240,7 +265,9 @@ def signals(question: str, answer: str = "") -> Signals:
     s.regions = list(dict.fromkeys(m.group(1) for m in _REGION_RE.finditer(folded)))
     if not s.places and LOCATION.search(q):
         s.places = geo.fuzzy_mentioned(q)            # "where is Slovakya?": a close spelling after a location word
-    s.location = bool(LOCATION.search(q))
+    s.flows = bool(FLOWS.search(q))
+    measured_flow = s.flows and bool(MEASURED_FLOW.search(q))
+    s.location = bool(LOCATION.search(q)) and not measured_flow   # "where does the energy go?" is a flow
     s.process = bool(choose.PROCESS.search(q) or PROCEDURE.search(q))
     s.steps = _count_steps(a)
     s.numbered = len(_NUMBERED.findall(a))
@@ -248,9 +275,10 @@ def signals(question: str, answer: str = "") -> Signals:
     s.history = bool(HISTORY.search(q))
     s.numbers = _numbers(a)
     s.percents = len(_PERCENT.findall(a))
-    s.quantities = choose.quantitative(q, a)
+    s.quantities = choose.quantitative(q, a) or measured_flow
     s.compare = bool(COMPARE.search(q)) or (len(s.places) >= 2 and not s.location)
-    s.parts = bool(PARTS.search(q))
+    s.measure_spread = bool(MEASURE_SPREAD.search(q))
+    s.parts = bool(PARTS.search(MEASURE_SPREAD.sub(" ", q)))
     s.kinds = bool(KINDS.search(q))
     s.cycle = bool(CYCLE.search(q)) or (s.process and len(re.findall(r"\b(cycle|ciclo)\b", a[:2000], re.I)) >= 2)
     s.aspects = bool(ASPECTS.search(q))
@@ -258,7 +286,6 @@ def signals(question: str, answer: str = "") -> Signals:
     s.time_series = bool(TIME_SERIES.search(q))
     s.correlation = bool(CORRELATION.search(q))
     s.spread = bool(SPREAD.search(q))
-    s.flows = bool(FLOWS.search(q))
     s.ranking = bool(RANKING.search(q))
     s.topic = bool(TOPIC.search(q))
     s.list_items = len(_LIST_ITEM.findall(a))
@@ -305,16 +332,21 @@ def fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
     if type_id == "mind_map":
         if s.process and not s.aspects:
             return False                              # a procedure is a flowchart, not a cloud of ideas
-        return s.aspects or s.kinds or cue >= 3 or (s.topic and s.list_items >= 3) or explicit
+        return s.aspects or s.kinds or cue >= 3 or (s.topic and (s.list_items >= 3 or s.ahead)) or explicit
     if type_id == "timeline":
-        return s.dates >= 3 or (s.history and s.dates >= 2) or (cue >= 3 and s.dates >= 2)
+        return s.dates >= 3 or (s.history and s.dates >= 2) or (cue >= 3 and s.dates >= 2) or \
+            (s.ahead and (s.history or cue >= 3))
     if type_id == "compare":
         return s.compare
     if type_id == "proportion":
+        if WHOLE.search(s.question):
+            return False                              # the parts of one whole are a donut, not separate rates
+        if s.ahead:
+            return s.parts or bool(_PERCENT.search(s.question))
         return s.percents >= 1 and (s.parts or bool(re.search(r"\b\d+\s*(?:in|out of|em cada|de cada)\s*\d+\b",
                                                                   s.question, re.I)))
     if type_id == "stats":
-        return s.quantities and s.numbers >= 2
+        return s.quantities and (s.numbers >= 2 or s.ahead)
     # data charts: only with something measurable, and only the families that suit it
     if not s.quantities:
         return False
@@ -366,6 +398,8 @@ def ranked(s: Signals, explicit: bool = False) -> list[str]:
         add("cycle", 5)
     if s.dates >= 3:
         add("timeline", 4 + (2 if s.history else 0))
+    elif s.ahead and s.history:
+        add("timeline", 4)
     if s.quantities:
         if s.time_series:
             add("line", 4)
@@ -377,17 +411,24 @@ def ranked(s: Signals, explicit: bool = False) -> list[str]:
             add("bar_grouped", 3)
         if s.numbers >= 2:
             add("stats", 1.5)
+        if s.measure_spread:
+            add("histogram", 3)
         add("bar", 1)
     if s.compare:
         add("compare", 3 if not s.quantities else 1.5)
+    if s.flows and s.quantities:
+        add("sankey", 3)
     if s.kinds:
         add("hierarchy", 4)
     if s.aspects:
         add("mind_map", 3.5)
     elif s.topic and s.list_items >= 3:
         add("mind_map", 2)
-    if s.relations:
-        add("network", 3)
+    measures_related = s.quantities and bool(MEASURES_RELATED.search(s.question))
+    if s.relations and not measures_related:
+        add("network", 3)                             # people, parts, systems; not two measures of the same things
+    if measures_related:
+        add("scatter", 3)                             # "the relationship between GDP and life expectancy"
     fitting = [t for t in score if score[t] > 0 and fits(t, s, explicit)]
     return sorted(fitting, key=lambda t: (-score[t], catalog.TYPE_IDS.index(t)))
 

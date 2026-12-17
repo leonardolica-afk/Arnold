@@ -321,11 +321,34 @@ class EyeRenderer:
             self._polys_key = key
         return self._rays
 
+    def ray_segments(self, center: QPointF, dims: G.Dimensions, pose: EyePose,
+                     twist: float) -> list[list[tuple[float, float, float, float]]]:
+        """Every ray as ONE straight segment (x0, y0, x1, y1), grouped by opacity bin.
+
+        The inner end follows the aperture: it is turned by the speaking spin and the rifling twist
+        and shifted by the parallax; the rim end never moves. Joining the two ends with a straight
+        line keeps the strokes straight while the iris spirals (aperture blades), instead of
+        bending each ray into an S through the rows, which looked distorted near the rim."""
+        e = T.eye
+        R = dims.R
+        rows = self.rows()
+        groups = self._ray_angles(G.ray_count(dims.D, e), max(1, e.alpha_bins))
+        hx, hy = pose.hx * R, pose.hy * R
+        ends = []
+        for row in (rows[0], rows[-1]):
+            radius = R * G.row_radius(row, pose.focus, e)
+            a = (pose.spin + twist) * row.w
+            ends.append((center.x() + row.w * hx, center.y() + row.w * hy,
+                         radius * math.cos(a), radius * math.sin(a)))
+        (ix, iy, ic, is_), (ox, oy, oc, os_) = ends
+        return [[(ix + ic * c - is_ * s, iy + ic * s + is_ * c, ox + oc * c - os_ * s, oy + oc * s + os_ * c)
+                 for c, s in rays] for rays in groups]
+
     def _paint_rays(self, p: QPainter, center: QPointF, dims: G.Dimensions, pose: EyePose,
                     shell_alpha: float, twist: float, warm: tuple) -> None:
-        """Each ray is one round-capped stroke through the rows (curved by parallax, spiralled by
-        the twist); a radial gradient on the pen gives every row its own tone and opacity. One
-        stroked path per opacity bin: a handful of C++ calls whatever the ray count."""
+        """Each ray is one round-capped straight stroke (ray_segments); a radial gradient on the
+        pen gives every row its own tone and opacity. One stroked path per opacity bin: a handful of
+        C++ calls whatever the ray count."""
         e = T.eye
         R = dims.R
         rows = self.rows()
@@ -333,19 +356,7 @@ class EyeRenderer:
             return
         width = G.stroke_width(dims.D, e)
         bins = max(1, e.alpha_bins)
-        groups = self._ray_angles(G.ray_count(dims.D, e), bins)
-        hx, hy = pose.hx * R, pose.hy * R
-        step = max(1, int(e.stroke_vertex_step))
-        picks = list(range(0, len(rows), step))
-        if picks[-1] != len(rows) - 1:
-            picks.append(len(rows) - 1)
-        verts = []
-        for i in picks:
-            row = rows[i]
-            radius = R * G.row_radius(row, pose.focus, e)
-            a = (pose.spin + twist) * row.w
-            verts.append((center.x() + row.w * hx, center.y() + row.w * hy,
-                          radius * math.cos(a), radius * math.sin(a)))
+        groups = self.ray_segments(center, dims, pose, twist)
         stops = []
         outer = R * max(G.row_radius(r, pose.focus, e) for r in rows) + width
         for row in rows:
@@ -359,15 +370,9 @@ class EyeRenderer:
             if not rays:
                 continue
             path = QPainterPath()
-            for c, s in rays:
-                first = True
-                for cx, cy, rc, rs in verts:
-                    x, y = cx + rc * c - rs * s, cy + rc * s + rs * c
-                    if first:
-                        path.moveTo(x, y)
-                        first = False
-                    else:
-                        path.lineTo(x, y)
+            for x0, y0, x1, y1 in rays:
+                path.moveTo(x0, y0)
+                path.lineTo(x1, y1)
             k = G.bin_weight(b, bins, e.alpha_jitter) * shell_alpha * e.stroke_alpha
             grad = QRadialGradient(center, outer)
             grad.setColorAt(0.0, qcolor(stops[0][1], 0.0))

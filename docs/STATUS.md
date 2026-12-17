@@ -1,5 +1,91 @@
 # Status
 
+## Checkpoint 2026-12-17 (b): visual engine checked with a 27B model; 3D molecules, models and surfaces; straight iris rays
+
+**Status: completed on branch `ui-polish`; pushed to GitHub as branch `ui-polish` with the user's approval
+("save it in GitHub at the end"). `main` still = `v0.01-pre-alpha`.**
+
+Reported by the user: charts and diagrams "do not work at all", the model only draws flowcharts, and
+the iris strokes bend near the edges while the iris spirals. Tested with the user's own
+`Huihui-Qwen3.8-27B-abliterated-Q3_K.gguf` (no download by the agent; about 29 tok/s, 12.3 GB VRAM).
+
+| asked | done | where |
+|---|---|---|
+| Charts and diagrams do not appear | Reasoning models spent the whole token budget thinking: answers now get `THINK_ALLOWANCE` (3072) on top of Max tokens, structured requests switch thinking off (`enable_thinking: false` when the GGUF template supports it), and an empty answer is retried once | `chat.py`, `models/gguf.py::template_thinks`, `visual/composer.py::structured_extra` |
+| The answer talks about a picture that is not there | An explicit request ("show me", "draw", "plot") is drawn **before** the answer; the answer is told what is really on screen, or that nothing could be drawn. Stop works while drawing | `chat.py` (`_draw_first`, `_answer_after_visual`), `planner.py` (`SHOWN_NOTE`, `unavailable_note`) |
+| Choose the best kind of visual, not only flowcharts | Fixes found with the 27B (below); every type still passes the fit veto; "bar chat" and other typos read as meant; spoken numbers ("seventy eight percent") count as figures | `visual/choose.py`, `fit.py`, `planner.py`, `intent.py`, `numwords.py` |
+| Extend the engine (3D, open-source technology) | Three new 3D types, all typed data (no code from the model): **molecule** (62 named molecules from SMILES, or the model's atoms and bonds with valence checks; VSEPR geometry; ball-and-stick / space-filling; hover readout), **model** (an object from 2–30 solids: 14 shapes, five finishes, shadows, callouts), **surface** (z = f(x, y) through the safe expression parser; blue sequential ramp, max/min, 3D / top view) | `visual/chem.py`, `templates.py`, `normalize.py`, `catalog.py`, `spec.py`, `web/r_scene.js`, `web/core.js` |
+| Dependencies | All bundled in the stage page, no network at run time: ECharts 6.1.0, three.js 0.187.0, Cytoscape 3.35.1, d3 7.9.2, topojson-client 3.1.0, world-atlas 2.0.2 (versions and digests in `assets/manifest.json`) | `scripts/build_visual_stage.py` |
+| Iris strokes distorted near the edge when spiralling | Each ray is a straight segment between its inner and outer points in every state (twist, pupil shift) | `ui/eye/renderer.py::ray_segments`, `ui/tuning.py` |
+
+Fixed after the 27B runs (each with a failing test first):
+* "What is the air made of?" drew nothing: an answer with two percentages was "not quantitative" (four
+  bare numbers were required). Two or more percentages now count; the model's "proportion" (rates such
+  as "1 in 4 people") is vetoed for the parts of one whole, so it becomes a donut.
+* "Show me the GDP of Brazil, Argentina, Chile and Peru" drew a map with no values: a place fallback
+  ignored that the cue words ranked a chart first. It is now a bar chart plus a map of the values.
+* "Compare cats and dogs as pets" got no visual after a short, witty answer: "compare X and Y", "vs" and
+  "pros and cons" now open the decision like other strong cues.
+* "How a neural network learns" became a network diagram (the noun "network"): learns, grows, evolves,
+  spreads... (third person) are processes; "how do I learn Python?" is not.
+* An empty reply: in the second batch the 27B thought for ~2000 tokens and ended its turn without an
+  answer ("stop", not the token limit). Any empty answer after thinking is now asked again once,
+  without thinking (it was retried only for the token limit).
+* Found in a dry run before the second batch: "relationship between GDP per person and life
+  expectancy" → scatter (was network); "main causes of climate change" → mind map (was Pareto);
+  "salary range by seniority" → box plot (salary was not a measure word).
+* "Where does the energy used in the US come from and where does it go?" drew a globe (the place
+  word "US"): a flow of something measured (energy, money, materials, water, trade...) is a Sankey
+  diagram, not a place.
+* "How is the global smartphone market split between brands?" drew nothing: "split between",
+  "breakdown" and "divided among" are the shares of one whole (a donut).
+* "Compare Python and Java" ranked a scatter second ("vs" is also a correlation word): only a
+  relationship between two measures ("correlation", "relationship between", "depends on") is a scatter.
+* After "show me a carbon atom" the answer said "eight electrons": the note now gives the total
+  ("6 protons, 6 neutrons and 6 electrons in shells of 2, 4").
+* Found in a dry run before the third batch: "what does the distribution of adult heights look like?"
+  ranked a donut first ("distribution of" also meant the parts of a whole, and the answer's 68% / 95%
+  looked like shares). The distribution of a measured quantity (heights, incomes, scores...) is now a
+  histogram; "the distribution of seats by party" is still a donut. "How are ages distributed?" was
+  read as a process ("ages" as a verb, added earlier in this step): removed.
+
+Rendering fixes found in screenshots of the 27B's real output:
+* 3D models: the frame now allows for the camera's elevation (a house was cut at the bottom); callout
+  lines end where the part is seen (raycast), and only parts hidden at every probe are faint (the
+  snowman's base was dimmed because it was lower, not hidden).
+* `prism` is a roof (triangle with the ridge on top, through the depth), and the model is told so.
+* Histogram bins touch (a shared 46 px bar cap left them as thin bars).
+* Network diagrams: a graph built on a loop (a training loop) is drawn as that loop with its inputs
+  outside; any other network in layers. The force layout (which started every node at one point and
+  gave lopsided, tiny drawings) is no longer used, so the same graph is always drawn the same way.
+* Radial and circular layouts pick the proportion drawn largest without overlaps; map and globe labels
+  avoid each other (Brasília / Brazil).
+* A map beside a chart of the same countries takes the chart's values, unit and source (the model sent
+  the map without them).
+* Map values use the same one-hue blue ramp as surfaces (it was blue to orange, which reads as two kinds
+  of thing), and a map with values zooms to its countries like a map without (four South American
+  countries showed the whole world).
+* Scatter: positive values spread over two orders of magnitude or more (GDP per person 200 to 80 000),
+  or an axis label that says "log", get a log axis, named so; values that are never negative never get a
+  negative axis; point labels that would overlap are hidden (the tooltip still names every point).
+
+Evidence:
+* 27B, batch 1 (24 prompts, real inference): 22 visuals drawn and valid, 2 not drawn (both fixed above);
+  16 different visual kinds; flowcharts only for the 2 procedures (car engine, bill → law); 3–46 s per turn.
+  All 22 specs rendered with WebGL and reviewed.
+* 27B, batch 2 (24 new prompts, real inference): 20 right the first time: air → donut; GDP of four
+  countries → bar chart + map; how a neural network learns → flowchart; house → 3D model with a prism
+  roof; GDP vs life expectancy → scatter; iPhone vs Galaxy → comparison; causes of climate change → mind
+  map; solar/wind/hydro shares → lines; the Moon → key numbers; pendulum and double slit → simulations;
+  y = x² − 3x + 2 → function plot; carbon atom; salaries by seniority → box plot; benzene; rocket with a
+  ring → 3D model; ripple surface; mitosis (Portuguese) → flowchart; left-handed → donut; US budget →
+  donut; space exploration → timeline. Not right: cats vs dogs (empty answer), US energy (globe),
+  smartphone market (nothing), and the carbon atom's answer text; all fixed above. All 22 specs
+  rendered with WebGL and reviewed.
+* 27B, batch 3 (after the fixes): @BATCH3@
+* `pytest tests`: @PYTEST@
+* No downloads this step.
+
 ## Checkpoint 2026-12-17: 0.01 pre-alpha on GitHub, UI polish, notifications, projects, vault, recommendations, web search
 
 **Status: completed locally on branch `ui-polish` (local commits, not pushed); real-window checks pending (user).**

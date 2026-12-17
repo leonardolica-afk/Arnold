@@ -59,7 +59,6 @@ class Eye:
     stroke_ref_d: float = 224.0
     ray_gap: float = 1.3              # gap between rays at the rest opening, in stroke widths
     min_rays: int = 28
-    stroke_vertex_step: int = 3       # every n-th row is a polyline vertex (the gradient keeps all rows)
     stroke_alpha: float = 0.62        # continuous strokes carry more light than dots: scaled down
     # the aperture as a camera diaphragm: contracting twists the rays (rifling) and densifies them
     aperture_twist: float = 0.6       # rad at the inner edge at strong focus (focus_strong); 0 = off

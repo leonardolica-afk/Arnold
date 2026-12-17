@@ -161,6 +161,18 @@ def summarize(path: Path) -> dict:
     }
 
 
+def template_thinks(path) -> bool:
+    """Does the model's chat template let it think before answering (``<think>`` / ``enable_thinking``)?
+
+    Reads only the metadata. A file that cannot be read counts as "no" (the caller then gives no
+    extra token room, which is the behaviour before this check existed)."""
+    try:
+        template = read_header(Path(path), with_tensors=False)["metadata"].get("tokenizer.chat_template")
+    except (OSError, GGUFError, struct.error, UnicodeDecodeError):
+        return False
+    return isinstance(template, str) and ("enable_thinking" in template or "<think>" in template)
+
+
 def looks_like_gguf(path: Path) -> bool:
     try:
         with open(path, "rb") as handle:

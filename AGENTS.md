@@ -34,7 +34,7 @@ Each step must end with:
   `models/` (HF helper, downloads, registry, llama-server runtime), `browser/` (policy, controller,
   `worker/` running in `runtimes/venv-browser`), `decision/` (Laya server in `runtimes/venv-laya`),
   `voice/` (speech worker in `runtimes/venv-voice`, segmenter, playback clock, `SpeechDirector`),
-  `visual/` (visual answers: schema + validator `spec.py`, intent, `choose.py` (type choice),
+  `visual/` (visual answers: schema + validator `spec.py`, intent, `choose.py` + `fit.py` (type choice), `chem.py` (molecules),
   `planner.py`, `catalog.py` (narrow per-type requests), `lenient.py` (tolerant JSON), `normalize.py`,
   `templates.py` (model-free visuals), `geo.py`, `composer.py`; page source in `visual/web/`, built page
   in `visual/assets/`),

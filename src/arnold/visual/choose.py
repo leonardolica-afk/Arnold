@@ -17,7 +17,7 @@ import copy
 import re
 from dataclasses import dataclass, field
 
-from . import geo, templates
+from . import geo, numwords, templates
 from .normalize import ordered
 
 _F = re.I | re.U
@@ -63,6 +63,12 @@ CUES = [
      r"pr[oó]tons|nucleus|n[uú]cleo at[oô]mico)\b", {"atom": 3}),
     (r"\b(platonic solids?|s[oó]lidos plat[oô]nicos|3d shapes?|formas 3d|geometric solids?|s[oó]lidos geom[eé]tricos|"
      r"polyhedr\w*|poliedr\w*)\b", {"shapes": 5}),
+    # 3D: a model of an object, a surface z = f(x, y) (molecules are recognised in ``suggest``)
+    (r"\b(3d models?|modelos? 3d|3d objects?|objetos? 3d|3d renders?|render(?:ed)? in 3d|three[- ]dimensional "
+     r"(?:model|object)|low[- ]poly|sculpt\w*|esculp\w*)\b", {"model": 2}),
+    (r"\b(3d|in 3d|em 3d|three[- ]dimensional|tridimensional)\b", {"model": 2}),
+    (r"(?:\bz\s*=|\bf\s*\(\s*x\s*,\s*y\s*\)|\b(?:surface plots?|3d (?:plot|graph|surface|function)s?|gr[aá]ficos? 3d|"
+     r"superf[ií]cies?|saddle (?:point|surface|shape)|ponto de sela|paraboloid\w*|parabol[oó]ide\w*)\b)", {"surface": 4}),
     # math
     (r"\b(y\s*=|f\s*\(\s*x\s*\)|parabola|par[aá]bola|sine wave|senoide|exponential growth curve|function graph|"
      r"gr[aá]fico da fun[cç][aã]o|quadratic|quadr[aá]tica|logarithm\w*)\b", {"function": 3}),
@@ -83,7 +89,8 @@ CUES = [
     # composition
     (r"\b(share of|percentage of|percent of|breakdown|composition|composi[cç][aã]o|made of|feito de|consist\w* of|"
      r"distribui[cç][aã]o d[aeo] (?:or[cç]amento|gastos)|budget|or[cç]amento|market share|participa[cç][aã]o de mercado|"
-     r"what is .{0,20} made of|do que .{0,20} [eé] feit[oa])\b", {"donut": 3, "treemap": 1}),
+     r"what is .{0,20} made of|do que .{0,20} [eé] feit[oa]|split (?:between|among|across|by)|"
+     r"dividid[oa]s? (?:entre|por))\b", {"donut": 3, "treemap": 1}),
     (r"\b(\d+\s*(?:in|out of|em cada|de cada)\s*\d+|how many (?:people|percent)|quantos por cento|what fraction|"
      r"que fra[cç][aã]o)\b", {"proportion": 3}),
     # comparisons and rankings
@@ -93,9 +100,11 @@ CUES = [
      r"pros and cons|pr[oó]s e contras|advantages and disadvantages|vantagens e desvantagens|better than|melhor que)\b",
      {"compare": 2, "bar_grouped": 1}),
     (r"\b(before and after|antes e depois|then and now|change between)\b", {"dumbbell": 3}),
-    (r"\b(distribution of|distribui[cç][aã]o d[aeo]|spread of|histogram|histograma|bell curve|curva normal|"
+    (r"\b(distribution of|distribui[cç][aã]o d[aeo]s?|spread of|histogram|histograma|bell curve|curva normal|"
      r"normal distribution)\b", {"histogram": 3}),
-    (r"\b(quartiles?|median|mediana|box ?plot|outliers?)\b", {"boxplot": 3}),
+    (r"\b(quartiles?|median|mediana|box ?plot|outliers?|(?:salary|salaries|price|income|wage|pay|age|rent) ranges?|"
+     r"range of (?:salaries|prices|incomes|wages|ages|rents)|faixas? (?:salarial|salariais|de pre[cç]os?|de sal[aá]rios?))\b",
+     {"boxplot": 3}),
     (r"\b(correlat\w*|relationship between|rela[cç][aã]o entre|vs\.? .{0,20} per capita|scatter)\b", {"scatter": 3}),
     (r"\b(attributes|atributos|stats of|skills?|habilidades|profile of|perfil de|strengths and weaknesses|"
      r"pontos fortes e fracos)\b", {"radar": 2}),
@@ -107,7 +116,7 @@ CUES = [
      {"funnel": 3}),
     (r"\b(profit and loss|lucro e preju[ií]zo|cash flow|fluxo de caixa|from revenue to profit|bridge|waterfall|"
      r"breakdown of (?:costs|profit))\b", {"waterfall": 3}),
-    (r"\b(pareto|80/20|main causes|principais causas)\b", {"pareto": 3}),
+    (r"\b(pareto|80/20)\b", {"pareto": 3}),
     (r"\b(heat ?map|mapa de calor|by hour and day|por hora e dia|correlation matrix)\b", {"heatmap": 3}),
     (r"\b(bar race|race chart|corrida de barras|over the decades .{0,30} ranking|ranking .{0,20} over time)\b",
      {"bar_race": 4}),
@@ -131,9 +140,10 @@ CUES = [
      r"family tree|[aá]rvore geneal[oó]gica|org(?:anization(?:al)?)? chart|organograma|categories of|categorias de)\b",
      {"hierarchy": 3}),
     (r"\b(aspects of|aspectos d[aeo]|overview of|vis[aã]o geral|main ideas|ideias principais|mind ?map|mapa mental|"
-     r"brainstorm|factors|fatores)\b", {"mind_map": 3}),
+     r"brainstorm|factors|fatores|main causes|principais causas)\b", {"mind_map": 3}),
     (r"\b(architecture|arquitetura|ecosystem|ecossistema|network|rede|components? of|componentes d[aeo]|"
-     r"how .{0,30} connect\w*|como .{0,30} (?:se )?conecta\w*|relationships?|rela[cç][oõ]es)\b", {"network": 2}),
+     r"how .{0,30} connect\w*|como .{0,30} (?:se )?conecta\w*|relationships?(?! between \w+ (?:per|and|vs)\b)|"
+     r"rela[cç][oõ]es)\b", {"network": 2}),
 ]
 _COMPILED = [(re.compile(p, _F), w) for p, w in CUES]
 _MEASURE = re.compile(r"\b(gdp|pib|population|popula[cç][aã]o|area|[aá]rea|income|renda|wealth|riqueza|"
@@ -145,6 +155,19 @@ PROCESS = re.compile(
     r"gets? (?:made|built)|happens|becomes?|turns? into|forms?|"
     r"(?:(?:is|are|gets?) )?(?:processed|made|produced|manufactured|grown|harvested|recycled|generated|refined|brewed|"
     r"distilled|transmitted|digested|treated|mined))\b|\bexpl\w*\s+(?:to\s+)?(?:me\s+)?how\b|"
+    r"\bhow\s+(?!much\b|many\b|long\b|old\b|far\b|big\b|fast\b|often\b|well\b|quickly\b|tall\b)(?:[\w'-]+\s+){1,6}?(?:learns|grows|evolves|develops|spreads|heals|reproduces|decays)\b|"
+    r"\bhow\s+(?:does|do)\s+(?!i\b|we\b|you\b)(?:[\w'-]+\s+){1,6}?(?:learn|grow|evolve|develop|spread|heal|reproduce|age|decay)\b|"
+    # how a thing does something: a mechanism ("how do vaccines train the immune system?"); a curated list of
+    # verbs, since "how do companies use AI?" is a list of uses and "how do X and Y compare?" a comparison
+    r"\bhow\s+(?:does|do)\s+(?!(?:i|we|you|one|people)\b)(?:[\w'-]+\s+){1,4}?(?:train|pump|make|produce|convert|"
+    r"transform|transmit|detect|sense|fight|kill|attack|digest|absorb|store|generate|fly|find|regulate|control|"
+    r"recogni[sz]e|remember|replicate|copy|cause|move|travel|break down|clean|filter|carry|send|communicate|navigate|"
+    r"breathe|survive|hunt|build|create|power|heat|cool|charge|predict)\b|"
+    r"\bcomo\s+(?:o|a|os|as|um|uma)\s+(?:[\w-]+\s+){0,3}?(?:treinam?|bombeiam?|produz(?:em)?|fabricam?|fazem|faz|"
+    r"criam?|transformam?|convertem?|transmitem?|detectam?|combatem?|digerem?|digere|absorvem?|armazenam?|geram?|"
+    r"voam?|encontram?|regulam?|reconhecem?|atacam?|replicam?|causam?|se movem|se move|viajam?|respiram?|constroem|"
+    r"constr[oó]i)\b|"
+    r"\bcomo\s+(?:[\w-]+\s+){0,5}?(?:aprende|aprendem|cresce|crescem|evolui|evoluem|se desenvolvem?|se espalham?|se reproduzem?|envelhecem?)\b|"
     r"\bwalk me through\b|\bwhat are the (?:steps|stages|phases)\b|\bsteps (?:to|for|of)\b|"
     r"\bcomo\s+(?:[\w-]+\s+){0,5}?(?:funcion\w*|[eé] feit[oa]|se forma\w*|acontece)\b|\bexpli\w*\s+(?:\w+\s+){0,2}?como\b|"
     r"\bquais\s+(?:s[aã]o\s+)?(?:as\s+)?(?:etapas|fases|passos)\b", _F)
@@ -189,6 +212,58 @@ def gate(text: str) -> bool:
     return True
 
 
+# "draw a cube", "show me a sphere": the whole message is one solid to draw
+_JUST_A_SHAPE = re.compile(r"^\s*(?:please\s+|can you\s+|could you\s+|por favor\s+)?(?:show|draw|render|display|mostre|"
+                           r"desenhe|exiba)\s+(?:me\s+)?(?:an?\s+|the\s+|um\s+|uma\s+|o\s+|a\s+)?(?:\w+\s+)?"
+                           r"(?:cube|cubo|sphere|esfera|cylinder|cilindro|cone|torus|toro|pyramid|pir[aâ]mide|prism|prisma|"
+                           r"cuboid|tetrahedron|tetraedro|octahedron|octaedro|dodecahedron|dodecaedro|icosahedron|"
+                           r"icosaedro)\s*(?:please|por favor)?\s*[.!?]*\s*$", _F)
+_LOOKS = re.compile(r"\b(rainbow|arco[- ]?[ií]ris|glow\w*|neon|metallic|met[aá]lic\w*|chrome|cromad\w*|glass|vidro|"
+                    r"shiny|brilhante|golden|dourad\w*|colou?rful|colorid\w*|spinning|girando|rotating)\b", _F)
+_MOLECULE = re.compile(r"\b(molecul\w*|mol[eé]cula\w*|ball[- ]and[- ]stick|chemical structure|structural formula|"
+                       r"estrutura (?:qu[ií]mica|molecular)|f[oó]rmula estrutural|bond angles?|[aâ]ngulos? de liga[cç][aã]o|"
+                       r"vsepr|molecular (?:geometry|shape|model)|geometria molecular|chemical bonds?|"
+                       r"liga[cç][oõ]es qu[ií]micas)\b", _F)
+_STRUCTURE = re.compile(r"\b(structure|estrutura|shape|formato|geometry|geometria|3d|model|modelo|bonds?|"
+                        r"liga[cç]\w*|atoms?|[aá]tomos?|looks? like|parece)\b", _F)
+_SHOW = re.compile(r"\b(show|draw|display|render|visuali[sz]e|mostr\w*|desenh\w*|exib\w*)\b", _F)
+# "the structure of propanoic acid", "draw hexane": a chemical name the table does not have (the model then
+# lists the atoms, checked for valence). Only these name endings, and only beside a structure word or a
+# drawing verb, so "the structure of the purpose" or "show me the engine" are not molecules.
+_CHEM_NAME = r"(?:[a-z]{2,}(?:ane|ene|yne|anol|enol|anal|anone|oic acid|ic acid|amine|amide|aldehyde|ether|ester)|" \
+             r"[a-z]{3,}(?:ose|ide|ate) (?:molecule|mol[eé]cula)|[aá]cido [a-z]{3,}(?:oico|ico))"
+_CHEM = re.compile(r"\b(?:(?:structure|shape|geometry|3d model|model|estrutura|geometria|formato|modelo)\s+(?:of|da|do|de)\s+"
+                   r"(?:an?\s+|the\s+|o\s+|a\s+)?" + _CHEM_NAME + r"|(?:show|draw|display|render|mostr\w*|desenh\w*)\s+"
+                   r"(?:me\s+)?(?:an?\s+|the\s+|o\s+|a\s+)?" + _CHEM_NAME + r")\b", _F)
+_MEASURED = re.compile(r"\b(emissions?|emiss[oõ]es|levels?|n[ií]veis|concentra\w*|ppm|prices?|pre[cç]os?|production|"
+                       r"produ[cç][aã]o|consumption|consumo|since|desde|per (?:year|capita)|by (?:country|year)|"
+                       r"tons?|toneladas|trend|tend[eê]ncia)\b", _F)
+
+
+def _molecule_cues(text: str, s: Suggestion, scores: dict) -> None:
+    """A molecule to show in 3D: the word itself, or a known molecule with a structure word ("the shape of
+    caffeine"), or a formula with a drawing verb ("show me H2O"); never "CO2 emissions since 1990"."""
+    from . import chem
+
+    found = chem.molecule_in(text)
+    if _MOLECULE.search(text):
+        score = 4 + (1 if found else 0)
+    elif _CHEM.search(text) and not _MEASURED.search(text):
+        score = 4
+    elif found and _STRUCTURE.search(text) and not _MEASURED.search(text):
+        score = 5
+    elif found and _SHOW.search(text) and not _MEASURED.search(text) and (
+            chem.named_by_formula(text) or not chem.common_name(text)):
+        score = 4                                  # "show me H2O", "draw caffeine" (not "show me water")
+    else:
+        return
+    scores["molecule"] = max(scores.get("molecule", 0), score)
+    if scores.get("atom", 0) < score:
+        scores.pop("atom", None)                   # "the atoms of a water molecule": the molecule
+    if scores.get("model", 0) <= score:
+        scores.pop("model", None)                  # "a 3D model of caffeine": the molecule
+
+
 def suggest(text: str) -> Suggestion:
     """Ranked catalog types for a message, from cue words and recognised subjects."""
     text = text or ""
@@ -223,10 +298,22 @@ def suggest(text: str) -> Suggestion:
     if planet and "solar_system" not in scores and re.search(r"\b(planet\w*|planeta\w*)\b", text, _F):
         scores["solar_system"] = 3
     s.planet = planet or ""
-    if "shapes" in scores or re.search(r"\b(3d|three[- ]dimensional|tridimensional|solid|s[oó]lido)\b", text, _F):
+    if "shapes" in scores or re.search(r"\b(3d|three[- ]dimensional|tridimensional|solid|s[oó]lido)\b", text, _F) \
+            or _JUST_A_SHAPE.search(text):
         s.shapes = templates.shapes_in(text)
         if s.shapes:
             scores["shapes"] = max(scores.get("shapes", 0), 4)
+    if "model" in scores and _LOOKS.search(text):
+        scores["model"] += 2                       # "a glowing 3D torus", "a rainbow cube in 3D": a model to build
+    elif _LOOKS.search(text) and _SHOW.search(text) and templates.shapes_in(text):
+        scores["model"] = 5                        # "draw a rainbow torus", "show me a glass sphere"
+    if "model" in scores and "surface" in scores:
+        scores.pop("model")                        # "a 3D surface plot": the surface, not an object
+    _molecule_cues(text, s, scores)
+    if templates.surface_expressions_in(text):
+        scores["surface"] = scores.get("surface", 0) + 4
+        scores.pop("function", None)               # z = f(x, y) is not a curve
+        scores.pop("model", None)
     s.expressions = templates.expressions_in(text)
     if s.expressions:
         scores["function"] = scores.get("function", 0) + 4
@@ -238,7 +325,7 @@ def suggest(text: str) -> Suggestion:
 
 
 _ORDER = ("double_slit", "pendulum", "projectile", "vectorscope", "harmonics", "spring", "wave", "orbit",
-          "solar_system", "atom", "shapes", "function", "globe", "map", "line", "bar_race", "donut", "proportion",
+          "solar_system", "molecule", "atom", "surface", "model", "shapes", "function", "globe", "map", "line", "bar_race", "donut", "proportion",
           "bar_horizontal", "dumbbell", "histogram", "boxplot", "scatter", "sankey", "funnel", "waterfall", "pareto",
           "heatmap", "radar", "stats", "timeline", "flowchart", "cycle", "hierarchy", "mind_map", "compare",
           "bar_grouped", "network", "gauge", "bar", "treemap")
@@ -335,8 +422,9 @@ QUANTITATIVE = re.compile(
     r"\b(population|popula[cç][aã]o|gdp|pib|price|pre[cç]o|cost|custo|percent\w*|porcentagem|rate|taxa|share|"
     r"growth|crescimento|statistic\w*|estat[ií]stic\w*|data|dados|numbers?|n[uú]meros?|figures|compar\w*|vs\.?|"
     r"versus|largest|biggest|smallest|maiores?|menores?|most|least|ranking|trend|tend[eê]ncia|since|desde|"
-    r"budget|or[cç]amento|sales|vendas|revenue|receita|income|renda|wages?|sal[aá]rios?|emissions?|emiss[oõ]es|"
-    r"temperature|temperatura|distribution|distribui[cç][aã]o|composition|composi[cç][aã]o|proportion|"
+    r"budget|or[cç]amento|sales|vendas|revenue|receita|income|renda|wages?|salary|salaries|sal[aá]rios?|emissions?|emiss[oõ]es|"
+    r"temperature|temperatura|distribution|distribui[cç][aã]o|composition|composi[cç][aã]o|proportion|breakdown|"
+    r"split (?:between|among|across|by)|dividid[oa]s? (?:entre|por)|"
     r"propor[cç][aã]o|average|m[eé]dia|size|tamanho|speed|velocidade|mass|massa)\b", re.I)
 
 
@@ -347,8 +435,10 @@ def quantitative(question: str, answer: str = "") -> bool:
     # numbers on their own (not the 6 of "6CO2" or the 12 of "C6H12O6")
     # and not dates: "476 AD", "27 BC", "the 3rd century", "1969" are when, not how much
     text = re.sub(r"\b\d+\s*(?:BC|AD|BCE|CE|a\.?C\.?|d\.?C\.?)\b|\b\d+(?:st|nd|rd|th)\b|\b(?:1[0-9]|20)\d\d\b(?!\s*%)",
-                  " ", answer)
+                  " ", numwords.digits(answer or ""))
     text = re.sub(r"^\s*(?:\d{1,2}[.)]|step \d+|passo \d+)\s", " ", text, flags=re.M | re.I)   # list numbers
+    if len(re.findall(r"\b\d+(?:[.,]\d+)?\s*(?:%|percent\b|per cent\b|por cento\b)", text, re.I)) >= 2:
+        return True                                  # shares ("78 percent ... under one percent"): measured
     return len(re.findall(r"(?<![A-Za-z])\b\d[\d.,]*(?![A-Za-z\d])", text)) >= 4
 
 

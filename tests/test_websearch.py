@@ -164,12 +164,12 @@ def test_auto_mode_searches_recent_questions_and_when_the_model_asks(qapp, world
     finish(qapp, world)
     assert world.calls == ["what is the latest python version?"]
     assert W.MODEL_HINT in world.server.posts()[-1]["payload"]["messages"][0]["content"]
-    world.server.reply = "[search: tallest building 2026]"
+    # both replies queued up front: the follow-up request starts as soon as the search returns, so
+    # changing the reply after seeing the search raced it under load
+    world.server.script = ["[search: tallest building 2026]", "The tallest is X [1]."]
     world.chat.send("which building is the tallest?")
-    assert wait_until(qapp, lambda: len(world.calls) == 2, 15)
-    world.server.reply = "The tallest is X [1]."
     reply = finish(qapp, world)
-    assert world.calls[-1] == "tallest building 2026"
+    assert world.calls == ["what is the latest python version?", "tallest building 2026"]
     assert reply["content"] == "The tallest is X [1]." and reply["sources"]
     assert len(world.server.posts()) == 3          # one extra request, only for the model's search
 

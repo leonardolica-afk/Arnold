@@ -31,7 +31,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, Signal
 
 from ..llm.protocol import json_schema_format
-from . import catalog, choose, claims, extract, fit, geo, lenient, normalize, templates
+from . import catalog, chem, choose, claims, extract, fit, geo, intent, lenient, normalize, templates
 from .spec import VisualError, checked_proposal, model_schema
 
 log = logging.getLogger(__name__)
@@ -62,6 +62,28 @@ Return exactly one JSON object and nothing else:
 - "unit": the unit of the values, at most 16 characters (e.g. "s", "%", "units")
 - "points": 3 to 24 objects {"label": at most 24 characters, "value": number}
 Plain text only, in the language of the question. Arnold labels the chart as illustrative itself."""
+
+
+def structured_extra(endpoint) -> Optional[dict]:
+    """Request fields for a structured (JSON) request: a local model writes the JSON without thinking first.
+
+    Measured with a 27B reasoning model (Qwen3.8, thinking effort "xhigh" by default): a decide request
+    took 6-20 s and a flowchart 55 s with thinking, 3 s and 19 s without, with the same or better content.
+    ``chat_template_kwargs`` reaches the chat template of the local llama-server only (templates that have
+    no thinking switch ignore it); API providers never get it (unknown fields can be rejected there)."""
+    if getattr(endpoint, "kind", "") == "local":
+        return {"chat_template_kwargs": {"enable_thinking": False}}
+    return None
+
+
+def context_text(job_question: str, answer: str, limit: int) -> str:
+    """The question and, when it exists, the answer, for a structured request. Before the answer (an
+    explicit request draws first, so the answer can talk about what is really on screen) the model fills
+    the visual from well-established knowledge, approximate figures rounded."""
+    if answer.strip():
+        return f"Question: {job_question}\n\nAnswer: {answer[:limit]}"
+    return (f"Question: {job_question}\n\n(No answer has been written yet: use well-established knowledge "
+            "about the question; round figures you only know approximately.)")
 
 
 def _chart_example_schema() -> dict:
@@ -123,6 +145,8 @@ def finish_panel(type_id: str, raw: str, *, question: str = "", answer: str = ""
         raise VisualError(f"The {type_id.replace('_', ' ')} could not be read.")
     if catalog.copies_example(spec):
         raise VisualError("This repeats the format example. Answer about the user's question with its own content.")
+    if "pattern only" in spec.get("title", "").lower():       # the example's marker, kept with new content
+        spec["title"] = re.sub(r"\s*\(?pattern only\)?", "", spec["title"], flags=re.I).strip() or type_id.capitalize()
     if entry["kind"] == "graph" and last and len(spec["nodes"]) > 20:
         keep = {n["id"] for n in spec["nodes"][:20]}            # last attempt: the first 20 steps rather than none
         spec["nodes"] = spec["nodes"][:20]
@@ -168,6 +192,13 @@ def local_panel(type_id: str, question: str, answer: str, pt: bool) -> Optional[
         exprs = templates.expressions_in(question)
         lo, hi = templates.range_in(question)
         return templates.function_plot(exprs, lo, hi, pt) if exprs else None
+    if type_id == "molecule":
+        key = chem.molecule_in(question) or (chem.molecule_in(answer[:400]) if answer else None)
+        return chem.molecule(key, pt) if key else None
+    if type_id == "surface":
+        exprs = templates.surface_expressions_in(question)
+        lo, hi = templates.range_in(question)
+        return templates.surface_plot(exprs[0], lo, hi, pt) if exprs else None
     if type_id in ("globe", "map"):
         ids = geo.mentioned(question) or geo.fuzzy_mentioned(question)
         if not ids and fit.LOCATION.search(question or ""):
@@ -245,9 +276,10 @@ class VisualComposer(QObject):
         self.cancel()
         self._token, self._endpoint, self._job = token, endpoint, job
         job.answer = claims.strip(job.answer or "")      # never draw from an imaginary "[Screen shows …]"
-        job.signals = fit.signals(job.question, job.answer)
+        job.signals = fit.signals(intent.fix_typos(job.question), job.answer)
+        job.signals.ahead = not job.answer.strip()        # drawn before the answer: the question decides
         if job.illustrative:
-            self._ask(CHART_RULES, f"Request: {job.question}\n\nAnswer given: {job.answer[:2000]}\n\n"
+            self._ask(CHART_RULES, f"{context_text(job.question, job.answer, 2000)}\n\n"
                                    "Return the JSON object now.", _chart_example_schema(), "example")
         elif job.base is not None:
             self._ask(EDIT_RULES, f"Current diagram:\n{json.dumps(job.base, ensure_ascii=False)}\n\nRequested change: "
@@ -271,7 +303,7 @@ class VisualComposer(QObject):
             hint = fit.best(job.signals, job.force)
             note = f"Arnold's own reading suggests: {hint}.\n\n" if hint else ""
             self._ask(catalog.decide_prompt(types),
-                      f"Question: {job.question}\n\nAnswer: {job.answer[:1500]}\n\n{note}Return the JSON object now.",
+                      f"{context_text(job.question, job.answer, 1500)}\n\n{note}Return the JSON object now.",
                       catalog.decide_schema(types), "decide")
         else:
             job.panels = fit.check_panels(job.panels, job.signals, job.force) or job.panels
@@ -299,7 +331,7 @@ class VisualComposer(QObject):
         self.requests_made += 1
         fmt = None if job.plain else self._format
         req = self.client.send(self._endpoint, self._messages, stream=False, temperature=0.2, max_tokens=MAX_TOKENS,
-                               response_format=fmt)
+                               response_format=fmt, extra=structured_extra(self._endpoint))
         self._request = req
         token = self._token
         req.finished.connect(lambda result, r=req, t=token: self._on_finished(r, t, result))
@@ -366,7 +398,9 @@ class VisualComposer(QObject):
         if not visual and not job.force:
             self._skip()
             return
-        if not job.force and not choose.quantitative(job.question, job.answer):
+        # the same reading as the fit veto (a measured flow such as energy counts; "seventy percent" is a figure)
+        measurable = job.signals.quantities if job.signals is not None else choose.quantitative(job.question, job.answer)
+        if not job.force and not measurable:
             # nothing measurable was asked or answered: a data chart could only hold invented numbers
             dropped = [t for t, _ in panels if t in catalog.DATA_TYPES and catalog.CATALOG[t]["kind"] != "map"]
             if dropped:
@@ -411,7 +445,7 @@ class VisualComposer(QObject):
             job.repaired = False
             focus_line = f"\nThis panel shows: {focus}" if focus else ""
             self._ask(catalog.compose_prompt(type_id),
-                      f"Question: {job.question}\n\nAnswer: {job.answer[:3000]}{focus_line}\n\n"
+                      f"{context_text(job.question, job.answer, 3000)}{focus_line}\n\n"
                       "Return the JSON object now.", entry["schema"], "panel")
             return
         self._finish()
@@ -489,6 +523,7 @@ class VisualComposer(QObject):
         if len(job.built) == 1:
             self.done.emit(token, job.built[0])
             return
+        job.built = fill_map_values(job.built)
         title = job.title or job.built[0]["title"]
         board = {"version": 2, "kind": "board", "title": normalize.clean(title, 72),
                  "summary": normalize.clean(" · ".join(p["title"] for p in job.built), 210),
@@ -498,6 +533,34 @@ class VisualComposer(QObject):
         except VisualError as exc:                    # e.g. too large together: show the first panel
             log.info("board not shown (%s); showing its first panel", exc)
             self.done.emit(token, job.built[0])
+
+
+def fill_map_values(panels: list) -> list:
+    """A map beside a one-series chart of the same countries shows that chart's figures as its colours:
+    the same numbers, unit and source label, nothing new (seen with a 27B model: a GDP bar chart and a
+    map of the same four countries without a value)."""
+    charts = []
+    for p in panels:
+        if p.get("kind") != "plot":
+            continue
+        if p.get("categories") and len(p.get("series") or []) == 1:
+            charts.append((p, list(zip(p["categories"], p["series"][0]["values"]))))
+        elif p.get("items") and not any(i.get("children") for i in p["items"]):
+            charts.append((p, [(i["label"], i["value"]) for i in p["items"]]))
+    out = []
+    for p in panels:
+        if p.get("kind") == "map" and p.get("countries") and not any("value" in c for c in p["countries"]):
+            for chart, pairs in charts:
+                values = {geo.resolve(label): v for label, v in pairs if isinstance(v, (int, float))}
+                if all(c["id"] in values for c in p["countries"]):
+                    p = dict(p, countries=[dict(c, value=values[c["id"]]) for c in p["countries"]])
+                    if chart.get("unit"):
+                        p["unit"] = normalize.clean(chart["unit"], 16)
+                    if chart.get("source"):
+                        p["source"] = normalize.clean(chart["source"], 96)
+                    break
+        out.append(p)
+    return out
 
 
 _TYPE_ALIASES = {t: [t.replace("_", " ")] for t in catalog.TYPE_IDS}
@@ -516,6 +579,9 @@ _TYPE_ALIASES["compare"] += ["comparison", "comparison table", "table", "versus"
 _TYPE_ALIASES["stats"] += ["key figures", "kpi", "numbers", "statistics", "infographic"]
 _TYPE_ALIASES["solar_system"] += ["planets", "solar", "sistema solar"]
 _TYPE_ALIASES["function"] = ["function", "function plot", "curve", "equation", "cartesian", "xy"]
+_TYPE_ALIASES["molecule"] += ["molecular model", "ball and stick", "chemical structure", "molecula", "3d molecule"]
+_TYPE_ALIASES["surface"] += ["3d surface", "surface plot", "3d plot", "3d function", "superficie"]
+_TYPE_ALIASES["model"] += ["3d model", "3d object", "object", "sculpture", "modelo 3d"]
 
 
 def _catalog_type(value) -> Optional[str]:

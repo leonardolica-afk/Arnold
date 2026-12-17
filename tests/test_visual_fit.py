@@ -228,3 +228,191 @@ def test_ordinary_requests_are_not_the_gallery(text):
 
     plan = planner.plan(text, "auto")
     assert plan.kind != "board" or plan.action != "show"
+
+
+# -- found with the 27B model (December 2026): the question asks for a measure, a whole, a comparison -------
+AIR = ("Mostly nitrogen at about 78 percent, oxygen at 21, argon under one percent, plus a sprinkle of carbon "
+       "dioxide and water vapor.")
+PETS = ("Dogs want your schedule, your walks, your couch. Cats want your lap on their terms and will judge you if "
+        "you're late. One's a co-worker who never clocks out, the other a roommate who pays rent in naps.")
+
+
+@pytest.mark.parametrize("text", [
+    "show me the GDP of Brazil, Argentina, Chile and Peru",
+    "show me the population of France, Spain and Italy",
+])
+def test_a_measure_of_several_countries_is_charted_not_only_located(text):
+    # A map that only highlights the countries says nothing about their GDP: the figures are a chart
+    # (and the map keeps them as values per country).
+    plan = planner.plan(text, "auto")
+    assert plan.action == "pass" and plan.kind == "plot"
+    assert [t for t, _ in plan.panels][:2] == ["bar", "map"]
+
+
+@pytest.mark.parametrize("text, kind", [
+    ("where are Brazil, Argentina and Chile?", "map"),
+    ("show me Brazil, Argentina, Chile and Peru on a map", "map"),
+    ("where is slovakya?", "globe"),
+    ("show me Scandinavia", "map"),
+])
+def test_places_without_a_measure_are_still_shown_at_once(text, kind):
+    plan = planner.plan(text, "auto")
+    assert plan.action == "show" and plan.spec["kind"] == kind
+
+
+def test_a_composition_in_percentages_is_quantitative_and_a_donut():
+    from arnold.visual import choose
+
+    assert choose.quantitative("what is the air made of?", AIR)           # 78 percent, 21, one percent
+    s = sig("what is the air made of?", AIR)
+    assert fit.best(s) == "donut"
+    # "proportion" is for rates in a population ("1 in 4 people"), not for the parts of one whole
+    assert not fit.fits("proportion", s)
+    assert fit.check_panels([("proportion", "nitrogen, oxygen, argon")], s)[0][0] == "donut"
+    rate = sig("what percentage of people are left-handed?", "About 10 percent of people are left-handed.")
+    assert fit.fits("proportion", rate)
+    # two figures in a sentence are not a chart
+    assert not choose.quantitative("tell me about Mars", "It has 2 moons and a day of about 24 hours.")
+
+
+@pytest.mark.parametrize("text", [
+    "can you visualise how a neural network learns?",          # the training loop, not a drawing of a network
+    "how does a neural network learn?",
+    "how does a virus spread?",
+    "how do plants grow?",
+    "como uma rede neural aprende?",
+    # how a thing does something: a mechanism (seen with a 27B model: a two-sentence answer, no visual)
+    "how do vaccines train the immune system?",
+    "how does the heart pump blood?",
+    "how do bees make honey?",
+    "how do bats find their way in the dark?",
+    "como as vacinas treinam o sistema imunológico?",
+])
+def test_how_something_learns_grows_or_spreads_is_a_process(text):
+    from arnold.visual import choose
+
+    assert choose.PROCESS.search(text) and intent.read(text).process
+    plan = planner.plan(text, "auto")
+    assert plan.panels and plan.panels[0][0] in ("flowchart", "cycle")
+
+
+@pytest.mark.parametrize("text", [
+    "how do I learn Python?", "how fast does bamboo grow?", "how much does a baby grow in a year?",
+    "how are ages distributed in Brazil?",                     # "ages" the noun, not the verb
+    # comparing, judging or asking about yourself is not a mechanism
+    "how do cats and dogs compare as pets?", "how does Brazil rank in GDP?", "how do these two phones differ?",
+    "how do you say hello in Spanish?", "how does it feel to fly?", "how do people celebrate Christmas in Brazil?",
+    "how much does the new iPhone cost?", "como os dois celulares se comparam?",
+])
+def test_learning_plans_and_rates_are_not_processes(text):
+    from arnold.visual import choose
+
+    assert not choose.PROCESS.search(text) and not intent.read(text).process
+
+
+def test_the_architecture_of_a_neural_network_is_still_a_network():
+    plan = planner.plan("draw the architecture of a neural network", "auto")
+    assert plan.panels[0][0] == "network"
+
+
+def test_a_relationship_between_two_measures_is_a_scatter_not_a_network():
+    q = "is there a relationship between GDP per person and life expectancy across countries?"
+    plan = planner.plan(q, "auto")
+    assert plan.panels[0][0] == "scatter" and "network" not in [t for t, _ in plan.panels]
+    answer = ("Yes: richer countries live longer. Japan has about 42,000 dollars per person and 84 years, Nigeria "
+              "2,200 dollars and 53 years, Brazil 9,000 dollars and 76 years.")
+    assert fit.best(sig(q, answer)) == "scatter"
+    # relationships between people or parts are still a network
+    assert planner.plan("show me the relationships between the Greek gods", "auto").panels[0][0] == "network"
+    # "X vs Y" in words is a comparison table, never a scatter plot
+    for q, a in [("Python vs Java for a beginner?", "Python reads like English; Java is stricter and wordier."),
+                 ("tea vs coffee", "Coffee has more caffeine; tea is gentler.")]:
+        ranked = fit.ranked(sig(q, a))
+        assert ranked[0] == "compare" and "scatter" not in ranked[:3]
+
+
+def test_main_causes_are_a_mind_map_not_a_pareto_chart():
+    plan = planner.plan("what are the main causes of climate change?", "auto")
+    assert plan.panels[0][0] == "mind_map"
+    assert planner.plan("show me a pareto chart of the causes of defects", "auto").panels[0][0] == "pareto"
+
+
+def test_a_salary_range_by_group_is_a_spread():
+    from arnold.visual import choose
+
+    q = "what is the typical salary range of software engineers by seniority?"
+    assert choose.quantitative(q)
+    s = sig(q, "Juniors earn 60 to 90 thousand dollars, mid-level 90 to 130, seniors 130 to 190 and staff "
+               "engineers 180 to 260.")
+    assert fit.fits("boxplot", s) and fit.best(s) == "boxplot"
+
+
+@pytest.mark.parametrize("question", [
+    "what does the distribution of adult heights look like?",
+    "show me the distribution of exam scores in a class",
+    "qual é a distribuição das alturas dos adultos?",
+])
+def test_the_distribution_of_a_measure_is_a_histogram_not_a_donut(question):
+    # the spread of one measured quantity; its 68% / 95% are not the parts of a whole
+    s = sig(question, "Heights follow a bell curve: about 68% of adults are within one standard deviation of the "
+                      "mean and 95% within two.")
+    assert not s.parts and fit.best(s) == "histogram"
+
+
+def test_how_something_is_distributed_among_groups_is_still_parts_of_a_whole():
+    s = sig("what is the distribution of seats by party in the parliament?",
+            "The Social Democrats hold 40%, the Greens 25%, the Liberals 20% and the rest 15%.")
+    assert s.parts and fit.best(s) == "donut"
+
+
+def test_where_energy_comes_from_and_goes_is_a_sankey_not_a_globe():
+    q = "where does the energy used in the US come from and where does it go?"
+    a = ("Most of it comes from natural gas and petroleum, with renewables, coal, and nuclear making up the rest. It "
+         "ends up mostly in transportation, heating or cooling buildings, and running industry.")
+    s = sig(q, a)
+    assert fit.fits("sankey", s) and fit.best(s) == "sankey"
+    assert "sankey" in catalog.DECIDE_RULES
+    # a flow of something that is not measured is not a chart
+    assert not fit.fits("sankey", sig("where does the soul go after death?", "Traditions differ: some say heaven."))
+
+
+def test_a_map_beside_a_chart_of_the_same_countries_gets_its_values():
+    from arnold.visual import composer
+
+    bar = checked_proposal({"version": 2, "kind": "plot", "chart": "bar", "title": "GDP", "summary": "GDP in 2023.",
+                            "unit": "trillion USD", "source": "Approximate figures from the model's knowledge; not verified",
+                            "categories": ["Brazil", "Argentina", "Chile", "Peru"],
+                            "series": [{"name": "GDP", "values": [2.17, 0.62, 0.37, 0.26]}]})
+    where = {"version": 2, "kind": "map", "title": "Where", "summary": "The four countries.",
+             "countries": [{"id": "076", "label": "Brazil"}, {"id": "032", "label": "Argentina"},
+                           {"id": "152", "label": "Chile"}, {"id": "604", "label": "Peru"}]}
+    out = composer.fill_map_values([bar, checked_proposal(where)])
+    m = checked_proposal(out[1])
+    assert [c.get("value") for c in m["countries"]] == [2.17, 0.62, 0.37, 0.26]
+    assert m["unit"] == "trillion USD" and m["source"] == bar["source"] and out[0] == bar
+    # different countries, two series, or values already there: unchanged
+    other = dict(where, countries=[{"id": "076", "label": "Brazil"}, {"id": "484", "label": "Mexico"}])
+    assert composer.fill_map_values([bar, checked_proposal(other)])[1] == checked_proposal(other)
+    two = dict(bar, series=bar["series"] + [{"name": "Debt", "values": [1, 2, 3, 4]}])
+    assert "value" not in composer.fill_map_values([two, checked_proposal(where)])[1]["countries"][0]
+
+
+def test_how_a_market_is_split_between_brands_is_a_donut():
+    from arnold.visual import choose
+
+    q = "how is the global smartphone market split between brands?"
+    a = ("Samsung and Apple basically split the top, each hovering around twenty percent, with Xiaomi a clear third "
+         "at roughly thirteen. After that it gets fragmented: OPPO, vivo, and Transsion's brands each pick up a few "
+         "percent, and the long tail of smaller players fills in the rest.")
+    assert choose.quantitative(q) and planner.worth_a_visual(q, a)
+    assert fit.best(sig(q, a)) == "donut"
+    assert planner.plan("como o mercado de celulares é dividido entre as marcas?", "auto").panels[0][0] == "donut"
+    assert not choose.quantitative("how do I split a string in Python?")
+
+
+def test_comparing_two_options_is_worth_a_visual_even_after_a_short_answer():
+    assert planner.worth_a_visual("compare cats and dogs as pets", PETS)
+    assert planner.worth_a_visual("pros and cons of renting vs buying a house",
+                                  "Renting keeps you flexible; buying builds equity but ties you down for years.")
+    # "better" on its own is not a comparison of options
+    assert not planner.worth_a_visual("how can I sleep better?", "Keep a regular schedule and a dark, cool room.")

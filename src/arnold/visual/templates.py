@@ -167,10 +167,11 @@ def atom(z: int, pt: bool = False) -> dict:
     name = _PT_NAMES.get(z, name_en) if pt else name_en
     shell_list = shells(z)
     spec = {"version": 2, "kind": "scene", "scene": "atom", "title": f"{name} ({sym})",
-            "summary": (f"Modelo de Bohr: {z} prótons, {mass - z} nêutrons e elétrons em camadas "
+            # the electron total is written out: a model asked to add the shells up got carbon's 2 + 4 wrong
+            "summary": (f"Modelo de Bohr: {z} prótons, {mass - z} nêutrons e {z} elétrons em camadas de "
                         f"{', '.join(map(str, shell_list))}. "
                         "Uma imagem simplificada." if pt else
-                        f"Bohr model: {z} protons, {mass - z} neutrons and electrons in shells "
+                        f"Bohr model: {z} protons, {mass - z} neutrons and {z} electrons in shells of "
                         f"{', '.join(map(str, shell_list))}. A simplified picture."),
             "atom": {"symbol": sym, "name": name[:24], "protons": z, "neutrons": mass - z, "shells": shell_list}}
     return spec
@@ -315,8 +316,19 @@ def compile_expr(text: str):
     """Parse ``text`` (a function of x) into a closure; raises ExprError. Grammar: + - * / ^ (or **),
     unary minus, parentheses, |x|, implicit multiplication (2x, 3sin(x), (x+1)(x-1)), x², the
     functions in _FUNCS and the constants pi, e. Nothing is evaluated as Python."""
+    fn = _compile(text, ("x",), r"^\s*(?:y|f\s*\(\s*x\s*\))\s*=\s*")
+    return lambda x: fn((x,))
+
+
+def compile_expr2(text: str):
+    """Like ``compile_expr`` for a function of x and y (a surface z = f(x, y)); "xy" is x times y."""
+    fn = _compile(text, ("x", "y"), r"^\s*(?:z|f\s*\(\s*x\s*,\s*y\s*\))\s*=\s*")
+    return lambda x, y: fn((x, y))
+
+
+def _compile(text: str, names: tuple, prefix: str):
     text = (text or "").strip()
-    text = re.sub(r"^\s*(?:y|f\s*\(\s*x\s*\))\s*=\s*", "", text, flags=re.I).replace("−", "-").replace("·", "*") \
+    text = re.sub(prefix, "", text, flags=re.I).replace("−", "-").replace("·", "*") \
         .replace("×", "*").replace("÷", "/")
     if len(text) > 160:
         raise ExprError("expression too long")
@@ -333,14 +345,14 @@ def compile_expr(text: str):
             tokens.append(("num", float(num)))
         elif name is not None:
             low = name.lower()
-            if low == "x":
-                tokens.append(("x", None))
+            if low in names:
+                tokens.append(("x", names.index(low)))
             elif low in _FUNCS:
                 tokens.append(("fn", low))
             elif low in _CONSTS:
                 tokens.append(("num", _CONSTS[low]))
-            elif re.fullmatch(r"x+", low):
-                tokens.extend([("x", None)] * len(low))
+            elif re.fullmatch("[" + "".join(names) + "]+", low):
+                tokens.extend(("x", names.index(ch)) for ch in low)      # "xx", "xy": a product
             else:
                 raise ExprError(f"unknown name {name!r}")
         else:
@@ -374,7 +386,7 @@ def compile_expr(text: str):
         while peek() in (("op", "+"), ("op", "-")):
             op = eat("op")[1]
             a, b = node, term()
-            node = (lambda a, b: lambda x: a(x) + b(x))(a, b) if op == "+" else (lambda a, b: lambda x: a(x) - b(x))(a, b)
+            node = (lambda a, b: lambda v: a(v) + b(v))(a, b) if op == "+" else (lambda a, b: lambda v: a(v) - b(v))(a, b)
         return node
 
     def term():
@@ -382,14 +394,14 @@ def compile_expr(text: str):
         while peek() in (("op", "*"), ("op", "/")):
             op = eat("op")[1]
             a, b = node, unary()
-            node = (lambda a, b: lambda x: a(x) * b(x))(a, b) if op == "*" else (lambda a, b: lambda x: a(x) / b(x))(a, b)
+            node = (lambda a, b: lambda v: a(v) * b(v))(a, b) if op == "*" else (lambda a, b: lambda v: a(v) / b(v))(a, b)
         return node
 
     def unary():
         if peek() == ("op", "-"):
             eat("op")
             a = unary()
-            return lambda x: -a(x)
+            return lambda v: -a(v)
         if peek() == ("op", "+"):
             eat("op")
             return unary()
@@ -400,25 +412,25 @@ def compile_expr(text: str):
         if peek() == ("op", "^"):
             eat("op")
             exp = unary()
-            return lambda x: base(x) ** exp(x)
+            return lambda v: base(v) ** exp(v)
         return base
 
     def postfix():
         node = atom_()
         while peek() in (("op", "²"), ("op", "³")):
             n = 2 if eat("op")[1] == "²" else 3
-            node = (lambda a, n: lambda x: a(x) ** n)(node, n)
+            node = (lambda a, n: lambda v: a(v) ** n)(node, n)
         return node
 
     def atom_():
         tok = peek()
         if tok[0] == "num":
             eat("num")
-            v = tok[1]
-            return lambda x: v
+            c = tok[1]
+            return lambda v: c
         if tok[0] == "x":
-            eat("x")
-            return lambda x: x
+            k = eat("x")[1]
+            return lambda v: v[k]
         if tok[0] == "fn":
             fn = _FUNCS[eat("fn")[1]]
             if peek() == ("op", "("):
@@ -427,7 +439,7 @@ def compile_expr(text: str):
                 eat("op", ")")
             else:
                 arg = unary()
-            return lambda x: fn(arg(x))
+            return lambda v: fn(arg(v))
         if tok == ("op", "("):
             eat("op", "(")
             node = expr()
@@ -437,7 +449,7 @@ def compile_expr(text: str):
             eat("op", "|")
             node = expr()
             eat("op", "|")
-            return lambda x: abs(node(x))
+            return lambda v: abs(node(v))
         raise ExprError("malformed expression")
 
     if not tokens:
@@ -568,3 +580,198 @@ def quartiles(samples: list[float]) -> dict:
         lo, frac = int(pos), pos - int(pos)
         return xs[lo] + (xs[min(lo + 1, len(xs) - 1)] - xs[lo]) * frac
     return {"min": xs[0], "q1": round(q(0.25), 6), "median": round(q(0.5), 6), "q3": round(q(0.75), 6), "max": xs[-1]}
+
+
+# -- 3D surfaces z = f(x, y) ----------------------------------------------------------------------
+_SURFACE_START = re.compile(r"\bz\s*=|\bf\s*\(\s*x\s*,\s*y\s*\)\s*=|\b(?:plot|graph|draw|show|gr[aá]fico de|plote|"
+                            r"desenhe|mostre|of|de)\s+", re.I)
+_SURFACE_EXPR = re.compile(r"\s*([-+*/^()|.,\w\s²³π]{1,80}?)(?=$|[?!;]|\s+(?:from|for|over|between|in|as|de|entre|em|"
+                           r"para|como)\b|\.(?:\s|$))", re.I)
+
+
+def surface_expressions_in(text: str) -> list[str]:
+    """Functions of x and y written in a message ("plot z = sin(x)*cos(y)", "f(x,y) = x^2 - y^2")."""
+    found = []
+    text = text or ""
+    for start in _SURFACE_START.finditer(text):
+        m = _SURFACE_EXPR.match(text, start.end())
+        if not m:
+            continue
+        m_text = start.group(0)
+        cand = re.sub(r"^\s*(?:z|f\s*\(\s*x\s*,\s*y\s*\))\s*=\s*", "", m.group(1).strip().rstrip(",."))
+        while True:                                    # "show me the function x^2 + y^2"
+            shorter = re.sub(r"^(?:me|us|the|a|an|function|surface|graph of|plot of|of|a fun[cç][aã]o|"
+                             r"fun[cç][aã]o|o gr[aá]fico de)\s+", "", cand, flags=re.I)
+            if shorter == cand:
+                break
+            cand = shorter
+        explicit = bool(re.match(r"\s*(?:z\s*=|f\s*\(\s*x\s*,\s*y)", m_text, re.I))
+        low = cand.lower()
+        if not explicit and not ("x" in re.sub(r"[a-z]{2,}", " ", low) and "y" in re.sub(r"[a-z]{2,}", " ", low)):
+            continue                                   # "plot the sales" is not a surface
+        try:
+            compile_expr2(cand)
+        except ExprError:
+            continue
+        if cand not in found:
+            found.append(cand)
+    return found[:1]
+
+
+def _sig(v: float) -> float:
+    return float(f"{v:.4g}")
+
+
+def surface_plot(expr: str, lo: Optional[float] = None, hi: Optional[float] = None, pt: bool = False,
+                 title: str = "", ylo: Optional[float] = None, yhi: Optional[float] = None,
+                 n: int = 41) -> Optional[dict]:
+    """A z = f(x, y) surface sampled on an n x n grid (computed here; nothing from a model but the formula)."""
+    try:
+        fn = compile_expr2(expr)
+    except ExprError:
+        return None
+    trig = bool(re.search(r"\b(sin|cos|tan|sen|tg)\b", expr))
+    if lo is None or hi is None or not lo < hi:
+        lo, hi = (-2 * math.pi, 2 * math.pi) if trig else (-3.0, 3.0)
+    if ylo is None or yhi is None or not ylo < yhi:
+        ylo, yhi = lo, hi
+    zs: list = []
+    for iy in range(n):
+        y = ylo + (yhi - ylo) * iy / (n - 1)
+        for ix in range(n):
+            x = lo + (hi - lo) * ix / (n - 1)
+            try:
+                z = fn(x, y)
+                z = None if isinstance(z, complex) else float(z)
+            except (ValueError, ZeroDivisionError, OverflowError, TypeError):
+                z = None
+            zs.append(z if z is not None and math.isfinite(z) and abs(z) < 1e12 else None)
+    finite = sorted(z for z in zs if z is not None)
+    if len(finite) < n * n * 0.5:
+        return None                                    # mostly undefined: nothing sensible to draw
+    zmin, zmax = finite[0], finite[-1]
+    q_lo, q_hi = finite[int(0.01 * (len(finite) - 1))], finite[int(0.99 * (len(finite) - 1))]
+    clipped = False
+    if zmax - zmin > 4 * max(q_hi - q_lo, 1e-9):       # a pole (1/r): keep the readable part
+        pad = 0.1 * (q_hi - q_lo or 1.0)
+        zmin, zmax, clipped = q_lo - pad, q_hi + pad, True
+    if zmax - zmin < 1e-12:
+        zmin, zmax = zmin - 1, zmax + 1
+    holes = [i for i, z in enumerate(zs) if z is None]
+    grid = [_sig(min(zmax, max(zmin, z))) if z is not None else _sig(zmin) for z in zs]
+    best = max((i for i in range(len(zs)) if zs[i] is not None), key=lambda i: zs[i])
+    worst = min((i for i in range(len(zs)) if zs[i] is not None), key=lambda i: zs[i])
+
+    def at(i):
+        return lo + (hi - lo) * (i % n) / (n - 1), ylo + (yhi - ylo) * (i // n) / (n - 1), grid[i]
+    points = []
+    for pid, i, en, ptl in (("max", best, "Highest point", "Ponto mais alto"),
+                            ("min", worst, "Lowest point", "Ponto mais baixo")):
+        x, y, z = at(i)
+        points.append({"id": pid, "label": ptl if pt else en, "x": _sig(x), "y": _sig(y), "z": _sig(z),
+                       "detail": f"z = {_num_s(z)} {'em' if pt else 'at'} x = {_num_s(x)}, y = {_num_s(y)}"})
+    shown = expr.strip()[:72]
+    w = ("de", "a") if pt else ("from", "to")
+    detail = (f"x {w[0]} {_num_s(lo)} {w[1]} {_num_s(hi)}, y {w[0]} {_num_s(ylo)} {w[1]} {_num_s(yhi)}; "
+              f"z {w[0]} {_num_s(zmin)} {w[1]} {_num_s(zmax)}")
+    surface = {"expression": shown, "detail": detail[:200], "x_min": _sig(lo), "x_max": _sig(hi), "y_min": _sig(ylo),
+               "y_max": _sig(yhi), "n": n, "z": grid, "z_min": _sig(zmin), "z_max": _sig(zmax), "points": points}
+    if holes:
+        surface["holes"] = holes
+    if clipped:
+        surface["clipped"] = True
+    summary = ("Arraste para girar; passe o mouse para ler x, y e z." if pt else
+               "Drag to turn; hover the surface to read x, y and z.")
+    if clipped:
+        summary += " Valores extremos cortados." if pt else " Extreme values are cut off."
+    if holes:
+        summary += " Indefinida nas falhas." if pt else " Undefined in the gaps."
+    return {"version": 2, "kind": "scene", "scene": "surface", "title": (title or f"z = {shown}")[:72],
+            "summary": summary[:210], "surface": surface}
+
+
+def _num_s(v: float) -> str:
+    if abs(v) >= 1000 or v == int(v):
+        return f"{v:,.0f}".replace(",", " ")
+    return f"{v:.3g}"
+
+
+# -- 3D models from simple solids ---------------------------------------------------------------
+MODEL_SHAPES = ("box", "sphere", "cylinder", "cone", "torus", "capsule", "pyramid", "hemisphere", "torus_knot",
+                "tetrahedron", "octahedron", "dodecahedron", "icosahedron", "prism")
+MODEL_FINISHES = ("matte", "glossy", "metal", "glass", "glow")
+SHAPE_NAMES = {"box": ("Box", "Caixa"), "sphere": ("Sphere", "Esfera"), "cylinder": ("Cylinder", "Cilindro"),
+               "cone": ("Cone", "Cone"), "torus": ("Torus", "Toro"), "capsule": ("Capsule", "C\u00e1psula"),
+               "pyramid": ("Pyramid", "Pir\u00e2mide"), "hemisphere": ("Hemisphere", "Hemisf\u00e9rio"),
+               "torus_knot": ("Torus knot", "N\u00f3 toroidal"), "tetrahedron": ("Tetrahedron", "Tetraedro"),
+               "octahedron": ("Octahedron", "Octaedro"), "dodecahedron": ("Dodecahedron", "Dodecaedro"),
+               "icosahedron": ("Icosahedron", "Icosaedro"), "prism": ("Prism", "Prisma")}
+FINISH_NAMES = {"glossy": ("glossy", "brilhante"), "metal": ("metal", "met\u00e1lico"), "glass": ("glass", "vidro"),
+                "glow": ("glowing", "luminoso")}
+
+
+def part_detail(shape: str, finish: Optional[str], count: int, pt: bool) -> str:
+    """What a model part is when the model gave no description: "Cylinder, glossy" or "2 parts · Box"."""
+    k = 1 if pt else 0
+    text = SHAPE_NAMES.get(shape, (shape, shape))[k]
+    if finish in FINISH_NAMES:
+        text += ", " + FINISH_NAMES[finish][k]
+    if count > 1:
+        text = f"{count} {'partes' if pt else 'parts'} \u00b7 {text}"
+    return text
+SHAPE_ALIASES = {"box": ["box", "cube", "cuboid", "block", "brick", "slab", "plank", "board", "panel", "wall", "plate",
+                         "floor", "base", "table top", "cubo", "caixa", "bloco"],
+                 "sphere": ["sphere", "ball", "orb", "globe", "ellipsoid", "esfera", "bola"],
+                 "cylinder": ["cylinder", "tube", "pipe", "rod", "pole", "disc", "disk", "coin", "wheel", "can",
+                              "column", "pillar", "trunk", "cilindro", "tubo", "roda"],
+                 "cone": ["cone", "spike", "horn", "cone shape", "cones"],
+                 "torus": ["torus", "donut", "doughnut", "ring", "tyre", "tire", "toro", "anel", "rosca"],
+                 "capsule": ["capsule", "pill", "rounded cylinder", "capsula"],
+                 "pyramid": ["pyramid", "piramide", "square pyramid"],
+                 "hemisphere": ["hemisphere", "dome", "half sphere", "cupula", "semiesfera"],
+                 "torus_knot": ["torus knot", "knot", "trefoil"],
+                 "tetrahedron": ["tetrahedron", "tetraedro"], "octahedron": ["octahedron", "octaedro", "diamond",
+                                                                            "gem", "crystal"],
+                 "dodecahedron": ["dodecahedron", "dodecaedro"], "icosahedron": ["icosahedron", "icosaedro"],
+                 "prism": ["prism", "wedge", "triangular prism", "prisma", "roof", "gable", "gabled roof", "pitched roof",
+                           "telhado", "ridge", "tent", "barraca"]}
+FINISH_ALIASES = {"matte": ["matte", "matt", "flat", "rough", "fosco", "plain", "wood", "stone", "fabric"],
+                  "glossy": ["glossy", "shiny", "plastic", "polished", "lacquer", "brilhante", "ceramic", "paint"],
+                  "metal": ["metal", "metallic", "chrome", "steel", "iron", "gold", "silver", "copper", "bronze",
+                            "aluminium", "aluminum", "metalico", "ouro", "prata"],
+                  "glass": ["glass", "transparent", "crystal", "ice", "water", "clear", "vidro", "transparente"],
+                  "glow": ["glow", "glowing", "neon", "emissive", "light", "lamp", "fire", "lava", "luminous",
+                           "brilho", "neon light"]}
+CSS_COLORS = {"red": "#e5484d", "green": "#46a758", "blue": "#3e7bfa", "yellow": "#f5d90a", "orange": "#f76b15",
+              "purple": "#8e4ec6", "violet": "#8e4ec6", "pink": "#e93d82", "magenta": "#d6409f", "cyan": "#00c2d7",
+              "teal": "#12a594", "turquoise": "#2ec7c0", "navy": "#1f3a8a", "maroon": "#7f1d1d", "brown": "#8b5a2b",
+              "tan": "#d2b48c", "beige": "#e8dcc0", "cream": "#f5efe0", "white": "#f4f6f8", "black": "#1b1d21",
+              "gray": "#8b9099", "grey": "#8b9099", "silver": "#c0c6cf", "gold": "#e5b43c", "golden": "#e5b43c",
+              "bronze": "#b0793c", "copper": "#c56e3d", "lime": "#9ad94a", "olive": "#7a8a2e", "sky blue": "#7cc4ff",
+              "light blue": "#9ccfff", "dark blue": "#1e3a8a", "dark green": "#1f6b3a", "light green": "#a3e3a0",
+              "dark red": "#8b1e1e", "wood": "#9c6b3f", "skin": "#e9b48f", "sand": "#e3c98f", "snow": "#f6f9ff",
+              "vermelho": "#e5484d", "verde": "#46a758", "azul": "#3e7bfa", "amarelo": "#f5d90a",
+              "laranja": "#f76b15", "roxo": "#8e4ec6", "rosa": "#e93d82", "branco": "#f4f6f8", "preto": "#1b1d21",
+              "cinza": "#8b9099", "marrom": "#8b5a2b", "dourado": "#e5b43c", "prateado": "#c0c6cf"}
+RAINBOW_WORDS = ("rainbow", "multicolor", "multicolour", "multi-color", "colorful", "colourful", "spectrum",
+                 "arco-iris", "arco iris", "colorido", "gradient")
+MODEL_PALETTE = ["#7cc4ff", "#b39dff", "#5ee0c4", "#ffc46b", "#ff8fb1", "#9be38a", "#ff9b73", "#7fa8ff"]
+
+
+def model_color(value, index: int = 0) -> str:
+    """A part colour: "#rrggbb", a colour name, "rainbow", or the palette's next colour."""
+    raw = str(value or "").strip().lower()
+    text = geo._fold(raw).strip()
+    if any(w in text for w in RAINBOW_WORDS):
+        return "rainbow"
+    m = re.fullmatch(r"#?([0-9a-f]{6}|[0-9a-f]{3})", raw)
+    if m:
+        h = m.group(1)
+        return "#" + (h if len(h) == 6 else "".join(c * 2 for c in h))
+    m = re.fullmatch(r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*[\d.]+\s*)?\)", raw)
+    if m:
+        return "#" + "".join(f"{min(255, int(c)):02x}" for c in m.groups())
+    for name in sorted(CSS_COLORS, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(name)}\b", text):
+            return CSS_COLORS[name]
+    return MODEL_PALETTE[index % len(MODEL_PALETTE)]
