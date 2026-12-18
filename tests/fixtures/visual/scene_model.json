@@ -1,0 +1,148 @@
+{
+ "version": 2,
+ "kind": "scene",
+ "scene": "model",
+ "title": "Toy rocket",
+ "summary": "A toy rocket built from simple solids.",
+ "parts": [
+  {
+   "shape": "cylinder",
+   "label": "Body",
+   "position": [
+    0.0,
+    0.091,
+    0.0
+   ],
+   "size": [
+    0.909,
+    3.636,
+    0.909
+   ],
+   "color": "#f4f6f8",
+   "finish": "glossy",
+   "detail": "Cylinder, glossy"
+  },
+  {
+   "shape": "cone",
+   "label": "Nose",
+   "position": [
+    0.0,
+    2.455,
+    0.0
+   ],
+   "size": [
+    0.909,
+    1.091,
+    0.909
+   ],
+   "color": "#e5484d",
+   "finish": "glossy",
+   "detail": "Cone, glossy"
+  },
+  {
+   "shape": "box",
+   "label": "Fin",
+   "position": [
+    0.682,
+    -1.364,
+    0.0
+   ],
+   "size": [
+    0.545,
+    0.909,
+    0.091
+   ],
+   "color": "#e5484d",
+   "detail": "2 parts · Box"
+  },
+  {
+   "shape": "box",
+   "label": "Fin",
+   "position": [
+    -0.682,
+    -1.364,
+    0.0
+   ],
+   "size": [
+    0.545,
+    0.909,
+    0.091
+   ],
+   "color": "#e5484d",
+   "detail": "2 parts · Box"
+  },
+  {
+   "shape": "sphere",
+   "label": "Window",
+   "position": [
+    0.0,
+    0.818,
+    0.436
+   ],
+   "size": [
+    0.455,
+    0.455,
+    0.182
+   ],
+   "color": "#88ccff",
+   "finish": "glass",
+   "detail": "Sphere, glass"
+  },
+  {
+   "shape": "torus",
+   "label": "Band",
+   "position": [
+    0.0,
+    -0.455,
+    0.0
+   ],
+   "size": [
+    1.136,
+    0.227,
+    1.136
+   ],
+   "color": "rainbow",
+   "detail": "Torus"
+  },
+  {
+   "shape": "cylinder",
+   "label": "Engine",
+   "position": [
+    0.0,
+    -1.909,
+    0.0
+   ],
+   "size": [
+    0.636,
+    0.364,
+    0.636
+   ],
+   "color": "#c0c6cf",
+   "finish": "metal",
+   "detail": "Cylinder, metal"
+  },
+  {
+   "shape": "cone",
+   "label": "Flame",
+   "position": [
+    0.0,
+    -2.545,
+    0.0
+   ],
+   "size": [
+    0.5,
+    0.909,
+    0.5
+   ],
+   "color": "#f76b15",
+   "rotation": [
+    -180.0,
+    0.0,
+    0.0
+   ],
+   "finish": "glow",
+   "detail": "Cone, glowing"
+  }
+ ],
+ "motion": "float"
+}

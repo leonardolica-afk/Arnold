@@ -2,8 +2,9 @@
 
 ## Checkpoint 2026-12-17 (b): visual engine checked with a 27B model; 3D molecules, models and surfaces; straight iris rays
 
-**Status: completed on branch `ui-polish`; pushed to GitHub as branch `ui-polish` with the user's approval
-("save it in GitHub at the end"). `main` still = `v0.01-pre-alpha`.**
+**Status: completed on branch `ui-polish` (real-window checks pending: user); pushed to GitHub as branch
+`ui-polish` with the user's approval ("save it in GitHub at the end"), and the repository made public at
+the user's request. `main` still = `v0.01-pre-alpha`. Full handoff: `HANDOFF.md`.**
 
 Reported by the user: charts and diagrams "do not work at all", the model only draws flowcharts, and
 the iris strokes bend near the edges while the iris spirals. Tested with the user's own
@@ -48,6 +49,13 @@ Fixed after the 27B runs (each with a failing test first):
   looked like shares). The distribution of a measured quantity (heights, incomes, scores...) is now a
   histogram; "the distribution of seats by party" is still a donut. "How are ages distributed?" was
   read as a process ("ages" as a verb, added earlier in this step): removed.
+* Found in the third batch: the 27B chose a Sankey for the US energy question and nothing was drawn.
+  The composer had its own, stricter copy of "is there anything to measure?" that ignored the
+  measured-flow rule (and numbers written as words); it now uses the same reading as the fit veto.
+* Found in the third batch: "how do vaccines train the immune system?" got no visual (a two-sentence
+  answer, no process cue). "How do/does <thing> <mechanism verb>" (train, pump, make, digest, fly,
+  find...; Portuguese too) is now a process; "how do I/you/people...", "how does it feel", "how do
+  X and Y compare" and "how do companies use AI?" are not.
 
 Rendering fixes found in screenshots of the 27B's real output:
 * 3D models: the frame now allows for the camera's elevation (a house was cut at the bottom); callout
@@ -82,8 +90,16 @@ Evidence:
   donut; space exploration → timeline. Not right: cats vs dogs (empty answer), US energy (globe),
   smartphone market (nothing), and the carbon atom's answer text; all fixed above. All 22 specs
   rendered with WebGL and reviewed.
-* 27B, batch 3 (after the fixes): @BATCH3@
-* `pytest tests`: @PYTEST@
+* 27B, batch 3 (12 prompts after the fixes, real inference): 10 drawn right the first time: cats vs dogs
+  → comparison (the empty-answer case did not recur), smartphone market → donut, carbon atom, GDP of
+  four countries → bar + map, GDP vs life expectancy → scatter (log axis), adult heights → histogram,
+  caffeine → molecule, "qual é a composição do ar?" → donut, bitcoin 2015–2024 → line, Python vs Java →
+  comparison. Not drawn: US energy and vaccines (both fixed above).
+* 27B, check of the last two fixes (3 prompts): US energy → Sankey with 21 links, labelled
+  approximate; vaccines → flowchart (6 steps); "how do companies use AI?" → no flowchart. Both
+  rendered with WebGL and reviewed.
+* `pytest tests`: 851 passed in 3 min 6 s, GPU free (the run before had 1 failure: a race in a web
+  search test that changed the fake reply mid-turn, fixed by queuing the replies; no assertion changed).
 * No downloads this step.
 
 ## Checkpoint 2026-12-17: 0.01 pre-alpha on GitHub, UI polish, notifications, projects, vault, recommendations, web search

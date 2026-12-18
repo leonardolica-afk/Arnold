@@ -9,11 +9,12 @@ A local-first personal AI assistant for Windows. Arnold can:
 - talk: local speech recognition (faster-whisper) and speech synthesis (Kokoro-82M), with the
   streamed reply brightening in step with the voice and an animated eye that shows what Arnold
   is doing (`docs/UI.md`);
-- answer with interactive visuals beside its words when a picture helps: 28 chart types,
-  flowcharts and mind maps, a 3D globe and maps, the solar system, atoms, 3D shapes,
-  physics simulations, timelines, comparisons and multi-panel boards; you can change them
-  by talking to them. Everything is drawn offline from validated data (`docs/ARCHITECTURE.md`,
-  "Visual answers").
+- answer with interactive visuals beside its words when a picture helps: charts of many kinds
+  (bar, line, donut, scatter, histogram, box plot, Sankey...), flowcharts and mind maps, a 3D
+  globe and maps, the solar system, atoms, molecules, 3D models and surfaces, physics
+  simulations, timelines, comparisons and multi-panel boards (52 visual types); you can change
+  them by talking to them. Everything is drawn offline from validated data
+  (`docs/ARCHITECTURE.md`, "Visual answers").
 
 Nothing goes to a remote provider unless you selected it.
 
@@ -53,10 +54,11 @@ Then, in the app:
 
 ## Working from a second computer
 
-The private GitHub repository holds the code, tests and docs only. On the other computer:
+The GitHub repository (public since 2026-12-17) holds the code, tests and docs only. On the
+other computer (`HANDOFF.md` has the full checklist, including a cloud session):
 
 ```powershell
-git clone https://github.com/<your-account>/Arnold.git
+git clone https://github.com/leonardolica-afk/Arnold.git
 cd Arnold
 C:\Python314\python.exe -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements\app.txt
@@ -74,7 +76,7 @@ computer's Credential Manager.
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements\dev.txt
-.venv\Scripts\python.exe -m pytest tests -q                       # ~770 tests, ~6 min
+.venv\Scripts\python.exe -m pytest tests -q                       # ~840 tests, ~4 min
 .venv\Scripts\python.exe -I scripts\ui_snapshots.py <out-folder>  # UI states + motion sheets, offscreen
 .venv\Scripts\python.exe -I scripts\build_visual_stage.py         # rebuild the visual page from src/arnold/visual/web
 .venv\Scripts\python.exe main.py --visual-demo globe              # developer only: any tests/fixtures/visual name
@@ -86,4 +88,5 @@ Read next: `docs/ARCHITECTURE.md` (how it works), `docs/UI.md` (interface, short
 `docs/UPSTREAMS.md` (third-party components,
 pinned versions, licences), `docs/PHASE1_ACCEPTANCE.md` (measured results), `docs/STATUS.md`,
 `AGENTS.md` / `CLAUDE.md` (rules for contributors and coding agents). `HANDOFF.md` is the
-original project brief, kept as history.
+current handoff (goals, state, what failed, next steps, how to continue elsewhere); the original
+project brief is `docs/history/HANDOFF-2026-12-14.md`.

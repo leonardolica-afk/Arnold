@@ -159,7 +159,7 @@ PROCESS = re.compile(
     r"\bhow\s+(?:does|do)\s+(?!i\b|we\b|you\b)(?:[\w'-]+\s+){1,6}?(?:learn|grow|evolve|develop|spread|heal|reproduce|age|decay)\b|"
     # how a thing does something: a mechanism ("how do vaccines train the immune system?"); a curated list of
     # verbs, since "how do companies use AI?" is a list of uses and "how do X and Y compare?" a comparison
-    r"\bhow\s+(?:does|do)\s+(?!(?:i|we|you|one|people)\b)(?:[\w'-]+\s+){1,4}?(?:train|pump|make|produce|convert|"
+    r"\bhow\s+(?:does|do)\s+(?!(?:i|we|you|it|one|people)\b)(?:[\w'-]+\s+){1,4}?(?:train|pump|make|produce|convert|"
     r"transform|transmit|detect|sense|fight|kill|attack|digest|absorb|store|generate|fly|find|regulate|control|"
     r"recogni[sz]e|remember|replicate|copy|cause|move|travel|break down|clean|filter|carry|send|communicate|navigate|"
     r"breathe|survive|hunt|build|create|power|heat|cool|charge|predict)\b|"

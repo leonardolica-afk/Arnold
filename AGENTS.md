@@ -54,7 +54,9 @@ Each step must end with:
 - Tests (fixtures and fakes only, plus the real-browser fixture test when installed):
   `.venv\Scripts\python.exe -m pytest tests -q`
 - User-triggered, real models: `scripts\benchmark_browser.py`, `scripts\gui_acceptance.py`,
-  `scripts\visual_acceptance.py` (`--api-base/--api-model` with `ARNOLD_TEST_API_KEY` is billed)
+  `scripts\visual_acceptance.py` (`--api-base/--api-model` with `ARNOLD_TEST_API_KEY` is billed),
+  `scripts\visual_diagnose.py <gguf fragment> <out.jsonl> @scripts\visual_prompts.txt` (one JSON line
+  per prompt: plan, requests, answer, spec) and `scripts\visual_shots.py` (screenshots of those specs)
 - Runtimes: `scripts\setup_runtimes.py --check | --llama | --browser | --laya | --voice` (pinned, digest-checked)
 - UI: `main.py --visual-demo <fixture>` (developer-only: any `tests/fixtures/visual/*.json` name, e.g.
   `globe`, `plot_line`, `sim_double_slit`, `board`; `--ui-demo` = graph);

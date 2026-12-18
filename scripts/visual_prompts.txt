@@ -1,0 +1,59 @@
+# Prompts used to check the visual engine with a real local model (2026-12-17, Qwen3.8-27B Q3_K).
+# One prompt per line; lines starting with "#" are ignored. Use: scripts\visual_diagnose.py <model> <out.jsonl> @scripts\visual_prompts.txt
+# Results of these runs: docs/STATUS.md, checkpoint 2026-12-17 (b).
+
+# --- batch 1 -------------------------------------------------------------------------------------
+ok then, show me if you can draw cool stuff in the visual engine
+compare the population of the 5 largest countries
+how did the world population change since 1950?
+what is the air made of?
+show me the GDP of Brazil, Argentina, Chile and Peru
+what's the distribution of human heights?
+Mostre a participação de mercado dos sistemas operacionais de celular
+how does a car engine work?
+explain the water cycle
+what are the types of renewable energy?
+show me the history of the internet
+compare cats and dogs as pets
+where is Portugal in Europe?
+show me a 3d model of a water molecule
+draw the structure of propanoic acid
+make a 3D model of a simple house
+show me a 3D model of a snowman
+plot z = sin(x)*cos(y)
+show me a saddle surface
+show me the solar system
+now show me the 5 most powerful GPUs, and show them in a bar chat for comparison
+can you visualise how a neural network learns?
+how does a bill become a law in the US?
+desenhe a molécula da cafeína
+
+# --- batch 2 -------------------------------------------------------------------------------------
+is there a relationship between GDP per person and life expectancy across countries?
+where does the energy used in the US come from and where does it go?
+compare the iPhone 16 and the Galaxy S25 on camera, battery, screen, price and performance
+what are the main causes of climate change?
+how has the share of solar, wind and hydro in world electricity changed since 2000?
+give me the key numbers about the Moon
+explain how a pendulum works
+show me the double slit experiment
+plot y = x^2 - 3x + 2
+show me a carbon atom
+how is the global smartphone market split between brands?
+what is the typical salary range of software engineers by seniority?
+show me the structure of benzene
+build a 3D model of a rocket with a rainbow ring around it
+plot the surface z = sin(sqrt(x^2+y^2))
+Quais são as fases da mitose?
+what percentage of people are left-handed?
+how does the US federal budget break down by spending category?
+show me the history of space exploration
+
+# --- batch 3 -------------------------------------------------------------------------------------
+how do vaccines train the immune system?
+what does the distribution of adult heights look like?
+show me the structure of caffeine
+qual é a composição do ar?
+how did the price of bitcoin change between 2015 and 2024?
+compare Python and Java for a beginner
+how do companies use AI?
