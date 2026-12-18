@@ -270,10 +270,11 @@ layouts; the DuckDuckGo bot-check workaround for web search (refused by the user
 * Once, a full test run ended in a QtWebEngine crash while the 27B occupied the GPU; with the GPU free
   the suite passes. Do not run the suite and a real model at the same time.
 * **Not verified on Linux / in a cloud container** (section 7.2).
-* **Security, now that the repository is public:** the vault's temporary default password (the
-  `DEFAULT_PASSWORD` in `src/arnold/core/vault.py`, chosen by the user) is visible to anyone; the app
-  keeps asking to change it, and it should be changed on every machine. The repository has **no
-  licence file**: by default nobody else may reuse the code; add one only if the owner decides to.
+* **Security, now that the repository is public:** earlier versions created the vault with a
+  temporary default password that is visible in the repository history. Since 2026-12-18 there is no
+  built-in password: the first use asks for one, and a vault still on the old temporary password must
+  get a new one before any detail is shown. The repository has **no licence file**: by default nobody
+  else may reuse the code; add one only if the owner decides to.
 * `main.py` on the source computer had an unsaved-looking change (only its final newline removed by
   the editor); it was deliberately left out of the commit.
 
@@ -403,8 +404,8 @@ renders as boxes; several source files use CRLF line endings: keep each file's o
 5. **Roadmap step 0** (user's Phase 1 checks), then **step 2: cross-conversation recall**
    (`core/recall.py`, memory brief in `Brain.system_prompt` / `chat.py::send`, user review of proposed
    memories in Settings → Identity & privacy, the multi-session test with two different models).
-6. **Owner decisions:** a licence for the public repository; whether the vault should demand a new
-   password at first use instead of a published default.
+6. **Owner decisions:** a licence for the public repository. (The vault now demands a password at
+   first use instead of a published default: decided and done 2026-12-18.)
 
 ---
 
