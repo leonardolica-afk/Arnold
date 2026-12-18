@@ -160,6 +160,9 @@ class Brain:
                          "with a note from the app; then rely on that note without repeating it. Without such a "
                          "note nothing is on screen: never say that you drew, sent, are drawing or will show "
                          "something, and never say \"here it is\". Never write JSON, diagram code or chart data.")
+            lines.append("When the user asks for code, write it in a fenced block that names its language "
+                         "(```python ... ```); the app shows short code in the chat and long code beside the "
+                         "answer, as text.")
         else:
             lines.append("You answer in words only. You cannot draw, display or see pictures, and you never "
                          "describe an image, diagram or screen that you imagine.")

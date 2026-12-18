@@ -58,11 +58,14 @@ class VisualController(QObject):
         self._story_timer = QTimer(self)
         self._story_timer.setInterval(120)
         self._story_timer.timeout.connect(self._advance_story)
+        self._opening = ""                            # the message whose visual was last asked of the stage
         self.chat.visual_ready.connect(self._on_visual_ready)
+        self.chat.visual_busy.connect(self._on_drawing)
         self.chat.conversation_changed.connect(self._on_conversation_changed)
         self.chat.message_added.connect(self._on_message_added)
         stage.graphic_shown.connect(self._on_shown)
         stage.graphic_closed.connect(self._on_closed)
+        stage.graphic_failed.connect(self._on_failed)
         if self.director is not None:
             self.director.submit = self.submit
             self.director.speech_started.connect(lambda *_: self._start_cues())
@@ -94,6 +97,7 @@ class VisualController(QObject):
         if found is None:
             return False
         spec, owner = found
+        self._opening = message_id
         return self.stage.show_visual(spec, owner, story=self._being_spoken(message_id) and spec.get("kind") == "board")
 
     def _being_spoken(self, message_id: str) -> bool:
@@ -119,6 +123,25 @@ class VisualController(QObject):
             self._show_history()                      # one more visual to page back to
             return                                    # a late visual of an older turn never covers the current one
         self.open_message(message_id)
+
+    def _on_drawing(self, busy: bool) -> None:
+        """A new visual asked for explicitly is being drawn: the one on screen is not it, so it goes (it
+        stays one click away in the transcript). Left there, the old picture read as the answer to the new
+        request ("it said it would draw it in 3D and showed the same flowchart")."""
+        if busy and self.chat.drawing_first and (self.stage.graphic_visible or self.stage.preparing):
+            self.stage.close_graphic()
+
+    def _on_failed(self, reason: str) -> None:
+        """The stage could not show the visual asked of it and kept the previous one. For the newest
+        reply that is wrong: the previous visual goes and the transcript says why (only the header said
+        "Visual not shown" before). An older visual reopened from the transcript keeps what is on screen."""
+        wanted, self._opening = self._opening, ""
+        owner = self.stage.owner or {}
+        if not wanted or owner.get("message_id") == wanted or not self._is_latest(wanted):
+            return
+        if self.stage.graphic_visible:
+            self.stage.close_graphic()
+        self.chat.report_visual_failure(reason)
 
     def _is_latest(self, message_id: str) -> bool:
         """The newest assistant reply of the conversation: its visual always replaces what is on screen."""
@@ -149,6 +172,7 @@ class VisualController(QObject):
 
     def _on_shown(self, owner: dict) -> None:
         self._bind_host()
+        self._opening = ""
         spec = owner["spec"]
         self.context = {k: owner.get(k) for k in ("conversation_id", "message_id", "visual_id", "rev",
                                                   "host_revision")}

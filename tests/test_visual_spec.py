@@ -75,7 +75,7 @@ def test_validator_rejects_everything_it_should():
 def test_schema_file_is_the_source_of_the_limits():
     assert {b["properties"]["kind"]["const"] for b in schema()["oneOf"]} == {
         "graph", "chart", "orbit", "plot", "globe", "map", "scene", "sim", "stats", "timeline", "compare",
-        "proportion", "board"}
+        "proportion", "code", "board"}
     assert branch("graph")["properties"]["nodes"]["maxItems"] == 20
     m = model_schema("graph")
     assert "pattern" not in json.dumps(m) and m["properties"]["nodes"]["maxItems"] == 20
@@ -326,3 +326,20 @@ def test_model_replies_are_parsed_strictly():
     assert example["illustrative"] is True and example["source"] == "Illustrative example"
     with pytest.raises(VisualError):
         composer.finish("graph", "I cannot draw that.")
+
+
+def test_a_code_panel_keeps_its_lines_verbatim_and_never_carries_control_characters():
+    spec = {"version": 2, "kind": "code", "title": "Fetch", "summary": "A helper.", "language": "python",
+            "lines": ["import requests", "", "def get(url):", "    return requests.get('https://example.org').text  # a < b"]}
+    clean = checked_proposal(spec)
+    assert clean["lines"] == spec["lines"]                                # indentation, "<" and a URL in a string kept
+    for bad in ({"lines": ["a\nb"]}, {"lines": ["x\x1b[31m"]}, {"lines": ["", "  "]}, {"language": "py thon"},
+                {"lines": ["x"] * 601}, {"title": "<b>T</b>"}, {"lines": ["x" * 401]}):
+        with pytest.raises(VisualError):
+            checked_proposal(spec | bad)
+
+
+def test_text_fields_outside_code_lines_still_refuse_links():
+    with pytest.raises(VisualError):
+        checked_proposal({"version": 2, "kind": "code", "title": "See https://example.org", "summary": "S",
+                          "lines": ["x = 1"]})

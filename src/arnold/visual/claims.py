@@ -64,3 +64,32 @@ def strip(text: str) -> str:
     if masked is text:
         return text
     return re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", masked).strip()
+
+
+# A reply that says it is drawing something ("Let's paint that globe with a 3D heat map", "I'll plot the
+# trend for you", "vou desenhar um gráfico"). Unlike a bracketed claim this is an intention, not a fake
+# picture: Arnold keeps it by drawing (the sentence then tells the visual pass what was promised).
+_WILL = (r"(?:i[’']ll|i will|i[’']m going to|i am going to|let me|let[’']s|let us|we[’']ll|"
+         r"vou|vamos|deixa eu|deixe-me)")
+_DRAW = (r"(?:draw|sketch|plot|chart|graph|paint|map|show|visuali[sz]e|render|illustrate|build|create|make|"
+         r"put|desenh\w*|mostr\w*|plot\w*|cri\w*|fazer|fa[cç]o|montar|ilustr\w*|visualiz\w*)")
+_NOUN = (r"(?:chart|graph|plot|diagram|heat ?map|map|globe|visual(?:i[sz]ation)?|3d|model|timeline|flowchart|"
+         r"mind ?map|table|histogram|scatter|pie|bars?|lines?|animation|simulation|gr[aá]fico|diagrama|mapa|"
+         r"globo|tabela|linha do tempo|fluxograma|modelo|anima[cç][aã]o|simula[cç][aã]o)")
+_HERE = r"(?:here[’']s|here is|here are|below is|aqui est[aá]|segue)"
+_STRONG = r"(?:draw|sketch|plot|chart|graph|paint|visuali[sz]e|render|desenh\w*|plot\w*|ilustr\w*|visualiz\w*)"
+_PROMISE = re.compile(rf"\b{_WILL}\s+(?:\S+\s+){{0,3}}?{_DRAW}\b[^.!?\n]{{0,120}}?\b{_NOUN}\b"
+                      rf"|\b{_WILL}\s+(?:\S+\s+){{0,1}}?{_STRONG}\b"
+                      rf"|\b{_HERE}\s+(?:a|an|the|um|uma|o)\s+(?:\S+\s+){{0,3}}?{_NOUN}\b", re.I)
+
+
+def promise(text: str) -> str:
+    """The sentence in which a reply says it is drawing or showing a visual, or ''."""
+    clean = mask(text or "")
+    m = _PROMISE.search(clean)
+    if m is None:
+        return ""
+    start = max(clean.rfind(".", 0, m.start()), clean.rfind("\n", 0, m.start()),
+                clean.rfind("!", 0, m.start()), clean.rfind("?", 0, m.start())) + 1
+    ends = [i for i in (clean.find(c, m.end()) for c in ".!?\n") if i >= 0]
+    return clean[start:min(ends) + 1 if ends else len(clean)].strip()[:240]

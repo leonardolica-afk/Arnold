@@ -3,6 +3,65 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-18 (b): follow-ups, globe speed, several visuals, promises, code (cloud session, no model)
+
+### Mistakes (and the rule now)
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| "Now a tetrahedron" after a cube drew nothing | Follow-up context reached the planner only when the window judged the message to be *about* the visual on screen; a bare new subject is not | Give the planner the conversation's last visual for every message, and let the planner decide what a short follow-up continues. Test follow-ups as pairs of turns, not single prompts. |
+| The globe fell to a few frames a second while dragging | "Moving" meant only auto-rotation and fly-to; a drag counted as still, so every drag frame drew the detailed outlines with a canvas glow, and a pulsing marker redrew everything | Measure interaction (frames during a drag, after it, during a resize) in the built page before and after; draw light while the user moves the view, cache what does not change between frames, and let resizes only mark the view dirty. |
+| "A bar chart and a map" got one visual; "heat map" counted as "map" | The type lookup returned the first match in table order and the fit check knew only that one | Look up every type named, by position, with longer names winning over names inside them. |
+| Blank space below the last message | A scroll area's body keeps its children's minimum size hints, and word-wrapped text reports its minimum at a narrower width | Size a scrolled column from `heightForWidth` at its current width; test by widening after narrowing, with the real message widgets (a plain QLabel did not reproduce it). |
+| A reply said "let me draw…" and nothing came | The decision to draw was taken from the question alone, before the reply existed | What the reply says it does is checked after it: a stated drawing is kept or explained. |
+
+### What worked (keep doing it)
+
+* **Probe before fixing**: a 30-line offscreen script printed the body height, the last bubble's bottom and the
+  size hints, and showed the 380 px gap and where it came from before any change.
+* **A schema exception kept narrow**: code needs indentation, `<` and URLs, which every other text field
+  refuses. Only the code panel's lines are verbatim, both validators check them, and a real-page test shows
+  markup in them stays text.
+
+### Open items carried forward
+
+* No real-model run again: batch 5 of `scripts/visual_prompts.txt`, on the Windows computer.
+* The promise detector is a word pattern tuned on sentences written here; check it against the model's replies.
+
+## 2026-12-18: visual engine routing (cloud session, no model)
+
+### Mistakes (and the rule now)
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| "Add a bar chart of ...", "split this into a timeline" over a flowchart redrew the same flowchart | "add", "split", "break down" were read as edits of the diagram on screen before anything else; a type the user named was never checked | An edit must be an edit of *this* visual: a different type named, a form asked for ("a graph of"), "a/another chart" or a subject the visual does not show is a new visual. Test every edit word with and without a new type. |
+| "Population of Brazil as a line chart" turned the sales chart on screen into a line | Local conversions looked only at the chart word, not at the subject | A conversion keeps the subject: words the visual does not show mean a new visual. |
+| "A graph of inflation", "3D visualization of X", "chart of the planets", "simulation of gravity" got globes, cycles, a 3D solar system, a network | Only exact type names were honoured; a form without a type ("graph", "3D", "simulation") was ignored, and the subject's nouns decided | Read the form first (`fit.requested_family`): it restricts the types; the subject only chooses within it. |
+| Many explicit requests ended as mind maps (which look like flowcharts) | `fits(mind_map)` let any explicit request through when nothing else fitted, and quantitative words (inflation, economy) were missing, so charts were vetoed | A fallback type must not be universal; when a family is asked for, the fallback is inside it (a 3D model, a chart). Grow the measure vocabulary with every miss. |
+| The previous visual stayed on screen while a new one was drawn, and when it failed | The stage keeps its view on failure (right for re-opening an old one), and nothing closed it for a new request; the only sign was a header line | A new explicit request closes the old visual at once; a failed render of the newest reply closes it too and says why in the transcript. |
+| "Drawing a visual..." appeared and then nothing | The busy signal fired before the model had even decided whether to draw | Show "drawing" only once something is being drawn. |
+| A chart type the user named was changed afterwards (line → bar, pie → donut) | `refine_plot` improved every chart by the data alone | What the user named is kept; the data may only fix what cannot be drawn (negative parts of a pie). |
+| "Draw an airplane" was a molecule; "agora faça um gráfico disso" was refused as live data | "-ane" matched any word; "agora" ("now") was read as "right now" | A pattern for a technical term needs its real stems; a time word is live only where it qualifies a value. Found by a held-out prompt set, not by the tests written for the bugs. |
+| My own first version broke "remove the last bar", "add markers" and turned "a chart of the steps to bake bread" into a bar chart | A guard for one case ("a subject of its own") and a strong rule ("chart" = data chart) were written for the complaints and not run against ordinary edits and loose wording | After a routing change, diff the old and new plans for every prompt on file and for a list of plain edits; read each difference. It found five regressions the new tests did not. |
+| The whole suite was killed (exit 137) or crashed in a cloud container | Many Qt windows in one process; the real WebEngine after fake-host windows; root user without `--no-sandbox` | In a Linux container: install the Qt system libraries, set `QTWEBENGINE_DISABLE_SANDBOX=1`, run test files one per process. |
+
+### What worked (keep doing it)
+
+* **A labelled routing set scored before and after**: the prompts the user complained about, plus a set
+  written before looking at results and a third set scored once and not tuned on. The fresh set (27 → 29
+  of 30) is the honest number; the tuned set (25 → 38 of 38) only shows the bugs are gone.
+* **Diffing plans, old code against new**, for 132 earlier prompts and 33 plain edits: the cheapest way to
+  see what a routing change does to everything it was not aimed at.
+* **Tracing the plan offline** (planner, fit, composer decide offer) explained every symptom the user
+  reported without a model; each fix started from a failing test.
+
+### Open items carried forward
+
+* No real-model run in this step (no GPU, the model and the user's computer were not reachable from the
+  cloud session): batch 4 of `scripts/visual_prompts.txt` is the check to run on the Windows computer.
+* The answer may still say a visual is on screen when its render fails afterwards; a notice now follows,
+  but the right fix is to wait for the page's `rendered` before the answer is told.
+
 ## 2026-12-17 (b): visual engine with a 27B model, 3D types, straight iris rays
 
 ### Mistakes (and the rule now)

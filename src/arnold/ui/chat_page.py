@@ -22,6 +22,7 @@ from ..core import tasks as TS
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
 from ..visual import claims
+from ..visual.planner import CODE_VIEW_LINES
 from . import mdlite, motion, theme
 from .animated import driver, ms, reduced_motion
 from .chrome import IconButton
@@ -283,7 +284,9 @@ class MessageBubble(QFrame):
             name = self._assistant_name
             bits = [name, when] + ([backend] if backend else [])
             self.header.setText("  ·  ".join(b for b in bits if b))
-            key = (content, heard, status)
+            record = message.get("visual")
+            code_view = isinstance(record, dict) and (record.get("spec") or {}).get("kind") == "code"
+            key = (content, heard, status, code_view)
             if key != self._rendered:
                 self._rendered = key
                 if status == "streaming" and not content:
@@ -292,7 +295,10 @@ class MessageBubble(QFrame):
                     self.body.setText(f'<span style="color:{theme.ERROR_TEXT}">'
                                       f'{mdlite.render(content, None, theme.ERROR_TEXT)}</span>')
                 else:                       # imaginary "[Screen shows …]" blocks are hidden (same offsets)
-                    self.body.setText(mdlite.render(claims.mask(content), heard, theme.TEXT, T.text.unspoken_alpha))
+                    # long code is in the view: the bubble keeps its first lines (short code stays whole)
+                    self.body.setText(mdlite.render(claims.mask(content), heard, theme.TEXT, T.text.unspoken_alpha,
+                                                    code_preview=CODE_VIEW_LINES if code_view else 0,
+                                                    code_note="the whole code is in the view"))
             has_visual = isinstance(message.get("visual"), dict) or bool(mdlite.extract_diagrams(content))
             self._set_sources(message.get("sources") or [])
         elif role == "task":
@@ -500,7 +506,7 @@ class ChatPage(QWidget):
         outer.addWidget(self.transcript, 1)
         self.jump = _Chip("Jump to latest")
         self.jump.hide()
-        self.jump.clicked.connect(lambda: self.transcript.scroll_to_bottom())
+        self.jump.clicked.connect(self._to_latest)
         outer.addWidget(self.jump, 0, Qt.AlignmentFlag.AlignHCenter)
         self.transcript.verticalScrollBar().valueChanged.connect(self._on_scroll)
         self.transcript.verticalScrollBar().rangeChanged.connect(self._on_range)
@@ -676,7 +682,7 @@ class ChatPage(QWidget):
         for message in conv.messages:
             self._add_message(message, scroll=False, animate=False)
         self._follow = True
-        QTimer.singleShot(0, self.transcript.scroll_to_bottom)
+        QTimer.singleShot(0, self._to_latest)
 
     def _add_message(self, message: dict, scroll: bool = True, animate: bool = True) -> None:
         if not self._bubbles:
@@ -697,7 +703,7 @@ class ChatPage(QWidget):
         if animate and self.isVisible():
             animate_in(bubble)          # first appearance only: never on rebuild or reopen
         if scroll and self._follow:
-            QTimer.singleShot(0, self.transcript.scroll_to_bottom)
+            QTimer.singleShot(0, self._to_latest)
 
     def _transcript_width(self) -> int:
         m = self.transcript.box.contentsMargins()
@@ -738,14 +744,28 @@ class ChatPage(QWidget):
 
     def _on_scroll(self, value: int) -> None:
         bar = self.transcript.verticalScrollBar()
-        self._follow = value >= bar.maximum() - T.layout.follow_tail_px
+        self._follow = abs(value - self._latest_value(bar.maximum())) <= T.layout.follow_tail_px
         self.jump.setVisible(not self._follow and self.session.busy)
 
     def _on_range(self, _lo: int, hi: int) -> None:
         if self._follow:
-            self.transcript.verticalScrollBar().setValue(hi)
+            self.transcript.verticalScrollBar().setValue(self._latest_value(hi))
         else:
             self.jump.setVisible(self.session.busy)
+
+    def _latest_value(self, end: int) -> int:
+        """Where following the conversation stops: the end, unless the latest reply is taller than the
+        view; then its start, so it is read from the top instead of scrolled past while it streams."""
+        if not self._bubbles:
+            return end
+        last = next(reversed(self._bubbles.values()))
+        if last.role != "assistant" or last.parent() is None:
+            return end
+        return max(0, min(end, last.y() - 8))
+
+    def _to_latest(self) -> None:
+        bar = self.transcript.verticalScrollBar()
+        bar.setValue(self._latest_value(bar.maximum()))
 
     def _request_diagram(self, message_id: str) -> None:
         message = self.session.conversation.find(message_id)

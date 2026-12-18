@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy,
                                QVBoxLayout, QWidget)
 
@@ -63,6 +63,22 @@ class Card(QFrame):
         self.box.setSpacing(spacing)
 
 
+class _ColumnBody(QWidget):
+    """The scrolled body. Its height is what its children need at the width it has now: word-wrapped
+    text reports a minimum height measured at a narrower width, and once the pane widened that stale
+    minimum left blank space under the last message, so "scroll to the end" showed nothing."""
+
+    def _fitted(self, hint: QSize) -> QSize:
+        h = self.heightForWidth(self.width()) if self.width() > 0 else -1
+        return QSize(hint.width(), h) if h >= 0 else hint
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self._fitted(super().minimumSizeHint())
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self._fitted(super().sizeHint())
+
+
 class ScrollColumn(QScrollArea):
     """A vertically scrolling column; add widgets to ``.box``. ``width_changed`` reports the
     viewport width (what content may use) so children can size from it, not from themselves."""
@@ -73,7 +89,7 @@ class ScrollColumn(QScrollArea):
         super().__init__(parent)
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.body = QWidget()
+        self.body = _ColumnBody()
         self.body.setObjectName("scrollBody")
         self.box = QVBoxLayout(self.body)
         self.box.setContentsMargins(margins, margins, margins, margins)

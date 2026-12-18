@@ -118,3 +118,10 @@ h1{font-weight:450;letter-spacing:-.035em;font-size:clamp(20px,2.1vw,30px);line-
 @media(max-width:760px){main{padding:16px 12px 0}.av-head p{font-size:13px}.av-foot{gap:10px;padding-right:44px;min-height:64px}
   .details{font-size:13px}.details b{display:block}#av-count{display:none}.av-pager .mode{padding:4px 7px}}
 @media(max-height:540px){main{padding-top:10px}.av-stage{margin:6px 0}.av-foot{min-height:50px;padding-top:6px;padding-bottom:6px}.av-head p{display:none}}
+.av-code{position:absolute;inset:0;overflow:auto;font:13px/1.55 'Cascadia Mono',Consolas,'DejaVu Sans Mono',monospace;background:#0d1218;border-radius:10px;padding:10px 0;user-select:text;-webkit-user-select:text}
+.av-code-lang{position:sticky;top:0;float:right;margin:0 10px;padding:1px 8px;border-radius:8px;background:#1a2430;color:#8fa3b8;font-size:11px}
+.av-code-lines{display:table;min-width:100%}
+.av-code-row{display:table-row}
+.av-code-no{display:table-cell;padding:0 12px 0 14px;text-align:right;color:#4d5e70;user-select:none;-webkit-user-select:none;width:1%}
+.av-code-text{display:table-cell;white-space:pre;color:#dbe4ee;padding-right:16px}
+.tk-k{color:#b39dff}.tk-s{color:#9be38a}.tk-n{color:#ffc46b}.tk-c{color:#6b7d90;font-style:italic}
