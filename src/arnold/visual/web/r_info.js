@@ -138,4 +138,41 @@
     return {items: items, hint: "Each square is one percent. Select one for details.", ready: Promise.resolve(),
             focus: function (id) { markSel(nodes, id); }, reset: function () { markSel(nodes, null); }};
   };
+
+  /* A code listing: the lines as written, with line numbers and light colouring. Shown as text only
+     (every piece is a text node); nothing in it is run, parsed as markup or opened as a link. */
+  var KEYWORDS = /^(?:and|as|async|await|break|case|catch|class|const|continue|def|default|del|do|elif|else|enum|except|export|extends|false|False|finally|fn|for|from|func|function|if|impl|import|in|interface|is|let|match|mut|new|nil|none|None|not|null|or|package|pass|pub|raise|return|self|static|struct|super|switch|this|throw|true|True|try|type|typeof|use|var|void|while|with|yield)$/;
+  var TOKEN = /(\/\/.*$|#.*$|--.*$)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?)|(\b\d[\d_.]*(?:e[+-]?\d+)?\b)|([A-Za-z_]\w*)/g;
+  function colourLine(row, text, language) {
+    var hashComments = !/^(?:c|cpp|c\+\+|cs|csharp|java|javascript|js|ts|typescript|go|rust|swift|kotlin|php|css)$/i.test(language || "");
+    var pos = 0, m;
+    TOKEN.lastIndex = 0;
+    while ((m = TOKEN.exec(text)) !== null) {
+      if (m[1] && m[1][0] === "#" && !hashComments) { TOKEN.lastIndex = m.index + 1; continue; }
+      if (m[1] && m[1].slice(0, 2) === "--" && !/^(?:sql|lua|haskell)$/i.test(language || "")) { TOKEN.lastIndex = m.index + 2; continue; }
+      if (m.index > pos) row.appendChild(document.createTextNode(text.slice(pos, m.index)));
+      var cls = m[1] ? "c" : m[2] ? "s" : m[3] ? "n" : KEYWORDS.test(m[4]) ? "k" : null;
+      if (cls) row.appendChild(AV.el("span", "tk-" + cls, m[0])); else row.appendChild(document.createTextNode(m[0]));
+      pos = m.index + m[0].length;
+      if (m[0].length === 0) TOKEN.lastIndex++;
+    }
+    if (pos < text.length) row.appendChild(document.createTextNode(text.slice(pos)));
+  }
+  AV.renderers.code = function (body, spec) {
+    var wrap = AV.el("div", "av-code"), table = AV.el("div", "av-code-lines");
+    if (spec.language) wrap.appendChild(AV.el("div", "av-code-lang", spec.language));
+    spec.lines.forEach(function (line, i) {
+      var row = AV.el("div", "av-code-row");
+      row.appendChild(AV.el("span", "av-code-no", i + 1));
+      var text = AV.el("span", "av-code-text");
+      colourLine(text, line.replace(/\t/g, "    "), spec.language);
+      if (!line) text.textContent = "\u00a0";
+      row.appendChild(text);
+      table.appendChild(row);
+    });
+    wrap.appendChild(table);
+    body.appendChild(wrap);
+    return {items: [], hint: spec.lines.length + " lines" + (spec.language ? " of " + spec.language : "") +
+            ". Shown as text: select to copy.", ready: Promise.resolve()};
+  };
 })();

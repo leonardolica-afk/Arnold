@@ -73,3 +73,16 @@ now draw it in 3d
 draw a house
 compare the GDP of the G7 countries
 me mostra um grafico da inflação no brasil nos últimos anos
+
+# --- batch 5 (2026-12-18 b): follow-ups that keep the kind, several visuals, promises, code -------
+# In this order, in one conversation. Expected: a cube, then a tetrahedron and a dodecahedron (3D, each
+# replacing the last); a chart (not a globe) for inequality; a board of a timeline and a map; a bar chart
+# and a map; long Python code in the view, its first lines in the chat. If an answer says it is drawing
+# something, a visual must follow (or a notice saying none could be drawn).
+draw a 3d cube
+now a tetrahedron
+and a dodecahedron?
+show me a cool graph of social inequality in USA
+draw a timeline and a map of the roman empire
+show me a bar chart and a map of the population of brazil, argentina and chile
+write a python script that reads a csv file and prints the average of each column

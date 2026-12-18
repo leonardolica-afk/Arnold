@@ -49,6 +49,11 @@
       if (node.length < (rule.minItems || 0)) fail(path, "is too short");
       if ("maxItems" in rule && node.length > rule.maxItems) fail(path, "is too long");
       node.forEach(function (v, i) { check(v, rule.items, path + "[" + i + "]"); });
+    } else if (t === "string" && rule["x-verbatim"]) {
+      // a line of a code panel: shown as written, as text (never run, never a link)
+      if (typeof node !== "string") fail(path, "must be text");
+      if (node.length > (rule.maxLength || 1e9)) fail(path, "has a bad length");
+      if (/[\x00-\x08\x0A-\x1F\x7F]/.test(node)) fail(path, "has characters that are not allowed");
     } else if (t === "string") {
       if (typeof node !== "string" || !node.trim()) fail(path, "must be text");
       if (node.length > (rule.maxLength || 1e9) || node.length < (rule.minLength || 0)) fail(path, "has a bad length");
@@ -90,6 +95,8 @@
         if (pairs[k]) fail("molecule", "repeats a bond");
         pairs[k] = 1;
       });
+    } else if (spec.kind === "code") {
+      if (!spec.lines.some(function (l) { return l.trim(); })) fail("code", "has no code");
     } else if (spec.kind === "scene" && spec.scene === "model") {
       if (!spec.parts) fail("scene", "needs its parts");
     } else if (spec.kind === "scene" && spec.scene === "surface") {

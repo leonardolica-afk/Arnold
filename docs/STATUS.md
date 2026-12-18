@@ -1,5 +1,50 @@
 # Status
 
+## Checkpoint 2026-12-18 (b): follow-ups keep their kind, a smooth globe, several visuals, kept promises, code
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (cloud session), pushed there (updates the open
+pull request). Not run with a real model or in the real window: see "Not verified".**
+
+Reported by the user after the first checkpoint: "a 3D cube draws perfectly, but right after, 'now a
+tetrahedron' seems to try and no new visual"; "the globe renders fine, but dragging or resizing the window
+goes to about 1 FPS"; "a graph of social inequality said it would draw a heat map and drew a 3D globe";
+"it should show more than one visual per reply if necessary"; "the chat scrolls too far down, until no text
+is visible"; "sometimes it says it will draw something and no visual appears"; "it should show code: a little
+section in the chat when short, in the view when large".
+
+| cause | what the user saw | fix | where |
+|---|---|---|---|
+| A short follow-up ("now a tetrahedron", "and a dodecahedron?", "what about France?") names no type and no form, and the window sends the visual on screen only for messages *about* it, so the planner saw a bare noun | It seemed to try; nothing new was drawn | The last visual of the conversation (validated again) is passed to the planner; a follow-up with a new subject and no type is rewritten as the same kind of request ("draw a tetrahedron in 3D", "where is France? show it on a globe", "show Argentina as a line chart"). Changes ("now in red", "remove the first step") and questions ("and why is that?") are not | `visual/planner.py::_follow_up`, `chat.py::_recent_visual` |
+| The globe redrew every country outline at full detail, with a canvas glow, on every frame of a drag, every frame of a marker's pulse after a drag, and once per resize step | About 1 FPS when turning or resizing | While the view moves (drag, zoom, resize, turning) the light outlines are drawn without glow; the detailed ones once it settles. The globe itself is drawn into an offscreen layer and reused while only markers and arcs move; a resize only marks the view dirty. The flat map draws once per frame however many pointer events arrive | `visual/web/r_geo.js` |
+| Only the first named type counted ("a bar chart and a map" → a map; "a timeline and a map" → a timeline), and the fit check dropped the second; "heat map" was read as "map" | One visual where two were asked for | Every type named, in the order written, becomes one panel of a board (up to 3); a form named beside them ("and a 3D model of …") adds the best type of that form; all named types pass the fit check; a name inside a longer one does not count | `visual/fit.py::named_types`, `planner.py::_several` |
+| The reply could say it was drawing ("Let me draw a bar chart of …", "Let's paint that globe with a heat map") when no visual was planned, and nothing kept that promise | "It says it will draw and nothing is visible" | A reply that says it draws or shows a visual starts a forced visual pass, with the sentence passed along so the kind it named is drawn; if that fails, a notice says so. The note after a drawn visual tells the answer to call it by its real kind and promise nothing else. The inequality request itself (on this branch) is a chart request, never a globe (regression test) | `visual/claims.py::promise`, `chat.py::_after_answer`, `planner.py::SHOWN_NOTE` |
+| The transcript's scroll body kept the minimum height its word-wrapped replies had at a narrower width: after the pane widened (a visual closing, a resize) the space below the last message was blank, and "scroll to the end" showed only that. Following the end also scrolled a long reply past its start | Empty space at the bottom of the chat; the start of the latest reply out of view | The body's height is what its children need at the width they have now. Following the conversation stops at the start of a latest reply taller than the view (it is read from the top while it streams); a short reply still follows to the end | `ui/widgets.py::_ColumnBody`, `ui/chat_page.py::_latest_value` |
+| Code had nowhere to go: the system prompt said "words only", the view had no code panel | Code shown poorly or not at all | The model is told to write code in fenced blocks with the language. Short code stays in the bubble as a block with its language; a listing longer than 16 lines also goes to the view as a new `code` panel (line numbers, light colouring), and the bubble keeps its first 8 lines with a pointer. The panel is built locally from the answer (no request) and shown as text nodes only: never run, never parsed as markup, never a link. Its lines are the only schema strings kept verbatim (indentation, `<`, URLs inside strings); control characters other than a tab are refused, in Python and again in the page | `visual/visual.schema.json`, `spec.py`, `web/core.js`, `web/r_info.js`, `planner.py::code_spec`, `chat.py::_show_code`, `ui/mdlite.py`, `core/identity.py` |
+
+Evidence (offline: no model, no GPU in this session):
+* Globe in headless Chromium (the built page, 1100×720 at 1.5× scale, a US globe with a marker), before →
+  after: drag **12 → 62 fps** (worst frame 150 → 17 ms); after the drag, with the marker pulsing,
+  **8 → 56 fps** (one 133 ms frame when the detailed outlines return); 30 resize steps **6.5 s → 0.5 s**.
+  The flat map was already smooth (61 fps). This is Chromium in a container, not Qt WebEngine on the
+  user's GPU: the ratio is the evidence, not the absolute numbers.
+* Routing evaluation (session scratchpad): 38/38, 30/30, 30/30, unchanged by this step.
+* New tests: `tests/test_chat_view.py` (4: blank space after widening, long reply from its start, short
+  reply to the end, the bubble's code preview), 38 more in `test_visual_routing.py` (follow-ups, several
+  visuals, heat map, inequality, promise wording, code panels), 9 in `test_visual_chat.py` (tetrahedron
+  after a cube, a promise kept, a failed promise explained, no promise and mode off make no request, a
+  timeline and a map in one board, long code in the view, short code and mode off without it), 2 in
+  `test_visual_spec.py` (code lines verbatim, links still refused elsewhere), 1 in `test_visual_host.py`
+  (markup in code stays text in the real page). Each new behaviour's test was seen failing first.
+* `pytest`, one file per process: **983 passed, 3 skipped, 0 failed** in 41 files; `test_decision.py`: 15 passed, then killed at `test_a_server_that_never_gets_ready_times_out` (exit 137), as before this step. `test_visual_host.py` (real Qt WebEngine page): 17 passed.
+
+Not verified:
+* **No real-model run and no real window.** Batch 5 of `scripts/visual_prompts.txt` (new) is the check on the
+  Windows computer, in the chat or with `scripts\visual_diagnose.py`. Watch the globe while dragging and
+  resizing, and the chat's bottom edge after a visual closes.
+* Whether Qwen3.8 27B writes code in fenced blocks reliably, and whether the promise detector catches its
+  phrasings (it was tuned on 19 sentences written here, not on the model's replies).
+* A reply with long code shows the code panel instead of any other visual for that answer.
+
 ## Checkpoint 2026-12-18: visual engine routing — the form asked for, new visuals vs edits, no stale view
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (cloud session), pushed there with the

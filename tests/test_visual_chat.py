@@ -536,3 +536,99 @@ def test_a_graph_of_something_offers_the_model_only_charts(qapp, world):
     assert not {"flowchart", "mind_map", "globe", "cycle", "network"} & set(offered)
     spec = world.chat.conversation.messages[-1]["visual"]["spec"]
     assert spec["kind"] == "plot" and spec["chart"] == "line"
+
+
+def test_now_a_tetrahedron_after_a_cube_draws_the_tetrahedron(qapp, world):
+    # Seen by the user: a 3D cube, then "now a tetrahedron" -> it seemed to try, and no new visual.
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["Here is a cube: six square faces."]
+    turn(qapp, world, "draw a 3d cube")
+    assert world.chat.conversation.messages[-1]["visual"]["spec"]["shapes"][0]["shape"] == "cube"
+    world.server.script = ["A tetrahedron has four triangular faces."]
+    turn(qapp, world, "now a tetrahedron")                                 # no on-screen context sent
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    assert spec["kind"] == "scene" and [s["shape"] for s in spec["shapes"]] == ["tetrahedron"]
+    assert world.ready[-1][2] is True                                      # shown at once, over the cube
+
+
+def test_an_answer_that_promises_a_visual_gets_one(qapp, world):
+    # Seen by the user: "it says it will draw something and no visual appears".
+    world.s.config.set("visual.mode", "auto")
+    answer = ("Let me draw a bar chart of the tallest mountains: Everest is 8849 m, K2 is 8611 m and "
+              "Kangchenjunga is 8586 m.")
+    decide = {"visual": True, "title": "Tallest mountains", "panels": [{"type": "bar", "focus": "heights"}]}
+    rows = {"title": "Tallest mountains", "categories": ["Everest", "K2", "Kangchenjunga"],
+            "series": [{"name": "Height (m)", "values": [8849, 8611, 8586]}]}
+    world.server.script = [answer, json.dumps(decide), json.dumps(rows)]
+    posts = turn(qapp, world, "tell me something cool")
+    assert len(posts) >= 2                                               # the promise started a visual pass
+    message = [m for m in world.chat.conversation.messages if m["role"] == "assistant"][-1]
+    assert message["visual"]["spec"]["kind"] == "plot"
+
+
+def test_a_promised_visual_that_cannot_be_drawn_is_explained(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["I'll plot that for you right away, it is a great question.", "not json", "still not json",
+                           "nope", "no"]
+    turn(qapp, world, "tell me something cool")
+    last = world.chat.conversation.messages[-1]
+    assert last["role"] == "notice" and "visual" in last["content"].lower()
+
+
+def test_no_promise_no_extra_request(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["Let me know if you want a chart of it."]
+    assert len(turn(qapp, world, "tell me something cool")) == 1
+
+
+def test_mode_off_never_keeps_a_promise(qapp, world):
+    world.s.config.set("visual.mode", "off")
+    world.server.script = ["Let me draw a bar chart of the tallest mountains."]
+    assert len(turn(qapp, world, "tell me something cool")) == 1
+
+
+def test_a_timeline_and_a_map_in_one_request_become_one_board(qapp, world):
+    # Asked by the user: "It can be able to show more than 1 visual per reply if necessary."
+    world.s.config.set("visual.mode", "auto")
+    timeline = {"title": "Rome", "events": [{"date": "27 BC", "label": "Augustus", "detail": "First emperor."},
+                                           {"date": "117 AD", "label": "Largest extent", "detail": "Under Trajan."},
+                                           {"date": "476 AD", "label": "Fall of the West", "detail": "Last emperor."}]}
+    places = {"title": "Lands of Rome", "countries": [{"name": "Italy"}, {"name": "Spain"}, {"name": "Egypt"}]}
+    world.server.script = [json.dumps(timeline), json.dumps(places), "Rome rose, ruled widely and fell in the west."]
+    posts = turn(qapp, world, "draw a timeline and a map of the roman empire")
+    assert len(posts) == 3                                               # two panels, then the answer
+    message = world.chat.conversation.messages[-1]
+    spec = message["visual"]["spec"]
+    assert spec["kind"] == "board" and [p["kind"] for p in spec["panels"]] == ["timeline", "map"]
+    assert message["content"].startswith("Rome rose")
+
+
+CODE_ANSWER = "Here is the script:\n\n```python\n" + "\n".join(
+    ["import json", "", "def load(path):", "    with open(path) as f:", "        return json.load(f)"] +
+    [f"    # step {i}" for i in range(20)]) + "\n```\n\nRun it with Python 3."
+
+
+def test_long_code_is_shown_in_the_view_with_no_extra_request(qapp, world):
+    # Asked by the user: code as a little section in the chat when short, in the view when large.
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = [CODE_ANSWER]
+    posts = turn(qapp, world, "write a python script that loads a json file")
+    assert len(posts) == 1
+    message = world.chat.conversation.messages[-1]
+    spec = message["visual"]["spec"]
+    assert spec["kind"] == "code" and spec["lines"][3] == "    with open(path) as f:"
+    assert world.ready and world.ready[-1][1] == message["id"]
+
+
+def test_short_code_stays_in_the_chat_only(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["Like this:\n\n```python\nprint('hi')\n```"]
+    turn(qapp, world, "how do I print in python?")
+    assert "visual" not in world.chat.conversation.messages[-1]
+
+
+def test_mode_off_shows_no_code_panel(qapp, world):
+    world.s.config.set("visual.mode", "off")
+    world.server.script = [CODE_ANSWER]
+    turn(qapp, world, "write a python script that loads a json file")
+    assert "visual" not in world.chat.conversation.messages[-1]

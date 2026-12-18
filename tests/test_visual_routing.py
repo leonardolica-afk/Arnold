@@ -393,3 +393,116 @@ def test_a_measure_of_one_place_leads_with_figures_not_the_globe():
     assert fit.best(s, True) not in ("globe", "map")
     s = fit.signals("where is japan?")
     assert fit.best(s, True) == "globe"                                  # a place asked for is still the globe
+
+
+# -- follow-ups keep the kind of visual of the conversation (2026-12-18, second report) ----------------
+def _shown(text: str) -> dict:
+    plan = planner.plan(text, "auto")
+    assert plan.action == "show", plan
+    return plan.spec
+
+
+@pytest.mark.parametrize("text, shape", [
+    ("now a tetrahedron", "tetrahedron"), ("and a dodecahedron?", "dodecahedron"),
+    ("now an icosahedron please", "icosahedron"), ("e agora um octaedro", "octahedron"),
+])
+def test_after_a_3d_shape_a_follow_up_is_another_3d_shape(text, shape):
+    cube = _shown("draw a 3d cube")
+    # the window sends no on-screen context for "now a tetrahedron": the conversation's last visual is enough
+    plan = planner.plan(text, "auto", None, previous="draw a 3d cube", recent=cube)
+    assert plan.action == "show" and plan.spec["kind"] == "scene", plan
+    assert [s["shape"] for s in plan.spec["shapes"]] == [shape]
+
+
+def test_after_a_globe_a_follow_up_place_is_another_globe():
+    italy = _shown("where is italy?")
+    plan = planner.plan("what about france?", "auto", None, previous="where is italy?", recent=italy)
+    assert plan.action == "show" and plan.spec["kind"] == "globe", plan
+    assert [c["label"] for c in plan.spec["countries"]] == ["France"]
+
+
+def test_after_a_chart_a_follow_up_subject_is_the_same_kind_of_chart():
+    recent = fixture("plot_line")
+    plan = planner.plan("now for argentina", "auto", None, previous="inflation in brazil as a line chart", recent=recent)
+    assert plan.action == "pass" and plan.explicit and _types(plan)[:1] == ["line"], plan
+    assert "argentina" in plan.question.lower()
+
+
+@pytest.mark.parametrize("text", ["and why is that?", "now explain it", "ok thanks", "now in red", "and how big is it?"])
+def test_a_follow_up_that_is_not_a_new_subject_draws_nothing_new(text):
+    cube = _shown("draw a 3d cube")
+    plan = planner.plan(text, "auto", None, previous="draw a 3d cube", recent=cube)
+    assert not (plan.action == "show" and plan.spec.get("kind") == "scene"), plan
+
+
+@pytest.mark.parametrize("text", ["now remove the first step", "and add a step for logging", "now make it red"])
+def test_a_follow_up_that_changes_the_visual_is_not_a_new_subject(text):
+    plan = planner.plan(text, "auto", _cur(fixture("graph")), previous="how does it work?")
+    assert not (plan.question and plan.question.startswith("show ")), plan
+
+
+def test_a_graph_of_inequality_in_a_country_is_a_chart_not_a_globe():
+    # Seen by the user: "a cool graph of social inequality in USA" -> a 3D globe (the answer promised a heat map).
+    plan = planner.plan("show me a cool graph of social inequality in USA", "auto")
+    assert plan.action == "pass" and plan.explicit and plan.family == "chart", plan   # the model picks among charts
+    assert "globe" not in _types(plan) and plan.spec is None
+
+
+@pytest.mark.parametrize("answer, kept", [
+    ("Let's paint that globe with a 3D heat map: states rise where inequality is worst.", True),
+    ("I'll plot the trend for you.", True), ("Vou desenhar um gráfico de barras.", True),
+    ("Here's a bar chart of the Gini index.", True), ("Let me show you a timeline of the war.", True),
+    ("Let me know if you want a chart.", False), ("Let me explain how the map of power works.", False),
+    ("I will show you why this matters.", False), ("Here are the main causes.", False),
+    ("The chart shows growth.", False), ("Let's break it down step by step.", False),
+])
+def test_an_answer_that_says_it_draws_is_recognised(answer, kept):
+    from arnold.visual import claims
+
+    assert bool(claims.promise(answer)) is kept
+
+
+@pytest.mark.parametrize("text, want", [
+    ("show me a bar chart and a map of the population of brazil, argentina and chile", ["bar", "map"]),
+    ("draw a timeline and a map of the roman empire", ["timeline", "map"]),
+    ("show the inflation of brazil as a line chart and a pie chart", ["line", "pie"]),
+    ("make a mind map and a timeline of the french revolution", ["mind_map", "timeline"]),
+    ("faça uma linha do tempo e um mapa do império romano", ["timeline", "map"]),
+])
+def test_several_visuals_named_in_one_request_are_all_drawn(text, want):
+    plan = planner.plan(text, "auto")
+    assert plan.action == "pass" and plan.explicit and _types(plan) == want, plan
+
+
+def test_a_flowchart_and_a_3d_model_are_both_drawn():
+    plan = planner.plan("give me a flowchart of photosynthesis and a 3d model of a chlorophyll molecule", "auto")
+    types = _types(plan)
+    assert plan.action == "pass" and types[0] == "flowchart" and len(types) == 2, plan
+    assert types[1] in fit.FAMILIES["3d"], plan
+
+
+def test_a_heat_map_is_not_a_map():
+    assert fit.named_type("show it as a heat map") == "heatmap"
+    assert fit.named_types("a heat map and a world map") == ["heatmap", "map"]
+
+
+LONG_CODE = "Here is the script:\n\n```python\n" + "\n".join(
+    ["import json", "", "def load(path):", "    with open(path) as f:", "        return json.load(f)"] +
+    [f"    # step {i}: check the value < {i}" for i in range(20)]) + "\n```\n\nRun it with Python 3."
+
+
+def test_long_code_in_an_answer_becomes_a_code_panel():
+    spec = planner.code_spec(LONG_CODE)
+    assert spec is not None and spec["kind"] == "code" and spec["language"] == "python"
+    assert spec["lines"][2] == "def load(path):" and spec["lines"][3] == "    with open(path) as f:"
+    assert checked_proposal(spec) == spec                                 # kept verbatim, indentation included
+
+
+@pytest.mark.parametrize("answer", [
+    "Use `print(x)` to see it.",
+    "```python\nprint('hi')\nprint('there')\n```",                         # short: stays in the chat
+    "```diagram\n{\"nodes\": []}\n```",
+    "No code at all, just words. " * 20,
+])
+def test_short_or_no_code_stays_in_the_chat(answer):
+    assert planner.code_spec(answer) is None

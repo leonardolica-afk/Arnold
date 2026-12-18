@@ -6,6 +6,8 @@ write into the wrong message or conversation.
 """
 from __future__ import annotations
 
+import dataclasses
+
 import logging
 from typing import Optional
 
@@ -261,7 +263,8 @@ class ChatSession(QObject):
             endpoint, unavailable = None, exc
         previous = next((m.get("content", "") for m in reversed(self.conversation.messages)
                          if m.get("role") == "user"), "")
-        plan = planner.plan(text, self.visual_mode, current, endpoint.kind if endpoint else "none", previous)
+        plan = planner.plan(text, self.visual_mode, current, endpoint.kind if endpoint else "none", previous,
+                            self._recent_visual())
         if plan.action in ("edit", "reject"):
             return self._local_turn(text, plan, current, extra)
         if endpoint is None:
@@ -325,27 +328,72 @@ class ChatSession(QObject):
             self.visual_ready.emit(self.conversation.id, assistant["id"], plan.explicit or current is None)
         return True
 
+    def _recent_visual(self, turns: int = 6) -> Optional[dict]:
+        """The last visual of the conversation (validated again), within its last few messages: what a short
+        follow-up ("now a tetrahedron") continues, even when the window did not send it as on screen."""
+        for message in self.conversation.messages[-turns:][::-1]:
+            record = message.get("visual")
+            if isinstance(record, dict):
+                try:
+                    return checked_proposal(record.get("spec"))
+                except VisualError:
+                    return None
+        return None
+
     def _after_answer(self, message: dict) -> None:
         """The answer finished: start the structured visual pass when the plan calls for one."""
         turn, self._turn_plan = self._turn_plan, None
-        if turn is None or message.get("status") != "ok":
+        if message.get("status") != "ok":
+            return
+        if self._show_code(message):
+            return                                   # a long listing is the visual of this answer
+        if turn is None:
             return
         plan, question, current, endpoint = turn
         answer = message.get("content", "")
-        if plan.action == "maybe":
+        # "Let me draw a bar chart of…": a reply that says it is drawing is kept to its word (it used to say
+        # so and nothing appeared). The promise goes with the question, so the kind it named is drawn.
+        promised = claims.promise(answer) if self.visual_mode != "off" and plan.action in ("none", "maybe") \
+            and not plan.explicit and plan.focus is None else ""
+        if promised:
+            from .visual.composer import Job
+            from .visual.data import looks_portuguese
+            asked = f"{question}\n(The answer said: {promised})"
+            job = Job(asked, answer, looks_portuguese(question), panels=None, force=True)
+            plan = dataclasses.replace(plan, explicit=True)          # shown, over whatever is on screen
+        elif plan.action == "maybe":
             if not planner.worth_a_visual(question, claims.strip(answer)):
                 return
+            job = self._job_for(plan, question, answer, current)
         elif plan.action != "pass":
             return
-        job = self._job_for(plan, question, answer, current)
+        else:
+            job = self._job_for(plan, question, answer, current)
         # "maybe": the model is first asked whether a picture helps at all; "drawing a visual" is shown only
         # once one is being drawn (it used to show during the question and vanish with nothing drawn).
-        busy = plan.action != "maybe"
+        busy = plan.action != "maybe" or bool(promised)
         self._visual_job = {"conversation_id": self.conversation.id, "message_id": message["id"], "plan": plan,
-                            "current": current, "busy": busy}
+                            "current": current, "busy": busy, "promised": bool(promised)}
         if busy:
             self.visual_busy.emit(True)
         self.composer.run(message["id"], endpoint, job)
+
+    def _show_code(self, message: dict) -> bool:
+        """Long code in the answer goes to the view, as text (built here: no request, never run); the bubble
+        keeps its first lines. Short code stays in the chat. Never over a visual this answer already has."""
+        if self.visual_mode == "off" or isinstance(message.get("visual"), dict):
+            return False
+        from .visual.data import looks_portuguese
+
+        user = self.conversation.find(self._user_id) if self._user_id else None
+        spec = planner.code_spec(message.get("content", ""), looks_portuguese((user or {}).get("content", "")))
+        if spec is None:
+            return False
+        message["visual"] = _visual_record(spec, "answer")
+        self._save()
+        self.message_updated.emit(message["id"])
+        self.visual_ready.emit(self.conversation.id, message["id"], True)
+        return True
 
     @staticmethod
     def _job_for(plan, question: str, answer: str, current: Optional[dict]):
@@ -453,6 +501,11 @@ class ChatSession(QObject):
             log.info("visual skipped: the model decided a picture adds nothing")
             if job.get("first"):
                 self._answer_after_visual(planner.unavailable_note(""))
+            elif job.get("promised") and job["conversation_id"] == self.conversation.id:
+                note = self.conversation.add("notice", "The answer mentioned a visual, but none was drawn. "
+                                                       "The answer above still stands.", status="error")
+                self.message_added.emit(note)
+                self._save()
 
     def _on_visual_failed(self, token: str, reason: str) -> None:
         job = self._visual_job
@@ -464,7 +517,8 @@ class ChatSession(QObject):
             self._answer_after_visual(planner.unavailable_note(reason))   # the answer itself says so
             return
         # the answer was told a diagram would follow ("pass"), so its absence is always explained
-        if (job["plan"].explicit or job["plan"].action == "pass") and job["conversation_id"] == self.conversation.id:
+        if (job["plan"].explicit or job["plan"].action == "pass" or job.get("promised")) and \
+                job["conversation_id"] == self.conversation.id:
             note = self.conversation.add("notice", f"I couldn't draw that one ({reason.rstrip('.')}). "
                                                    "The answer above still stands.", status="error")
             self.message_added.emit(note)

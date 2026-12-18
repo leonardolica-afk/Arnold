@@ -26,8 +26,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import catalog, choose, data, fit, gallery, geo, intent, normalize
-from .spec import checked_proposal, describe, format_number, item_label
+from . import catalog, choose, claims, data, fit, gallery, geo, intent, normalize
+from .spec import VisualError, checked_proposal, describe, format_number, item_label
 
 MODES = ("off", "request", "auto")
 NOTE_PREFIX = "[Screen note: "
@@ -49,7 +49,8 @@ VISUAL_NOTE = note("Arnold will show an interactive visual beside your answer af
                    "words; you may mention the visual in a short phrase, but do not describe or draw it and do not "
                    "mention this note.")
 SHOWN_NOTE = "An interactive {what} is on screen beside your answer: {desc} You may refer to it in a short phrase; " \
-             "do not describe it at length and do not mention this note."
+             "call it a {what}, never a different kind of visual (another chart, a map, a heat map, a 3D model) " \
+             "and do not promise to draw anything more. Do not describe it at length and do not mention this note."
 
 ORBIT_TEXT = {
     "en": ("What keeps a satellite in orbit?",
@@ -99,7 +100,7 @@ def what_is(spec: dict) -> str:
         return f"set of {len(spec.get('panels', []))} visuals"
     return {"graph": "diagram", "chart": "chart", "orbit": "orbit simulation", "globe": "3D globe",
             "map": "world map", "sim": "simulation", "stats": "set of key figures", "timeline": "timeline",
-            "compare": "comparison table", "proportion": "proportion chart"}.get(kind, "visual")
+            "compare": "comparison table", "proportion": "proportion chart", "code": "code listing"}.get(kind, "visual")
 
 
 # An explicit pass is drawn before the answer (ChatSession._draw_first), so this note is not sent with
@@ -353,9 +354,84 @@ def _user_plot(series: data.Series, text: str, pt: bool) -> Optional[dict]:
         return None
 
 
+# A follow-up that only names a new subject ("now a tetrahedron", "what about France?", "e agora um octaedro"):
+# the conversation goes on in the same kind of visual. Not a question about it, a style or a thanks.
+_FOLLOW_UP = re.compile(
+    r"^\s*(?:ok(?:ay)?[,!.]?\s+)?(?:and now|e agora|do the same (?:for|with)|same for|what about|how about|que tal|"
+    r"and|now|also|then|next|agora|tamb[eé]m|e)\b[\s,:]*(?P<rest>.+?)\s*[?.!]*\s*$", re.I)
+_NOT_A_SUBJECT = re.compile(
+    r"^(?:why|how|what|when|where|who|which|is|are|was|were|does|do|did|can|could|should|would|will|explain|tell|"
+    r"describe|thanks?|thank you|in|as|with|without|bigger|smaller|larger|faster|slower|more|less|again|it|this|that|"
+    r"por ?qu[eê]|como|o que|quando|onde|quem|qual|explique|explica|obrigad\w*|em|com|sem|maior|menor|mais|menos|"
+    r"isso|isto)\b", re.I)
+# ... nor a change to the visual ("now remove the first step", "and make it red")
+_CHANGE = re.compile(r"^(?:add|remove|delete|rename|change|turn|convert|split|merge|expand|simplify|zoom|rotate|"
+                     r"highlight|sort|stack|colou?r|label|swap|replace|drop|hide|increase|decrease|set|put|move|"
+                     r"adicione|remova|apague|mude|troque|aumente|diminua)\b|\b(?:it|this|that|these|those|them|"
+                     r"isso|isto|ele|ela)\b", re.I)
+_TYPE_PHRASE = {"line": "a line chart", "area": "an area chart", "bar": "a bar chart", "bar_horizontal": "a bar chart",
+                "bar_grouped": "a bar chart", "pie": "a pie chart", "donut": "a donut chart", "scatter": "a scatter plot",
+                "heatmap": "a heat map", "histogram": "a histogram", "radar": "a radar chart", "treemap": "a treemap",
+                "sankey": "a sankey diagram", "funnel": "a funnel chart", "waterfall": "a waterfall chart",
+                "flowchart": "a flowchart", "mind_map": "a mind map", "cycle": "a cycle diagram",
+                "hierarchy": "a tree diagram", "network": "a network diagram", "timeline": "a timeline",
+                "compare": "a comparison table", "stats": "key figures"}
+
+
+def _follow_up(text: str, recent: Optional[dict]) -> Optional[str]:
+    """The request a short follow-up stands for, in the form of the conversation's last visual (``recent``):
+    after a 3D cube, "now a tetrahedron" is "draw a tetrahedron in 3D". None when it is not such a follow-up."""
+    if not recent or fit.named_type(text) or fit.requested_family(text):
+        return None                                   # "now as a pie chart" says its own form
+    m = _FOLLOW_UP.match(text)
+    if not m:
+        return None
+    rest = m.group("rest").strip()
+    if len(rest.split()) > 7 or _NOT_A_SUBJECT.match(rest) or _CHANGE.search(rest) or not subject_words(rest):
+        return None
+    kind, scene = recent.get("kind"), recent.get("scene")
+    if kind == "scene":
+        return {"shapes": f"draw {rest} in 3D", "molecule": f"show me the 3D structure of {rest}",
+                "atom": f"draw {rest} atom in 3D", "surface": f"plot the 3D surface of {rest}"}.get(
+            scene, f"make a 3D model of {rest}")
+    if kind == "globe":
+        return f"where is {rest}? show it on a globe"
+    if kind == "map":
+        return f"show {rest} on a map"
+    if kind in ("sim", "orbit"):
+        return f"simulate {rest}"
+    type_id = type_of(recent)
+    phrase = _TYPE_PHRASE.get(type_id or "", "a chart" if kind == "plot" else "")
+    if not phrase:
+        return None
+    title = str(recent.get("title", ""))[:120]
+    return f"show {rest} as {phrase}" + (f" (like the one before: {title})" if title else "")
+
+
+MAX_PANELS = 3
+# "make / give me / faça … a timeline and a map": asking for named visuals is a request, whatever the verb
+_MAKE = re.compile(r"\b(?:make|build|create|give me|i want|i'd like|generate|put together|fa[cç]a|fazer|crie|criar|"
+                   r"monte|montar|gere|gerar|quero|me d[eê])\b", re.I)
+_FAMILY_DEFAULT = {"3d": "model", "chart": "bar", "sim": None}
+
+
+def _several(text: str, sug) -> list:
+    """The visuals of a request that names more than one ("a timeline and a map of Rome", "a flowchart and a
+    3D model of…"): each named type, and a form named beside them ("a 3D model") as the best type of that form."""
+    types = [t for t in fit.named_types(text) if t in catalog.CATALOG]
+    family = fit.requested_family(text)
+    if types and family and not any(t in fit.FAMILIES[family] for t in types):
+        best = [t for t, _ in _panels(sug, fit.signals(text), explicit=True) if t in fit.FAMILIES[family]]
+        extra = best[0] if best else _FAMILY_DEFAULT.get(family)
+        if extra in catalog.CATALOG and extra not in types:
+            types.append(extra)
+    return types[:MAX_PANELS] if len(types) >= 2 else []
+
+
 def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: str = "local",
-         previous: str = "") -> Plan:
-    """``previous``: the user's earlier message, the subject of a follow-up that names none ("now in 3D")."""
+         previous: str = "", recent: Optional[dict] = None) -> Plan:
+    """``previous``: the user's earlier message, the subject of a follow-up that names none ("now in 3D").
+    ``recent``: the conversation's last visual (its spec), whether or not the window sent it as on screen."""
     if mode not in MODES or mode == "off":
         return Plan()
     text = intent.fix_typos(text)                   # "a bar chat" is a bar chart (analysis only)
@@ -375,6 +451,13 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
                 return Plan("none", current["spec"]["kind"], focus=selected, note=note(
                     _on_screen(current), f"The user selected \"{label}\": {detail} Answer about that item, briefly."))
             return Plan("none", note=note(_on_screen(current), "Nothing is selected in it."))
+    rewritten = _follow_up(text, current["spec"] if current is not None else recent)
+    if rewritten and not it.deictic:
+        # "now a tetrahedron" after a 3D cube: drawn like the last one, and asked for (the user is mid-sequence)
+        p = plan(rewritten, mode, None, endpoint_kind)
+        p.explicit = p.explicit or p.action in ("show", "pass")
+        p.question = p.question or rewritten
+        return p
     if gallery.wants_gallery(text):
         # "show me examples of what you can draw": a fixed, valid gallery (example data labelled as such)
         spec = checked_proposal(gallery.board(pt))
@@ -420,13 +503,19 @@ def _plan(text: str, mode: str, current: Optional[dict], endpoint_kind: str, it:
             "speed and gravity sliders in normalized units (circular when speed squared equals gravity, escape "
             "at twice). Explain briefly and invite the user to change speed or gravity."))
     named = fit.named_type(text)
-    if allowed and (named is None or named in ("globe", "map", "molecule", "surface")):   # "as a pie chart" is not a globe
+    several = _several(text, sug) if it.explicit or _MAKE.search(text) else []
+    if allowed and not several and (named is None or named in ("globe", "map", "molecule", "surface")):
+        # ("as a pie chart" is not a globe; "a timeline and a map" is two visuals, not an instant map)
         ready = instant(sug, text, pt, it.explicit, fit.signals(text))
         if ready is not None:
             type_id, spec = ready
             what = WHAT.get(type_id) or ("simulation" if catalog.CATALOG[type_id]["kind"] == "sim" else "visual")
             return Plan("show", spec["kind"], spec, explicit=it.explicit, types=sug.types, note=note(
                 SHOWN_NOTE.format(what=what, desc=describe(spec)[:400])))
+    if several:
+        # "a bar chart and a map of…", "a flowchart and a 3D model of…": one panel each, on one board
+        return Plan("pass", catalog.CATALOG[several[0]]["kind"], explicit=True, types=sug.types,
+                    panels=[(t, "") for t in several])
     if it.explicit:
         if wants_chart and it.example:
             return Plan("pass", "chart", illustrative=True, explicit=True, types=sug.types, note=EXAMPLE_NOTE)
@@ -569,3 +658,41 @@ def worth_a_visual(question: str, answer: str) -> bool:
         return False
     return sig.numbers >= 4 or sig.dates >= 3 or len(sig.answer_places) >= 2 or sig.list_items >= 3 or \
         worth_a_diagram(question, answer)
+
+
+# -- code ------------------------------------------------------------------------------------------
+# Short code stays in the chat bubble; a listing longer than this is shown in the view (as text: the page
+# never runs it) and the bubble keeps only its first lines.
+CODE_VIEW_LINES = 16
+_CODE_FENCE = re.compile(r"^[ \t]*```[ \t]*([\w+#.-]*)[^\n]*\n(.*?)^[ \t]*```", re.M | re.S)
+
+
+def code_spec(answer: str, portuguese: bool = False) -> Optional[dict]:
+    """The longest fenced code block of an answer, as a code panel, when it is too long for the chat."""
+    best = None
+    for m in _CODE_FENCE.finditer(claims.mask(answer or "")):
+        language = m.group(1).lower()
+        if language == "diagram":
+            continue
+        lines = m.group(2).replace("\r\n", "\n").rstrip("\n").split("\n")
+        if best is None or len(lines) > len(best[1]):
+            best = (language, lines)
+    if best is None or len(best[1]) <= CODE_VIEW_LINES:
+        return None
+    language, lines = best
+    clean = [re.sub(r"[\x00-\x08\x0A-\x1F\x7F]", "", line)[:400] for line in lines]
+    if len(clean) > 600:
+        more = len(clean) - 599
+        clean = clean[:599] + [f"... {more} more lines in the answer"]
+    name = language if re.fullmatch(r"[A-Za-z0-9+#._-]{1,20}", language or "") else ""
+    title = (f"Código {name}" if portuguese else f"{name.capitalize()} code") if name else \
+        ("Código" if portuguese else "Code")
+    summary = ("O código da resposta, mostrado como texto (nunca é executado)." if portuguese else
+               "The code from the answer, shown as text (never run).")
+    spec = {"version": 2, "kind": "code", "title": title[:72], "summary": summary, "lines": clean}
+    if name:
+        spec["language"] = name
+    try:
+        return checked_proposal(spec)
+    except VisualError:
+        return None

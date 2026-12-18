@@ -215,6 +215,7 @@ class Signals:
     topic: bool = False
     list_items: int = 0
     named: Optional[str] = None                       # a type the user named ("as a timeline", "mind map")
+    named_all: list = field(default_factory=list)     # every type named ("a timeline and a map of Rome")
     family: Optional[str] = None                      # the form asked for ("a graph of", "in 3D"): FAMILIES
     cues: dict = field(default_factory=dict)          # choose.suggest scores for the question
     # No answer exists yet (an explicit request is drawn first): what the question asks for decides, and
@@ -262,12 +263,35 @@ _NAMED = [
 _NAMED_RE = [(t, re.compile(r"\b(?:" + p + r")\b", _F)) for t, p in _NAMED]
 
 
+def _named_spans(text: str) -> list:
+    """(start, end, type) of each type named, a name inside a longer one left out ("heat map" is not a map,
+    "line chart" inside "time line chart" neither)."""
+    found = [(m.start(), m.end(), t) for t, pattern in _NAMED_RE for m in pattern.finditer(text or "")]
+    found.sort(key=lambda f: (f[0], f[0] - f[1]))
+    kept: list = []
+    for start, end, type_id in found:
+        if any(start < e and s < end for s, e, _ in kept):
+            continue
+        kept.append((start, end, type_id))
+    return kept
+
+
 def named_type(text: str) -> Optional[str]:
     """The visual type the user named in the message, if any ("show it as a timeline")."""
-    for type_id, pattern in _NAMED_RE:
-        if pattern.search(text or ""):
+    named = {t for _, _, t in _named_spans(text)}
+    for type_id, _ in _NAMED_RE:
+        if type_id in named:
             return type_id
     return None
+
+
+def named_types(text: str) -> list:
+    """Every visual type named, in the order written: "a bar chart and a map of…" is two visuals."""
+    out: list = []
+    for _, _, type_id in _named_spans(text):
+        if type_id not in out:
+            out.append(type_id)
+    return out
 
 
 def _count_dates(answer: str) -> int:
@@ -329,6 +353,7 @@ def signals(question: str, answer: str = "") -> Signals:
     s.topic = bool(TOPIC.search(q))
     s.list_items = len(_LIST_ITEM.findall(a))
     s.named = named_type(q)
+    s.named_all = named_types(q)
     s.cues = choose.suggest(q).scores
     s.family = requested_family(q)
     if s.family == "chart" and not _measured(q, a) and (s.process or s.kinds or s.relations or s.aspects or s.cycle
@@ -348,7 +373,7 @@ def _measured(question: str, answer: str) -> bool:
 
 def fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
     """May ``type_id`` show this question and answer? (the veto; True = allowed)"""
-    if s.named == type_id:
+    if s.named == type_id or type_id in s.named_all:
         return True                                   # the user asked for exactly this
     if s.family and s.named is None and type_id not in FAMILIES[s.family]:
         # the form the user asked for ("a graph of", "in 3D"): a map of the same figures may accompany a chart

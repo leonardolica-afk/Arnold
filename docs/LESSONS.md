@@ -3,6 +3,31 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-18 (b): follow-ups, globe speed, several visuals, promises, code (cloud session, no model)
+
+### Mistakes (and the rule now)
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| "Now a tetrahedron" after a cube drew nothing | Follow-up context reached the planner only when the window judged the message to be *about* the visual on screen; a bare new subject is not | Give the planner the conversation's last visual for every message, and let the planner decide what a short follow-up continues. Test follow-ups as pairs of turns, not single prompts. |
+| The globe fell to a few frames a second while dragging | "Moving" meant only auto-rotation and fly-to; a drag counted as still, so every drag frame drew the detailed outlines with a canvas glow, and a pulsing marker redrew everything | Measure interaction (frames during a drag, after it, during a resize) in the built page before and after; draw light while the user moves the view, cache what does not change between frames, and let resizes only mark the view dirty. |
+| "A bar chart and a map" got one visual; "heat map" counted as "map" | The type lookup returned the first match in table order and the fit check knew only that one | Look up every type named, by position, with longer names winning over names inside them. |
+| Blank space below the last message | A scroll area's body keeps its children's minimum size hints, and word-wrapped text reports its minimum at a narrower width | Size a scrolled column from `heightForWidth` at its current width; test by widening after narrowing, with the real message widgets (a plain QLabel did not reproduce it). |
+| A reply said "let me draw…" and nothing came | The decision to draw was taken from the question alone, before the reply existed | What the reply says it does is checked after it: a stated drawing is kept or explained. |
+
+### What worked (keep doing it)
+
+* **Probe before fixing**: a 30-line offscreen script printed the body height, the last bubble's bottom and the
+  size hints, and showed the 380 px gap and where it came from before any change.
+* **A schema exception kept narrow**: code needs indentation, `<` and URLs, which every other text field
+  refuses. Only the code panel's lines are verbatim, both validators check them, and a real-page test shows
+  markup in them stays text.
+
+### Open items carried forward
+
+* No real-model run again: batch 5 of `scripts/visual_prompts.txt`, on the Windows computer.
+* The promise detector is a word pattern tuned on sentences written here; check it against the model's replies.
+
 ## 2026-12-18: visual engine routing (cloud session, no model)
 
 ### Mistakes (and the rule now)
