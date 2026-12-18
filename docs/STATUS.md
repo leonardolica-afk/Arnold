@@ -1,5 +1,31 @@
 # Status
 
+## Checkpoint 2026-12-18: the vault asks for a password at first use (no published default)
+
+**Status: acceptance pending (real window on Windows: user). Local commit on branch
+`claude/project-thread-4ryn1l` (from `ui-polish`), not pushed.**
+
+The owner decided (HANDOFF §9) that the vault should demand a new password at first use instead of the
+temporary password published in the now-public repository.
+
+| asked | done | where |
+|---|---|---|
+| No built-in vault password | `DEFAULT_PASSWORD` removed; `Vault.create(password)` (at least 8 characters, never overwrites); `unlock` on a missing vault refuses without counting a wrong try | `core/vault.py` |
+| First use | Locked card becomes "Create your vault": password twice, mismatch and short passwords refused | `ui/vault_page.py` |
+| Vaults made by earlier versions | Still open with their temporary password (their only key), but `data`, `set_data` and `profile_lines` refuse (so nothing reaches a local model) until `set_new_password`; the new one must differ (compared by derived key, the old password is not kept); the warning banner is replaced by a required "Choose a new password" step | `core/vault.py`, `ui/vault_page.py` |
+| Docs | literal removed from STATUS/UI/HANDOFF | `docs/`, `HANDOFF.md` |
+
+Evidence (cloud container, Linux, Python 3.13, offscreen Qt):
+* `test_vault` (10, 5 new) and `test_vault_ui` (4, 1 new): all pass.
+* `pytest tests` without `test_visual_host.py`, `test_visual_3d.py` and
+  `test_decision.py::test_a_server_that_never_gets_ready_times_out`: **784 passed, 13 skipped**. Those
+  three crash or kill the run in this container (QtWebEngine without a GPU; a process kill) and do
+  not touch the vault; the full suite still needs a run on the Windows PC.
+* Offscreen screenshots of the create card and the required new-password step (checked).
+* Manual check on Windows: first start with no `vault.json` → create; an existing vault still on the
+  old temporary password → it opens to the new-password step; then details are shown.
+* No downloads this step. The repository still has no licence file (owner decision).
+
 ## Checkpoint 2026-12-17 (b): visual engine checked with a 27B model; 3D molecules, models and surfaces; straight iris rays
 
 **Status: completed on branch `ui-polish` (real-window checks pending: user); pushed to GitHub as branch
@@ -122,7 +148,7 @@ Evidence:
 | Notifications button | bell + panel: model, downloads, network (OS reachability, no probing), voice, browser tasks, chat errors, recommendations | `core/notices.py`, `ui/chrome.py`, `services.py` |
 | Project folders | projects with instructions; new chats stay in the project; move; delete keeps chats | `core/projects.py`, `chat.py`, History menu |
 | Local models search the internet | opt-in (Off / globe per message / auto); Wikipedia API or a SearXNG instance; model may ask `[search: …]` once; results untrusted, sources listed, private addresses never fetched | `core/websearch.py`, `chat.py`, Settings → Web search |
-| Password-protected personal data | Vault page: AES-256-GCM + scrypt, temporary password `BebamAgua` until changed, throttling, auto-lock, local models only when allowed | `core/vault.py`, `ui/vault_page.py` |
+| Password-protected personal data | Vault page: AES-256-GCM + scrypt, temporary first password until changed (replaced on 2026-12-18 by a password chosen at first use), throttling, auto-lock, local models only when allowed | `core/vault.py`, `ui/vault_page.py` |
 | Log of mistakes and successes | `docs/LESSONS.md` | |
 
 Also found and fixed while checking:
