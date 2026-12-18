@@ -421,3 +421,54 @@ def test_narrowing_the_window_never_clips_the_chat(qapp, win):
     for bubble in pane._bubbles.values():
         right = bubble.surface.mapTo(view, bubble.surface.rect().topRight()).x()
         assert right <= view.width(), bubble.role
+
+
+def test_a_new_explicit_visual_never_leaves_the_old_one_standing_in(qapp, win):
+    # Seen by the user: "it says it will draw a 3D visualization and then shows the same flowchart". While
+    # a new visual asked for explicitly is drawn, the one on screen is not it, so it goes.
+    msg = add_visual_message(win, fixture("graph"))
+    open_and_render(qapp, win, msg)
+    chat = win.s.chat
+    chat._visual_job = {"message_id": "next", "first": False}             # an automatic visual: no reason to close
+    chat.visual_busy.emit(True)
+    assert win.stage.graphic_visible
+    chat._visual_job = {"message_id": "next", "first": True}              # an explicit request, drawn first
+    chat.visual_busy.emit(True)
+    assert not win.stage.graphic_visible
+    chat._visual_job = None
+    chat.visual_busy.emit(False)
+
+
+def test_a_new_visual_that_cannot_be_shown_closes_the_old_one_and_says_why(qapp, win):
+    conv = win.s.chat.conversation
+    first = add_visual_message(win, fixture("graph"))
+    open_and_render(qapp, win, first)
+    second = add_visual_message(win, fixture("chart"))
+    win.stage.host.fail_next = "Unknown chart style"                     # rejected by the page itself
+    assert win.ctl.open_message(second["id"])
+    assert wait_until(qapp, lambda: not win.stage.graphic_visible, 2)
+    notices = [m for m in conv.messages if m["role"] == "notice"]
+    assert len(notices) == 1 and "Unknown chart style" in notices[0]["content"]
+    open_and_render(qapp, win, first)                                    # an older visual still reopens
+    win.stage.host.fail_next = "Broken"                                  # an older one that fails: the current stays
+    assert win.ctl.open_message(first["id"]) is True
+    pump(qapp, 0.2)
+    assert win.stage.graphic_visible and len([m for m in conv.messages if m["role"] == "notice"]) == 1
+
+
+def test_a_visual_asked_for_while_the_last_one_closes_still_appears(qapp, win):
+    # An explicit request closes what is on screen; a template can be ready at once, before the close has
+    # finished. The closed view is retired without taking the new one with it.
+    first = add_visual_message(win, fixture("graph"))
+    open_and_render(qapp, win, first)
+    second = add_visual_message(win, fixture("chart"))
+    host = win.stage.host
+    host.auto_render = False
+    win.stage.close_graphic()
+    assert win.ctl.open_message(second["id"])                            # requested mid-close
+    pump(qapp, 0.6)                                                      # the close has finished meanwhile
+    assert win.stage.preparing and not host.suspended
+    host.render(host.current_revision)
+    assert wait_until(qapp, lambda: win.stage.graphic_visible, 2)
+    assert win.stage.owner["message_id"] == second["id"]
+    assert wait_until(qapp, lambda: host.opacity == 1.0, 2)

@@ -1,5 +1,61 @@
 # Status
 
+## Checkpoint 2026-12-18: visual engine routing — the form asked for, new visuals vs edits, no stale view
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (cloud session), pushed there with the
+user's request ("commit and push at the end"). Not run with a real model: see "Not verified".**
+
+Reported by the user: "most of the time all I see are flow charts, even when I explicitly ask for a line
+or a bar chart"; "sometimes it says it is drawing and then nothing happens"; "it says it will draw a 3D
+visualization and then draws the same boring flow chart".
+
+Causes found by tracing the planner, the fit veto and the composer's decide step offline (each fix has
+a test that failed before it):
+
+| cause | what the user saw | fix | where |
+|---|---|---|---|
+| With a visual on screen, "add", "split", "break down", "more detail" were read as edits of that visual before anything else, even with a new type named ("add a bar chart of ...", "split this into a timeline"). Charts and globes were converted locally whatever the subject ("the population of Brazil as a line chart" redrew the sales chart) | The same flowchart again; the old chart in a new style | An edit must be of *this* visual: a different type named, a form asked for, "a/another chart ..." or a subject the visual does not show make a new visual (`_asks_new_visual`, `_own_subject`). A conversion of the visual on screen ("turn this into a mind map") is given what it shows (`Job.screen`) | `visual/planner.py`, `composer.py`, `chat.py` |
+| Only exact type names were honoured. "A graph of", "a chart of", "plot", "in 3D", "a 3D visualization of", "a simulation of" were ignored and the subject's nouns decided | "Graph of inflation in Brazil" → globe or mind map; "3D visualization of the water cycle" → cycle diagram; "chart of the planets by size" → 3D solar system; "interactive simulation of gravity" → network ("interactive" matched "interaction") | The requested form (`fit.requested_family`: chart / 3d / sim) restricts every stage: the cue words, the instant templates, the panels, the decide offer, the final check. A 3D form of a subject that is not a 3D type is a 3D model; a chart may be accompanied by a map, never replaced by one | `visual/fit.py`, `planner.py`, `choose.py` |
+| `mind_map` passed the fit veto for any explicit request, and quantitative words were missing (inflation, economy, unemployment, interest rates, debt, wealth, production, life expectancy, per capita...; Portuguese too), so charts were vetoed and the mind map was left | A radial diagram that looks like a flowchart | Measure words added; a family request falls back inside the family | `visual/choose.py`, `fit.py` |
+| Follow-ups without a subject ("now draw it in 3d", "make it a line chart") had nothing to draw | The gallery, or an example chart with invented values | The subject is borrowed from the visual on screen or the previous question (`Plan.question`) | `visual/planner.py`, `chat.py` |
+| A chart type the user named was "improved" by the data afterwards | A line chart asked for came as bars; a pie as a donut | `refine_plot(keep=True)` for a named type: only what cannot be drawn is changed | `visual/choose.py`, `composer.py` |
+| The old visual stayed on screen while a new explicit one was drawn, and when the new one failed to render (the stage keeps its view; only the header said "Visual not shown") | The previous picture read as the answer to the new request | A new explicit request closes the visual on screen; a failed render of the newest reply closes the old one and adds a notice. A visual requested while the last one closes is no longer retired with it | `ui/visual_controller.py`, `ui/stage.py`, `chat.py::report_visual_failure` |
+| "Drawing a visual..." was shown while the model was only asked whether a picture helps | "It says it is drawing and then nothing happens" | Shown only once a panel is being drawn (`VisualComposer.drawing`) | `visual/composer.py`, `chat.py` |
+| Smaller misses found by the evaluation sets | "Draw how the heart pumps blood" not a process; "draw a house" → mind map; "draw an airplane" → molecule ("-ane"); "compare the GDP of the G7" → a text table; "show Japan on a flat map" → globe; "simulate a wave" → nothing; "diagram of how a computer boots" → nothing; "agora faça um gráfico disso" refused as live data ("agora") | Third-person and "diagram of how ..." processes (with negatives: "how the population grew"); a drawn object is a 3D model (not "the steps to make bread"); chemical names need carbon-chain stems; compared measures are bars; "flat map" is a map; a wave simulation cue; "agora" is live only as "agora?" / "agora mesmo" | `visual/intent.py`, `choose.py`, `planner.py` |
+| Found in a self-review of this step's own changes, by diffing old and new plans for 132 earlier prompts and for typical edits | "Remove the last bar" and "add markers" stopped being edits (read as new subjects); "make the bars horizontal" started a new chart; "a chart of the steps to bake bread" and "a chart of the hierarchy of ..." became bar charts; "the causes of world war 1" kept the chart form (the digit counted as a figure); "visualize the economy of Japan" still led with a globe | A new subject is only looked for when a type or form is named, and chart parts (last, bars, markers, axis...) are never a subject; naming the type already on screen is a change to it; "chart" said of a procedure, hierarchy, relations, aspects or a comparison with nothing measured keeps that diagram; bare digits and "compare" are not measures; a measure of one place ranks its figures before its globe | `visual/planner.py`, `fit.py` |
+
+Evidence (offline: no model, no GPU in this session):
+* Routing evaluation, planner + composer routing, scored on the code before and after this step
+  (script in the session scratchpad, prompts in the routing tests and `scripts/visual_prompts.txt`):
+  the prompts behind the reported bugs 25 → 38 of 38; a second set written before looking at its results
+  24 → 26 of 30, then 30 of 30 after fixing what it found (no longer held out); a third, fresh set
+  (Portuguese, typos, casual wording, follow-ups) scored once: **27 → 29 of 30**; its one miss ("agora faça
+  um gráfico de linha disso") was then fixed. The fresh-set figure is the honest measure of improvement.
+* New tests: `tests/test_visual_routing.py` (102), plus 3 in `test_visual_chat.py` and 3 in
+  `test_visual_ui.py`. No assertion was weakened; `test_mdlite_graphic.py::test_stage_failure_keeps_the_current_view`
+  still holds (the stage keeps its view; the controller decides for the newest reply).
+* `pytest`, one file per process (Linux container: see below): **929 passed, 13 skipped (Windows-only and runtime-integration files), 0 failed** in 39 files; `test_decision.py`: 15 passed, then the process was killed at `test_a_server_that_never_gets_ready_times_out` (exit 137), exactly as on the code before this step, so its last 2 tests did not run here. `test_visual_host.py` (real Qt WebEngine page): 16 passed.
+* `scripts/visual_diagnose.py` now sends the newest visual as "on screen" when a message is about it, as the
+  window does, so the follow-up bugs can be reproduced with a real model (compiled, not run here).
+
+Not verified:
+* **No real-model run.** The user asked for a test with Qwen3.8-27B abliterated Q3_K from the chat; the
+  cloud container has no GPU, Hugging Face is not reachable from it, and the user's computer (`Lica-PC`)
+  is listed but not offered to cloud sessions. Nothing was downloaded. Run batch 4 of
+  `scripts/visual_prompts.txt` on the Windows computer:
+  `.venv\Scripts\python.exe -I scripts\visual_diagnose.py "Qwen3.8-27B" run4.jsonl @scripts\visual_prompts.txt`
+  (or paste the batch-4 prompts into the chat one by one) and look at every visual.
+* The real window was not driven; the UI changes are covered by offscreen tests with the fake page host.
+* The answer can still say a visual is on screen when the page fails to render it afterwards (a notice now
+  follows). Waiting for `rendered` before the answer is told is the proper fix (not done).
+
+Linux container notes (first cloud session): Qt needed system libraries (`libegl1 libgl1 libxkbcommon0
+libfontconfig1 libdbus-1-3 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2t64
+libxshmfence1 libgbm1`, installed in the container only); QtWebEngine as root needs
+`QTWEBENGINE_DISABLE_SANDBOX=1`; `pytest tests` in one process was killed (exit 137) and the real WebEngine
+tests crash after the fake-host UI tests in the same process, on the old code too, so files were run one
+per process.
+
 ## Checkpoint 2026-12-17 (b): visual engine checked with a 27B model; 3D molecules, models and surfaces; straight iris rays
 
 **Status: completed on branch `ui-polish` (real-window checks pending: user); pushed to GitHub as branch

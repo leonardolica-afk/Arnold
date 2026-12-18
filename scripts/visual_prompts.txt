@@ -57,3 +57,19 @@ qual é a composição do ar?
 how did the price of bitcoin change between 2015 and 2024?
 compare Python and Java for a beginner
 how do companies use AI?
+
+# --- batch 4 (2026-12-18): the form asked for, and follow-ups over the visual on screen -----------
+# Run in this order, in one conversation: visual_diagnose.py now sends the newest visual as "on screen"
+# when a message is about it, like the window does. Expected types: docs/STATUS.md, checkpoint 2026-12-18.
+how does a bill become law?
+add a bar chart of the population of the 5 largest countries
+make it a pie chart
+graph of inflation in brazil over the last 10 years
+show me a 3D visualization of the water cycle
+chart of the planets by size
+show me an interactive simulation of gravity
+draw how the heart pumps blood
+now draw it in 3d
+draw a house
+compare the GDP of the G7 countries
+me mostra um grafico da inflação no brasil nos últimos anos

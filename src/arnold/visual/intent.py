@@ -73,6 +73,21 @@ PROCESS = re.compile(
     r"\bwalk me through\b|\bwhat are the (?:steps|stages|parts|components)\b|"
     r"\bcomo\s+(?:[\w-]+\s+){0,4}?funcion\w*|\bexpli\w*\s+(?:\w+\s+){0,2}?como\b|"
     r"\bquais\s+(?:s[aã]o\s+)?(?:as\s+)?(?:etapas|partes|fases)\b", _F)
+# How a thing does its job, in the third person ("how the heart pumps blood", "how a plane flies"): a curated
+# list of mechanism verbs, so "how the price moves", "how the economy affects jobs" or "how much it makes" are not
+# procedures. Shared with ``choose.PROCESS``.
+THIRD_PERSON_PROCESS = (
+    r"\bhow\s+(?!much\b|many\b|long\b|often\b|far\b|old\b|fast\b|big\b|well\b)(?:(?:the|a|an|your|our|my|its|their)\s+)?"
+    r"(?:[\w'-]+\s+){1,3}?(?:pumps|trains|produces|converts|transforms|transmits|detects|digests|absorbs|generates|"
+    r"flies|regulates|replicates|filters|breathes|powers|heats|cools|fights|attacks|stores|cleans|carries|"
+    r"recogni[sz]es|reproduces|makes(?!\s+(?:sense|me|you|us|them|people|money)\b))\b|"
+    # "a diagram of how a computer boots", "draw how a seed grows": a drawing of how something happens,
+    # not how much of it there is or how a figure changed ("draw how the population grew")
+    r"\b(?:diagram|flowchart|draw|illustrate|sketch|diagrama|desenhe|ilustre)\s+(?:of\s+|me\s+|de\s+)?(?:how|como)\s+"
+    r"(?!much\b|many\b|long\b|often\b|far\b|old\b|fast\b|big\b|well\b|muito\b|muitos\b|quanto\w*)"
+    r"(?!.*\b(?:grew|grown|changed|evolved|increased|decreased|rose|fallen|fell|varied|cresceu|mudou|evoluiu|"
+    r"aumentou|diminuiu|caiu)\b)")
+PROCESS = re.compile(PROCESS.pattern + "|" + THIRD_PERSON_PROCESS, _F)
 EXAMPLE = re.compile(r"\b(example|for instance|illustrative|sample|exemplo|ilustrativ\w*|fict[ií]ci\w*)\b", _F)
 BAR = re.compile(r"\b(bars?|bar (?:chart|graph)|columns?|barras?|colunas?)\b", _F)
 LINE = re.compile(r"\b(line (?:chart|graph)|as a line|to a line|lines?|linha)\b", _F)
@@ -155,7 +170,7 @@ VISUAL_EDIT = re.compile(
     r"slits?|length|gravity|damping|angle|speed|frequency|phase|harmonics|mass|stiffness|amplitude|comprimento|"
     r"gravidade|[aâ]ngulo|velocidade|frequ[eê]ncia|fase|harm[oô]nicos|massa|rigidez)\b", _F)
 VISUAL_NOUN = re.compile(
-    r"\b(chart|graph|plot|diagram|flow ?chart|map|globe|visual|picture|figure|table|timeline|bars?|slices?|nodes?|"
+    r"\b(chart|graph|plot|diagram|flow ?chart|map|globe|visual|visuali[sz]ation|3d|picture|figure|table|timeline|bars?|slices?|nodes?|"
     r"steps?|boxes|arrows?|axis|legend|simulation|orbit|panel|gr[aá]fico|diagrama|fluxograma|mapa|globo|imagem|"
     r"figura|tabela|linha do tempo|barras?|fatias?|n[oó]s|passos?|etapas?|caixas?|setas?|eixo|legenda|"
     r"simula[cç][aã]o|[oó]rbita|painel)\b", _F)

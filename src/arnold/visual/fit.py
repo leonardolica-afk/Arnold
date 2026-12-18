@@ -91,9 +91,10 @@ ASPECTS = re.compile(
     r"main points|key points|pillars?|causas?|motivos?|raz[oõ]es|por ?que|fatores|aspectos|efeitos|consequ[eê]ncias|"
     r"impactos|benef[ií]cios|caracter[ií]sticas|componentes|elementos|princ[ií]pios|ideias|vis[aã]o geral|resumo|"
     r"pontos principais|pilares)\b", _F)
+# "interactive" is how the user wants the visual, not a relationship in the subject ("an interactive simulation")
 RELATIONS = re.compile(
-    r"\b(relationships?|relations?|relate[sd]?|connect\w*|links? between|interact\w*|architecture|ecosystem|network|"
-    r"structure of|depend\w*|food (?:web|chain)|rela[cç][aã]o|rela[cç][oõ]es|conex\w*|conect\w*|intera[cç]\w*|"
+    r"\b(relationships?|relations?|relate[sd]?|connect\w*|links? between|interact(?!ive)\w*|architecture|ecosystem|network|"
+    r"structure of|depend\w*|food (?:web|chain)|rela[cç][aã]o|rela[cç][oõ]es|conex\w*|conect\w*|intera[cç](?!tiv)\w*|"
     r"arquitetura|ecossistema|rede|estrutura d|depend\w*|cadeia alimentar)\b", _F)
 TIME_SERIES = re.compile(
     r"\b(since|over (?:the )?(?:years|decades|time|centur\w*|last)|trend|growth|grew|evolution of|changed?|per year|"
@@ -146,6 +147,43 @@ TEMPLATES = tuple(t for t, e in catalog.CATALOG.items() if e.get("template") or 
 PARTS_TYPES = ("pie", "donut", "treemap", "sunburst", "proportion", "bar_stacked", "area_stacked")
 TIME_TYPES = ("line", "area", "area_stacked", "bar_race")
 
+# The form a request asks for, when it names one without naming an exact type: "a graph of", "a chart
+# about", "plot ...", "in 3D", "a 3D visualization of", "a simulation of". The visual must have that form;
+# the subject's cue words only choose within it ("a 3D visualization of the water cycle" is a 3D model,
+# never a cycle diagram; "a chart of the planets by size" is a chart, not the 3D solar system).
+FAMILIES = {
+    # a surface plot is a plot too ("plot z = sin(x)*cos(y)")
+    "chart": tuple(t for t, e in catalog.CATALOG.items() if e["kind"] == "plot") + ("stats", "proportion", "surface"),
+    "3d": ("model", "molecule", "surface", "solar_system", "atom", "shapes", "globe"),
+    "sim": tuple(t for t, e in catalog.CATALOG.items() if e["kind"] in ("sim", "orbit")),
+}
+# a map of the same figures may accompany a chart, never stand in for it
+COMPANIONS = {"chart": ("map",)}
+_FAMILY_RE = [
+    ("3d", re.compile(
+        r"\b(?:in|em)\s+3\s*-?d\b|\b3\s*-?d\s+(?:models?|visuali[sz]ations?|views?|renders?|renderings?|scenes?|"
+        r"animations?|images?|pictures?|drawings?|representations?|versions?|objects?|shapes?|structures?|diagrams?|"
+        r"illustrations?|reconstructions?|sculptures?|surfaces?)\b|\bthree[- ]dimensional\b|\btridimensiona(?:l|is)\b|"
+        r"\b(?:modelos?|visualiza[cç](?:[aã]o|[oõ]es)|representa[cç][aã]o|imagem|desenho|vis[aã]o|objetos?|cena|"
+        r"estrutura)\s+(?:em\s+)?3\s*-?d\b", _F)),
+    ("sim", re.compile(r"\bsimulat(?:e|es|ed|ing|ion|ions|or)\b|\bsimul(?:e|ar|a[cç][aã]o|a[cç][oõ]es|ador)\b", _F)),
+    # chart words, but not a flowchart, an org chart, a mind map, graph theory, a knowledge graph or a story's plot
+    ("chart", re.compile(
+        r"(?<!flow )(?<!flow-)(?<!org )(?<!organization )(?<!organizational )\bcharts?\b|"
+        r"(?<!knowledge )(?<!dependency )(?<!network )(?<!call )(?<!scene )(?<!social )\bgraphs?\b"
+        r"(?!\s+(?:theory|theories|database|databases|neural|algorithm|algorithms|traversal|coloring|colouring))|"
+        r"(?<!the )\bplot(?:s|ted|ting)?\b(?!\s+(?:twist|twists|hole|holes|summary|line))|"
+        r"\bgr[aá]ficos?\b|\bplot(?:ar|e)\b", _F)),
+]
+
+
+def requested_family(text: str) -> Optional[str]:
+    """The form the user asked for ("chart", "3d", "sim"), or None when the wording names none."""
+    for family, pattern in _FAMILY_RE:
+        if pattern.search(text or ""):
+            return family
+    return None
+
 
 @dataclass
 class Signals:
@@ -177,6 +215,7 @@ class Signals:
     topic: bool = False
     list_items: int = 0
     named: Optional[str] = None                       # a type the user named ("as a timeline", "mind map")
+    family: Optional[str] = None                      # the form asked for ("a graph of", "in 3D"): FAMILIES
     cues: dict = field(default_factory=dict)          # choose.suggest scores for the question
     # No answer exists yet (an explicit request is drawn first): what the question asks for decides, and
     # the model supplies the dates, figures and steps the answer-based checks would otherwise look for.
@@ -291,18 +330,44 @@ def signals(question: str, answer: str = "") -> Signals:
     s.list_items = len(_LIST_ITEM.findall(a))
     s.named = named_type(q)
     s.cues = choose.suggest(q).scores
+    s.family = requested_family(q)
+    if s.family == "chart" and not _measured(q, a) and (s.process or s.kinds or s.relations or s.aspects or s.cycle
+                                                        or s.compare):
+        s.family = None                              # "a chart of the steps to bake bread": "chart" said of a diagram
+    if s.family == "chart":
+        s.quantities = True                          # asking for a chart says there is something to measure
+    if s.family and not any(_fits(t, s, True) for t in FAMILIES[s.family]):
+        s.family = None                              # "simulate the stock market": no such form here; the subject decides
     return s
+
+
+def _measured(question: str, answer: str) -> bool:
+    """Something to measure beyond a bare number or the word "compare" ("world war 1", "compare cats and dogs")."""
+    return choose.quantitative(re.sub(r"\d+|\bcompar\w*|\bvs\b\.?|\bversus\b", " ", question, flags=re.I), answer)
 
 
 def fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
     """May ``type_id`` show this question and answer? (the veto; True = allowed)"""
+    if s.named == type_id:
+        return True                                   # the user asked for exactly this
+    if s.family and s.named is None and type_id not in FAMILIES[s.family]:
+        # the form the user asked for ("a graph of", "in 3D"): a map of the same figures may accompany a chart
+        if type_id not in COMPANIONS.get(s.family, ()):
+            return False
+    return _fits(type_id, s, explicit)
+
+
+def _fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
+    """The veto by what the question and answer offer, whatever form was asked for."""
     entry = catalog.CATALOG.get(type_id)
     if entry is None:
         return False
     if s.named == type_id:
-        return True                                   # the user asked for exactly this
+        return True
     kind = entry["kind"]
     cue = s.cues.get(type_id, 0)
+    if type_id == "model" and s.family == "3d":
+        return True                                   # "a 3D visualization of X": built from solids, whatever X is
     if type_id in TEMPLATES or kind == "scene" or type_id == "function":
         return cue >= 3                               # a simulation or 3D model of its own subject only
     geographic = s.geographic
@@ -350,10 +415,11 @@ def fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
     # data charts: only with something measurable, and only the families that suit it
     if not s.quantities:
         return False
+    chart_ahead = s.ahead and s.family == "chart"    # "a chart of X" before any answer: the model brings the figures
     if type_id in TIME_TYPES:
-        return s.time_series or s.dates >= 3 or cue >= 3
+        return s.time_series or s.dates >= 3 or cue >= 3 or (chart_ahead and type_id != "bar_race")
     if type_id in ("pie", "donut", "treemap", "sunburst"):
-        return s.parts or s.percents >= 2 or cue >= 3
+        return s.parts or s.percents >= 2 or cue >= 3 or (chart_ahead and type_id in ("pie", "donut"))
     if type_id in ("scatter", "bubble"):
         return s.correlation or cue >= 3
     if type_id in ("histogram", "boxplot"):
@@ -390,6 +456,8 @@ def ranked(s: Signals, explicit: bool = False) -> list[str]:
             (not s.places and len(s.answer_places) >= 3)
         add("map" if many else "globe", 6 if s.location else 3)
         add("globe" if many else "map", 2)
+        if s.quantities and not s.location and not many:
+            add("bar", 2.5)                           # "the economy of Japan": its figures first, the place after
     if s.process:
         add("flowchart", 5)
     elif s.numbered >= 4:
@@ -429,8 +497,12 @@ def ranked(s: Signals, explicit: bool = False) -> list[str]:
         add("network", 3)                             # people, parts, systems; not two measures of the same things
     if measures_related:
         add("scatter", 3)                             # "the relationship between GDP and life expectancy"
+    if s.family == "3d":
+        add("model", 2)                               # the generic 3D form, behind a specific one (molecule, globe...)
     fitting = [t for t in score if score[t] > 0 and fits(t, s, explicit)]
-    return sorted(fitting, key=lambda t: (-score[t], catalog.TYPE_IDS.index(t)))
+    # the form asked for leads ("the economy of Japan in a chart": a chart, then perhaps its map)
+    members = FAMILIES.get(s.family, ()) if s.family else ()
+    return sorted(fitting, key=lambda t: (bool(members) and t not in members, -score[t], catalog.TYPE_IDS.index(t)))
 
 
 def best(s: Signals, explicit: bool = False) -> Optional[str]:
@@ -452,8 +524,14 @@ def check_panels(panels: list, s: Signals, explicit: bool = False) -> list:
             choice = next((t for t in order if t not in used and t != type_id), None)
         if choice and choice not in [x for x, _ in out]:
             out.append((choice, focus if choice == type_id else ""))
-    if s.location and s.geographic and not s.process and out and out[0][0] not in ("globe", "map"):
+    if s.location and s.geographic and not s.process and out and out[0][0] not in ("globe", "map") \
+            and s.family is None:
         geo_type = next((t for t in order if t in ("globe", "map")), None)
         if geo_type:                                  # "where is X?" starts with the place itself
             out = [(geo_type, "")] + [p for p in out if p[0] != geo_type]
+    if s.family and out and out[0][0] not in FAMILIES[s.family] and out[0][0] != s.named:
+        lead = next((p for p in out if p[0] in FAMILIES[s.family]), None) or \
+            next(((t, "") for t in order if t in FAMILIES[s.family]), None)
+        if lead:                                      # the form asked for comes first; a companion map after it
+            out = [lead] + [p for p in out if p[0] != lead[0]]
     return out[:3]

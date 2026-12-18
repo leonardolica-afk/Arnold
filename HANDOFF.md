@@ -331,6 +331,15 @@ export QT_QPA_PLATFORM=offscreen
 `webengine` tests drive the real page in Qt WebEngine (they skip when it is unavailable);
 `integration` tests need runtimes under `runtimes/`. Real-model work stays on the Windows computer.
 
+Tried in a cloud session on 2026-12-18 (Ubuntu container, root, no GPU; `docs/STATUS.md`): Qt needs
+`apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libnss3 libxcomposite1
+libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2t64 libxshmfence1 libgbm1 fonts-dejavu-core`;
+QtWebEngine as root needs `export QTWEBENGINE_DISABLE_SANDBOX=1`. `pytest tests` in one process was
+killed (out of memory) and the real-page tests crash after the fake-page UI tests in the same process, so
+run the files one per process (`for f in tests/test_*.py; do .venv/bin/python -m pytest "$f" -q; done`).
+`test_decision.py::test_a_server_that_never_gets_ready_times_out` is killed there too (not a visual
+test; same before and after the 2026-12-18 changes). Hugging Face is not reachable from the container.
+
 ### 7.3 What does not travel with Git (on purpose)
 
 Model weights; `runtimes/`; everything in `%LOCALAPPDATA%\Arnold` (settings, chats, projects,
@@ -390,7 +399,9 @@ renders as boxes; several source files use CRLF line endings: keep each file's o
 
 1. **User, in the real app:** ask Arnold (27B loaded, visual mode auto) a few of the prompts in
    `scripts/visual_prompts.txt` (a chart, a map board, a molecule, a 3D model, a surface, a process),
-   watch the iris spiral, resize the window. Report anything that looks wrong.
+   watch the iris spiral, resize the window. Report anything that looks wrong. **New (2026-12-18):**
+   batch 4 of that file, in order and in one conversation, checks the routing fixes made without a model
+   (charts and 3D asked for, follow-ups over the visual on screen); expected types in `docs/STATUS.md`.
 2. **Merge:** fast-forward `main` to `ui-polish` (`git checkout main; git merge --ff-only ui-polish;
    git push origin main`), with the owner's approval; consider a `v0.02-pre-alpha` tag.
 3. **Optional real-model acceptance** on the Windows computer:

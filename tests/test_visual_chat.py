@@ -16,6 +16,7 @@ from arnold.core.config import ConfigStore
 from arnold.core.conversations import ConversationStore
 from arnold.core.credentials import CredentialStore
 from arnold.core.identity import Brain
+from arnold.visual import fit
 from helpers import FakeRuntime, pump, wait_until
 
 GRAPH = json.loads((Path(__file__).parent / "fixtures" / "visual" / "graph.json").read_text(encoding="utf-8"))
@@ -481,3 +482,57 @@ def test_a_panel_the_model_cannot_write_is_read_from_the_answer(qapp, world):
     spec = world.chat.conversation.messages[-1]["visual"]["spec"]
     # the dates and events are the answer's own (nothing invented), in order
     assert spec["kind"] == "timeline" and [e["date"] for e in spec["events"]] == ["1969", "1983", "1991", "2007"]
+
+
+def test_drawing_is_shown_only_while_a_visual_is_really_being_drawn(qapp, world):
+    # Seen by the user: "it says it is drawing and then nothing happens". An automatic visual first asks the
+    # model whether a picture helps; "drawing a visual" appears only once one is actually being drawn.
+    world.s.config.set("visual.mode", "auto")
+    long = "Love is a mix of attachment, care and commitment, described differently by many traditions. " * 5
+    world.server.script = [long + " In 1950, 1970 and 1990 researchers studied it.", '{"visual": false}']
+    assert len(turn(qapp, world, "Tell me about love")) == 2              # the model was asked, and said no
+    assert world.busy == []                                               # ... and nothing claimed to be drawing
+    long = ("Rome grew from a city state into an empire. " * 6 + "In 27 BC Augustus became emperor; in 117 AD the "
+            "empire was largest; in 476 AD the west fell.")
+    decide = {"visual": True, "title": "Rome", "panels": [{"type": "timeline", "focus": "key dates"}]}
+    timeline = {"title": "Rome", "events": [{"date": "27 BC", "label": "Augustus", "detail": "First emperor."},
+                                           {"date": "117 AD", "label": "Largest extent", "detail": "Under Trajan."},
+                                           {"date": "476 AD", "label": "Fall of the West", "detail": "Deposed."}]}
+    world.server.script = [long, json.dumps(decide), json.dumps(timeline)]
+    assert len(turn(qapp, world, "Tell me about the Roman Empire")) == 3
+    assert world.busy == [True, False]
+    assert world.chat.conversation.messages[-1]["visual"]["spec"]["kind"] == "timeline"
+
+
+def test_a_follow_up_in_3d_is_drawn_with_the_previous_subject(qapp, world):
+    # "now draw it in 3d" names no subject: the visual pass is given the previous question, so the model
+    # draws a 3D model of the water cycle instead of the gallery or the same cycle diagram again.
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["Water evaporates, condenses into clouds and falls as rain. " * 4]
+    turn(qapp, world, "How does the water cycle work?", settle=False)
+    world.chat.composer.cancel()
+    world.chat._end_visual_job()
+    scene = {"title": "The water cycle", "objects": [{"shape": "sphere", "label": "Cloud", "color": "#dddddd",
+                                                      "position": [0, 2, 0], "size": [1, 1, 1]}]}
+    world.server.script = [json.dumps(scene), "Here it is in 3D."]
+    posts = turn(qapp, world, "now draw it in 3d")
+    first = json.dumps(posts[0]["payload"]["messages"])
+    assert "water cycle" in first.lower()                                # the subject reached the visual request
+
+
+def test_a_graph_of_something_offers_the_model_only_charts(qapp, world):
+    # Seen by the user: "even when I explicitly ask for a line or a bar chart I get flowcharts". "A graph of
+    # inflation" names no exact chart: the model chooses, but only among charts (a map may accompany one).
+    world.s.config.set("visual.mode", "auto")
+    decide = {"visual": True, "title": "Inflation in Brazil", "panels": [{"type": "line", "focus": "yearly rate"}]}
+    line = {"title": "Inflation in Brazil", "summary": "Yearly rate.", "unit": "%", "source": "Approximate figures",
+            "categories": ["2019", "2020", "2021", "2022", "2023"], "series": [{"name": "Rate", "values": [4.3, 4.5, 10.1, 5.8, 4.6]}]}
+    world.server.script = [json.dumps(decide), json.dumps(line), "Inflation peaked in 2021."]
+    posts = turn(qapp, world, "graph of inflation in brazil over the last 5 years")
+    offered = posts[0]["payload"]["response_format"]["json_schema"]["schema"]["properties"]["panels"]["items"][
+        "properties"]["type"]["enum"]
+    charts = set(fit.FAMILIES["chart"]) | {"map"}
+    assert offered and set(offered) <= charts and "line" in offered
+    assert not {"flowchart", "mind_map", "globe", "cycle", "network"} & set(offered)
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    assert spec["kind"] == "plot" and spec["chart"] == "line"

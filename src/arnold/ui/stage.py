@@ -243,8 +243,9 @@ class Stage(QWidget):
         self.owner = None
         if self.host is not None:
             self.host.set_opacity(0.0)
-            self.host.dispose_current()
-            self.host.suspend()
+            if self._pending is None:                 # a visual asked for meanwhile keeps the page awake
+                self.host.dispose_current()
+                self.host.suspend()
 
     def fit_graphic(self) -> None:
         if self.host is not None and self.owner is not None:

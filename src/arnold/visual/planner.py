@@ -79,6 +79,8 @@ class Plan:
     panels: Optional[list] = None      # [(catalog type, focus)] for a pass; None = the model decides
     revise: Optional[tuple] = None     # (catalog type, current spec) for a model edit of a v2 panel
     types: list = field(default_factory=list)   # the ranked suggestion (logs, tests)
+    family: Optional[str] = None       # the form asked for ("chart", "3d", "sim"): ``fit.FAMILIES``
+    question: str = ""                 # the request with its subject, when it borrowed one ("draw it in 3D")
 
 
 _SCENE_WHAT = {"solar_system": "3D model of the solar system", "atom": "3D model of the atom",
@@ -157,9 +159,60 @@ _SIM_WORD = {"comprimento de onda": "wavelength", "separação": "separation", "
              "massa": "mass", "rigidez": "stiffness", "slit": "slits"}
 
 
+# Words of a follow-up that say how to change a visual, not what it is about ("break it down as a pie").
+_EDIT_WORDS = set("""
+same data values numbers figures instead version view style colour colours color colors bigger smaller larger
+horizontal vertical stacked grouped flat break down split turn change convert switch redo expand simplify simpler
+remove add delete rename merge again now detail details detailed please thanks into instead mesmos mesmas dados
+last first top bottom biggest smallest largest highest lowest bar bars line lines point points marker markers label
+labels legend axis axes title order sort sorted percent percentage percentages log scale trend average total
+último última primeiro primeira barra barras linha linhas ponto pontos rótulo rótulos legenda eixo título ordem
+valores números numeros vez versão versao visão visao estilo cores maior menor plano mude troque transforme
+converta divida separe adicione remova apague
+""".split())
+_NEW_ONE = re.compile(r"\b(?:a|an|another|new|second|um|uma|outro|outra|novo|nova)\s+(?:[\w-]+\s+){0,2}?(?:chart|graph|"
+                      r"plot|diagram|map|globe|timeline|table|visual|visuali[sz]ation|gr[aá]fico|diagrama|mapa|globo|"
+                      r"linha do tempo|tabela)\b", re.I)
+
+
+def _fold(text: str) -> str:
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFKD", (text or "").lower()) if not unicodedata.combining(c))
+
+
+def _own_subject(text: str, spec: dict) -> bool:
+    """Does the message bring a subject the visual on screen does not show? ("the population of Brazil as a
+    line chart" over a chart of sales is a new chart, not the sales chart redrawn as a line). Only with a
+    type or form named: "remove the last bar", "add the population of India" are edits of this chart."""
+    if not (fit.named_type(text) or fit.requested_family(text)):
+        return False
+    words = [w for w in subject_words(text) if w not in _EDIT_WORDS and len(w) >= 3]
+    if not words:
+        return False
+    shown = _fold(describe(spec) + " " + str(spec.get("title", "")))
+    return any(_fold(w)[:5] not in shown for w in words)
+
+
+def _asks_new_visual(text: str, type_id: Optional[str]) -> bool:
+    """Does the message ask for another visual rather than a change to the one on screen? ("add a bar chart of
+    the population", "split this into a timeline", "show a graph of electricity prices" over a flowchart).
+    Any diagram counts as the same kind (people call every diagram a flowchart)."""
+    named = fit.named_type(text)
+    same = lambda a, b: a == b or (a in fit.GRAPHS and b in fit.GRAPHS)   # noqa: E731
+    if named and type_id and not same(named, type_id):
+        return True
+    family = fit.requested_family(text)
+    if family and type_id and type_id not in fit.FAMILIES[family]:
+        return True
+    return bool(named or family) and bool(_NEW_ONE.search(text))          # "add a bar chart of ..." over a bar chart
+
+
 def _edit(text: str, it: intent.Intent, current: dict, pt: bool) -> Optional[Plan]:
     spec = current["spec"]
     kind = spec["kind"]
+    if kind in ("chart", "plot", "globe", "map") and _own_subject(text, spec):
+        return None                                   # a subject of its own: a new visual, not a redraw of this one
     if kind == "chart" and it.style and it.style != spec["style"] and data.series(text) is None:
         new = dict(spec, style=it.style)
         if not spec.get("illustrative"):
@@ -208,6 +261,8 @@ def _edit(text: str, it: intent.Intent, current: dict, pt: bool) -> Optional[Pla
             parts = ", ".join(f"{k} {format_number(v)}" for k, v in params.items() if k in changes)
             return Plan("edit", kind, dict(spec, params=params), reply=(parts or "Ok").capitalize() + ".",
                         edit_of=True)
+    if it.graph_edit and _asks_new_visual(text, type_of(spec)):
+        return None                                   # "add a bar chart of ..." asks for a new visual
     if kind == "graph" and it.graph_edit and not it.deictic:
         return Plan("pass", "graph", note=note(_on_screen(current), (
             "The diagram will be updated after your answer; reply in one short sentence." if not pt else
@@ -228,14 +283,18 @@ def _on_screen(current: dict) -> str:
 
 def instant(sug: choose.Suggestion, text: str, pt: bool, explicit: bool,
             sig: Optional["fit.Signals"] = None) -> Optional[tuple[str, dict]]:
-    """A template visual for the message's subject, ready now (no model)."""
+    """A template visual for the message's subject, ready now (no model). Only of the form the user asked for
+    ("a chart of the planets by size" is a chart, not the 3D solar system)."""
     from . import templates
     from .composer import local_panel
     from .spec import VisualError, checked_proposal
 
-    for type_id in sug.types[:3]:
+    family = sig.family if sig is not None else None
+    types = [t for t in sug.types if t in fit.FAMILIES[family]] if family else sug.types
+    for type_id in types[:3]:
         if sug.scores[type_id] < sug.strength():
-            break                                   # a better type needs the model ("a rainbow cube": a model)
+            break                                   # a better type needs the model ("a rainbow cube": a model;
+            #                                         "the water cycle in 3D" is not a water molecule)
         if type_id not in INSTANT:
             continue
         strong = sug.scores[type_id] >= (3 if explicit else 4) or (type_id == "globe" and sug.countries)
@@ -252,10 +311,12 @@ def instant(sug: choose.Suggestion, text: str, pt: bool, explicit: bool,
     # ranked something else first: "the GDP of Brazil, Argentina and Chile" is a chart of the figures
     # (with a map of them), never four highlighted countries without a number.
     place_first = not sug.types or sug.best in ("globe", "map")
-    if sig is not None and sig.geographic and (sig.location or explicit) and not sig.process and place_first:
+    # ... nor when a measure of the place is asked ("the economy of Japan" is not Japan highlighted on a globe)
+    if sig is not None and sig.geographic and (sig.location or explicit) and not sig.process and place_first \
+            and family is None and not (sig.quantities and not sig.location):
         ids = list(sig.places) or [c for r in sig.regions for c in fit.REGIONS.get(r, [])]
         if ids:
-            flat = len(ids) >= 3
+            flat = sig.named == "map" or (sig.named != "globe" and len(ids) >= 3)   # "on a flat map": a map
             try:
                 return ("map" if flat else "globe"), checked_proposal(templates.globe_for(ids, pt, flat=flat))
             except VisualError:
@@ -292,7 +353,9 @@ def _user_plot(series: data.Series, text: str, pt: bool) -> Optional[dict]:
         return None
 
 
-def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: str = "local") -> Plan:
+def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: str = "local",
+         previous: str = "") -> Plan:
+    """``previous``: the user's earlier message, the subject of a follow-up that names none ("now in 3D")."""
     if mode not in MODES or mode == "off":
         return Plan()
     text = intent.fix_typos(text)                   # "a bar chat" is a bar chart (analysis only)
@@ -302,6 +365,9 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
         edit = _edit(text, it, current, pt)
         if edit is not None:
             return edit
+        named = fit.named_type(text)
+        if named and named != type_of(current["spec"]):
+            it.explicit = True                      # "split this into a timeline": a visual of the one on screen
         if it.deictic:
             selected = current.get("selected")
             label, detail = item_label(current["spec"], selected) if selected else ("", "")
@@ -314,6 +380,23 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
         spec = checked_proposal(gallery.board(pt))
         return Plan("show", "board", spec, explicit=True, note=note(gallery.note(pt)))
     series = data.series(text, it.style)
+    asked = text
+    if it.explicit and series is None and not subject_words(text):
+        # "draw this in 3D", "make it a line chart", "now as a chart": the subject is the visual on screen, or
+        # else the previous question. The cue words read the request with it, and the composer is given both.
+        subject = (str(current["spec"].get("title", "")) if current is not None else "") or (previous or "").strip()
+        if subject:
+            text = f"{text} ({subject[:200]})"
+    question = text if text != asked else ""
+    p = _plan(text, mode, current, endpoint_kind, it, pt, series)
+    p.question = question
+    return p
+
+
+def _plan(text: str, mode: str, current: Optional[dict], endpoint_kind: str, it: intent.Intent, pt: bool,
+          series) -> Plan:
+    family = fit.requested_family(text)
+    wants_chart = it.kind == "chart" or family == "chart"
     if it.explicit or (mode == "auto" and series is not None and it.kind == "chart"):
         if series is not None:
             if series.too_many:
@@ -326,8 +409,9 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
                 "shows; do not list every value again and do not add numbers that are not there."))
     sug = choose.suggest(text)
     allowed = it.explicit or (mode == "auto" and choose.gate(text))
-    if (it.explicit and it.kind == "orbit") or (mode == "auto" and allowed and sug.best == "orbit"
-                                                and ("?" in text or intent.GRAPH.search(text))):
+    if family != "chart" and ((it.explicit and it.kind == "orbit") or (mode == "auto" and allowed and
+                                                                         sug.best == "orbit" and
+                                                                         ("?" in text or intent.GRAPH.search(text)))):
         speed = it.speed if _in_range(it.speed, 0.65, 1.35) else 1.0
         gravity = it.gravity if _in_range(it.gravity, 0.65, 1.5) else 1.0
         spec = orbit_spec(speed, gravity, pt)
@@ -344,9 +428,9 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
             return Plan("show", spec["kind"], spec, explicit=it.explicit, types=sug.types, note=note(
                 SHOWN_NOTE.format(what=what, desc=describe(spec)[:400])))
     if it.explicit:
-        if it.kind == "chart" and it.example:
+        if wants_chart and it.example:
             return Plan("pass", "chart", illustrative=True, explicit=True, types=sug.types, note=EXAMPLE_NOTE)
-        if it.kind == "chart" and (MY_DATA.search(text) or LIVE.search(text)):
+        if wants_chart and (MY_DATA.search(text) or LIVE.search(text)):
             # the user's own figures, or live ones (today's weather, prices right now): never made up
             return Plan("none", "chart", explicit=True, types=sug.types, note=note(
                 "The user asked for a chart but gave no values. Do not invent numbers: ask for the values "
@@ -354,18 +438,19 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
         if not subject_words(text):
             # "can you show me a line graph?", "show me what you can draw": no subject to draw. A chart type
             # gets a labelled example chart; anything else the gallery of what the engine draws.
-            if it.kind == "chart":
+            if wants_chart:
                 return Plan("pass", "chart", illustrative=True, explicit=True, types=sug.types, note=EXAMPLE_NOTE)
             spec = checked_proposal(gallery.board(pt))
             return Plan("show", "board", spec, explicit=True, note=note(gallery.note(pt)))
         sig = fit.signals(text)
         named = fit.named_type(text)
-        # A type the user named ("in a bar chart", "as a timeline") is what they get; otherwise the cue words.
+        # A type the user named ("in a bar chart", "as a timeline") is what they get; otherwise the cue words,
+        # within the form the user asked for ("a graph of", "in 3D").
         panels = [(named, "")] if named in catalog.CATALOG else _panels(sug, sig, explicit=True)
         kind = catalog.CATALOG[panels[0][0]]["kind"] if panels else None
         # Nothing settled by the wording: the model chooses after the answer, among the types that fit
         # (never a flowchart by default: "show me X" is not a procedure unless X is one).
-        return Plan("pass", kind, explicit=True, types=sug.types, panels=panels)
+        return Plan("pass", kind, explicit=True, types=sug.types, panels=panels, family=sig.family)
     if it.process and it.kind == "graph" and (mode == "request" or choose.gate(text)):
         # "How does X work?" / "explain me how you work": asking for an explanation of a process is
         # asking for its diagram too (both modes, any endpoint). Not forced over a visual on screen.
@@ -378,27 +463,37 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
         sig = fit.signals(text)
         panels = _panels(sug, sig)
         if panels and sug.strength() >= 4 and catalog.CATALOG[panels[0][0]]["kind"] != "graph":
-            return Plan("pass", catalog.CATALOG[panels[0][0]]["kind"], types=sug.types, panels=panels)
+            return Plan("pass", catalog.CATALOG[panels[0][0]]["kind"], types=sug.types, panels=panels,
+                        family=sig.family)
         kind = catalog.CATALOG[panels[0][0]]["kind"] if panels else None
-        return Plan("maybe", kind, types=sug.types, panels=panels)
+        return Plan("maybe", kind, types=sug.types, panels=panels, family=sig.family)
     return Plan(types=sug.types)
 
 
 def _panels(sug: choose.Suggestion, sig: Optional["fit.Signals"] = None, explicit: bool = False) -> Optional[list]:
     """The cue words' choice: one panel, or two that show different things (a place + its figures, a
-    procedure + its trend); None when the model should decide. Every type is checked by ``fit``."""
-    if not sug.types or sug.strength() < 2:
+    procedure + its trend); None when the model should decide. Every type is checked by ``fit``.
+    Only types of the form the user asked for are considered ("a graph of", "in 3D": ``fit.FAMILIES``)."""
+    family = sig.family if sig is not None else None
+    types = [t for t in sug.types if t in fit.FAMILIES[family]] if family else list(sug.types)
+    if family and types and sug.scores[types[0]] < sug.strength():
+        # The subject is best drawn otherwise, but the user asked for this form: "the water cycle in 3D" is a
+        # 3D model of the water cycle (not a water molecule); a chart of it is the model's choice among charts.
+        return [("model", "")] if family == "3d" else None
+    if family == "3d" and not types:
+        return [("model", "")]
+    if not types or sug.scores[types[0]] < 2:
         return None
-    best = sug.best
+    best = types[0]
     panels = [(best, "")]
-    if best in ("globe", "map") and len(sug.types) > 1:
-        second = sug.types[1]
+    if best in ("globe", "map") and len(types) > 1:
+        second = types[1]
         if second in catalog.DATA_TYPES and sug.scores[second] >= 3:
             panels.append((second, ""))
     elif best in catalog.DATA_TYPES and sug.countries and "map" in sug.scores and best != "map":
         panels.append(("map", ""))
-    elif best in fit.GRAPHS and len(sug.types) > 1:
-        second = sug.types[1]                         # "how does inflation work and how did it change since 2000?"
+    elif best in fit.GRAPHS and len(types) > 1:
+        second = types[1]                             # "how does inflation work and how did it change since 2000?"
         if second in catalog.DATA_TYPES + ("timeline",) and sug.scores[second] >= 3:
             panels.append((second, ""))
     if sig is not None:
@@ -414,7 +509,9 @@ def _panels(sug: choose.Suggestion, sig: Optional["fit.Signals"] = None, explici
 # them up). General knowledge (GPU memory sizes, populations, prices over years...) is charted with the
 # label "approximate figures from the model's knowledge; not verified".
 LIVE = re.compile(r"\b(today|tonight|tomorrow|right now|at the moment|live|real[- ]time|forecast|this (?:week|weekend|"
-                  r"morning|afternoon|evening)|next (?:week|month|year)|hoje|amanh[aã]|agora|neste momento|ao vivo|"
+                  r"morning|afternoon|evening)|next (?:week|month|year)|hoje|amanh[aã]|neste momento|ao vivo|"
+                  # "agora" alone opens a follow-up ("agora faça um gráfico disso"); "agora?" / "agora mesmo" is live
+                  r"agora(?=\s*(?:mesmo\b|[?.!]|$))|"
                   r"tempo real|previs[aã]o|esta semana|semana que vem|pr[oó]xim[oa] (?:semana|m[eê]s|ano))\b", re.I)
 
 # Words that ask for a visual but say nothing about its subject ("can you show me a cool diagram?").
