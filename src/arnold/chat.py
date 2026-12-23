@@ -62,11 +62,18 @@ def _found_summary(found, full: bool = False) -> str:
         lines.append("For a chart: only figures stated below. Changes over periods (e.g. +96.7% 1948-1973, then "
                      "+72.2% 1973-2014) are chained into one series from the first year (index 100 at the start). "
                      "A year with no stated figure is left out, never written as 0.")
-    for i, r in enumerate(found.results[:5], 1):
+    tables = [r for r in found.results if full and r.data and r.text]
+    if tables:
+        lines.append("A data table below has a figure for every year it lists: draw from it first. Use its years "
+                     "as the categories and copy its values exactly; pick the series that match the question.")
+        for r in tables[:1]:
+            lines.append(f"[data] {r.title} ({websearch.host_of(r.url)}):\n{r.text}")
+    pages = [r for r in found.results if not (r.data and r.text)]
+    for i, r in enumerate(pages[:5], 1):
         lines.append(f"[{i}] {r.title} ({websearch.host_of(r.url)}): {r.snippet[:400 if full else 240]}")
         if full and r.text and i <= 3:
             lines.append("    " + r.text.replace("\n", " ")[:900])
-    return "\n".join(lines)[:3600 if full else 1500]
+    return "\n".join(lines)[:(3600 + websearch.DATA_CHARS if tables else 3600) if full else 1500]
 
 
 class ChatSession(QObject):
@@ -425,6 +432,13 @@ class ChatSession(QObject):
             query = plan.web_query                   # "improve the chart with web data": its subject
         elif mode == "auto" and query is None and self._data_visual(plan):
             query = plan.question or text            # web search on: charts are drawn from real figures
+        if query and not plan.web_query:
+            # "try again", "search harder to put the productivity rates in the graph": the last search, not
+            # those words (a user's session searched "try again" and found songs)
+            followed = websearch.followup_query(query, self._previous_query())
+            if followed != query and self._data_visual(plan) and not plan.question:
+                plan.question = f"{followed}. {text}"[:400]   # the chart keeps its subject too
+            query = followed
         self.search_next = False
         include_private = endpoint.kind == "local" or bool(self.s.config.get("privacy.share_profile_with_api"))
         system = self._system(local=endpoint.kind == "local", asked=text, include_private=include_private,
@@ -677,6 +691,21 @@ class ChatSession(QObject):
         # A new visual of the one on screen ("split this into a timeline") is told what that one shows.
         screen = describe(current["spec"])[:700] if current is not None else ""
         return Job(question, answer, pt, panels=panels, force=plan.explicit or plan.action == "pass", screen=screen)
+
+    def _previous_query(self, turns: int = 8) -> str:
+        """What the conversation searched last, for a follow-up to continue: the query a reply recorded (or,
+        for replies saved before 0.10, the question of the last reply with sources)."""
+        messages = self.conversation.messages[-turns:]
+        for i in range(len(messages) - 1, -1, -1):
+            m = messages[i]
+            if m.get("role") != "assistant":
+                continue
+            if m.get("query"):
+                return str(m["query"])
+            if m.get("sources"):
+                asked = next((u for u in reversed(messages[:i]) if u.get("role") == "user"), None)
+                return str((asked or {}).get("content") or "")
+        return ""
 
     @staticmethod
     def _data_visual(plan) -> bool:
@@ -963,6 +992,8 @@ class ChatSession(QObject):
         user = self.conversation.find(self._user_id)
         message = self.conversation.find(self._assistant_id)
         wanted = websearch.requested_query(result.get("text", "")) if result.get("ok") else None
+        if wanted:                          # "[search: try again]": the conversation's subject, not those words
+            wanted = websearch.followup_query(wanted, self._previous_query() or (user or {}).get("content", ""))
         if wanted and message is not None and self._may_request_search():
             message["content"] = ""
             self._run_search(wanted)        # the model asked to look it up: search, then ask again
@@ -1051,8 +1082,12 @@ class ChatSession(QObject):
         try:
             import inspect
 
-            if "provider" in inspect.signature(fn).parameters:
+            params = inspect.signature(fn).parameters
+            if "provider" in params:
                 extra["provider"] = provider
+            drawing = ctx.get("then_draw")
+            if "data" in params and drawing is not None and (drawing[0].web_query or self._data_visual(drawing[0])):
+                extra["data"] = True         # a chart of real figures: look for the data file too
         except (TypeError, ValueError):
             pass
         run_in_background(lambda: fn(query, max_results, pages, searx, lang=lang, **extra),
@@ -1071,6 +1106,7 @@ class ChatSession(QObject):
             return
         message.pop("searching", None)
         message["sources"] = [{"title": r.title, "url": r.url} for r in found.results]
+        message["query"] = found.query                      # what a follow-up ("try again") searches again
         if found.results:
             extra = websearch.prompt_block(found)
         else:
@@ -1085,7 +1121,8 @@ class ChatSession(QObject):
             ctx["prompt"], ctx["query"] = f"{ctx['prompt']}\n\n{extra}", None
             plan, asked, current, assistant = then_draw
             material = _found_summary(found, full=True) if found.results else ""
-            hosts = list(dict.fromkeys(websearch.host_of(r.url) for r in found.results if r.url))
+            hosts = list(dict.fromkeys(websearch.host_of(r.url) for r in sorted(found.results, key=lambda r: not
+                                                                                 (r.data and r.text)) if r.url))
             self._draw_first(plan, asked, current, endpoint, assistant, material=material, sources=hosts)
             return                          # the answer follows the visual, with the results in its prompt
         prompt = f"{ctx['prompt']}\n\n{extra}"

@@ -3,6 +3,15 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-23 (g): 0.10, data files and follow-up searches
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| The owner's Arnold could not search the web for an hour | About 40 test searches in a short time from this PC made DuckDuckGo show a human check to the whole address | Probe search engines sparingly (a handful of queries, minutes apart); never in loops; Arnold itself backs off after a refusal. |
+| "try again" was searched as is and found songs | The search query was the message's words; the model's `[search: …]` too | A follow-up continues the conversation's last search; each reply records the query it searched. |
+| A table "matched" a question about wages by `bls_prod_wage_nominal` alone | Word coverage counted "prod" and "wage" in one name; "wages" never matched "comp" | Give the model a shortlist per part of the question (with synonyms); let it pick, rather than picking by words. |
+| `Path.write_text` turned an LF file into CRLF (whole-file diff) | Windows newline translation | Write source files as bytes; check `git ls-files --eol` after editing. |
+
 ## 2026-12-23 (f): 0.09, image generation run for real
 
 | What went wrong | Why | Rule |

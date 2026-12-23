@@ -52,6 +52,14 @@ def isolated_data_dir(tmp_path, monkeypatch) -> Path:
 
 
 @pytest.fixture(autouse=True)
+def fresh_web_search(monkeypatch):
+    """A DuckDuckGo refusal pauses it for the process (``websearch._refused_until``): never across tests."""
+    from arnold.core import websearch
+
+    monkeypatch.setattr(websearch, "_refused_until", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def fail_on_slot_exceptions(request):
     """An exception raised inside a Qt slot or callback is only printed by Qt (through
     ``sys.excepthook``) and the test would pass anyway; record it and fail the test instead."""

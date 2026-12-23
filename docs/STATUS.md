@@ -1,5 +1,38 @@
 # Status
 
+## Checkpoint 2026-12-23 (g): 0.10 pre-alpha — charts from data files, follow-up searches, an audit
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); the end-to-end chart run is not verified (below).**
+Asked by the owner: the year-by-year chart of image 2, then a session that failed (pasted debug log): "productivity
+vs wages in USA starting in the 70's" drew the minimum wage, "serch harder…" found nothing and "try again" found
+songs. Every search of that session went to Wikipedia: DuckDuckGo was showing its "confirm you are human" page to
+this address, triggered by the many test searches of this session (the owner's Arnold shares the address).
+
+| what | how | where |
+|---|---|---|
+| Data files | CSV/TSV results, GitHub file pages (raw file) and Our World in Data charts (`.csv`) are read as tables: long or wide files, yearly rows only (no quarters), the years asked ("the 70's" = 1970; no projections past this year), at most 34 rows; a shortlist of up to 6 series taken in turn for each part of the question, with synonyms ("wages" finds `comp…`) and indexes/real values first; names that address an AI are dropped | `core/websearch.py::data_table/data_url/asked_years` |
+| Data search | a chart request also searches "*subject* data csv"; data files are read first; a page's links to data files are followed; tables on the pages read become data, and with Wikipedia as the only source its articles' tables (REST HTML) are read | `websearch.search(data=True)`, `page_table`, `chat.py::_run_search` |
+| Chart prompt | the table goes first in what the chart is drawn from, with "use its years, copy its values, pick the series that match" | `chat.py::_found_summary` |
+| Follow-ups | "try again", "search harder…", "…in the graph" and the model's `[search: try again]` continue the conversation's last search (each reply records its `query`); new subjects are searched as written; a chart follow-up keeps its subject | `websearch.followup_query`, `chat.py::_previous_query` |
+| Human check | HTTP 202 from DuckDuckGo: the reply's source says "DuckDuckGo asked to confirm a person is searching", and DuckDuckGo is left alone for 15 minutes (asking again kept the block alive); never bypassed | `websearch._web_results` |
+| Wikipedia | searched by the subject, without "show me a chart of" (the whole sentence found Ingushetia) | `websearch.subject_of` |
+
+Checked for real: EPI's `epi_productivity_pay_gap.csv` (GitHub, live) becomes 1948–2014 every 2 years with
+`productivity_real_index_1948` / `comp_private_real_index_1948` first (2014: 341.8 / 218.1), for both the image-1
+question and "productivity vs wages … the 70's" (from 1970); Wikipedia's "Economy of the United States" table gives
+GDP per capita and unemployment from 1980. Search engines probed from this PC without a key: Brave (links
+disguised), Bing (junk results for programs), Mojeek and Startpage (challenge pages), Qwant (403), Yahoo (500);
+open data services that answer: DBnomics, World Bank, Our World in Data.
+
+Not verified: the whole chain with the 27B model. DuckDuckGo kept the challenge for over an hour and Wikipedia
+then answered "Too Many Requests", so the live search could not run; a run with replayed results was stopped
+when the owner's Arnold was found using the GPU. Evidence: `tests/test_websearch.py` (data tables, synonyms and
+decades, page tables, data search and linked files, follow-ups, the 15-minute pause), `tests/test_overhaul_07.py`
+(table first in the chart material, data searches only for charts, a chart follow-up keeps its subject).
+Full suite on Windows: 1162 passed in about 4 minutes (vault tests deselected: `cryptography`, `cffi` and
+`pycparser` are pinned in `requirements/app.txt` but missing from `.venv`). One earlier run stalled for 30 minutes
+and was stopped; the rerun with every test named passed, so the stall was not traced.
+
 ## Checkpoint 2026-12-23 (f): 0.09 pre-alpha — image generation run for real
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** The owner approved the download that 0.08

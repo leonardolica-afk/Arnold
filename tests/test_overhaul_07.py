@@ -507,6 +507,46 @@ def test_a_chart_drawn_from_web_results_names_its_sites_and_never_zeroes_unknown
     assert marker in full and marker not in _found_summary(found)      # data charts get longer snippets
 
 
+def test_a_data_table_goes_first_in_the_chart_material_with_its_source():
+    from arnold.chat import _found_summary
+
+    table = "Data file x.csv, read as a table by Arnold (2 of 2 series):\nyear | a | b\n" + "\n".join(
+        f"{y} | {100 + y - 1948} | 100" for y in range(1948, 2015, 2))
+    page = W.Result("EPI", "https://www.epi.org/x", "Productivity grew 238.7%.", "")
+    data = W.Result("Data file x.csv", "https://github.com/E/p/blob/main/x.csv", "", table, 0, True)
+    full = _found_summary(W.Search("q", [page, data], provider="the web"), full=True)
+    assert full.index("[data] Data file x.csv (github.com)") < full.index("[1] EPI (epi.org)")
+    assert "2014 | 166 | 100" in full and "copy its values exactly" in full
+    assert "[data]" not in _found_summary(W.Search("q", [page, data], provider="the web"))   # the answer's summary
+
+
+def test_only_a_chart_of_real_figures_searches_for_data_files(qapp, fake_openai, keyring_backend):
+    cfg = ConfigStore()
+    cfg.set("reasoning.mode", "local")
+    cfg.set("reasoning.stream", False)
+    cfg.set("visual.mode", "auto")
+    cfg.set("search.mode", "auto")
+    services = SimpleNamespace(config=cfg, credentials=CredentialStore(backend=keyring_backend), brain=Brain(),
+                               conversations=ConversationStore(), tasks=T.TaskStore(),
+                               runtime=FakeRuntime(fake_openai.url, ready=True), web_search=True)
+    chat = ChatSession(services)
+    calls = []
+
+    def search(query, max_results, pages, searx, lang="en", provider="web", data=False):
+        calls.append((query, data))
+        return W.Search(query, [W.Result("EPI", "https://www.epi.org/x", "Productivity grew 238.7%.", "")],
+                        provider="the web")
+    chat.search_fn = search
+    chat.send("show me a line chart of US productivity versus pay from 1948 to 2014")
+    assert wait_until(qapp, lambda: calls and not chat.busy, 20)
+    chat.send("serch harder to put the productivity rates in the graph")      # a user's follow-up, as typed
+    assert wait_until(qapp, lambda: len(calls) == 2 and not chat.busy, 20)
+    chat.send("what is the latest python version?")
+    assert wait_until(qapp, lambda: len(calls) == 3 and not chat.busy, 20)
+    assert [data for _q, data in calls] == [True, True, False]
+    assert calls[1][0] == calls[0][0] == "show me a line chart of US productivity versus pay from 1948 to 2014"
+
+
 def test_a_chart_whose_series_copy_each_other_is_sent_back():
     from arnold.visual.composer import VisualError, finish_panel
 

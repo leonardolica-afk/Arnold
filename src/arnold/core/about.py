@@ -15,12 +15,26 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.09"
+VERSION = "0.10"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.10", "2026-12-23", [
+        "Charts from the web read data files: a CSV found by the search (or linked from a page it read, such as a "
+        "GitHub folder) becomes a year-by-year table",
+        "A chart request also searches for the data behind its subject, and the table goes first in what the "
+        "chart is drawn from",
+        "Data tables keep yearly rows and the question's years (\"the 70's\" too); \"wages\" finds "
+        "compensation; names that address an AI are dropped",
+        "Tables on the pages read (Wikipedia's too, when it is the only source) and Our World in Data charts "
+        "become chart data",
+        "Follow-ups such as \"try again\" or \"search harder to put X in the graph\" search the conversation's "
+        "subject, not those words",
+        "After DuckDuckGo asks for a human check, it is left alone for 15 minutes and the reply says why",
+        "Model fit uses the same bits per weight as Discover (IQ2_XXS is 2.1, not 2.6; UD-, MXFP4, TQ known)",
+    ]),
     ("0.09", "2026-12-23", [
         "Image generation checked for real: a red fox in the snow, made on this PC with stable-diffusion.cpp and "
         "SD-Turbo in 30 s and shown in the visual engine",

@@ -85,7 +85,14 @@ def _hw_numbers(hw) -> tuple[int, int, int, str]:
 
 
 def quant_bits(quant: str) -> Optional[float]:
+    """Bits per weight: Discover's exact table first (one source for sizes and verdicts; it knows IQ2_XXS is
+    2.1 bits, not the 2.6 of "IQ2", and UD-, MXFP4, TQ and IQ1 files), then the family prefixes."""
+    from .hub import quant_bits as exact
+
     q = (quant or "").upper()
+    found = exact(q)
+    if found is not None:
+        return found
     for prefix in sorted(_QUANT_BITS, key=len, reverse=True):
         if q.startswith(prefix):
             return _QUANT_BITS[prefix]

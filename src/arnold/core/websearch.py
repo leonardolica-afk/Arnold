@@ -26,7 +26,9 @@ at most 1.2 MB per page.
 """
 from __future__ import annotations
 
+import csv
 import datetime as _dt
+import math
 import html
 import ipaddress
 import json
@@ -63,6 +65,7 @@ class Result:
     snippet: str = ""
     text: str = ""
     removed: int = 0                 # lines addressed to an AI that were taken out (prompt injection)
+    data: bool = False               # ``text`` is a table read from a data file (CSV/TSV), not page text
 
 
 @dataclass
@@ -298,6 +301,328 @@ def parse_web(body: bytes) -> list[Result]:
     return out
 
 
+# -- data files ------------------------------------------------------------------------------------------
+# A chart of real figures needs a figure for every year; pages state a few, data files (CSV) have them all.
+# measured: EPI's productivity-pay page answers 403 to scripts, while its CSV on GitHub reads fine
+DATA_CHARS = 2600
+MAX_DATA_ROWS = 34                   # the chart schema takes 60 categories; 34 keep the table short
+MAX_DATA_SERIES = 6                  # a shortlist: the model picks the series that answer the question
+_DATA_EXT = (".csv", ".tsv")
+_GITHUB_BLOB = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+)/blob/([^?#]+\.(?:csv|tsv))(?:[?#].*)?$", re.I)
+_OWID_CHART = re.compile(r"^https://(?:www\.)?ourworldindata\.org/grapher/([\w-]+)/?(?:[?#].*)?$", re.I)
+_YEAR_HEAD = {"year", "yr", "date", "period", "time", "ano"}
+_FREQ_HEAD = {"frequency", "freq", "periodicity"}
+_SUBYEAR_HEAD = {"quarter", "qtr", "month", "week"}
+_ANNUAL = {"annual", "yearly", "year", "a", "anual"}
+_NA = {"", "na", "n/a", "nan", "null", "none", "-", ".", ".."}
+_REQUEST_WORDS = re.compile(
+    r"^\s*(please\s+)?(show|draw|make|create|plot|give|build|chart|graph|mostre|desenhe|fa[cç]a|crie)\b(\s+me)?"
+    r"(\s+(a|an|the|um|uma|o|a))?(\s+(line|bar|pie|area))?"
+    r"(\s+(chart|graph|plot|diagram|visual|timeline|gr[aá]fico|diagrama))?"
+    r"(\s+(of|for|showing|comparing|de|do|da))?\s+",
+    re.I)
+
+
+def data_url(url: str) -> Optional[str]:
+    """The address of the data file a result points at: a CSV/TSV link, or GitHub's page for one (its raw
+    file); None for anything else."""
+    url = str(url or "")
+    m = _GITHUB_BLOB.match(url)
+    if m:
+        return f"https://raw.githubusercontent.com/{m.group(1)}/{m.group(2)}/{m.group(3)}"
+    m = _OWID_CHART.match(url)
+    if m:                                       # Our World in Data serves every chart as a CSV
+        return f"https://ourworldindata.org/grapher/{m.group(1)}.csv?v=1&csvType=full&useColumnShortNames=false"
+    path = urllib.parse.urlsplit(url).path.lower()
+    return url if url.startswith(("http://", "https://")) and path.endswith(_DATA_EXT) else None
+
+
+def subject_of(text: str) -> str:
+    """A request without "show me a chart of" (what a keyword search like Wikipedia's needs)."""
+    subject = _REQUEST_WORDS.sub("", " ".join(str(text or "").split())).strip(" .?!")
+    return subject or " ".join(str(text or "").split())
+
+
+def data_query(text: str) -> str:
+    """The search for the data behind a chart request: its subject, without "show me a chart of"."""
+    return subject_of(text)[:MAX_QUERY - 9] + " data csv"
+
+
+def data_links(body: bytes, base: str, limit: int = 20) -> list[str]:
+    """Links to data files on an HTML page (absolute, de-duplicated), e.g. a repository's folder listing."""
+    doc = body[:MAX_PAGE_BYTES].decode("utf-8", errors="replace")
+    out = []
+    for href in re.findall(r"""href\s*=\s*["']([^"'#]+)""", doc, re.I):
+        link = urllib.parse.urljoin(base, html.unescape(href.strip()))
+        if data_url(link) and link not in out:
+            out.append(link)
+            if len(out) >= limit:
+                break
+    return out
+
+
+_STOP = set("show me make draw plot give chart graph graphic diagram visual line bar the and for from with since "
+            "starting until between versus data csv table figures numbers rates rate over time years year how what "
+            "mostre grafico gráfico desde entre com dos das para".split())
+# what a series is called in data files is often not the word asked: "wages" is "comp" (compensation) at EPI
+_CONCEPTS = [set(group.split()) for group in (
+    "wage wages pay paid salary salaries earnings compensation comp income incomes remuneration salario salarios "
+    "salário salários renda remuneração",
+    "productivity prod output produtividade",
+    "price prices inflation cpi preço preços inflação",
+    "unemployment unemployed jobless desemprego",
+    "population people inhabitants população",
+    "gdp pib")]
+
+
+def _words(text: str) -> list[str]:
+    return list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", str(text or "").lower()) if len(w) >= 3))
+
+
+def _concepts(query: str) -> list[set[str]]:
+    """The parts of a question, each with its synonyms ("wages": pay, compensation, earnings…)."""
+    out: list[set[str]] = []
+    for w in _words(query):
+        if w in _STOP:
+            continue
+        group = next((g for g in _CONCEPTS if w in g or w.rstrip("s") in g), {w})
+        if group not in out:
+            out.append(group)
+    return out
+
+
+def _hit(names: list[str], concept: set[str]) -> int:
+    """2: a word of the name is the concept ("comp"); 1: a prefix of it ("prod" of "productivity"); 0: no."""
+    if any(w in concept for w in names):
+        return 2
+    return int(any(len(w) >= 4 and any(c.startswith(w) or w.startswith(c) for c in concept if len(c) >= 4)
+                   for w in names))
+
+
+def relevance(name: str, query: str) -> int:
+    """How many parts of the question a series or file name matches."""
+    names = _words(name)
+    return sum(1 for c in _concepts(query) if _hit(names, c))
+
+
+_DECADE = re.compile(r"(?:\b(1[89]|20)(\d)0\s?['\u2019]?s\b|(?<![\w])['\u2019]?([2-9])0\s?['\u2019]?s\b|"
+                     r"\banos\s+(?:de\s+)?(?:19)?([2-9])0\b)", re.I)
+
+
+def asked_years(text: str) -> list[int]:
+    """Years a question names: "1948 to 2014", and decades ("the 70's", "1970s", "anos 70" = 1970)."""
+    text = str(text or "")
+    years = [int(y) for y in re.findall(r"\b(1[0-9]{3}|20[0-9]{2}|21[0-9]{2})\b(?!\s?['\u2019]?s\b)", text)]
+    for m in _DECADE.finditer(text):
+        if m.group(1):
+            years.append(int(m.group(1) + m.group(2) + "0"))
+        else:
+            years.append(1900 + int(m.group(3) or m.group(4)) * 10)
+    return sorted(set(years))
+
+
+def _year(text: str) -> Optional[int]:
+    m = re.match(r"^\s*(\d{4})(?:[-/.]\d{1,2}(?:[-/.]\d{1,2})?)?(?:[T ].*)?\s*$", text or "")
+    return int(m.group(1)) if m and 1000 <= int(m.group(1)) <= 2200 else None
+
+
+def _number(text: str) -> Optional[float]:
+    t = (text or "").strip().replace(",", "").rstrip("%").lstrip("$")
+    if t.lower() in _NA:
+        return None
+    try:
+        value = float(t)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _fmt(value: float) -> str:
+    return f"{value:.0f}" if abs(value) >= 1000 else f"{value:.4g}"
+
+
+def data_table(body: bytes, query: str = "", name: str = "") -> str:
+    """A CSV/TSV file as a compact table for the model: one row per year (yearly rows only when the file also
+    has quarters or months; several rows in a year are averaged), the series whose names match the question,
+    the years the question asks for, at most ``MAX_DATA_ROWS`` rows. Numbers and cleaned names only, so a
+    data file cannot carry instructions. "" when the file has no year column or no numbers."""
+    text = body[:MAX_PAGE_BYTES].decode("utf-8-sig", errors="replace")
+    lines = [line for line in text.splitlines() if line.strip()][:20000]
+    if len(lines) < 3:
+        return ""
+    delimiter = "\t" if lines[0].count("\t") > lines[0].count(",") else ","
+    try:
+        rows = list(csv.reader(lines, delimiter=delimiter))
+    except csv.Error:
+        return ""
+    head = [h.strip() for h in rows[0]]
+    rows = [r for r in rows[1:] if len(r) == len(head)]
+    if len(head) < 2 or len(rows) < 2:
+        return ""
+    low = [h.lower() for h in head]
+
+    def mostly(test, i, share=0.9) -> bool:
+        cells = [r[i] for r in rows if r[i].strip().lower() not in _NA]
+        return bool(cells) and sum(test(c) is not None for c in cells) >= share * len(cells)
+    ycol = next((i for i, h in enumerate(low) if h in _YEAR_HEAD and mostly(_year, i)), None)
+    if ycol is None:
+        ycol = next((i for i in range(len(head)) if mostly(_year, i)), None)
+    if ycol is None:
+        return ""
+    for i, h in enumerate(low):                     # yearly rows only, when quarters or months are mixed in
+        if h in _FREQ_HEAD and any(r[i].strip().lower() in _ANNUAL for r in rows):
+            rows = [r for r in rows if r[i].strip().lower() in _ANNUAL]
+        elif h in _SUBYEAR_HEAD and any(r[i].strip().lower() in _NA for r in rows):
+            rows = [r for r in rows if r[i].strip().lower() in _NA]
+    skip = {i for i, h in enumerate(low) if h in _FREQ_HEAD | _SUBYEAR_HEAD} | {ycol}
+    numeric = [i for i in range(len(head)) if i not in skip and mostly(_number, i)]
+    labels = [i for i in range(len(head)) if i not in skip and i not in numeric]
+    if not numeric:
+        return ""
+    series: dict[str, dict[int, list[float]]] = {}
+    for r in rows:
+        year = _year(r[ycol])
+        if year is None:
+            continue
+        label = [r[i].strip() for i in labels if r[i].strip()]
+        for v in numeric:
+            value = _number(r[v])
+            if value is None:
+                continue
+            key = " / ".join(label if len(numeric) == 1 and label else [head[v]] + label)
+            series.setdefault(key, {}).setdefault(year, []).append(value)
+    series = {k: v for k, v in series.items() if not (_INJECTION.search(k) or _ROLE_MARKERS.search(k))}
+    if not series:
+        return ""
+    order = list(series)
+    ranked = sorted(order, key=lambda k: (-relevance(k, query), -len(series[k]), order.index(k)))
+    # a shortlist taken in turn for each part of the question (productivity, pay, productivity, pay…)
+    # measures of different units compare best as indexes or real (inflation-adjusted) values
+    def comparable(k: str) -> int:
+        words = _words(k)
+        return 2 * ("index" in words or "indice" in words) + ("real" in words)
+    lists = []
+    for concept in _concepts(query):
+        hits = [(k, _hit(_words(k), concept)) for k in ranked]
+        lists.append([k for k, h in sorted(hits, key=lambda kh: (-kh[1], -comparable(kh[0]))) if h])
+    chosen = []
+    while any(lists) and len(chosen) < MAX_DATA_SERIES:
+        for candidates in lists:
+            while candidates and candidates[0] in chosen:
+                candidates.pop(0)
+            if candidates and len(chosen) < MAX_DATA_SERIES:
+                chosen.append(candidates.pop(0))
+    chosen = chosen or ranked[:MAX_DATA_SERIES]
+    asked = asked_years(query)
+    years = sorted({y for k in chosen for y in series[k]})
+    if asked:                                 # the years asked; "since 1970" stops at this year (no projections)
+        lo, hi = (min(asked), max(asked)) if len(asked) > 1 else (min(asked), _dt.date.today().year)
+        years = [y for y in years if lo <= y <= hi] or years
+    step = max(1, math.ceil((len(years) - 1) / (MAX_DATA_ROWS - 1))) if len(years) > MAX_DATA_ROWS else 1
+    picked = years[::step]
+    if picked[-1] != years[-1]:
+        picked.append(years[-1])
+    averaged = any(len(values) > 1 for k in chosen for values in series[k].values())
+
+    def clean(name_: str) -> str:
+        return re.sub(r"[^\w .,%/()+-]", "", name_)[:48].strip() or "value"
+    while chosen:
+        lines_out = [f"Data file{' ' + clean(name) if name else ''}, read as a table by Arnold ({len(chosen)} of "
+                     f"{len(series)} series, one row per year"
+                     + (f", every {step} years" if step > 1 else "")
+                     + ("; several rows in a year averaged" if averaged else "") + "):",
+                     "year | " + " | ".join(clean(k) for k in chosen)]
+        for y in picked:
+            cells = [series[k].get(y) for k in chosen]
+            lines_out.append(f"{y} | " + " | ".join(_fmt(sum(c) / len(c)) if c else "-" for c in cells))
+        out = "\n".join(lines_out)
+        if len(out) <= DATA_CHARS:
+            return out
+        chosen = chosen[:-1]
+    return ""
+
+
+class _Tables(HTMLParser):
+    """The tables of an HTML page as rows of cell text (captions kept; nested tables are skipped)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.tables: list[tuple[str, list[list[str]]]] = []
+        self._depth = 0
+        self._rows: list[list[str]] = []
+        self._cell: Optional[list[str]] = None
+        self._caption: Optional[list[str]] = None
+        self._title = ""
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style", "sup"):
+            self._skip += 1
+        elif tag == "table":
+            self._depth += 1
+            if self._depth == 1:
+                self._rows, self._title = [], ""
+        elif self._depth != 1:
+            return
+        elif tag == "tr":
+            self._rows.append([])
+        elif tag in ("td", "th") and self._rows:
+            self._cell = []
+        elif tag == "caption":
+            self._caption = []
+        elif tag == "br" and self._cell is not None:
+            self._cell.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style", "sup"):
+            self._skip = max(0, self._skip - 1)
+        elif tag == "table":
+            if self._depth == 1 and len(self._rows) >= 3 and len(self.tables) < 40:
+                self.tables.append((self._title, [r for r in self._rows if r]))
+            self._depth = max(0, self._depth - 1)
+        elif self._depth == 1 and tag in ("td", "th") and self._cell is not None and self._rows:
+            self._rows[-1].append(" ".join("".join(self._cell).split()))
+            self._cell = None
+        elif self._depth == 1 and tag == "caption" and self._caption is not None:
+            self._title = " ".join("".join(self._caption).split())[:120]
+            self._caption = None
+
+    def handle_data(self, data):
+        if self._skip or self._depth != 1:
+            return
+        if self._cell is not None:
+            self._cell.append(data)
+        elif self._caption is not None:
+            self._caption.append(data)
+
+
+def page_table(body: bytes, query: str = "", name: str = "") -> str:
+    """The table of an HTML page that best answers a chart question (``data_table`` of it), or ""."""
+    doc = body[:MAX_PAGE_BYTES * 2].decode("utf-8", errors="replace")
+    parser = _Tables()
+    try:
+        parser.feed(doc)
+    except Exception:  # noqa: BLE001 - broken HTML: the tables read so far
+        pass
+    best, best_score = "", 0
+    for caption, rows in parser.tables:
+        width = max(len(r) for r in rows)
+        rows = [r for r in rows if len(r) == width]
+        if width < 2 or len(rows) < 4:
+            continue
+        buffer = __import__("io").StringIO()
+        csv.writer(buffer).writerows(rows)
+        table = data_table(buffer.getvalue().encode("utf-8"), query, " ".join(x for x in (name, caption) if x))
+        if not table:
+            continue
+        header = table.splitlines()[1]
+        matched = relevance(caption + " " + header, query)
+        score = matched * 10 + min(9, len(table.splitlines()) - 2)
+        if matched and score > best_score:                 # a table about something else is no answer
+            best, best_score = table, score
+    return best
+
+
 def _strip_tags(text: str) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", "", text or "")).split())
 
@@ -340,7 +665,9 @@ def parse_searx(body: bytes) -> list[Result]:
 
 def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: str = "",
            open_url: Opener = _default_open, resolve: Callable = socket.getaddrinfo, lang: str = "en",
-           provider: str = "wikipedia") -> Search:
+           provider: str = "wikipedia", data: bool = False) -> Search:
+    """``data``: for a chart of real figures; a second search looks for the data file behind the subject, and
+    data files (found, or linked from the pages read) are read as tables first."""
     query = " ".join(str(query or "").split())[:MAX_QUERY]
     found = Search(query)
     if not query:
@@ -362,12 +689,15 @@ def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: st
             found.provider = "the web"
             results, status = _web_results(query, lang, open_url)
             if not results:                              # refused or empty: Wikipedia answers instead
-                found.provider = "Wikipedia (the web search was unavailable)"
+                # 202: DuckDuckGo shows a "confirm you are human" page to this address (never bypassed)
+                found.provider = ("Wikipedia (DuckDuckGo asked to confirm a person is searching)" if status == 202
+                                  else "Wikipedia (the web search was unavailable)")
                 provider = "wikipedia"
         if provider == "wikipedia" and not searx_url:
             found.provider = found.provider or "Wikipedia"
             api = wiki_api(lang)
-            url = api + "?" + urllib.parse.urlencode({"action": "query", "list": "search", "srsearch": query,
+            url = api + "?" + urllib.parse.urlencode({"action": "query", "list": "search",
+                                                      "srsearch": subject_of(query),
                                                       "srlimit": limit, "format": "json", "utf8": 1})
             status, _ctype, body = open_url(urllib.request.Request(url, headers=headers), TIMEOUT_S)
             results = parse_wiki_search(body, lang) if status == 200 else []
@@ -387,9 +717,15 @@ def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: st
         found.results.append(r)
         if len(found.results) >= limit:
             break
-    fetched = 0
-    for r in found.results:
-        if fetched >= max(0, fetch_pages):
+    if data and not found.provider.startswith("Wikipedia"):
+        found.results += _data_results(query, lang, searx_url, open_url, headers, seen)
+    fetched, links, tables = 0, [], []
+    order = sorted(found.results, key=lambda r: data_url(r.url) is None)      # data files first
+    for r in order:
+        if data_url(r.url):
+            r.text, r.data = _read_data(data_url(r.url), query, r.url, open_url, resolve, headers), True
+            continue
+        if fetched >= max(0, fetch_pages) + (2 if data else 0):
             break
         try:
             if found.provider.startswith("Wikipedia"):
@@ -403,12 +739,43 @@ def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: st
                     continue
                 status, ctype, body = open_url(urllib.request.Request(r.url, headers=headers), TIMEOUT_S)
                 r.text = page_text(body, ctype) if status == 200 else ""
+                if data and status == 200 and "html" in (ctype or "").lower():
+                    links += [link for link in data_links(body, r.url) if link not in links]
+                    table = page_table(body, query, r.title)
+                    if table:
+                        tables.append((r, table))
         except Exception:  # noqa: BLE001 - the snippet still stands
             continue
         r.text, r.removed = sanitize(r.text)
         r.text = r.text[:PAGE_CHARS]
         if r.text:
             fetched += 1
+    if data and not any(r.data and r.text for r in found.results):
+        known = {data_url(r.url) for r in found.results}
+        for link in sorted(links, key=lambda u: -relevance(urllib.parse.unquote(u.rsplit("/", 1)[-1]), query))[:2]:
+            if data_url(link) in known:
+                continue
+            table = _read_data(data_url(link), query, link, open_url, resolve, headers)
+            if table:
+                name = urllib.parse.unquote(link.rsplit("/", 1)[-1])[:80]
+                found.results.append(Result(f"Data file {name}", link, "", table, 0, True))
+                break
+    if data and not any(r.data and r.text for r in found.results):
+        if found.provider.startswith("Wikipedia"):       # the articles' tables (the extracts have none)
+            for r in found.results[:2]:
+                url = (f"https://{lang}.wikipedia.org/api/rest_v1/page/html/"
+                       + urllib.parse.quote(r.title.replace(" ", "_"), safe=""))
+                try:
+                    status, _ctype, body = open_url(urllib.request.Request(url, headers=headers), TIMEOUT_S)
+                except Exception:  # noqa: BLE001 - the extract still stands
+                    continue
+                table = page_table(body, query, r.title) if status == 200 else ""
+                if table:
+                    tables.append((r, table))
+        if tables:
+            source, table = max(tables, key=lambda rt: relevance(rt[1].splitlines()[1], query))
+            found.results.append(Result(f"Table on {source.title}"[:200], source.url, "",
+                                        sanitize(table)[0][:DATA_CHARS], 0, True))
     for r in found.results:
         r.title, a = sanitize(r.title)
         r.snippet, b = sanitize(r.snippet)
@@ -418,7 +785,59 @@ def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: st
     return found
 
 
+def _data_results(query: str, lang: str, searx_url: str, open_url: Opener, headers: dict, seen: set,
+                  limit: int = 3) -> list[Result]:
+    """Up to ``limit`` new results of the search for the data behind ``query`` (data files first)."""
+    asked = data_query(query)
+    try:
+        if searx_url:
+            url = searx_url.rstrip("/") + "/search?" + urllib.parse.urlencode({"q": asked, "format": "json"})
+            status, _ctype, body = open_url(urllib.request.Request(url, headers=headers), TIMEOUT_S)
+            results = parse_searx(body) if status == 200 else []
+        else:
+            results, _status = _web_results(asked, lang, open_url)
+    except Exception:  # noqa: BLE001 - the first search still stands
+        return []
+    out = []
+    for r in sorted(results, key=lambda r: data_url(r.url) is None):
+        key = r.url.split("#")[0]
+        if key in seen:
+            continue
+        seen.add(key)
+        r.title, r.snippet = html.unescape(r.title)[:200], html.unescape(r.snippet)[:400]
+        out.append(r)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _read_data(url: Optional[str], query: str, shown: str, open_url: Opener, resolve: Callable,
+               headers: dict) -> str:
+    """A data file as a table (``data_table``), or "" when it cannot be read."""
+    if not url or not public_url(url, resolve):
+        return ""
+    try:
+        status, _ctype, body = open_url(urllib.request.Request(url, headers=headers), TIMEOUT_S)
+    except Exception:  # noqa: BLE001 - the snippet still stands
+        return ""
+    if status != 200:
+        return ""
+    name = urllib.parse.unquote(urllib.parse.urlsplit(shown).path.rsplit("/", 1)[-1])
+    return sanitize(data_table(body, query, name))[0][:DATA_CHARS]
+
+
+# After DuckDuckGo asks to confirm a person is searching (HTTP 202), asking again keeps the block alive and
+# costs every search a round trip: it is left alone for a while and Wikipedia answers at once.
+REFUSAL_PAUSE_S = 15 * 60
+_refused_until = 0.0
+
+
 def _web_results(query: str, lang: str, open_url: Opener) -> tuple[list[Result], int]:
+    global _refused_until
+    import time
+
+    if time.monotonic() < _refused_until:
+        return [], 202
     data = urllib.parse.urlencode({"q": query, "kl": "wt-wt" if lang == "en" else f"{lang}-{lang}"}).encode()
     req = urllib.request.Request(WEB_SEARCH_URL, data=data, headers={
         "User-Agent": BROWSER_UA, "Accept-Language": f"{lang},en;q=0.8",
@@ -427,6 +846,8 @@ def _web_results(query: str, lang: str, open_url: Opener) -> tuple[list[Result],
         status, _ctype, body = open_url(req, TIMEOUT_S)
     except Exception:  # noqa: BLE001 - Wikipedia takes over
         return [], 0
+    if status == 202:
+        _refused_until = time.monotonic() + REFUSAL_PAUSE_S
     return (parse_web(body) if status == 200 else []), status
 
 
@@ -500,6 +921,35 @@ def needs_web(text: str, year: Optional[int] = None) -> bool:
     if any(int(y) >= now - 1 for y in _YEAR.findall(t)):
         return True
     return bool(_RECENTISH.search(t)) and not personal and not about.FOLLOW_UP.search(t)
+
+
+_RETRY = re.compile(
+    r"\b(?:try (?:it )?again|again|retry|once more|s(?:ea|e|a)rch?(?:es|ing)? (?:harder|more|again|better|deeper|"
+    r"further|for (?:it|that|them))|look (?:again|harder|further)|dig deeper|keep (?:looking|searching)|"
+    r"tent[ea] (?:de novo|novamente|outra vez)|de novo|outra vez|pesquis[ea] (?:mais|melhor|de novo|novamente)|"
+    r"procur[ea] (?:mais|melhor|de novo))\b", re.I)
+_ON_SCREEN = re.compile(r"\b(?:in|into|to|on|onto|from) (?:the|this|that) (?:graph|chart|plot|visual|diagram|map)\b|"
+                        r"\b(?:no|ao|do|neste|nesse) (?:gr[aá]fico|diagrama|mapa|visual)\b", re.I)
+_FOLLOW_FILLER = set("search serch sarch seach harder again try retry please put add include show the a an in on "
+                     "into to of with and also too more it this that graph chart plot visual diagram map data rates "
+                     "rate numbers figures web internet look find get better deeper further dig keep looking "
+                     "searching for them de no na o a e com mais tente novamente novo outra vez pesquise procure "
+                     "gráfico grafico".split())
+
+
+def followup_query(text: str, previous: str) -> str:
+    """The search for a follow-up: "try again", "search harder to put the productivity rates in the graph"
+    and the model's "[search: try again]" continue the last search (with any new words); anything else is
+    searched as written."""
+    text = " ".join(str(text or "").split())
+    previous = " ".join(str(previous or "").split())
+    if not previous or previous.lower() == text.lower():
+        return text
+    words = [w for w in re.findall(r"[^\W_][\w'\u2019-]*", text) if w.lower() not in _FOLLOW_FILLER]
+    if not (_RETRY.search(text) or _ON_SCREEN.search(text) or not words):
+        return text
+    extra = [w for w in words if w.lower() not in previous.lower()]
+    return " ".join([previous] + extra)[:MAX_QUERY]
 
 
 def wants_search(text: str) -> bool:
