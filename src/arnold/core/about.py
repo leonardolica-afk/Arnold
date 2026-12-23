@@ -15,12 +15,25 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.07"
+VERSION = "0.08"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.08", "2026-12-23", [
+        "Voice: the engine now finds its models when Arnold lives in a folder with accents (\"Área de "
+        "Trabalho\"); checked speaking and hearing in English and Portuguese",
+        "Browser: System 1 skips steps the mode forbids and pages already checked; beside a large model it "
+        "runs on the CPU (a test task: 181 s on the GPU, 26 s now)",
+        "Browser: the headless page is 1280 x 800 instead of the whole screen, so the live view is readable",
+        "Globe: no more long freeze after a drag (the detailed land took ~1.5 s to redraw; now its coastline "
+        "is drawn as lines)",
+        "Charts from web results name the sites their figures came from, chain growth figures into one series "
+        "and are sent back when two series copy each other",
+        "Pictures: Wikipedia's new thumbnail host is accepted, captions always fit, and Arnold knows the photos "
+        "are on screen",
+    ]),
     ("0.07", "2026-12-23", [
         "Memory: facts you tell Arnold and rules you give it (\"never ...\", \"always ...\") are kept as you talk, "
         "shown on the Memory page and followed in every reply",

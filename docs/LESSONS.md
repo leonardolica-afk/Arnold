@@ -3,6 +3,16 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-23 (e): 0.08, the 0.07 goal checked with real models
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| 0.07 was committed as done with every new path tested only against fakes; the real runs found six bugs | Fakes model what we expect, not Windows code pages, a 4K screen, a site's bot wall or a model's arithmetic | Before calling a feature done, run it once for real wherever it can run on this PC, and report what could not run. |
+| The voice engine found no models | `python -I` children read stdin as cp1252; the parent wrote UTF-8; the path has "Á" | Anything written to a child process is ASCII-escaped JSON (`childproc`), like what children write back. |
+| "System 1 on the CPU fixes the slowdown" was written from web sources and one run | One A/B run with a contaminated third leg (the 27B partly paged out after the GPU leg) | Measure each configuration in a fresh process; read the step log before explaining a number. |
+| "~0.75 s a decision on the CPU" in a docstring | Never measured on this PC (it is ~5 s) | Numbers in comments carry where and when they were measured, or are left out. |
+| The stutter fix changed hover picking and pixel ratio; the stutter was elsewhere | Optimised without profiling | Profile first (frame times per phase, then time each step of the slow draw). |
+
 ## 2026-12-23 (d): memories, voice and System 1 models, live browser, pictures
 
 | What went wrong | Why | Rule |

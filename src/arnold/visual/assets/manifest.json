@@ -1,6 +1,6 @@
 {
   "page": "arnold-visual-board",
-  "stage_sha256": "8b8bf99f798d5f7fe187326e17035c477d9b1a0dea18e4a46f2b3bb67a2ae797",
+  "stage_sha256": "735d4408dff6d29042adae459106365a74b01f1137f1f3f02a1833b82daf8a01",
   "script_hashes": [
     "sha256-RkRjqqTMB0UGm2IB/+KedTGI8E3V2870ve2dqR391kM=",
     "sha256-tmslrrTfhOMxmdwhaUAU0zbSIsvZ3rDlp8FL1qoND9A=",
@@ -8,7 +8,7 @@
     "sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=",
     "sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=",
     "sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=",
-    "sha256-xGDLga79K5Wr0pTei08KTasYhr9bAa4a+o/o6gtdPhg="
+    "sha256-5vtacNjhgV3g1htl/wjDatSZu2xNA9HxlwBG2atOyjY="
   ],
   "libraries": {
     "echarts": "6.1.0",
@@ -20,11 +20,11 @@
   },
   "sources": {
     "page.html": "4436cae43c205745d8589ba86f622d27597a5a9d7358a15730ac57cc5a5578fa",
-    "board.css": "ce910c1c22e4f380b2aae353e3fde6bb1abb4c8990dd535ac2ced651d3fdf2bf",
+    "board.css": "027f1c4668e67e6f76a8f9a21e811a5920c51d9920fd385bb48997933b308145",
     "core.js": "c55563762f3fb9c1499af228334c746625f4edb74599660582242992d5d22d59",
     "r_chart.js": "ca513befb8ab72f07daefb0b2f28fe12807929cda35c7d58fd5f9709ac608a37",
     "r_graph.js": "a65fc9d32c3ca40fc4b42238b6e280f5dec23205fa2c1502a919c71907ab3157",
-    "r_geo.js": "af88e937bc6a5f0eadc28c0cdb65e7969f7d8dda1ce69f0ab2215bbb9d5a102f",
+    "r_geo.js": "e878711ad64da294f2b5873556a1f76310edd91f1732933bd244c43c9f9f5848",
     "r_scene.js": "8676bf29075df45ddc0c3049f13d377c767926845867f73c33f360157f483287",
     "r_sim.js": "313894507e9afb4a49f0edbfca08ab5b385bf6c63b677ff145c913a938e2db20",
     "r_info.js": "d8f870f57758abe5ea1b50f4aeb275e8c41f8d6b71089dbd432ea0bfff8a2bc9"

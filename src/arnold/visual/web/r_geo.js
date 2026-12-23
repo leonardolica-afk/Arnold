@@ -13,7 +13,8 @@
     function decode(topo) {
       var fc = topojson.feature(topo, topo.objects.countries), byId = {};
       fc.features.forEach(function (f) { if (f.id != null) byId[String(f.id)] = f; });
-      return {fc: fc, byId: byId, borders: topojson.mesh(topo, topo.objects.countries, function (a, b) { return a !== b; })};
+      return {fc: fc, byId: byId, borders: topojson.mesh(topo, topo.objects.countries, function (a, b) { return a !== b; }),
+              coast: topojson.mesh(topo, topo.objects.countries, function (a, b) { return a === b; })};
     }
     GEO = {hi: decode(src.c50), lo: decode(src.c110)};
     return GEO;
@@ -94,6 +95,7 @@
 
   function interaction(canvas, onDrag, onZoom, onClick) {
     var down = null, moved = false;
+    canvas.pointerDown = function () { return !!down; };     // a held pointer is a drag in progress, however slow
     canvas.addEventListener("pointerdown", function (e) { down = [e.clientX, e.clientY]; moved = false; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener("pointermove", function (e) {
       if (!down) return;
@@ -142,8 +144,12 @@
       sea.addColorStop(0, "#123553"); sea.addColorStop(1, "#06111b");
       b2.fillStyle = sea; b2.beginPath(); bpath({type: "Sphere"}); b2.fill();
       b2.strokeStyle = "#ffffff12"; b2.lineWidth = 0.6; b2.beginPath(); bpath(d3.geoGraticule10()); b2.stroke();
+      /* Land is always filled from the light outlines: clipping the detailed land polygons to the visible
+         hemisphere took ~1.5 s a redraw (measured, software canvas) and stalled the page after every drag.
+         The detailed coastline and borders are lines, which clip cheaply, drawn over it when settled. */
       var set = hiRes ? c.g.hi : c.g.lo;
-      b2.fillStyle = "#1c2c3a"; b2.beginPath(); bpath(set.fc); b2.fill();
+      b2.fillStyle = "#1c2c3a"; b2.beginPath(); bpath(c.g.lo.fc); b2.fill();
+      if (hiRes) { b2.strokeStyle = "#1c2c3a"; b2.lineWidth = 1.2; b2.beginPath(); bpath(set.coast); b2.stroke(); }
       b2.strokeStyle = "#344a5d"; b2.lineWidth = 0.5; b2.beginPath(); bpath(set.borders); b2.stroke();
       (spec.countries || []).forEach(function (cc) {
         var f = c.feature(cc.id, hiRes);
@@ -203,7 +209,7 @@
     var dirty = true, lastResize = -1e9;
     var loop = AV.loop(function (dt) {
       var now = performance.now();
-      var moving = now - lastUser < 160 || now - lastResize < 300;      // a drag, a zoom or a resize in progress
+      var moving = (canvas.pointerDown && canvas.pointerDown()) || now - lastUser < 250 || now - lastResize < 300;   // drag, zoom, resize
       if (target && anim < 1) {
         anim = AV.quiet() ? 1 : Math.min(1, anim + dt / 1.3);
         var e = d3.easeCubicInOut(anim);

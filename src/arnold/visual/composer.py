@@ -136,14 +136,26 @@ def finish(kind: str, raw: str, illustrative: bool = False, portuguese: bool = F
     return checked_proposal(obj)
 
 
+def _copied_series(spec: dict) -> bool:
+    """Two named series with the same three or more values: one was copied from the other."""
+    seen = set()
+    for s in spec.get("series") or []:
+        values = tuple(s.get("values") or [])
+        if len([v for v in values if v is not None]) >= 3 and len(set(values)) > 1:
+            if values in seen:
+                return True
+            seen.add(values)
+    return False
+
+
 def finish_panel(type_id: str, raw: str, *, question: str = "", answer: str = "", pt: bool = False,
                  title: str = "", focus: str = "", illustrative: bool = False, last: bool = False,
-                 keep: bool = False) -> dict:
+                 keep: bool = False, source: str = "") -> dict:
     """One reply for one catalog type -> a validated, data-checked spec (raises VisualError).
     ``keep``: the user named this chart type, so the data check keeps it whenever it can be drawn."""
     obj = _read(raw)
     entry = catalog.CATALOG[type_id]
-    source = normalize.EXAMPLE_SOURCE[pt] if illustrative else None
+    source = normalize.EXAMPLE_SOURCE[pt] if illustrative else (source or None)
     spec = normalize.normalize(type_id, obj, pt=pt, question=question, title=title, summary=focus, source=source,
                                illustrative=illustrative)
     if spec is None:
@@ -161,6 +173,10 @@ def finish_panel(type_id: str, raw: str, *, question: str = "", answer: str = ""
         if choose.mixed_up(spec):
             raise VisualError("The categories repeat the series names. Put the compared items (for example the "
                               "countries) in categories and one series per measure.")
+        if not illustrative and _copied_series(spec):
+            # measured with a 27B model and web figures: "Real Compensation" repeated the productivity values
+            raise VisualError("Two series have exactly the same values. Give each series its own figures from the "
+                              "material, or leave out a series it gives no figures for.")
         if choose.synthetic(spec) and not illustrative:
             raise VisualError("These values look made up (straight lines from the same start). Use real "
                               "approximate figures, or choose a diagram instead of a chart.")
@@ -231,6 +247,7 @@ class Job:
     revise: Optional[tuple] = None         # (type_id, current spec): edit of another panel type
     illustrative: bool = False             # legacy example chart
     screen: str = ""                       # the visual on screen the request refers to ("split this into...")
+    source: str = ""                       # the source label when the figures come from web results
     signals: Optional[fit.Signals] = None  # what the question and answer offer a picture (``fit``)
     # running state
     built: list = field(default_factory=list)
@@ -466,7 +483,7 @@ class VisualComposer(QObject):
             named = job.signals is not None and job.signals.named == type_id
             spec = finish_panel(type_id, raw, question=job.question, answer=job.answer, pt=job.pt,
                                 title=job.title if len(job.panels) == 1 else "", focus=focus, last=job.repaired,
-                                keep=named)
+                                keep=named, source=job.source)
         except VisualError as exc:
             if self._repair(raw, exc):
                 return
@@ -504,7 +521,8 @@ class VisualComposer(QObject):
                 spec = finish("graph", raw, False, job.pt, job.question)
             else:
                 type_id, _ = job.revise
-                spec = finish_panel(type_id, raw, question=job.question, pt=job.pt, last=job.repaired)
+                spec = finish_panel(type_id, raw, question=job.question, pt=job.pt, last=job.repaired,
+                                    source=job.source)
         except VisualError as exc:
             if self._repair(raw, exc):
                 return

@@ -56,6 +56,7 @@ ELEMENT_JS = """function() {
 
 NO_NAVIGATION_SENTINEL = "navigation-disabled.invalid"
 PROFILE_PREFIX = "browser-use-user-data-dir-arnold-"
+HEADLESS_VIEWPORT = {"width": 1280, "height": 800}   # CSS pixels of a headless page
 
 
 def _remove_tree(path: Path, attempts: int = 10) -> bool:
@@ -126,6 +127,9 @@ class BrowserWorkerSession:
             demo_mode=False, highlight_elements=not headless, wait_between_actions=0.1,
             minimum_wait_page_load_time=0.2, wait_for_network_idle_page_load_time=0.4,
             downloads_path=str(self.profile_dir / "blocked-downloads"),
+            # headless takes the whole screen otherwise (3840 x 2160 on a 4K display): tiny text in the live
+            # view and four times the pixels in every screenshot
+            **({"viewport": dict(HEADLESS_VIEWPORT)} if headless else {}),
         )
         t0 = time.perf_counter()
         self.bs = BrowserSession(browser_profile=profile)

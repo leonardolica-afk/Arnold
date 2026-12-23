@@ -1,5 +1,27 @@
 # Status
 
+## Checkpoint 2026-12-23 (e): 0.08 pre-alpha — the 0.07 goal checked with real models on this PC
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** 0.07 was verified with fakes only; this pass
+ran every part that can run here for real (RTX 4070 Ti 12 GB, the owner's models, nothing downloaded) and fixed
+what the real runs exposed.
+
+| check (real) | first result | cause and fix | after |
+|---|---|---|---|
+| Voice engine: Kokoro speaks, Whisper transcribes | "no model could be loaded" in 0.1 s | Children run as `python -I`, which reads stdin as cp1252 on Windows; Arnold wrote raw UTF-8, so "Área de Trabalho" arrived garbled and no model file was found (also hit the System 1 server). `JsonLineProcess.write` sends ASCII-escaped JSON | ready in 3 s; "The quick brown fox…" and "Bom dia, eu sou o Arnold…" round-trip word for word |
+| Live view, docs.python.org headless | frames 3840 × 2160, text unreadable | browser-use sizes a headless viewport to the screen | 1280 × 800, 28 link boxes, readable; frames stop when the view closes |
+| System 1, read-only task "what is the json module for" with the 27B on the GPU | GPU: 181 s (each 27B step 17–45 s); CPU: 50 s; System 2 alone: 20 s | GPU: WDDM sysmem fallback (confirmed). Steps: Laya proposed typing in read-only mode (System 2 was asked for the text, then the policy blocked it) and re-claimed DONE on a page already checked | CPU, fixed: 26 s, 5 steps. A link-click task: 12 s either way. With the 4B model (room on the GPU): Laya 0.12 s a decision, 4.8 s vs 7.4 s for System 2 alone. On the CPU a decision takes ~5 s, so beside the 27B System 1 cannot be faster than System 2; the Overview says so |
+| Chart "US productivity vs a typical worker's compensation 1948–2014", web on, 27B | 3 points, the improved one 0, 0, 72.2; labelled "model's knowledge"; one run copied a series | EPI answers 403 to scripts (bot protection; not bypassed), so the figures come from snippets; the model was not told how to chain period changes | index 1948 = 100: 196.7 / 196.7 in 1973, 338.9 / 214.8 in 2014 (EPI: 338.7 / 208.9), labelled "Figures from epi.org, bls.gov, files.epi.org (web, read by the model)"; copied series are sent back |
+| Pictures "show me a picture of the Eiffel Tower", 4B model | none (Wikipedia moved thumbnails to `thumb.wikimedia.org`); then captions cut off and the reply said "I can't show pictures" | host added; card layout; the model gets a note | 3 Wikimedia photos in 1.1 s, captions and credits visible, the reply describes the tower |
+| Globe stutter (offscreen, software canvas) | drag 1.5 fps, single frames of 1.7 s after a drag | the settled redraw clipped the detailed land polygons to the hemisphere (~1.5 s); a slow frame ended the "moving" state mid-drag | drag 9 fps, worst frame 0.2 s; land filled from the light outlines, detailed coastline as lines. The 0.07 hover/label changes measured no difference on the molecule scene (~31 fps both) |
+
+Not verified: image generation (no stable-diffusion.cpp program or image model on this PC), installing a voice
+model from Discover (would download it; the installed models were used), the real window by hand. Evidence:
+`tests/test_processes.py` (non-ASCII text reaches a child), `tests/test_browser_agent.py` (System 1 and the mode,
+no second check), `tests/test_browser_units.py`, `tests/test_overhaul_07.py` (web chart label and rule, copied
+series, picture note). Full suite on Windows: 1149 passed in about 4 minutes; the same 8 vault failures + 1 error
+(`cryptography` missing). Scripts and logs of the real runs stayed in the session scratchpad (not committed).
+
 ## Checkpoint 2026-12-23 (d): 0.07 pre-alpha — memories, voice and System 1 models, live browser, pictures
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). Acceptance pending: the real window on the

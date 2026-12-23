@@ -189,6 +189,7 @@ def subsystems(services) -> list[Node]:
                       facts=[("Model", str(cfg.get("decision.checkpoint_repo", ""))),
                              ("Device", {"auto": "Automatic (GPU only with 3 GB free)", "cuda": "GPU",
                                          "cpu": "CPU"}.get(cfg.get("decision.device", "auto"), "")),
+                             ("Running on", _system1_placement(services.decision)),
                              ("Confidence needed", f"{float(cfg.get('decision.min_probability', 0.6)):.0%}")],
                       toggles=[("Start with Arnold", "decision.autostart", True, False)],
                       actions=[("Start System 1", services.decision.start) if dstate == "stopped" else
@@ -220,6 +221,17 @@ def subsystems(services) -> list[Node]:
         brain.color = laya["color"]
         brain.details.append(f"Hardware: {laya['label']} (≈{laya['need_gb']:.1f} GB with its runtime).")
     return nodes
+
+
+def _system1_placement(decision) -> str:
+    """Where System 1 runs and what that means for speed (measured: ~0.1 s a decision on the GPU, ~5 s on
+    the CPU, about one step of a large reasoning model)."""
+    device = str((getattr(decision, "info", None) or {}).get("device") or "")
+    if getattr(decision, "state", "") != "ready" or not device:
+        return "not running"
+    if device.startswith("cuda"):
+        return "GPU (about 0.1 s a decision)"
+    return "CPU (seconds a decision: little faster than System 2; a smaller reasoning model frees the GPU)"
 
 
 def _memory_facts(services) -> list:

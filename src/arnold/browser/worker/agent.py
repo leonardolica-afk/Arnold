@@ -83,6 +83,7 @@ class TaskRunner:
         self.history: list[dict] = []
         self._failed: set[tuple] = set()      # actions that failed or were blocked on a given page
         self._no_effect: set[tuple] = set()   # actions that took effect; repeating them changes nothing
+        self._not_answered: set = set()       # page signatures System 2 already found do not answer the goal
         self._answer_checks = (self.router == "hybrid" and self.reasoner is not None
                                and is_information_goal(self.goal))
         self.metrics = {"steps": 0, "routes": {"deterministic": 0, "decision": 0, "reasoning": 0},
@@ -145,8 +146,8 @@ class TaskRunner:
         return (signature or obs.get("signature"), action.get("type"), target, action.get("text"), action.get("url"))
 
     def _done_rejected_here(self, obs: dict) -> bool:
-        return any(h.get("summary") == "claimed done" and h.get("signature") == obs.get("signature")
-                   for h in self.history)
+        return obs.get("signature") in self._not_answered or any(
+            h.get("summary") == "claimed done" and h.get("signature") == obs.get("signature") for h in self.history)
 
     async def _route(self, obs: dict) -> tuple[Optional[dict], str, dict]:
         info: dict = {}
@@ -170,6 +171,12 @@ class TaskRunner:
                                                                   "target_probability", "confidence",
                                                                   "latency_ms", "rtt_ms", "checkpoint")}
                 action, why = self.decider.to_action(decision, obs, self.goal, self.history)
+                verdict, why_not = self._validate(action, obs) if action is not None else (ALLOW, "")
+                if verdict == DENY:
+                    # checked before anything else: a step the mode forbids (typing in read-only) used to cost
+                    # a System 2 call for its text and then a policy block, on every page with a search box
+                    why += f"; not allowed here: {why_not}"
+                    action = None
                 if action is not None and action.get("type") == "type" and action.get("text") is None:
                     if self.reasoner is not None and self._uses("reasoning"):
                         candidate = next((c for c in obs["candidates"] if c["id"] == action["element"]), {})
@@ -440,6 +447,7 @@ class TaskRunner:
                                  latency_ms=round((time.perf_counter() - t_check) * 1000, 1))
                 if finished:
                     return "succeeded", final, ""
+                self._not_answered.add(obs.get("signature"))   # a System 1 DONE here needs no second check
                 note_missing = missing
             if failures >= MAX_CONSECUTIVE_FAILURES:
                 return "failed", "", f"Stopped after {failures} consecutive failed actions (last: {entry['error']})."

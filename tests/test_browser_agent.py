@@ -279,6 +279,41 @@ def test_an_unverified_done_is_rejected_and_the_task_continues():
     assert any(h.get("summary") == "claimed done" for h in runner.history)
 
 
+SEARCH_BOX = {"id": 9, "kind": "fill", "tag": "input", "role": "searchbox", "label": "Quick search", "href": ""}
+
+
+def test_system1_never_proposes_what_the_mode_forbids():
+    # Measured on a real run (docs.python.org, read-only): Laya proposed typing into the search box, System 2
+    # was asked for the text, then the policy blocked it, twice. Now the mode is checked first.
+    reasoner = FakeReasoner([click_label("Configuration")])
+    texts = []
+
+    async def text_for(goal, obs, candidate):
+        texts.append(candidate)
+        return "port"
+    reasoner.text_for = text_for
+    decider = FakeDecider([{"operation": "TYPE_TEXT", "operation_probability": 0.97, "target_probability": 0.9,
+                            "action": {"node": 9}}])
+    result, events, runner, _ = run_task("hybrid", reasoner, decider, session=FakeSession([SEARCH_BOX]))
+    assert result["status"] == "succeeded"
+    assert texts == []                                              # no System 2 call for a forbidden action
+    assert not any("Blocked by policy" in (e.get("error") or "") for e in steps(events))
+    assert "not allowed" in reasoner.notes[0] and result["metrics"]["escalations"] == 1
+
+
+def test_system1_done_is_not_checked_again_on_a_page_that_did_not_answer():
+    # The automatic answer check found the page lacking; a System 1 DONE on that same page used to trigger a
+    # second, identical check (5-7 s with a 27B model) before System 2 was asked.
+    reasoner = FakeReasoner([click_label("Changelog"), click_label("Home"), click_label("Configuration")])
+    decider = FakeDecider([{"operation": "BLOCKED", "operation_probability": 0.9},
+                           {"operation": "DONE", "operation_probability": 0.99}])
+    result, events, runner, _ = run_task("hybrid", reasoner, decider)
+    assert result["status"] == "succeeded"
+    claims = [s for s in steps(events) if s.get("route") == "decision" and (s.get("action") or {}).get("type") == "done"]
+    assert claims == []
+    assert reasoner.verify_calls == result["metrics"]["answer_checks"]   # only the automatic checks ran
+
+
 def test_cancellation_propagates_to_the_caller():
     class SlowSession(FakeSession):
         async def observe(self):

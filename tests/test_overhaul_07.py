@@ -461,3 +461,55 @@ def test_frames_are_only_passed_on_while_the_live_view_is_open(qapp):
     ctl.set_live(True)
     ctl._on_event({"event": "frame", "jpeg": "x", "width": 1, "height": 1, "boxes": []})
     assert len(seen) == 1
+
+
+def test_a_chart_drawn_from_web_results_names_its_sites_and_never_zeroes_unknown_years():
+    from arnold.chat import _found_summary, normalize_source
+    from arnold.visual.composer import finish_panel
+
+    label = normalize_source(["epi.org", "bls.gov"])
+    assert label == "Figures from epi.org, bls.gov (web, read by the model)"
+    raw = json.dumps({"title": "Productivity vs pay", "summary": "Since 1948.", "unit": "index", "chart": "line",
+                      "categories": ["1948", "1973", "2014"],
+                      "series": [{"name": "Productivity", "values": [100, 196.7, 338.7]},
+                                 {"name": "Compensation", "values": [100, 191.3, 208.9]}]})
+    spec = finish_panel("line", raw, question="productivity vs pay 1948-2014", source=label)
+    assert spec["source"] == label                                   # not "the model's knowledge"
+    long = "Between 1973 and 2014 productivity grew 72.2 percent while the compensation of a typical worker " \
+           "grew 9.2 percent; from 1948 to 1973 productivity rose 96.7 percent and pay 91.3 percent, in tandem. " \
+           "Read more about the methods used. Index by 2014: compensation 208.9."
+    found = W.Search("q", [W.Result("EPI", "https://www.epi.org/x", long, "")], provider="the web")
+    full = _found_summary(found, full=True)
+    assert "never written as 0" in full and "index 100" in full
+    marker = "compensation 208.9"                                       # past the 240-character snippet
+    assert long.index(marker) > 240
+    assert marker in full and marker not in _found_summary(found)      # data charts get longer snippets
+
+
+def test_a_chart_whose_series_copy_each_other_is_sent_back():
+    from arnold.visual.composer import VisualError, finish_panel
+
+    raw = json.dumps({"title": "Productivity vs pay", "summary": "Since 1948.", "unit": "index", "chart": "line",
+                      "categories": ["1948", "1973", "2014"],
+                      "series": [{"name": "Productivity", "values": [100, 196.7, 338.7]},
+                                 {"name": "Real Compensation", "values": [100, 196.7, 338.7]}]})
+    with pytest.raises(VisualError, match="same values"):
+        finish_panel("line", raw, question="productivity vs pay")
+
+
+def test_the_model_is_told_when_pictures_are_shown(qapp, fake_openai, keyring_backend, monkeypatch):
+    cfg = ConfigStore()
+    cfg.set("reasoning.mode", "local")
+    cfg.set("visual.mode", "auto")
+    cfg.set("search.mode", "auto")
+    services = SimpleNamespace(config=cfg, credentials=CredentialStore(backend=keyring_backend), brain=Brain(),
+                               conversations=ConversationStore(), tasks=T.TaskStore(),
+                               runtime=FakeRuntime(fake_openai.url, ready=True), web_search=True)
+    chat = ChatSession(services)
+    fetched = []
+    monkeypatch.setattr(chat, "_fetch_pictures", lambda subject, mid: fetched.append(subject))
+    monkeypatch.setattr(chat, "search_fn", lambda *a, **k: W.Search("x", provider="the web"))
+    chat.send("show me a picture of the Eiffel Tower")
+    assert wait_until(qapp, lambda: fake_openai.posts(), 10)
+    last = json.dumps(fake_openai.posts()[-1])
+    assert fetched and "showing photos of" in last and "never say that you cannot show pictures" in last

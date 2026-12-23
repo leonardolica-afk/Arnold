@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RkRjqqTMB0UGm2IB/+KedTGI8E3V2870ve2dqR391kM=' 'sha256-tmslrrTfhOMxmdwhaUAU0zbSIsvZ3rDlp8FL1qoND9A=' 'sha256-AfjrE2UeKrV21Zs3VwBnB6kW5GCChwfeN6NLQLeg/wY=' 'sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=' 'sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=' 'sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=' 'sha256-xGDLga79K5Wr0pTei08KTasYhr9bAa4a+o/o6gtdPhg='; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RkRjqqTMB0UGm2IB/+KedTGI8E3V2870ve2dqR391kM=' 'sha256-tmslrrTfhOMxmdwhaUAU0zbSIsvZ3rDlp8FL1qoND9A=' 'sha256-AfjrE2UeKrV21Zs3VwBnB6kW5GCChwfeN6NLQLeg/wY=' 'sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=' 'sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=' 'sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=' 'sha256-5vtacNjhgV3g1htl/wjDatSZu2xNA9HxlwBG2atOyjY='; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'; frame-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Arnold visual</title>
 <style>:root{color-scheme:dark;background:transparent;color:#e9eef4;font:15px/1.5 "Segoe UI",Inter,system-ui,sans-serif;
@@ -102,12 +102,14 @@ h1{font-weight:450;letter-spacing:-.035em;font-size:clamp(20px,2.1vw,30px);line-
 .av-stat{border:1px solid #27313b;border-radius:14px;padding:14px 16px;background:linear-gradient(160deg,#121a22,#0c1116);
   cursor:pointer;transition:border-color .2s,transform .2s;opacity:0;transform:translateY(8px);animation:av-in .5s var(--ease) forwards}
 .av-stat:hover,.av-stat.sel{border-color:#4a7593}
-.av-images{position:absolute;inset:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-content:center;overflow:auto;padding:2px}
+.av-images{position:absolute;inset:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));grid-auto-rows:minmax(0,1fr);overflow:auto;padding:2px}
 .av-images.n1{grid-template-columns:1fr}
 .av-image{margin:0;border:1px solid #27313b;border-radius:14px;overflow:hidden;background:#0c1116;display:flex;flex-direction:column;min-height:0;cursor:pointer;opacity:0;transform:translateY(8px);animation:av-in .5s var(--ease) forwards}
 .av-image:hover,.av-image.sel{border-color:#4a7593}
-.av-image img{display:block;width:100%;height:auto;max-height:62vh;object-fit:contain;background:#070a0d}
-.av-image figcaption{padding:10px 14px;display:flex;flex-direction:column;gap:3px}
+/* the photo takes what the caption leaves: a tall photo used to push its caption out of the card */
+.av-image img{display:block;width:100%;flex:1 1 0;min-height:0;object-fit:cover;background:#070a0d}
+.av-images.n1 .av-image img{object-fit:contain}
+.av-image figcaption{flex:none;padding:10px 14px;display:flex;flex-direction:column;gap:3px}
 .av-image figcaption .c{color:#e6eef5;font-size:13px;line-height:1.35}
 .av-image figcaption .cr{color:#7d8b98;font-size:11px}
 .av-image-missing{padding:40px 16px;color:#7d8b98;font-size:13px;text-align:center}
@@ -82657,7 +82659,8 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
     function decode(topo) {
       var fc = topojson.feature(topo, topo.objects.countries), byId = {};
       fc.features.forEach(function (f) { if (f.id != null) byId[String(f.id)] = f; });
-      return {fc: fc, byId: byId, borders: topojson.mesh(topo, topo.objects.countries, function (a, b) { return a !== b; })};
+      return {fc: fc, byId: byId, borders: topojson.mesh(topo, topo.objects.countries, function (a, b) { return a !== b; }),
+              coast: topojson.mesh(topo, topo.objects.countries, function (a, b) { return a === b; })};
     }
     GEO = {hi: decode(src.c50), lo: decode(src.c110)};
     return GEO;
@@ -82738,6 +82741,7 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
 
   function interaction(canvas, onDrag, onZoom, onClick) {
     var down = null, moved = false;
+    canvas.pointerDown = function () { return !!down; };     // a held pointer is a drag in progress, however slow
     canvas.addEventListener("pointerdown", function (e) { down = [e.clientX, e.clientY]; moved = false; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener("pointermove", function (e) {
       if (!down) return;
@@ -82786,8 +82790,12 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
       sea.addColorStop(0, "#123553"); sea.addColorStop(1, "#06111b");
       b2.fillStyle = sea; b2.beginPath(); bpath({type: "Sphere"}); b2.fill();
       b2.strokeStyle = "#ffffff12"; b2.lineWidth = 0.6; b2.beginPath(); bpath(d3.geoGraticule10()); b2.stroke();
+      /* Land is always filled from the light outlines: clipping the detailed land polygons to the visible
+         hemisphere took ~1.5 s a redraw (measured, software canvas) and stalled the page after every drag.
+         The detailed coastline and borders are lines, which clip cheaply, drawn over it when settled. */
       var set = hiRes ? c.g.hi : c.g.lo;
-      b2.fillStyle = "#1c2c3a"; b2.beginPath(); bpath(set.fc); b2.fill();
+      b2.fillStyle = "#1c2c3a"; b2.beginPath(); bpath(c.g.lo.fc); b2.fill();
+      if (hiRes) { b2.strokeStyle = "#1c2c3a"; b2.lineWidth = 1.2; b2.beginPath(); bpath(set.coast); b2.stroke(); }
       b2.strokeStyle = "#344a5d"; b2.lineWidth = 0.5; b2.beginPath(); bpath(set.borders); b2.stroke();
       (spec.countries || []).forEach(function (cc) {
         var f = c.feature(cc.id, hiRes);
@@ -82847,7 +82855,7 @@ window.THREE=Object.freeze(Object.assign({},__core,__module));
     var dirty = true, lastResize = -1e9;
     var loop = AV.loop(function (dt) {
       var now = performance.now();
-      var moving = now - lastUser < 160 || now - lastResize < 300;      // a drag, a zoom or a resize in progress
+      var moving = (canvas.pointerDown && canvas.pointerDown()) || now - lastUser < 250 || now - lastResize < 300;   // drag, zoom, resize
       if (target && anim < 1) {
         anim = AV.quiet() ? 1 : Math.min(1, anim + dt / 1.3);
         var e = d3.easeCubicInOut(anim);

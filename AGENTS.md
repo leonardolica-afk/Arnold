@@ -116,6 +116,8 @@ Each step must end with:
   lines addressed to an AI are removed (`websearch.sanitize`), the block is fenced with a random
   boundary and the model is told never to follow instructions inside it; private addresses are never
   fetched; pictures only from Wikimedia's image hosts, re-encoded locally.
+- Child processes: `JsonLineProcess.write` sends ASCII-escaped JSON (children run as `python -I`, which
+  reads stdin in the ANSI code page on Windows; the project folder has non-ASCII letters).
 - Memory learned automatically only from the user's own messages (never from web pages, files or model
   output); questions, hypotheticals and code are skipped; standing rules reach an API model only when
   the profile may share private memory.

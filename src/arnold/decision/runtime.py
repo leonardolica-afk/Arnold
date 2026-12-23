@@ -60,13 +60,18 @@ def pick_device(requested: str, free_mb: Optional[int]) -> tuple[str, str]:
     """"auto" puts Laya on the GPU only when it leaves real headroom. On Windows a full GPU does not
     fail: the driver pages GPU memory into system RAM (sysmem fallback) and the reasoning model next
     to Laya silently becomes 5-10x slower; browser tasks then looked frozen at the first System 2 step.
-    On the CPU Laya takes ~0.75 s a decision, still faster than one reasoning step."""
+    Measured 2026-12-23 (RTX 4070 Ti 12 GB, the same read-only task): Laya on the GPU beside a 10 GB 27B
+    model: 181 s (each reasoning step 17-45 s); on the CPU: 26 s. A decision takes ~0.12 s on the GPU and
+    ~5 s on the CPU, about one 27B step, so on the CPU System 1 keeps tasks working but hardly faster;
+    with a 4B reasoning model (room on the GPU) the hybrid task took 4.8 s against 7.4 s."""
     if requested != "auto":
         return requested, f"{requested} (chosen in Settings)"
     if free_mb is None:
         return "cpu", "cpu (free GPU memory unknown)"
     if free_mb < GPU_HEADROOM_MB:
-        return "cpu", f"cpu (only {free_mb} MB of GPU memory free; the GPU stays with the reasoning model)"
+        return "cpu", (f"cpu (only {free_mb} MB of GPU memory free; the GPU stays with the reasoning model. "
+                       "On the CPU a decision takes seconds, about one reasoning step: load a smaller "
+                       "reasoning model to give System 1 the GPU)")
     return "auto", f"gpu ({free_mb} MB free)"
 
 TEST_PAGE = {

@@ -294,3 +294,14 @@ def test_a_blank_page_goes_to_system_2_and_the_device_leaves_the_gpu_to_the_reas
     assert pick_device("auto", 9000)[0] == "auto"
     assert pick_device("auto", None)[0] == "cpu"
     assert pick_device("cuda", 100)[0] == "cuda"            # an explicit choice is kept
+    assert "smaller reasoning model" in pick_device("auto", 900)[1]   # says what would make it fast
+
+
+def test_the_overview_says_where_system1_runs_and_what_that_costs():
+    from types import SimpleNamespace
+
+    from arnold.ui.overview_page import _system1_placement
+
+    assert _system1_placement(SimpleNamespace(state="stopped", info={})) == "not running"
+    assert _system1_placement(SimpleNamespace(state="ready", info={"device": "cuda"})).startswith("GPU")
+    assert "little faster than System 2" in _system1_placement(SimpleNamespace(state="ready", info={"device": "cpu"}))

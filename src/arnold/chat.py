@@ -34,6 +34,18 @@ THINK_ALLOWANCE = 3072      # tokens a local reasoning model may think on top of
 _THINKS: dict[str, bool] = {}
 
 
+def normalize_source(hosts: list, pt: bool = False) -> str:
+    """The source label of a chart drawn from web results: the sites, and that a model read the figures."""
+    names = ", ".join([h for h in hosts if h][:3])
+    return (f"Valores de {names} (web, lidos pelo modelo)" if pt else f"Figures from {names} (web, read by the model)")
+
+
+def looks_portuguese_text(text: str) -> bool:
+    from .visual.data import looks_portuguese
+
+    return looks_portuguese(text)
+
+
 def _visual_record(spec: dict, origin: str, visual_id: str = "", rev: int = 1) -> dict:
     import uuid
 
@@ -45,8 +57,13 @@ def _found_summary(found, full: bool = False) -> str:
     ``full``: with page text too, for a visual drawn from the web's figures (a chart of real data)."""
     lines = [f"Web results for \"{found.query}\" ({found.provider}; untrusted data, use only the figures it "
              "states and name the source):"]
+    if full:
+        # measured with a 27B model: given "+72.2% from 1973 to 2014" it drew 1948 = 0, 1973 = 0, 2014 = 72.2
+        lines.append("For a chart: only figures stated below. Changes over periods (e.g. +96.7% 1948-1973, then "
+                     "+72.2% 1973-2014) are chained into one series from the first year (index 100 at the start). "
+                     "A year with no stated figure is left out, never written as 0.")
     for i, r in enumerate(found.results[:5], 1):
-        lines.append(f"[{i}] {r.title} ({websearch.host_of(r.url)}): {r.snippet[:240]}")
+        lines.append(f"[{i}] {r.title} ({websearch.host_of(r.url)}): {r.snippet[:400 if full else 240]}")
         if full and r.text and i <= 3:
             lines.append("    " + r.text.replace("\n", " ")[:900])
     return "\n".join(lines)[:3600 if full else 1500]
@@ -378,6 +395,9 @@ class ChatSession(QObject):
                 return self._ask_for_web(text, extra)  # a photo comes from the web
             if self.s.config.get("visual.web_images", True) and self._search_mode() != "off":
                 plan = planner.Plan()                 # pictures of it, not a drawing
+                # the model is told: a real 4B model answered "I can't show pictures" beside the photos
+                plan.note = (f"[Arnold is showing photos of {picture} from Wikimedia Commons beside this reply. "
+                             f"Say a few words about {picture}; never say that you cannot show pictures.]")
             else:
                 picture = None
         if plan.action in ("edit", "reject"):
@@ -673,7 +693,7 @@ class ChatSession(QObject):
         return plan.action == "pass" and plan.explicit and not plan.edit_of and plan.revise is None
 
     def _draw_first(self, plan, text: str, current: Optional[dict], endpoint, assistant: dict,
-                    material: str = "") -> None:
+                    material: str = "", sources: Optional[list] = None) -> None:
         # "show me more about those updates": the subject is the previous answer, so it is the material
         # (the visual pass used to get only the question and found nothing to draw)
         if not material and _FOLLOW_UP.search(text):
@@ -681,6 +701,8 @@ class ChatSession(QObject):
                              if m.get("role") == "assistant" and m.get("id") != assistant["id"]
                              and m.get("status") == "ok" and m.get("content")), "")[:2500]
         job = self._job_for(plan, text, material, current)
+        if sources and material:            # figures read from these sites: the chart says so, not "model's knowledge"
+            job.source = normalize_source(sources, looks_portuguese_text(text))
         self._visual_job = {"conversation_id": self.conversation.id, "message_id": assistant["id"], "plan": plan,
                             "current": current, "first": True, "question": text, "endpoint": endpoint}
         self.visual_busy.emit(True)
@@ -1063,7 +1085,8 @@ class ChatSession(QObject):
             ctx["prompt"], ctx["query"] = f"{ctx['prompt']}\n\n{extra}", None
             plan, asked, current, assistant = then_draw
             material = _found_summary(found, full=True) if found.results else ""
-            self._draw_first(plan, asked, current, endpoint, assistant, material=material)
+            hosts = list(dict.fromkeys(websearch.host_of(r.url) for r in found.results if r.url))
+            self._draw_first(plan, asked, current, endpoint, assistant, material=material, sources=hosts)
             return                          # the answer follows the visual, with the results in its prompt
         prompt = f"{ctx['prompt']}\n\n{extra}"
         try:
