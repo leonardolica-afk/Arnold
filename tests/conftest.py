@@ -45,6 +45,42 @@ def pytest_configure(config) -> None:
 
 
 @pytest.fixture(autouse=True)
+def destroy_new_windows():
+    """Destroy the top-level widgets a test created, after its own fixtures closed them.
+
+    A closed window is never freed by Python: lambdas connected to Qt signals are held from C++, so
+    the window <-> services cycle cannot be collected. Half-way through the suite 750 hidden top-level
+    widgets (34 main windows) were left, and every later ``theme.apply`` restyled all of them; the
+    suite's rare native abort happened in exactly that event processing."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    before = {id(w) for w in app.topLevelWidgets()} if app is not None else set()
+    yield
+    app = QApplication.instance()
+    if app is None:
+        return
+    import shiboken6
+
+    from helpers import flush_deletes
+
+    # Windows only: a popup with a parent (a filter popover) is listed as top-level too, but goes with
+    # its parent; touching it after the parent was deleted would use freed memory.
+    new = [w for w in app.topLevelWidgets() if id(w) not in before and w.parentWidget() is None]
+    for w in new:
+        if shiboken6.isValid(w):
+            w.close()
+            w.deleteLater()
+    # Always, windows or not: Qt runs a deleteLater() only when control returns to an event loop, and a
+    # test that calls e.g. chat.stop() from its own code and then only pumps processEvents() leaves the
+    # delete queued. It then ran in whichever later test flushed deferred deletes, on objects of a test
+    # long gone (a stopped chat request: the next window's deletion aborted the process). A short run of
+    # a real event loop deletes them the way the app does (forcing them with sendPostedEvents outside a
+    # loop aborted on a finished QProcess).
+    flush_deletes()
+
+
+@pytest.fixture(autouse=True)
 def isolated_data_dir(tmp_path, monkeypatch) -> Path:
     path = tmp_path / "data"
     monkeypatch.setenv("ARNOLD_DATA_DIR", str(path))

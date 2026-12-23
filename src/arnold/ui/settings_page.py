@@ -110,7 +110,7 @@ class SettingsPage(QWidget):
         if isinstance(page, ScrollColumn):
             page.ensureWidgetVisible(box, 0, 24)
         from PySide6.QtCore import QTimer
-        QTimer.singleShot(10000, lambda b=box: self._clear_attention(b))
+        QTimer.singleShot(10000, box, lambda b=box: self._clear_attention(b))
         return True
 
     def _clear_attention(self, only: Optional[QGroupBox] = None) -> None:

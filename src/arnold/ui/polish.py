@@ -183,6 +183,11 @@ class Finish(QObject):
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt API
         kind = event.type()
+        if kind not in _WATCHED:
+            # Every event of every object passes here. Never look at the object for the rest: while a
+            # window is deleted its half-destroyed children send ChildRemoved and the like, and asking one
+            # what it is (isinstance) aborted the process.
+            return False
         if isinstance(obj, QScrollBar):
             if kind in (QEvent.Type.Polish, QEvent.Type.Show):
                 self._hook(obj)
@@ -201,6 +206,10 @@ class Finish(QObject):
                 QApplication.sendEvent(bar if bar.isVisible() else scroller.viewport(), event.clone())
             return True                             # the value never changes on the wheel
         return False
+
+
+_WATCHED = frozenset({QEvent.Type.Polish, QEvent.Type.Show, QEvent.Type.Enter, QEvent.Type.Leave,
+                      QEvent.Type.MouseButtonRelease, QEvent.Type.Wheel})
 
 
 def _wheel_guarded(obj) -> bool:

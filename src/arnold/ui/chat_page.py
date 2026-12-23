@@ -406,7 +406,7 @@ class MessageBubble(QFrame):
     def _copy(self) -> None:
         QGuiApplication.clipboard().setText(claims.strip(self._content))
         self.btn_copy.setToolTip("Copied")
-        QTimer.singleShot(1500, lambda: self.btn_copy.setToolTip("Copy reply"))
+        QTimer.singleShot(1500, self.btn_copy, lambda: self.btn_copy.setToolTip("Copy reply"))
 
     def _add_button(self, text: str, variant: Optional[str], callback) -> None:
         b = button(text, variant, callback)

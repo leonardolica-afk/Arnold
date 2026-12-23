@@ -169,7 +169,7 @@ class ActivityAdapter(QObject):
     def _on_voice_error(self, message: str) -> None:
         self._error = message
         self._update_status()
-        QTimer.singleShot(6000, self._clear_error_if(message))
+        QTimer.singleShot(6000, self.header, self._clear_error_if(message))   # dies with the header
 
     def _clear_error_if(self, message: str):
         def clear() -> None:

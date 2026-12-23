@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-23 (n): 0.17 pre-alpha — the suite's crash found; what (m) left unmeasured
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| Suite crash, cause | Qt runs a `deleteLater()` only when control returns to an event loop. Tests that stop something from their own code (a chat reply stopped mid-stream, a model server shut down) and then only pump `processEvents()` left the delete queued, and it ran in a later test that flushed deferred deletes, on objects of a test long gone. Reproduced deterministically: `test_chat_session.py::test_only_one_request_at_a_time` then a window test, with windows destroyed at teardown; after a stop the whole chat session (request, network manager, aborted reply) stayed alive |
+| Fix (tests) | every test runs its queued deletes in a short real event loop and destroys the top-level windows it made (`tests/conftest.py`, `helpers.flush_deletes`); the runtime tests run theirs while the server still exists. Half-way through the suite 750 hidden top-level widgets (34 main windows) were left; now 0 at the end of the suite |
+| Found on the way (app) | three delayed callbacks owned by no object ran on deleted widgets (voice-error clear, copy tooltip, highlighted setting): now tied to their widget; the home stage leaves the frame driver on hide; the app-wide event filter no longer inspects objects for events it ignores. Checked that the app's own paths are fine: two model start/stop cycles and a shutdown inside a real event loop delete their processes without trouble |
+| Test suite | **1195 passed, three full runs in a row, no crash, no window left over**; a fourth after the timeline fix below, the same |
+| Bug the version bump itself exposed | "what can your visual engines do, through your versions" drew one timeline event per version; with 17 versions it broke the 16-event limit and was refused. Now the latest 16, and the summary says the earliest is left out |
+| Stutter, measured interactively | real window on screen, the nav rail clicked Home ↔ Memory, then a drag on the stage that the eye follows. After 30 round trips: old 32 registrations, 2,580 stage frame calls a second; fixed 1 and 81; both 60 paints a second. After 150: old 152 registrations, 11,491 calls a second, frame ticks p95 17.8 ms (over the 16.7 ms budget); fixed 106 calls, p95 13.2 ms |
+| Image generation, end to end in the window | "generate an image of a red fox in the snow" typed into the chat → stable-diffusion.cpp with sd_turbo (about 2 s on the GPU) → shown by the visual engine on the stage with its caption and credit |
+| Memory in the window, 4B | two messages typed into the chat → 2 rules and 2 memories on the Memory page (Forget available); a new conversation's reply used both facts and no emoji; it was three sentences long where the rule said under three |
+| System 1, second step of the json task | recorded: the library index shows 57 elements to the agent (browser-use lists only what is within 1000 px of the view) and none names json, whose chapter is "Internet Data Handling". System 1 rates its best guess 0.07 and leaves the step to System 2, which knows where json lives: the intended split, not a fault |
+
 ## Checkpoint 2026-12-23 (m): 0.16 pre-alpha — System 1 speeds up the 27B; the eye's frame work stops piling up
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**

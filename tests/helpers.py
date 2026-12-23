@@ -24,6 +24,19 @@ def pump(app, seconds: float) -> None:
         time.sleep(0.005)
 
 
+def flush_deletes() -> None:
+    """Run what deleteLater() queued, the way the app's event loop does.
+
+    Qt runs a deleteLater() only when control returns to an event loop; processEvents() (``pump``) does
+    not, so a test that stops something from its own code leaves the delete queued for whoever runs a
+    loop next. Call this while the objects' owners are still referenced."""
+    from PySide6.QtCore import QEventLoop, QTimer
+
+    loop = QEventLoop()
+    QTimer.singleShot(0, loop.quit)
+    loop.exec()
+
+
 def wait_until(app, predicate, timeout: float = 10.0) -> bool:
     from PySide6.QtCore import QEventLoop
 

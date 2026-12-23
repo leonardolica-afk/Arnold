@@ -164,6 +164,7 @@ class Stage(QWidget):
 
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)
+        self._release()                             # at once: a closed window may be deleted before a frame
         if self.host is not None:
             self.host.suspend()                     # no work while another page is shown
 

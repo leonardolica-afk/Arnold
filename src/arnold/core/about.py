@@ -15,12 +15,25 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.16"
+VERSION = "0.17"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
+TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 events
+
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.17", "2026-12-23", [
+        "The test suite's rare native crash is found and gone: a delete that Qt had queued in one test ran "
+        "in a later one, on objects long gone; each test now runs its queued deletes and destroys the windows "
+        "it made (750 hidden windows were left half-way through the suite). Three full runs in a row: 1195 passed",
+        "Delayed clean-ups (clearing a voice error, the copy button's tooltip, a highlighted setting) die with "
+        "their widget instead of running on a deleted one; the home eye leaves the frame driver as soon as it "
+        "is hidden",
+        "The application-wide event filter looks only at the six events it handles, never at the object of the "
+        "others (every event of every widget passes through it)",
+        "\"What can your visual engine do now\" draws the latest 16 versions: with 17 the timeline was refused",
+    ]),
     ("0.16", "2026-12-23", [
         "System 1 is offered only what the task's mode allows: in read-only mode no search box, dropdown or "
         "form button, which it kept choosing (typing into \"Quick search\") and then had to abstain on. Beside "
@@ -344,10 +357,15 @@ def visual_spec(text: str, previous: str = "") -> Optional[dict]:
                 "summary": f"The changes in {ver}, released {date}. Select one for details.",
                 "nodes": nodes, "edges": [{"source": "v", "target": f"c{i}"} for i in range(len(notes))]}
     if _VISUAL_UPDATES.search(text):
+        shown = CHANGELOG[:TIMELINE_MAX]              # a timeline holds 16 events: the latest versions
         events = [{"date": date, "label": f"v{ver}" + (" (now)" if ver == VERSION else ""),
-                   "detail": "; ".join(notes)[:200]} for ver, date, notes in reversed(CHANGELOG)]
+                   "detail": "; ".join(notes)[:200]} for ver, date, notes in reversed(shown)]
+        older = len(CHANGELOG) - len(shown)
+        summary = "What changed in each version. Select one for details." + (
+            (" The earliest version is left out." if older == 1 else f" The {older} earliest versions are left out.")
+            if older else "")
         return {"version": 2, "kind": "timeline", "title": f"Arnold's versions, up to {VERSION} {STAGE}",
-                "summary": "What changed in each version. Select one for details.", "events": events}
+                "summary": summary, "events": events}
     if _VISUAL_MILESTONES.search(text):
         events = [{"date": date if date != "next" else ("Next" if state == "open" else "Planned"),
                    "label": label, "detail": f"{detail} ({state})"[:200]} for date, label, detail, state in MILESTONES]

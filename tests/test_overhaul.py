@@ -333,3 +333,33 @@ def test_new_config_lists_survive_a_reload(tmp_path):
     cfg.set("overview.layout", [{"id": "motor", "x": 0.7, "y": 0.4}])
     again = ConfigStore(tmp_path / "config.json")
     assert again.get("models.bench")[0]["score"] == 80 and again.get("overview.layout")[0]["id"] == "motor"
+
+
+def test_delayed_clean_ups_die_with_the_window(qapp, keyring_backend, monkeypatch):
+    # "clear the voice error in 6 s" was a timer owned by nobody: with the window gone it still ran and
+    # touched the deleted header (found once the suite started deleting its closed windows)
+    import shiboken6
+    from PySide6.QtCore import QTimer
+
+    from arnold.core.credentials import CredentialStore
+    from arnold.services import Services
+    from arnold.ui import activity
+    from arnold.ui.main_window import MainWindow
+    from helpers import flush_deletes, pump
+
+    services = Services(credentials=CredentialStore(backend=keyring_backend))
+    services.start(scan_cache=False)
+    win = MainWindow(services)
+    win.show()
+    pump(qapp, 0.1)
+    real = QTimer.singleShot
+    soon = lambda msec, *rest: real(min(msec, 30), *rest)       # noqa: E731 - the same timer, 30 ms
+    monkeypatch.setattr(activity.QTimer, "singleShot", soon)
+    win.activity._on_voice_error("The microphone is not available")
+    assert win.header.activity.text() == "The microphone is not available"
+    win.close()
+    header = win.header
+    win.deleteLater()
+    flush_deletes()
+    assert not shiboken6.isValid(header)
+    pump(qapp, 0.1)                     # the timer's moment passes: nothing runs on the deleted header

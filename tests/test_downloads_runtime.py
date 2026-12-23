@@ -13,7 +13,7 @@ import pytest
 from arnold.models import downloads as dl
 from arnold.models import runtime as rt
 from arnold.models.registry import ModelRegistry
-from helpers import FAKES, make_gguf, pump, wait_until
+from helpers import FAKES, flush_deletes, make_gguf, pump, wait_until
 
 REV = "d" * 40
 
@@ -44,6 +44,9 @@ def stop_children(qapp):
         else:
             obj.shutdown()
             wait_until(qapp, lambda o=obj: o._proc is None, 10)
+        # the process objects' queued deletes run while their owner still exists: dropping a server
+        # with them pending and then running an event loop aborted the process
+        flush_deletes()
     pump(qapp, 0.1)
 
 
