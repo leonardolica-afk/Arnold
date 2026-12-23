@@ -24,10 +24,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+
+from . import about
 from html.parser import HTMLParser
 from typing import Callable, Optional
 
-USER_AGENT = "Arnold/0.01 (local desktop assistant; python-urllib)"
+USER_AGENT = f"Arnold/{about.VERSION} (local desktop assistant; python-urllib)"
 TIMEOUT_S = 8.0
 MAX_PAGE_BYTES = 1_200_000
 PAGE_CHARS = 2200

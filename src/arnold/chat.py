@@ -14,7 +14,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, Signal
 
 from .core import tasks as task_states
-from .core import websearch
+from .core import about, websearch
 from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
 from .core.projects import project_prompt
@@ -129,8 +129,10 @@ class ChatSession(QObject):
             self.conversation.project = ""
             self.conversation_changed.emit()
 
-    def _system(self, local: bool = False, **kwargs) -> str:
+    def _system(self, local: bool = False, asked: str = "", **kwargs) -> str:
         parts = [self.s.brain.system_prompt(**kwargs), project_prompt(self.project)]
+        if about.about_me(asked):
+            parts.append(about.details())            # "what version are you?": the full development record
         if self.s.config.get("search.mode", "off") == "auto":
             parts.append(websearch.MODEL_HINT)
         if local:
@@ -284,7 +286,7 @@ class ChatSession(QObject):
             else None
         self.search_next = False
         include_private = endpoint.kind == "local" or bool(self.s.config.get("privacy.share_profile_with_api"))
-        system = self._system(local=endpoint.kind == "local", include_private=include_private,
+        system = self._system(local=endpoint.kind == "local", asked=text, include_private=include_private,
                               spoken=self._spoken(), diagrams=self.visual_mode != "off")
         max_tokens = int(self.s.config.get("reasoning.max_tokens", 1024))
         reserve = min(max_tokens, max(256, endpoint.context_tokens // 4))

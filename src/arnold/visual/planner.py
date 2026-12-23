@@ -26,6 +26,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
+from ..core import about
 from . import catalog, choose, claims, data, fit, gallery, geo, intent, normalize
 from .spec import VisualError, checked_proposal, describe, format_number, item_label
 
@@ -428,6 +429,10 @@ def _several(text: str, sug) -> list:
     return types[:MAX_PANELS] if len(types) >= 2 else []
 
 
+_SHOW_SELF = re.compile(r"^\s*(?:please\s+|can you\s+|could you\s+)?(?:show|draw|display|visuali[sz]e|"
+                        r"mostr[ae]|desenh[ae]|exib[ae])\b", re.I)    # "show your roadmap": about Arnold itself
+
+
 def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: str = "local",
          previous: str = "", recent: Optional[dict] = None) -> Plan:
     """``previous``: the user's earlier message, the subject of a follow-up that names none ("now in 3D").
@@ -437,6 +442,13 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
     text = intent.fix_typos(text)                   # "a bar chat" is a bar chart (analysis only)
     it = intent.read(text)
     pt = data.looks_portuguese(text)
+    if (it.explicit or _SHOW_SELF.search(text)) and not gallery.wants_gallery(text):   # a demo is the gallery
+        own = about.visual_spec(text)               # "show me your milestones": drawn from Arnold's own record
+        if own is not None:
+            spec = checked_proposal(own)
+            return Plan("show", spec["kind"], spec, explicit=True, note=note(
+                SHOWN_NOTE.format(what=what_is(spec), desc=describe(spec)[:400]),
+                "It was drawn from your own development record."))
     if current is not None:
         edit = _edit(text, it, current, pt)
         if edit is not None:

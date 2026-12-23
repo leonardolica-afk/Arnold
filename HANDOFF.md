@@ -14,7 +14,7 @@ rules that apply, and what to do next. The original takeover brief (2026-12-14) 
 | Repository | **https://github.com/leonardolica-afk/Arnold** (public since 2026-12-17) |
 | Branch with the latest work | **`ui-polish`**: work commit `6b8b5fc`, followed by the commit that adds this handoff |
 | `main` | `7cc8dd8` = tag `v0.01-pre-alpha`. `ui-polish` is ahead of it by plain commits (a fast-forward, no merge needed) |
-| Version | 0.01 pre-alpha |
+| Version | 0.04 pre-alpha (source of truth: `src/arnold/core/about.py`) |
 | Platform | Windows 11, Python 3.14, PySide6 6.11.2, llama.cpp `llama-server` on an NVIDIA GPU (developed on an RTX 5060 Ti 16 GB) |
 | Tests | 851 passed in about 3 minutes (`pytest tests`, 2026-12-17, Windows) |
 

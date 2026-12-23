@@ -3,6 +3,13 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-23: self-knowledge, version, eye colour
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| An edit script replaced an empty string and blew a new file up to 20 MB | `s[a:b]` with `b < a` (the end marker was found before the start) is `""`, and `str.replace("", x)` inserts `x` everywhere | Assert that every slice used as a replacement target is non-empty, and check the file size after scripted edits. |
+| A local variable named like a new module import (`about`) made the prompt builder fail | Python treats a name assigned anywhere in a function as local for the whole function | Grep a function for the name before importing a module under it. |
+
 ## 2026-12-18 (b): follow-ups, globe speed, several visuals, promises, code (cloud session, no model)
 
 ### Mistakes (and the rule now)

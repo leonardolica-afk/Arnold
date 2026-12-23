@@ -16,7 +16,10 @@ Each step must end with:
 2. Actual tests run (not just assertions)
 3. Remaining manual checks identified
 4. Status checkpoint updated in docs/STATUS.md
-5. Then stop - wait for next instruction
+5. Version bumped in `src/arnold/core/about.py` (`VERSION`, `RELEASED`, a new `CHANGELOG` entry at the top),
+   and its milestones, abilities (`CAN`) and limits (`CANNOT`) moved if they changed: this is what Arnold
+   knows about itself in every chat (and the number shown on the rail). `tests/test_about.py` checks it.
+6. Then stop - wait for next instruction
 
 ### Task Status Labels
 - **completed**: Fully working, verified end-to-end

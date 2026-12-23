@@ -89,9 +89,10 @@ class Eye:
 class Light:
     white: str = "#F6FAFF"
     white_halo: str = "#B4D8FA"
-    red_center: str = "#FFE2D6"
-    red_inner: str = "#F35642"
-    red_outer: str = "#8B281F"
+    # the "active" light (thinking, generating); the names keep "red" for history, the colour is blue (0.04)
+    red_center: str = "#D8EEFF"
+    red_inner: str = "#2F86FF"
+    red_outer: str = "#123A8F"
     idle: float = 0.165               # fixed white floor (0.22 until v2: 25 % dimmer at rest)
     listening: float = 0.28
     thinking: float = 0.52

@@ -376,15 +376,16 @@ def _track(eye: EyeController, start: float, until: float, hz: float = 60.0) -> 
 
 
 @pytest.mark.organic
-def test_at_rest_the_eye_is_alive_but_quiet():
+def test_at_rest_the_eye_looks_around_and_breathes():
     eye = _idle()
     poses = _track(eye, 0.0, 12.0)
     xs = [p.gx for _, p in poses]
     ys = [p.gy for _, p in poses]
     focus = [p.focus for _, p in poses]
-    assert max(math.hypot(x, y) for x, y in zip(xs, ys)) < 0.07          # near the centre ...
-    assert max(xs) - min(xs) > 0.01 and max(ys) - min(ys) > 0.005         # ... but never frozen
-    assert 0.005 < max(focus) - min(focus) < 0.05                          # the iris breathes (hippus)
+    # 0.04: the idle eye is expressive (the owner asked for it), but still calmer than thinking (0.21)
+    assert max(math.hypot(x, y) for x, y in zip(xs, ys)) < 0.17          # around the centre ...
+    assert max(xs) - min(xs) > 0.06 and max(ys) - min(ys) > 0.03          # ... with glances you can see
+    assert 0.02 < max(focus) - min(focus) < 0.1                            # the iris breathes visibly (hippus)
     assert eye.animating(12.0)
 
 

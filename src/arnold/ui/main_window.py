@@ -21,6 +21,7 @@ from PySide6.QtCore import QByteArray, QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QVBoxLayout, QWidget
 
+from ..core import about
 from ..models.registry import display_name
 from . import tuning, winframe
 from .activity import ActivityAdapter
@@ -44,7 +45,7 @@ MIN_WINDOW_W, MIN_WINDOW_H = 960, 620
 
 NAV = [("home", "home", "Home"), ("memory", "memory", "Memory"), ("models", "models", "Models"),
        ("browser", "browser", "Browser"), ("vault", "lock", "Vault"), ("settings", "settings", "Settings")]
-NAV_BOTTOM = [("logs", "logs", "Logs")]
+NAV_BOTTOM = [("logs", "logs", "Logs", about.version_label())]    # the version, always in sight
 PAGES = ["home", "memory", "models", "browser", "vault", "settings", "logs"]
 ALIASES = {"chat": "home"}
 

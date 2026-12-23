@@ -1,5 +1,32 @@
 # Status
 
+## Checkpoint 2026-12-23: 0.04 pre-alpha — Arnold knows itself; version on the rail; blue active eye; livelier idle
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (local commit, not pushed). Acceptance pending: asking
+Arnold about itself with a real model in the window.**
+
+Asked by the user: Arnold must know its changes, its stage, that it is a cognitive architecture and not only an
+assistant, its milestones, what it can and cannot do, across chat windows and model changes, and draw visuals of it;
+the version shown on a button and bumped on every change; the active eye blue instead of red; a more expressive idle.
+
+| what | how | where |
+|---|---|---|
+| Self-knowledge | One file is the source of truth: version, stage, changelog, purpose, milestones, abilities, limits, architecture. A short brief is in every system prompt (any model, any chat window: it ships with the code, not with a conversation); the full record is added when a message is about Arnold itself | `core/about.py`, `core/identity.py`, `chat.py::_system` |
+| Visuals of itself | "Show me your milestones / roadmap / updates / architecture / what you can and cannot do" draws a timeline, a version timeline, a diagram or a table from that file, with no model request | `core/about.py::visual_spec`, `visual/planner.py` |
+| Version on the rail | The Logs button at the bottom of the rail shows `v0.04` under its icon (tooltip: "Logs · Arnold v0.04") | `ui/chrome.py`, `ui/main_window.py` |
+| Version bumps | `AGENTS.md` (step checklist) and `CLAUDE.md`: every change bumps `VERSION` and adds a changelog entry; `tests/test_about.py` checks they agree. The web-search user agent uses the same number | `AGENTS.md`, `CLAUDE.md`, `core/websearch.py` |
+| Blue active eye | The "active" light colours (thinking, generating) are blue; field names keep "red" for history | `ui/tuning.py` |
+| Livelier idle | Idle gaze range 0.045 → 0.13 R, fixations 1.4–3.8 s → 0.9–2.8 s, more slow glides, deeper breathing (hippus 0.016 → 0.035); still calmer than thinking (0.21 R). `test_eye.py::test_at_rest_the_eye_looks_around_and_breathes` replaces "alive but quiet" (the design changed on request; it fails on the old values) | `ui/eye/gaze.py` |
+
+Evidence: `tests/test_about.py` (20); the eye rendered offscreen in the active state shows the blue light. Full suite
+on Windows: 1031 passed after one fix (gallery requests such as "show me a demo of your visual engine" keep the
+gallery); 8 vault tests fail because `cryptography` is not installed in this computer's `.venv` (they fail the same
+way on the previous commit: an environment gap from the machine move, not this change).
+
+Not verified: the real window and a real model answering "what version are you?" (the brief is about 220 tokens and
+the full record about 730, within an 8192-token context). Arnold still cannot recall earlier conversations (roadmap
+step 2): what persists across windows and models is this self-knowledge and the user's profile.
+
 ## Checkpoint 2026-12-18 (b): follow-ups keep their kind, a smooth globe, several visuals, kept promises, code
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (cloud session), pushed there (updates the open

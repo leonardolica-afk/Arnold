@@ -171,8 +171,13 @@ class NavRail(QWidget):
             self._box.addWidget(self._make(key, icon, label), 0, Qt.AlignmentFlag.AlignHCenter)
         self._box.addStretch(1)
         self._rule_y = 0
-        for key, icon, label in bottom:
-            b = self._make(key, icon, label, show_label=False)
+        for key, icon, label, *caption in bottom:
+            if caption:                  # a small caption under the icon (the version on the Logs button)
+                b = self._make(key, icon, caption[0])
+                b.setToolTip(f"{label} · Arnold {caption[0]}")
+                b.setAccessibleName(f"{label}, Arnold {caption[0]}")
+            else:
+                b = self._make(key, icon, label, show_label=False)
             self._box.addWidget(b, 0, Qt.AlignmentFlag.AlignHCenter)
         self.current = ""
         self.compact = False

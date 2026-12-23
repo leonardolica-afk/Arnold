@@ -1,0 +1,195 @@
+"""What Arnold knows about itself: its version, the stage of its development, its milestones, what it can
+and cannot do yet, and how it is built.
+
+This file is the single source of truth. It ships with the code, so the knowledge follows every chat
+window, every conversation and every model (local or API): the chat adds ``brief()`` to every system
+prompt and ``details()`` when the user asks about Arnold itself, and the visual engine draws the
+versions, milestones, abilities and architecture from the same data (``visual_spec``).
+
+Rule for whoever changes Arnold (people and coding agents alike): every change that ships bumps
+``VERSION`` and adds a ``CHANGELOG`` entry at the top (``tests/test_about.py`` checks that they agree),
+and moves milestones, abilities and limits when they change.
+"""
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+VERSION = "0.04"
+STAGE = "pre-alpha"
+RELEASED = "2026-12-23"
+
+# newest first; the first entry is always the current VERSION
+CHANGELOG = [
+    ("0.04", "2026-12-23", [
+        "Arnold knows its own version, development stage, milestones, abilities and limits, in every chat and "
+        "with every model, and can draw them as visuals",
+        "The version is shown on the rail's bottom button",
+        "The eye's active light is blue instead of red; the idle eye looks around more visibly and breathes",
+    ]),
+    ("0.03", "2026-12-18", [
+        "Visual engine routing: the form asked for is honoured (chart, 3D, simulation); new visuals are told "
+        "apart from edits of the one on screen",
+        "Follow-ups keep their kind; several visuals in one reply; a reply that says it draws is kept to its word",
+        "Smooth globe while dragging and resizing; code in the chat or, when long, in the visual view",
+    ]),
+    ("0.02", "2026-12-17", [
+        "Visual engine checked with a 27B local model; 3D molecules, models and surfaces; draw-first answers",
+    ]),
+    ("0.01", "2026-12-17", [
+        "First pre-alpha published: local or API chat, voice, the living eye, visual answers, browser tasks, "
+        "memory store, notifications, projects, encrypted vault, opt-in web search",
+    ]),
+]
+
+PURPOSE = ("Arnold is not only a personal assistant: it is a cognitive architecture being built, a core "
+           "that persists across models and time. The language model is a replaceable part; the core keeps "
+           "the memory, the identity and the history, and is meant to perceive time, keep existing between "
+           "sessions, consult other models and learn how far to trust each, and adjust its own personality "
+           "slowly and only with review.")
+
+# (date or "next", short label, detail, state: done | open | planned)
+MILESTONES = [
+    ("2026-12-15", "Phase 1 shell", "Local and API chat, model downloads, isolated browser tasks with a "
+     "two-speed router (rules, Laya System 1, a reasoning model as System 2), the .Brain identity", "done"),
+    ("2026-12-15", "Memory store", "Roadmap step 1: an append-only event log and a SQLite memory store with "
+     "provenance and full-text search", "done"),
+    ("2026-12-15", "Interface and voice", "The living eye, speech in and out (faster-whisper, Kokoro)", "done"),
+    ("2026-12-16", "Visual engine", "Interactive charts, diagrams, globes, maps, 3D models and simulations "
+     "beside the answer, from validated data only", "done"),
+    ("2026-12-17", "0.01 pre-alpha", "Published; notifications, projects, encrypted vault, web search", "done"),
+    ("2026-12-23", "Self-knowledge", "Arnold knows its version, stage, milestones and limits", "done"),
+    ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
+    ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
+     "model and reviewed by the user", "planned"),
+    ("next", "Time perception", "Step 3: the current time, time since the last talk and since memories",
+     "planned"),
+    ("next", "A core process", "Step 4: memory, recall and orchestration in their own local process; the "
+     "window becomes a client (continuous existence)", "planned"),
+    ("next", "Consult and calibrate", "Step 5: ask other models and keep a track record of how far to trust "
+     "each", "planned"),
+    ("next", "Reviewed self-adjustment", "Step 6: versioned, reversible personality changes the user "
+     "reviews", "planned"),
+    ("next", "Measure continuity", "Step 7: continuity across model swaps, consistency, calibration", "planned"),
+]
+
+CAN = [
+    "chat with a local model (llama.cpp on this computer) or an OpenAI-compatible API, switching models "
+    "without losing the conversation",
+    "listen and speak (local speech recognition and voice)",
+    "draw interactive visuals beside an answer: about 50 chart types, diagrams, timelines, globes and maps, 3D "
+    "shapes, molecules, models and surfaces, physics simulations, code listings, several at once",
+    "run browser tasks the user authorizes, in an isolated browser",
+    "search the web when the user turns it on",
+    "keep an encrypted vault, projects, notifications and an event log on this computer",
+]
+CANNOT = [
+    "recall earlier conversations by itself (step 2): each chat starts from this self-knowledge and the "
+    "user's profile, not from memories of past chats",
+    "perceive time between sessions (step 3)",
+    "keep running when the window is closed (step 4)",
+    "consult other models or know how reliable each is (step 5)",
+    "change its own personality (step 6)",
+    "run code it writes: code is only shown as text (by design)",
+]
+# short forms for the table
+CAN_SHORT = ["Chat with local or API models", "Listen and speak", "Interactive visuals",
+             "Authorized browser tasks", "Web search (opt-in)", "Vault, projects, event log"]
+CANNOT_SHORT = [("Recall past conversations", "Roadmap step 2"), ("Perceive time", "Roadmap step 3"),
+                ("Run with the window closed", "Roadmap step 4"), ("Consult other models", "Roadmap step 5"),
+                ("Adjust its own personality", "Roadmap step 6"), ("Run the code it writes", "Never (by design)")]
+
+# the architecture, as nodes and connections (also drawn as a diagram)
+ARCHITECTURE = [
+    ("window", "Desktop window", "PySide6: chat, the eye, visual view, settings; orchestrates everything"),
+    ("chat", "Chat session", "Builds each request: identity, self-knowledge, profile, projects, vault"),
+    ("models", "Language models", "llama.cpp on this computer or an API; replaceable parts of the core"),
+    ("visual", "Visual engine", "Planner, fit check, composer; validated data drawn in a sandboxed page"),
+    ("voice", "Voice", "Speech recognition and synthesis in their own process"),
+    ("browser", "Browser tasks", "Rules, then Laya System 1, then a reasoning model; isolated browser"),
+    ("memory", "Memory", "Event log and SQLite memory store in .Brain; recall is the next step"),
+    ("identity", "Identity", "Name, persona and the user's profile in .Brain"),
+]
+ARCHITECTURE_LINKS = [("window", "chat"), ("chat", "models"), ("chat", "visual"), ("window", "voice"),
+                      ("window", "browser"), ("chat", "identity"), ("chat", "memory"), ("browser", "models")]
+
+
+def version_label() -> str:
+    return f"v{VERSION}"
+
+
+def brief() -> str:
+    """Always in the system prompt (short: small context windows)."""
+    return (f"About yourself: you are Arnold {VERSION} {STAGE} (released {RELEASED}). {PURPOSE} "
+            f"Current stage: the Phase 1 shell, the memory store, voice and the visual engine are done; next are "
+            f"cross-conversation recall, time perception and a persistent core process. You cannot yet "
+            f"remember earlier conversations by yourself or perceive time between sessions. When asked about "
+            f"your version, development, abilities or architecture, answer from this knowledge and never "
+            f"invent features.")
+
+
+def details() -> str:
+    """Added when the user asks about Arnold itself."""
+    lines = [f"Your development record (Arnold {VERSION} {STAGE}):", "Recent changes:"]
+    for ver, date, notes in CHANGELOG[:3]:
+        lines.append(f"- {ver} ({date}): " + "; ".join(notes))
+    lines.append("Milestones: " + "; ".join(
+        f"{label} ({'done ' + date if state == 'done' else state})" for date, label, _d, state in MILESTONES))
+    lines.append("You can: " + "; ".join(CAN) + ".")
+    lines.append("You cannot yet: " + "; ".join(CANNOT) + ".")
+    lines.append("Architecture: " + "; ".join(f"{label}: {detail}" for _i, label, detail in ARCHITECTURE) + ".")
+    return "\n".join(lines)
+
+
+_SELF = re.compile(
+    r"\b(you|your|yourself|arnold)\b.{0,60}\b(version|update[sd]?|changes?|changelog|develop\w*|stage|phase|"
+    r"milestones?|roadmap|progress|architecture|built|made|capab\w*|abilit\w*|features?|limits?|"
+    r"engines?|core|functions?)\b"
+    r"|\b(version|update[sd]?|changes?|milestones?|roadmap|architecture|capab\w*|features?|limits?|engines?|"
+    r"functions?)\b.{0,40}\b(you|your|arnold)\b"
+    r"|\b(sua|seu|suas|seus|voc[eê]|arnold)\b.{0,60}\b(vers[aã]o|atualiza\w*|mudan[cç]as|desenvolvimento|"
+    r"est[aá]gio|fase|marcos?|arquitetura|capacidades?|limites?|fun[cç](?:[aã]o|[oõ]es))\b"
+    r"|\bwhat (?:you|arnold) can\b|\bwhat can you do\b|\bwhat are you\b|\bwho are you\b|\bo que voc[eê] (?:pode|consegue|[eé])\b", re.I | re.S)
+
+
+def about_me(text: str) -> bool:
+    """Is the message about Arnold itself (its version, development, abilities, architecture)?"""
+    return bool(_SELF.search(text or ""))
+
+
+_VISUAL_UPDATES = re.compile(r"\b(updates?|changes?|changelog|versions?|releases?|vers[aã]o|vers[oõ]es|"
+                             r"atualiza\w*|mudan[cç]as)\b", re.I)
+_VISUAL_MILESTONES = re.compile(r"\b(milestones?|roadmap|timeline|history|progress|stage|phase|marcos?|"
+                                r"linha do tempo|hist[oó]ria|progresso|development|desenvolvimento|est[aá]gio|"
+                                r"fase)\b", re.I)
+_VISUAL_ARCH = re.compile(r"\b(architecture|arquitetura|structure|estrutura|built|made|feito|components?|"
+                          r"componentes|parts|partes|engines?|core|n[uú]cleo)\b", re.I)
+_VISUAL_SKILLS = re.compile(r"\b(abilit\w*|capab\w*|can and can'?t|can and cannot|what you can do|limits?|features?|"
+                            r"capacidades|limites|o que voc[eê] (?:pode|consegue))\b", re.I)
+
+
+def visual_spec(text: str) -> Optional[dict]:
+    """A visual of Arnold itself, built from this file (no model), when the message is about it."""
+    if not about_me(text):
+        return None
+    if _VISUAL_UPDATES.search(text):
+        events = [{"date": date, "label": f"v{ver}" + (" (now)" if ver == VERSION else ""),
+                   "detail": "; ".join(notes)[:200]} for ver, date, notes in reversed(CHANGELOG)]
+        return {"version": 2, "kind": "timeline", "title": f"Arnold's versions, up to {VERSION} {STAGE}",
+                "summary": "What changed in each version. Select one for details.", "events": events}
+    if _VISUAL_MILESTONES.search(text):
+        events = [{"date": date if date != "next" else ("Next" if state == "open" else "Planned"),
+                   "label": label, "detail": f"{detail} ({state})"[:200]} for date, label, detail, state in MILESTONES]
+        return {"version": 2, "kind": "timeline", "title": f"Arnold's milestones (now {VERSION} {STAGE})",
+                "summary": "What is done and what comes next. Select a milestone for details.", "events": events}
+    if _VISUAL_ARCH.search(text):
+        return {"version": 1, "kind": "graph", "title": f"How Arnold {VERSION} is built",
+                "summary": "The parts of Arnold and how they connect. Select a part for details.",
+                "nodes": [{"id": i, "label": label, "detail": detail} for i, label, detail in ARCHITECTURE],
+                "edges": [{"source": a, "target": b} for a, b in ARCHITECTURE_LINKS]}
+    if _VISUAL_SKILLS.search(text):
+        rows = [{"label": c, "values": ["Yes", f"Since {VERSION} or earlier"]} for c in CAN_SHORT]
+        rows += [{"label": c, "values": ["Not yet", when]} for c, when in CANNOT_SHORT]
+        return {"version": 2, "kind": "compare", "title": f"What Arnold {VERSION} can and cannot do",
+                "summary": f"Abilities and limits at {VERSION} {STAGE}.", "columns": ["Available", "When"], "rows": rows}
+    return None
