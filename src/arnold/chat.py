@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, Signal
 
 from .core import tasks as task_states
 from .core import about, websearch
+from .core.about import FOLLOW_UP as _FOLLOW_UP
 from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
 from .core.projects import project_prompt
@@ -37,6 +38,14 @@ def _visual_record(spec: dict, origin: str, visual_id: str = "", rev: int = 1) -
     import uuid
 
     return {"id": visual_id or uuid.uuid4().hex[:10], "rev": rev, "spec": spec, "origin": origin}
+
+
+def _found_summary(found) -> str:
+    """Web results, compact, for the visual pass (titles and snippets; untrusted data, like the answer)."""
+    lines = [f"Web results for \"{found.query}\" ({found.provider}):"]
+    for i, r in enumerate(found.results[:5], 1):
+        lines.append(f"[{i}] {r.title}: {(r.snippet or r.text)[:240]}")
+    return "\n".join(lines)[:1500]
 
 
 class ChatSession(QObject):
@@ -68,6 +77,8 @@ class ChatSession(QObject):
         self.composer.drawing.connect(self._on_visual_drawing)
         self._turn_plan: Optional[tuple] = None          # (plan, question, current, endpoint) of the running turn
         self._visual_job: Optional[dict] = None
+        self._visual_retry = False                        # the next visual pass retries a skipped draw-first
+        self._skip_web_check = False                      # "Answer without searching": no web prompt this turn
         self._turn_ctx: Optional[dict] = None             # what a search needs to ask the model again
         self._search_token: Optional[object] = None
         self.search_next = False                          # the composer's globe: search for the next message
@@ -133,7 +144,7 @@ class ChatSession(QObject):
         parts = [self.s.brain.system_prompt(**kwargs), project_prompt(self.project)]
         if about.about_me(asked):
             parts.append(about.details())            # "what version are you?": the full development record
-        if self.s.config.get("search.mode", "off") == "auto":
+        if self._search_mode() == "auto":
             parts.append(websearch.MODEL_HINT)
         if local:
             parts.append(self._vault_section())
@@ -204,6 +215,58 @@ class ChatSession(QObject):
         self._save()
         self.conversation_changed.emit()
         return text
+
+    # -- web search switch -----------------------------------------------------
+    def _search_mode(self) -> str:
+        """"off", "ask" (the composer's globe) or "auto". The header switch decides whether the web may be
+        used at all this session (off at every start); Settings decides how. Without a switch (headless
+        sessions) the setting alone decides."""
+        mode = self.s.config.get("search.mode", "off")
+        on = getattr(self.s, "web_search", None)
+        if on is None:
+            return mode
+        return ("ask" if mode == "ask" else "auto") if on else "off"
+
+    def _ask_for_web(self, text: str, extra: dict) -> bool:
+        """The question needs live information and Web search is off: say so, with one-click actions,
+        instead of letting the model guess (no model request)."""
+        from .visual.data import looks_portuguese
+
+        pt = looks_portuguese(text)
+        reply = ("Isso precisa de informações atuais da web, e a Pesquisa na web está desligada, então eu só "
+                 "estaria adivinhando. Ligue-a e eu procuro." if pt else
+                 "That needs live information from the web, and Web search is off, so I would only be guessing. "
+                 "Turn it on and I'll look it up.")
+        user = self.conversation.add("user", text, status="ok", **extra)
+        self.message_added.emit(user)
+        actions = [{"id": "enable_web", "label": "Ativar pesquisa na web" if pt else "Enable Web Search"},
+                   {"id": "answer_anyway", "label": "Responder sem pesquisar" if pt else "Answer without searching"}]
+        assistant = self.conversation.add("assistant", reply, status="ok", backend="Arnold (local)",
+                                          kind="web_prompt", actions=actions)
+        self.message_added.emit(assistant)
+        self._remember(user)
+        self._remember(assistant)
+        self._save()
+        return True
+
+    def act(self, message_id: str, action: str) -> bool:
+        """A button on a reply ("Enable Web Search", "Answer without searching"): take that exchange out
+        and ask the question again the chosen way."""
+        message = self.conversation.find(message_id)
+        if message is None or action not in {a.get("id") for a in message.get("actions") or []}:
+            return False
+        via = next((m.get("via", "") for m in reversed(self.conversation.messages) if m.get("role") == "user"), "")
+        text = self.prepare_regenerate(message_id)
+        if not text:
+            return False
+        if action == "enable_web":
+            setter = getattr(self.s, "set_web_search", None)
+            if setter is not None:
+                setter(True)
+            self.search_next = True                  # this question is searched whatever the mode
+        else:
+            self._skip_web_check = True
+        return self.send(text, via=via)
 
     # -- sending -------------------------------------------------------------
     def _spoken(self) -> bool:
@@ -302,7 +365,10 @@ class ChatSession(QObject):
             self.message_added.emit(note)
             self._save()
             return False
-        mode = self.s.config.get("search.mode", "off")
+        if getattr(self.s, "web_search", None) is False and not self._skip_web_check and websearch.needs_web(text):
+            return self._ask_for_web(text, extra)      # live facts with Web search off: ask, never guess
+        self._skip_web_check = False
+        mode = self._search_mode()
         query = text if mode != "off" and (self.search_next or (mode == "auto" and websearch.wants_search(text))) \
             else None
         self.search_next = False
@@ -336,7 +402,12 @@ class ChatSession(QObject):
         self._turn_plan = (plan, plan.question or text, current, endpoint)
         self._turn_ctx = {"endpoint": endpoint, "system": system, "prompt": prompt, "max_tokens": max_tokens,
                           "reserve": reserve, "searched": False, "query": query}
-        if self._visual_first(plan, current):
+        if self._visual_first(plan, current) and query:
+            # search first, so the visual and the answer are both built from what the web says
+            self._turn_plan = None
+            self._turn_ctx["then_draw"] = (plan, plan.question or text, current, assistant)
+            self._run_search(query)
+        elif self._visual_first(plan, current):
             # An explicit request ("show me…", "draw…", "plot…") is drawn BEFORE the answer: the answer is
             # then told what is really on screen (or that nothing could be drawn), so it can neither claim
             # a picture that does not exist nor end before the picture appears.
@@ -374,6 +445,9 @@ class ChatSession(QObject):
             return
         plan, question, current, endpoint = turn
         answer = message.get("content", "")
+        found = (self._turn_ctx or {}).get("found", "")
+        if found and plan.action in ("pass", "maybe"):
+            answer = f"{answer}\n\n{found}"          # the web results the answer used: material for the visual
         # "Let me draw a bar chart of…": a reply that says it is drawing is kept to its word (it used to say
         # so and nothing appeared). The promise goes with the question, so the kind it named is drawn.
         promised = claims.promise(answer) if self.visual_mode != "off" and plan.action in ("none", "maybe") \
@@ -396,7 +470,9 @@ class ChatSession(QObject):
         # once one is being drawn (it used to show during the question and vanish with nothing drawn).
         busy = plan.action != "maybe" or bool(promised)
         self._visual_job = {"conversation_id": self.conversation.id, "message_id": message["id"], "plan": plan,
-                            "current": current, "busy": busy, "promised": bool(promised)}
+                            "current": current, "busy": busy, "promised": bool(promised),
+                            "retry": self._visual_retry}
+        self._visual_retry = False
         if busy:
             self.visual_busy.emit(True)
         self.composer.run(message["id"], endpoint, job)
@@ -441,10 +517,17 @@ class ChatSession(QObject):
         """Explicit new visuals are drawn before the answer; edits of the visual on screen keep their order."""
         return plan.action == "pass" and plan.explicit and not plan.edit_of and plan.revise is None
 
-    def _draw_first(self, plan, text: str, current: Optional[dict], endpoint, assistant: dict) -> None:
-        job = self._job_for(plan, text, "", current)
+    def _draw_first(self, plan, text: str, current: Optional[dict], endpoint, assistant: dict,
+                    material: str = "") -> None:
+        # "show me more about those updates": the subject is the previous answer, so it is the material
+        # (the visual pass used to get only the question and found nothing to draw)
+        if not material and _FOLLOW_UP.search(text):
+            material = next((m.get("content", "") for m in reversed(self.conversation.messages)
+                             if m.get("role") == "assistant" and m.get("id") != assistant["id"]
+                             and m.get("status") == "ok" and m.get("content")), "")[:2500]
+        job = self._job_for(plan, text, material, current)
         self._visual_job = {"conversation_id": self.conversation.id, "message_id": assistant["id"], "plan": plan,
-                            "current": current, "first": True}
+                            "current": current, "first": True, "question": text, "endpoint": endpoint}
         self.visual_busy.emit(True)
         self.busy_changed.emit(True)
         self.composer.run(assistant["id"], endpoint, job)     # may finish at once (templates): see the handlers
@@ -522,8 +605,22 @@ class ChatSession(QObject):
         if job is not None and job["message_id"] == token:
             self._end_visual_job()                   # the model judged that no visual helps here
             log.info("visual skipped: the model decided a picture adds nothing")
-            if job.get("first"):
+            plan = job["plan"]
+            if job.get("first") and not plan.panels and not plan.family and not plan.illustrative:
+                # "show me more about…": nothing in the wording settled a form and the question alone gave
+                # nothing to draw. Answer first (without "no visual could be drawn"), then try once more
+                # with the answer as the material.
+                self._turn_plan = (dataclasses.replace(plan, action="pass"), job.get("question", ""),
+                                   job["current"], job.get("endpoint"))
+                self._visual_retry = True
+                self._answer_after_visual("")
+            elif job.get("first"):
                 self._answer_after_visual(planner.unavailable_note(""))
+            elif job.get("retry") and job["conversation_id"] == self.conversation.id:
+                note = self.conversation.add("notice", "Nothing here to draw: this answer stays in words.",
+                                             status="info")
+                self.message_added.emit(note)
+                self._save()
             elif job.get("promised") and job["conversation_id"] == self.conversation.id:
                 note = self.conversation.add("notice", "The answer mentioned a visual, but none was drawn. "
                                                        "The answer above still stands.", status="error")
@@ -753,7 +850,7 @@ class ChatSession(QObject):
     # -- web search ---------------------------------------------------------------
     def _may_request_search(self) -> bool:
         ctx = self._turn_ctx
-        return bool(ctx and not ctx["searched"] and self.s.config.get("search.mode", "off") == "auto")
+        return bool(ctx and not ctx["searched"] and self._search_mode() == "auto")
 
     def _run_search(self, query: str) -> None:
         ctx = self._turn_ctx
@@ -795,6 +892,14 @@ class ChatSession(QObject):
             extra = (f"[The web search for \"{found.query}\" failed: {found.error} Answer from what you know "
                      "and say that you could not check the web.]")
         endpoint = ctx["endpoint"]
+        if found.results:
+            ctx["found"] = _found_summary(found)        # what the visual pass after the answer may draw from
+        then_draw = ctx.pop("then_draw", None)
+        if then_draw is not None:
+            ctx["prompt"], ctx["query"] = f"{ctx['prompt']}\n\n{extra}", None
+            plan, asked, current, assistant = then_draw
+            self._draw_first(plan, asked, current, endpoint, assistant, material=ctx.get("found", ""))
+            return                          # the answer follows the visual, with the results in its prompt
         prompt = f"{ctx['prompt']}\n\n{extra}"
         try:
             messages, dropped = fit_messages(ctx["system"], self.conversation.context_messages(), prompt,

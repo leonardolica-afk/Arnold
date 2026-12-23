@@ -3,6 +3,18 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-23 (c): Models redesign, web search switch, zoomable Overview
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| The 0.05 changelog and STATUS said replies had Regenerate and Copy full conversation (debug), but the buttons were never in `ui/chat_page.py` | The session methods and tests existed (`prepare_regenerate`, `conversation_debug`), so the feature looked done; no test clicked a button in the real bubble | A UI feature is done when a test reaches it through the widget the user clicks; read `git show --stat` against the changelog before committing. |
+| "show me some more about those latest updates" answered "No visual could be drawn for this request." | The draw-first visual pass got only the question; the subject was the previous answer, so the model drew nothing and the answer was told to apologise | A follow-up that names no subject takes the previous answer as its material; a skipped draw-first retries after the answer, silently. |
+| The new More info page showed an old speed after a quick check | It skipped `refresh()` while hidden, the same mistake as the 0.05 drawer | A hidden page marks itself stale and rebuilds in `showEvent`. |
+| `models_page.py` lost an import in the rewrite (`format_params`); only one test reached that branch | Large rewrites by hand, no linter in `.venv` | After a rewrite run a `symtable` check for undefined globals (no linter is installed) and the whole suite. |
+| Multimodal picks came back empty; agentic picked a 0.3 GB "toolkit" repo | Vision repos are compat WARN (text only), not OK; a broad "tool" search matched non-models | Rank multimodal with OK+WARN; reject files smaller than 20 % of the parameter count in bytes; pair abliterated twins only within the same category. |
+| News providers: GDELT answered HTTP 429 to every request, Wikinews is stale (2024) | Free news APIs are rate-limited or abandoned; DuckDuckGo has no official API | Keep Wikipedia (default) and SearXNG (the user's own instance); do not scrape search pages (AGENTS.md: only official APIs). |
+| Animation tests read the view after a fixed sleep and saw it mid-flight | The canvas eases toward its target; a busy machine ticks slower | Wait for the state (`wait_until(zoom == target)`), never a fixed sleep. |
+
 ## 2026-12-23 (b): Overview, model fit, deep links, floating chat
 
 | What went wrong | Why | Rule |

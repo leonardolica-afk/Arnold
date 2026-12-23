@@ -87,12 +87,14 @@ class HubClient(QObject):
     search_finished = Signal(int, dict)
     repo_finished = Signal(int, dict)
     recommend_finished = Signal(int, dict)
+    showcase_finished = Signal(int, dict)
     busy_changed = Signal(str, bool)   # "search"/"repo", busy
 
     def __init__(self, parent: Optional[QObject] = None, timeout_ms: int = REQUEST_TIMEOUT_MS) -> None:
         super().__init__(parent)
         self._timeout_ms = timeout_ms
-        self._active: dict[str, Optional[_Request]] = {"search": None, "repo": None, "recommend": None}
+        self._active: dict[str, Optional[_Request]] = {"search": None, "repo": None, "recommend": None,
+                                                       "showcase": None}
         self._seq = 0
 
     def _launch(self, kind: str, args: list[str], signal, timeout_ms: Optional[int] = None) -> int:
@@ -130,6 +132,10 @@ class HubClient(QObject):
     def recommend(self, vram_mb: int, ram_mb: int, ctx: int = 8192) -> int:
         args = ["recommend", "--vram-mb", str(int(vram_mb)), "--ram-mb", str(int(ram_mb)), "--ctx", str(int(ctx))]
         return self._launch("recommend", args, self.recommend_finished, timeout_ms=150_000)
+
+    def showcase(self, vram_mb: int, ram_mb: int, ctx: int = 8192) -> int:
+        args = ["showcase", "--vram-mb", str(int(vram_mb)), "--ram-mb", str(int(ram_mb)), "--ctx", str(int(ctx))]
+        return self._launch("showcase", args, self.showcase_finished, timeout_ms=240_000)
 
     def shutdown(self) -> None:
         for kind, request in self._active.items():

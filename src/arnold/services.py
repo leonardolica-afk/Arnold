@@ -41,10 +41,12 @@ class Services(QObject):
     hardware_changed = Signal()
     library_scan_finished = Signal(int)   # number of newly registered files
     local_model_changed = Signal()
+    web_search_changed = Signal(bool)    # the header switch (session only: off at every start)
 
     def __init__(self, parent: Optional[QObject] = None, credentials: Optional[CredentialStore] = None) -> None:
         super().__init__(parent)
         self.config = ConfigStore()
+        self.web_search = False                    # off at every start; never saved
         self.notices = NoticeCenter(self)         # the header bell (session only)
         self.credentials = credentials or CredentialStore()
         self.brain = Brain()
@@ -61,6 +63,8 @@ class Services(QObject):
         self.hub = HubClient(self)
         from .models.recommender import Recommender
         self.recommender = Recommender(self, self)    # three local models for this hardware
+        from .models.recommender import Showcase
+        self.showcase = Showcase(self, self)          # Recommended for this PC, by category
         self.runtime = LlamaServer(self)
         self.hardware: Optional[HardwareInfo] = None
         self._pending_load: Optional[str] = None
@@ -276,6 +280,13 @@ class Services(QObject):
         self.local_model_changed.emit()
 
     # -- shutdown ---------------------------------------------------------------
+    def set_web_search(self, on: bool) -> None:
+        """The header switch: may local and API models look things up on the web this session?"""
+        on = bool(on)
+        if on != self.web_search:
+            self.web_search = on
+            self.web_search_changed.emit(on)
+
     def shutdown(self) -> None:
         """Stop every owned child process. Idempotent (window close and app exit both call it)."""
         if self._shut_down:

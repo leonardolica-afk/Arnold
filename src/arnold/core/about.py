@@ -15,12 +15,28 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.05"
+VERSION = "0.06"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.06", "2026-12-23", [
+        "Web search: a header switch, off at every start; a question that needs live facts offers Enable Web "
+        "Search instead of a guess, and the results feed the answer and its visual",
+        "Models: one click on a tile opens More info, with speed and smartness gauges, the VRAM/RAM split, the "
+        "abliterated toggle and every file of the model coloured by fit",
+        "Recommended for this PC: two Hub picks per category (chat, image, multimodal, coder, agentic) with "
+        "strengths, pros and cons read from the model cards",
+        "Brand logos and filters: monochrome maker logos (Lobe Icons, MIT), a Filter popover by type, hardware "
+        "fit and availability, and removable chips",
+        "Overview: zoom and pan, icon badges with tooltips when zoomed out or narrow, a hover ring in the "
+        "hardware-fit colour and a frosted-glass inspector",
+        "Visual follow-ups: \"show me more about those\" draws the previous answer instead of saying that "
+        "nothing could be drawn",
+        "Chat tools: Regenerate and Copy full conversation (debug) on every reply; announced in 0.05, now in "
+        "place",
+    ]),
     ("0.05", "2026-12-23", [
         "Overview: a live map of Arnold's subsystems around the reasoning CORE (visual and auditory cortex, "
         "motor cortex, hippocampus, brainstem reflex, prefrontal execution), draggable, with an inspector",
@@ -71,6 +87,8 @@ MILESTONES = [
     ("2026-12-23", "Self-knowledge", "Arnold knows its version, stage, milestones and limits", "done"),
     ("2026-12-23", "Overview and model fit", "A live subsystem map, one hardware verdict per model, a quick "
      "benchmark, notifications that lead to the fix", "done"),
+    ("2026-12-23", "Models and web switch", "Picks for this PC by category, More info on every model, a web "
+     "search switch that asks before guessing, a zoomable Overview", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -92,10 +110,12 @@ CAN = [
     "draw interactive visuals beside an answer: about 50 chart types, diagrams, timelines, globes and maps, 3D "
     "shapes, molecules, models and surfaces, physics simulations, code listings, several at once",
     "run browser tasks the user authorizes, in an isolated browser",
-    "search the web when the user turns it on",
+    "search the web when the user turns on the header switch (off at every start), and say so when a "
+    "question needs it",
     "keep an encrypted vault, projects, notifications and an event log on this computer",
     "show its subsystems live on the Overview map and judge how well each model fits this computer's GPU "
     "and RAM, with measured speed and a 12-question quick check of the loaded model",
+    "recommend Hub models for this computer by category, with strengths, pros and cons from their model cards",
 ]
 CANNOT = [
     "recall earlier conversations by itself (step 2): each chat starts from this self-knowledge and the "
@@ -105,7 +125,8 @@ CANNOT = [
     "consult other models or know how reliable each is (step 5)",
     "change its own personality (step 6)",
     "run code it writes: code is only shown as text (by design)",
-    "generate images: there is no image-generation model yet (the visual engine draws charts, diagrams and 3D)",
+    "generate images: image models can be found and downloaded but not run yet (the visual engine draws "
+    "charts, diagrams and 3D)",
 ]
 # short forms for the table (a compare visual takes at most 12 rows: keep CAN_SHORT + CANNOT_SHORT <= 12)
 CAN_SHORT = ["Chat with local or API models", "Listen and speak", "Interactive visuals",
@@ -186,10 +207,42 @@ _VISUAL_SKILLS = re.compile(r"\b(abilit\w*|capab\w*|can and can'?t|can and canno
                             r"capacidades|limites|o que voc[eê] (?:pode|consegue))\b", re.I)
 
 
-def visual_spec(text: str) -> Optional[dict]:
-    """A visual of Arnold itself, built from this file (no model), when the message is about it."""
+FOLLOW_UP = re.compile(r"\b(those|these|that|them|it|its|more about|more on|the same|essas?|esses?|isso|"
+                        r"disso|nisso|mais sobre)\b", re.I)
+_LATEST = re.compile(r"\b(more about|more on|details?|those|these|what'?s new|new in|novidades|detalhes?|"
+                     r"mais sobre)\b", re.I)          # the newest version up close (the timeline: all versions)
+
+
+_STOP = {"for", "to", "the", "a", "an", "of", "and", "in", "on", "with", "o", "a", "de", "da", "do", "e"}
+
+
+def _short_label(note: str) -> str:
+    """A few words that name one changelog entry ("Overview", "Benchmark model")."""
+    head = re.split(r"[:;(]", note, maxsplit=1)[0].strip()
+    words = head.split()
+    if len(words) <= 4:
+        return head
+    words = words[:4]
+    while len(words) > 1 and words[-1].lower() in _STOP:
+        words.pop()                                   # "One hardware-fit verdict for" -> "... verdict"
+    return " ".join(words).rstrip(",.")
+
+
+def visual_spec(text: str, previous: str = "") -> Optional[dict]:
+    """A visual of Arnold itself, built from this file (no model), when the message is about it.
+    ``previous``: the user's earlier message, the subject of a follow-up that names none ("show me
+    more about those updates" after "tell me about your latest updates")."""
     if not about_me(text):
-        return None
+        if not (previous and FOLLOW_UP.search(text or "") and about_me(previous)):
+            return None
+        text = f"{previous}\n{text}"
+    if _VISUAL_UPDATES.search(text) and _LATEST.search(text):
+        ver, date, notes = CHANGELOG[0]
+        nodes = [{"id": "v", "label": f"v{ver}", "detail": f"Released {date} ({STAGE})."}]
+        nodes += [{"id": f"c{i}", "label": _short_label(n), "detail": n[:200]} for i, n in enumerate(notes)]
+        return {"version": 1, "kind": "graph", "title": f"What's new in Arnold {ver}",
+                "summary": f"The changes in {ver}, released {date}. Select one for details.",
+                "nodes": nodes, "edges": [{"source": "v", "target": f"c{i}"} for i in range(len(notes))]}
     if _VISUAL_UPDATES.search(text):
         events = [{"date": date, "label": f"v{ver}" + (" (now)" if ver == VERSION else ""),
                    "detail": "; ".join(notes)[:200]} for ver, date, notes in reversed(CHANGELOG)]

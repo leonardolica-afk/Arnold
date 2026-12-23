@@ -13,10 +13,10 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QKeyEvent, QPainter, QPen, QTextOption
+from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QKeyEvent, QPainter, QPen, QTextOption
 from PySide6.QtWidgets import (QComboBox, QFrame, QGraphicsEffect, QHBoxLayout, QInputDialog, QLabel, QMenu,
                                QMessageBox,
-                               QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 
 from ..core import tasks as TS
 from ..models.registry import display_name
@@ -182,6 +182,9 @@ class MessageBubble(QFrame):
     watch = Signal(str)
     show_diagram = Signal(str)       # message id
     repeat = Signal(str)             # message id: speak this reply again
+    regenerate = Signal(str)         # message id: ask the question of this reply again
+    debug_copy = Signal(str)         # message id: copy the whole conversation with a debug header
+    act = Signal(str, str)           # message id, action id (a button on a reply: "Enable Web Search")
 
     def __init__(self, message: dict, assistant_name: str) -> None:
         super().__init__()
@@ -234,10 +237,14 @@ class MessageBubble(QFrame):
             row.setSpacing(2)
             self.btn_copy = IconButton("copy", "Copy reply", size=QSize(28, 28))
             self.btn_repeat = IconButton("replay", "Repeat aloud from the start", size=QSize(28, 28))
+            self.btn_regen = IconButton("regen", "Regenerate this reply", size=QSize(28, 28))
+            self.btn_debug = IconButton("debug", "Copy full conversation (debug)", size=QSize(28, 28))
             self.btn_copy.clicked.connect(self._copy)
             self.btn_repeat.clicked.connect(lambda: self.repeat.emit(self.message_id))
-            row.addWidget(self.btn_copy)
-            row.addWidget(self.btn_repeat)
+            self.btn_regen.clicked.connect(lambda: self.regenerate.emit(self.message_id))
+            self.btn_debug.clicked.connect(lambda: self.debug_copy.emit(self.message_id))
+            for b in (self.btn_copy, self.btn_repeat, self.btn_regen, self.btn_debug):
+                row.addWidget(b)
             row.addStretch(1)
             policy = self.tools.sizePolicy()
             policy.setRetainSizeWhenHidden(True)
@@ -348,6 +355,12 @@ class MessageBubble(QFrame):
         self.chip.setVisible(has_visual and status not in ("streaming", "error"))   # "Show visual": reopen, no model
         if role == "user":
             self.footer.setAlignment(Qt.AlignmentFlag.AlignRight)
+        actions = message.get("actions") if role == "assistant" else None
+        if actions and status == "ok" and not self._buttons:
+            for i, a in enumerate(actions[:3]):    # "Enable Web Search", "Answer without searching"
+                self._add_button(str(a.get("label", ""))[:40], "accent" if i == 0 else None,
+                                 lambda _c=False, aid=str(a.get("id", "")): self.act.emit(self.message_id, aid))
+            self.actions.addStretch(1)
         if role == "task":
             clear_layout(self.actions)
             self._buttons = []
@@ -556,6 +569,8 @@ class ChatPage(QWidget):
             self.director.speech_started.connect(lambda *_: self._heard_timer.start())
         self.refresh_backend()
         self._update_search_button()
+        if hasattr(self.s, "web_search_changed"):
+            self.s.web_search_changed.connect(self._update_search_button)
         self._rebuild()
 
     # -- compact mode ------------------------------------------------------------------------------
@@ -684,6 +699,24 @@ class ChatPage(QWidget):
         self._follow = True
         QTimer.singleShot(0, self._to_latest)
 
+    # -- reply tools -------------------------------------------------------------------------------
+    def _regenerate(self, message_id: str) -> None:
+        text = self.session.prepare_regenerate(message_id)
+        if not text:
+            QToolTip.showText(QCursor.pos(), "Only Arnold's latest reply can be regenerated, when nothing is running.")
+            return
+        self.session.send(text)
+
+    def _copy_debug(self, message_id: str) -> None:
+        from ..core.debuglog import conversation_debug
+
+        QGuiApplication.clipboard().setText(conversation_debug(self.s, self.session.conversation))
+        QToolTip.showText(QCursor.pos(), "Copied the full conversation with a debug header")
+
+    def _act(self, message_id: str, action: str) -> None:
+        if not self.session.act(message_id, action):
+            QToolTip.showText(QCursor.pos(), "That button only works on the latest reply, when nothing is running.")
+
     def _add_message(self, message: dict, scroll: bool = True, animate: bool = True) -> None:
         if not self._bubbles:
             self.transcript.clear()
@@ -693,6 +726,9 @@ class ChatPage(QWidget):
         bubble.watch.connect(self.open_browser.emit)
         bubble.show_diagram.connect(self._request_diagram)
         bubble.repeat.connect(self.repeat_requested.emit)
+        bubble.regenerate.connect(self._regenerate)
+        bubble.debug_copy.connect(self._copy_debug)
+        bubble.act.connect(self._act)
         if message.get("role") == "assistant":
             heard = self._heard(message["id"])
             if heard is not None:
@@ -821,8 +857,8 @@ class ChatPage(QWidget):
         self.btn_search.active_tint = theme.FOCUS if on else None
         self.btn_search.update()
 
-    def _update_search_button(self) -> None:
-        mode = self.s.config.get("search.mode", "off")
+    def _update_search_button(self, *_args) -> None:
+        mode = self.session._search_mode()          # the header switch, then Settings → Web search
         self.btn_search.setVisible(mode != "off")
         self.btn_search.setToolTip("Search the web for this message" if mode == "ask" else
                                    "Search the web for this message (Arnold also searches on its own when needed)")

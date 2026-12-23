@@ -82,3 +82,65 @@ class Recommender(QObject):
             notices.post("info", "models", "New model recommendations for this PC",
                          ", ".join(i["id"].split("/")[-1] for i in items))
         self.changed.emit()
+
+
+class Showcase(QObject):
+    """Recommended for this PC by category (models/showcase.py). Checked when the user opens the
+    Recommended view and the picks are missing, older than a week or made for other hardware, or on
+    request; never in the background on its own."""
+
+    changed = Signal()
+
+    def __init__(self, services, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.s = services
+        self.busy = False
+        self.error = ""
+        self._seq = 0
+        services.hub.showcase_finished.connect(self._done)
+
+    @property
+    def items(self) -> list[dict]:
+        return [i for i in self.s.config.get("showcase.items", []) or [] if isinstance(i, dict)]
+
+    @property
+    def checked(self) -> str:
+        return self.s.config.get("showcase.checked", "") or ""
+
+    def stale(self) -> bool:
+        return due(self.checked, self.s.config.get("showcase.fingerprint", ""), fingerprint(self.s.hardware))
+
+    def check(self) -> bool:
+        hw = self.s.hardware
+        if self.busy:
+            return False
+        if hw is None:
+            self.error = "The hardware has not been detected yet."
+            self.changed.emit()
+            return False
+        if _os.environ.get("HF_HUB_OFFLINE") == "1":
+            self.error = "Hugging Face offline mode is on."
+            self.changed.emit()
+            return False
+        gpu = hw.best_gpu
+        self.busy, self.error = True, ""
+        self._seq = self.s.hub.showcase(gpu.vram_total_mb if gpu else 0, hw.ram_total_mb,
+                                        int(self.s.config.get("reasoning.local.ctx_size", CONTEXT) or CONTEXT))
+        self.changed.emit()
+        return True
+
+    def _done(self, seq: int, payload: dict) -> None:
+        if seq != self._seq:
+            return
+        self.busy = False
+        if not payload.get("ok"):
+            self.error = payload.get("message") or payload.get("error") or "The Hub could not be reached."
+            self.changed.emit()
+            return
+        items = [i for i in payload.get("items", []) if isinstance(i, dict) and i.get("id") and i.get("file")]
+        cfg = self.s.config
+        cfg.set("showcase.items", items)
+        cfg.set("showcase.fingerprint", fingerprint(self.s.hardware))
+        cfg.set("showcase.checked", _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat())
+        self.error = "" if items else "No model on the Hub fits this computer's memory in these categories."
+        self.changed.emit()

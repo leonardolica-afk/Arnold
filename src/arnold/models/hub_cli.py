@@ -234,6 +234,76 @@ def cmd_recommend(args) -> int:
     return 0
 
 
+def cmd_showcase(args) -> int:
+    """Recommended for this PC, by category: popular and trending GGUF repositories per functional
+    category (models/showcase.py), each kept only with a concrete file that fits this computer."""
+    from huggingface_hub import HfApi
+
+    from arnold.models import compat, fit, recommend, showcase
+    from arnold.models.hub import recommend_file
+
+    problem = preflight()
+    if problem:
+        return fail(*problem)
+    api = HfApi(token=False)
+    budget = recommend.file_budget_bytes(args.vram_mb, args.ram_mb, args.ctx)
+    everything: dict[str, dict] = {}
+    pools: dict[str, dict[str, dict]] = {}
+    try:
+        for cat, queries in showcase.QUERIES.items():
+            pool = pools.setdefault(cat, {})
+            for q in queries:
+                for model in api.list_models(filter="gguf", limit=60, expand=EXPAND + ["trendingScore"], **q):
+                    item = summarize_model(model)
+                    item["trending"] = getattr(model, "trending_score", None) or 0
+                    everything[item["id"]] = item
+                    if fit.category(item) == cat and not item.get("gated"):
+                        pool[item["id"]] = item
+    except Exception as exc:  # noqa: BLE001
+        kind, message = classify(exc)
+        return fail(kind, message, f"{type(exc).__name__}: {exc}")
+    picks: list[dict] = []
+    counts = {}
+    for cat, pool in pools.items():
+        if cat == "image":                      # no chat architecture to check: popularity, then the file
+            ranked = sorted(pool.values(), key=lambda i: (i.get("downloads") or 0) + 50 * (i.get("trending") or 0),
+                            reverse=True)
+        else:
+            ranked = recommend.rank(pool.values(), args.vram_mb, args.ram_mb, args.ctx,
+                                    levels=(compat.OK, compat.WARN))
+        counts[cat] = len(pool)
+        kept = 0
+        for item in ranked[:8]:
+            if kept >= showcase.PER_CATEGORY:
+                break
+            try:
+                info = api.model_info(item["id"], files_metadata=True, timeout=30)
+            except Exception:  # noqa: BLE001 - try the next candidate
+                continue
+            details = build_repo_details(info)
+            chosen = recommend_file(details["files"], budget)
+            if chosen is None:
+                continue
+            params = item.get("params")
+            if isinstance(params, int) and params > 0 and (chosen.get("size") or 0) < params * 0.2:
+                continue                        # a file far too small for the model: a toolkit, not weights
+            kept += 1
+            fam = fit.family_of(item)
+            twin = None
+            if not fit.is_abliterated(item):
+                twin = next((o["id"] for o in everything.values()
+                             if o["id"] != item["id"] and fit.is_abliterated(o) and fit.family_of(o) == fam
+                             and fit.category(o) == cat), None)
+            picks.append({key: item.get(key) for key in (
+                "id", "author", "params", "downloads", "likes", "license", "last_modified", "architecture",
+                "pipeline_tag", "tags", "context_length", "has_chat_template", "estimate_mb", "family")}
+                | {"category": cat, "rank": kept, "revision": info.sha or "", "file": chosen["path"],
+                   "file_size": chosen["size"], "quant": chosen["quant"],
+                   "mmproj": bool((details.get("skipped") or {}).get("auxiliary")), "abliterated_id": twin})
+    emit({"event": "showcase", "ok": True, "candidates": counts, "items": picks})
+    return 0
+
+
 # ----------------------------------------------------------------------
 class _Progress:
     """``tqdm_class`` stand-in: turns huggingface_hub progress into JSON events.
@@ -482,6 +552,10 @@ def main(argv: list[str]) -> int:
     p.add_argument("--vram-mb", type=int, default=0)
     p.add_argument("--ram-mb", type=int, default=0)
     p.add_argument("--ctx", type=int, default=8192)
+    p = sub.add_parser("showcase")
+    p.add_argument("--vram-mb", type=int, default=0)
+    p.add_argument("--ram-mb", type=int, default=0)
+    p.add_argument("--ctx", type=int, default=8192)
     try:
         args = parser.parse_args(argv)
     except SystemExit:
@@ -490,7 +564,8 @@ def main(argv: list[str]) -> int:
         return 2
     try:
         return {"search": cmd_search, "repo": cmd_repo, "download": cmd_download,
-                "snapshot": cmd_snapshot, "recommend": cmd_recommend}[args.command](args)
+                "snapshot": cmd_snapshot, "recommend": cmd_recommend,
+                "showcase": cmd_showcase}[args.command](args)
     except KeyboardInterrupt:
         return 130
 

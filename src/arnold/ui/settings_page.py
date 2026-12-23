@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QUrl, Qt
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+                               QGraphicsDropShadowEffect, QGroupBox,
                                QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
                                QProgressBar, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -97,6 +98,11 @@ class SettingsPage(QWidget):
         box.setTitle(f"{box.title()}  ·  Needs adjustment")
         box.style().unpolish(box)
         box.style().polish(box)
+        glow = QGraphicsDropShadowEffect(box)          # the glowing ring around the setting to fix
+        glow.setColor(QColor(251, 191, 36, 150))
+        glow.setBlurRadius(30)
+        glow.setOffset(0, 0)
+        box.setGraphicsEffect(glow)
         self._attention = box
         page = self.stack.currentWidget()
         if isinstance(page, ScrollColumn):
@@ -111,6 +117,7 @@ class SettingsPage(QWidget):
             return
         self._attention = None
         try:
+            box.setGraphicsEffect(None)
             box.setProperty("attention", "false")
             box.setTitle(box.property("plainTitle") or box.title())
             box.style().unpolish(box)
@@ -362,10 +369,13 @@ class SettingsPage(QWidget):
         page.add(label("Web search", "subtitle"))
         box, form = _group("Let the reasoning model look things up")
         self._anchors["search"] = ("Web search", box)
+        form.addRow("", label("Turn it on and off with the Web search switch in the header. It is off every "
+                              "time Arnold starts; while it is off, a question that needs live facts gets a "
+                              "one-click \u201cEnable Web Search\u201d instead of a guess.", "faint"))
         mode = self._bind_combo(QComboBox(), "search.mode",
-                                [("off", "Off"), ("ask", "Only when I press the globe in the chat"),
-                                 ("auto", "Automatically, when a question needs current facts")])
-        form.addRow("Search", mode)
+                                [("auto", "Automatically, when a question needs current facts"),
+                                 ("ask", "Only when I press the globe in the chat")])
+        form.addRow("When it is on", mode)
         results = QSpinBox()
         results.setRange(1, 10)
         form.addRow("Results", self._bind_spin(results, "search.max_results"))

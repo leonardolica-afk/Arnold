@@ -1,5 +1,42 @@
 # Status
 
+## Checkpoint 2026-12-23 (c): 0.06 pre-alpha — Models redesign, Web search switch, zoomable Overview
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). Acceptance pending: the real window on the
+owner's PC (click tiles, open Recommended, zoom the Overview, flip the Web search switch, ask a live question).**
+
+Asked by the user ("Arnold UI/UX Overhaul, Web Search Toggle & Visual Engine Upgrade", five Models concept images
+and a screenshot of a failed visual): a header Web search switch that is off at every start and asks before
+guessing, a zoomable Overview with icon badges and a frosted inspector, Models with brand logos, a Filter popover,
+a Recommended-for-this-PC showcase by category and a full More info page, a click anywhere on a tile = More info,
+the chat hover tools, and the visual follow-up that failed in the screenshot.
+
+| what | how | where |
+|---|---|---|
+| Web search switch | Header pill beside the bell, session-only (`services.web_search`, off at every start). Off: a question that needs live facts (`websearch.needs_web`: news, prices, weather, "latest", a recent year, "search the web"; never questions about Arnold, the clock or small talk) gets a local reply with **Enable Web Search** / **Answer without searching** and no model request. On: Settings decides auto or globe-only. A search-first visual now waits for the results and draws from them | `ui/chrome.py::WebSearchSwitch`, `services.py`, `chat.py::_search_mode/_ask_for_web/act`, `core/websearch.py::needs_web`, `ui/chat_page.py` (action buttons) |
+| Visual follow-ups | "show me some more about those latest updates" said "No visual could be drawn". Cause: the draw-first pass got only the question. Now a follow-up takes the previous answer as material; a skipped draw-first answers first and retries silently; Arnold's own "more about those updates" is a mind map of the newest version | `chat.py::_draw_first/_on_visual_skipped`, `core/about.py::visual_spec` |
+| Models tiles and More info | Every list is `ModelTile`s (logo, name, category and fit pills, facts); a click anywhere opens **More info**: breadcrumb, speed gauge, Smartness, hardware allocation, abliterated toggle, Quantization & file variants coloured by the five tiers with Download per file. The 0.05 drawer is gone | `ui/model_detail.py`, `ui/models_page.py`, `ui/model_library.py` |
+| Recommended for this PC | `hub_cli showcase`: per category (conversational, image, multimodal, coder, agentic) Hub searches, ranked with the existing recommender, the file chosen for this VRAM/RAM, two picks each, an abliterated twin when one exists. Cards: logo, magenta pill when it fits in VRAM, speed estimate (none for image), strengths from tags, pros and cons from facts. Checked when opened and stale, never in the background | `models/showcase.py`, `models/hub_cli.py`, `models/recommender.py::Showcase`, `ui/model_showcase.py` |
+| Logos and filters | 28 monochrome maker logos from Lobe Icons (MIT; checked: no scripts, no external references; `NOTICE.txt`), tinted silver on dark-glass badges; MiniCPM/OpenBMB has none, so its category icon shows. Filter popover (type, compatibility, availability; Apply / Cancel / Reset all) and removable chips | `ui/brands.py`, `ui/assets/brands/`, `ui/kit.py` |
+| Overview | Wheel zoom toward the cursor (50–220 %), background drag pans, double-click or the fit button resets; below 78 % or under 860 px wide the regions become icon badges with tooltips; hover ring in the fit colour; the inspector is frosted glass (a blurred grab of the map under rgba(13, 18, 28, 0.72)) | `ui/overview_page.py`, `ui/kit.py::FrostedDrawer` |
+| Chat tools, deep links | Regenerate and Copy full conversation (debug) are now real buttons on every reply (0.05 announced them; they were missing); a highlighted setting glows amber | `ui/chat_page.py`, `ui/settings_page.py::highlight` |
+
+Evidence: `tests/test_overhaul_06.py` (47: needs_web cases, the switch overruling the setting, the web prompt and
+both actions, the Portuguese prompt, the follow-up mind map, a draw-first follow-up given the previous answer,
+brand rules and every logo rendering silver without scripts, strengths/pros/cons/order, filters, the header switch,
+a tile click opening More info, the popover applying only on Apply, the showcase storing picks and opening a pick,
+Overview zoom/pan/anchor/badges, the frosted inspector). Updated: Discover and repository tests in `test_ui.py`,
+filters and More info in `test_overhaul.py`. Full suite on Windows: 1103 passed in about 4 minutes; the same 8 vault failures + 1 error as before
+(`cryptography` missing in this PC's `.venv`). Offscreen screenshots of every new screen were checked; they caught
+the header showing through the frosted inspector, a clipped speed caption, per-cell row lines, old inspector
+content lingering until the deferred delete, and logos chosen by architecture before name (all fixed).
+
+A real `hub_cli showcase` run against Hugging Face (metadata only, about 4 s) returned two picks in every category
+for an RTX 4070 Ti 12 GB. Downloads: the 28 SVG logos (a few KB each); no model weights.
+
+Not verified: the real window on the owner's PC; a live search through the switch with a real model; the speed
+estimates against measured runs (MoE estimates are pessimistic: they count all weights).
+
 ## Checkpoint 2026-12-23 (b): 0.05 pre-alpha — Overview map, one hardware verdict per model, deep-linked fixes
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`. Acceptance pending: the real window on the owner's PC

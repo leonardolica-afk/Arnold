@@ -53,8 +53,15 @@ Each step must end with:
   speed estimate, categories, abliterated pairing; use it everywhere a model's fit is shown),
   `models/bench.py` (the user-triggered 12-question quick check), `core/debuglog.py` (chat debug copy),
   `ui/overview_page.py` (subsystem map), `ui/kit.py` (drawer, pills, animated bars, stagger: the motion
-  standard), `ui/model_drawer.py` + `ui/model_library.py` (Models list and drawer), `ui/toast.py` and
-  notice targets (`core/notices.TARGETS`: a problem links to the setting that fixes it), `ui/floating_chat.py`.
+  standard), `ui/model_library.py` (Models list), `ui/toast.py` and notice targets
+  (`core/notices.TARGETS`: a problem links to the setting that fixes it), `ui/floating_chat.py`.
+- Since 0.06: `ui/model_detail.py` (`model_view` for any model, `ModelTile`, the More info page; replaces
+  the 0.05 drawer), `ui/model_showcase.py` + `models/showcase.py` + `hub_cli showcase` +
+  `recommender.Showcase` (Recommended for this PC by category; strengths/pros/cons only from Hub
+  metadata), `ui/brands.py` + `ui/assets/brands/` (monochrome maker logos, Lobe Icons MIT, see its
+  `NOTICE.txt`; never draw a logo by hand), `kit.FilterPopover`/`FilterChips`/`matches`/`FrostedDrawer`,
+  `chrome.WebSearchSwitch` + `services.web_search` (session-only, off at every start; `chat._search_mode`
+  combines it with the setting; `websearch.needs_web` decides when to offer "Enable Web Search").
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:
   `docs/UI.md` (design spec: `UI Kit/ARNOLD_UI.md`, not in Git). Third-party pins: `docs/UPSTREAMS.md`.
 

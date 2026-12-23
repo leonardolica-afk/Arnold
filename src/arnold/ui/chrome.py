@@ -289,6 +289,78 @@ class StatusDot(QWidget):
         p.drawEllipse(QPointF(5, 5), 3, 3)
 
 
+class WebSearchSwitch(_KeyboardFocus, QAbstractButton):
+    """The header's "Web search" switch: may the models look things up on the web this session?
+    Off at every start (never saved); the composer, Settings and the chat follow it."""
+
+    ON = "#38BDF8"
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setFixedSize(158, 34)
+        self.setAccessibleName("Web search")
+        self.anim = Anim(self)
+        self.anim.track("hover")
+        self.anim.track("on")
+        self.toggled.connect(self._on_toggled)
+        self._on_toggled(False)
+
+    def _on_toggled(self, on: bool) -> None:
+        self.anim.go("on", 1.0 if on else 0.0, 240, motion.RELEASE)
+        self.setToolTip("Web search is on: questions about live facts are looked up (Settings → Web search "
+                        "chooses where). Click to turn it off." if on else
+                        "Web search is off: models answer from what they know, and Arnold asks before a question "
+                        "that needs live facts. Click to turn it on for this session.")
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self.anim.go("hover", 1.0, T.motion.hover_ms, motion.RELEASE)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self.anim.go("hover", 0.0, T.motion.hover_ms, motion.RELEASE)
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        on, hover = self.anim.value("on"), self.anim.value("hover")
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        edge = QColor(theme.HAIRLINE)
+        if on > 0:
+            tint = QColor(self.ON)
+            edge = QColor(int(edge.red() + (tint.red() - edge.red()) * on * 0.55),
+                          int(edge.green() + (tint.green() - edge.green()) * on * 0.55),
+                          int(edge.blue() + (tint.blue() - edge.blue()) * on * 0.55))
+        fill = QColor(theme.RAISED)
+        fill.setAlphaF(0.35 + 0.4 * hover)
+        p.setPen(QPen(edge, 1))
+        p.setBrush(fill)
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        color = theme.TEXT if on > 0.5 else theme.TEXT_2
+        icons.icon("globe", self.ON if on > 0.5 else theme.MUTED, 16).paint(p, 12, 9, 16, 16)
+        p.setPen(QColor(color))
+        p.setFont(theme.ui_font(13))
+        p.drawText(QRectF(34, 0, 84, r.height()), Qt.AlignmentFlag.AlignVCenter, "Web search")
+        track = QRectF(self.width() - 42, 10, 28, 15)
+        off_c, on_c = QColor("#2A323B"), QColor(self.ON)
+        mix = QColor(int(off_c.red() + (on_c.red() - off_c.red()) * on),
+                     int(off_c.green() + (on_c.green() - off_c.green()) * on),
+                     int(off_c.blue() + (on_c.blue() - off_c.blue()) * on))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(mix)
+        p.drawRoundedRect(track, 7.5, 7.5)
+        p.setBrush(QColor(theme.TEXT))
+        x = track.left() + 7.5 + (track.width() - 15) * on
+        p.drawEllipse(QPointF(x, track.center().y()), 5.5, 5.5)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(theme.FOCUS), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), r.height() / 2 - 1, r.height() / 2 - 1)
+
+
 class Header(QWidget):
     """Mark, wordmark, truthful status; mic/stop, chat toggle; window controls when frameless."""
 
@@ -322,6 +394,9 @@ class Header(QWidget):
         self.chat = IconButton("chat", "Chat (Ctrl+J)", size=QSize(38, 38))
         self.chat.setCheckable(True)
         self.bell = BellButton()
+        self.web = WebSearchSwitch()
+        box.addWidget(self.web)
+        box.addSpacing(6)
         for b in (self.bell, self.mic, self.stop, self.chat):
             box.addWidget(b)
         self.window_buttons: list[IconButton] = []

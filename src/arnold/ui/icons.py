@@ -433,6 +433,19 @@ def _path_cursor(p: QPainterPath) -> None:
     p.closeSubpath()
 
 
+def _path_star(p: QPainterPath) -> None:
+    p.moveTo(12.0, 4.2)
+    p.lineTo(14.12, 9.49)
+    p.lineTo(19.8, 9.87)
+    p.lineTo(15.42, 13.51)
+    p.lineTo(16.82, 19.03)
+    p.lineTo(12.0, 16.0)
+    p.lineTo(7.18, 19.03)
+    p.lineTo(8.58, 13.51)
+    p.lineTo(4.2, 9.87)
+    p.lineTo(9.88, 9.49)
+    p.closeSubpath()
+
 _PATHS = {"bell": _path_bell, "lock": _path_lock, "folder": _path_folder, "globe": _path_globe,
           "copy": _path_copy, "replay": _path_replay, "check": _path_check, "home": _path_home, "memory": _path_memory, "models": _path_models, "browser": _path_browser,
           "settings": _path_settings, "logs": _path_logs, "pulse": _path_pulse, "mic": _path_mic,
@@ -442,7 +455,7 @@ _PATHS = {"bell": _path_bell, "lock": _path_lock, "folder": _path_folder, "globe
           "muted": _path_muted, "overview": _path_overview, "regen": _path_regen, "debug": _path_debug,
           "filter": _path_filter, "search": _path_search, "warn": _path_warn, "grip": _path_grip,
           "wave": _path_wave, "image": _path_image, "code": _path_code, "chip": _path_chip, "cube": _path_cube,
-          "arrow": _path_arrow, "reset": _path_reset, "cursor": _path_cursor}
+          "arrow": _path_arrow, "reset": _path_reset, "cursor": _path_cursor, "star": _path_star}
 
 
 def paint(painter: QPainter, name: str, rect: QRectF, color: QColor, stroke: float = 1.5,

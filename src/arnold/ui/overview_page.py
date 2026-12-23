@@ -11,10 +11,13 @@ Every node is a real part of Arnold, named after the brain region it plays, with
 * CORE: the reasoning model, with its measured speed and its hardware verdict (``models.fit``).
 
 Nodes can be dragged; positions persist in ``overview.layout`` and "Reset layout" restores them.
-Links are cubic Béziers from each node to the CORE's rim that follow the drag; small pulses travel
-along links of running subsystems. Hover lights a node's border in its compatibility/state
-colour; a click opens the inspector drawer. Nothing on this page is sample data: a subsystem that
-is off or not installed says so.
+The canvas zooms (wheel, anchored at the cursor) and pans (drag the background); double-click resets
+the view. Zoomed out or in a narrow window, nodes collapse to icon badges with tooltips so text
+never clips. Links are cubic Béziers from each node to the CORE's rim that follow the drag; small
+pulses travel along links of running subsystems. Hover lights a node's 1.5 px border in its hardware
+verdict colour (models in memory: the CORE, the decision model) or its state colour; a click opens
+the frosted inspector, through which the graph keeps glowing. Nothing on this page is sample data:
+a subsystem that is off or not installed says so.
 """
 from __future__ import annotations
 
@@ -22,9 +25,9 @@ import math
 from dataclasses import dataclass, field
 from typing import Optional
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolTip, QVBoxLayout, QWidget
 
 from ..models import fit
 from ..models.hub import format_params
@@ -32,14 +35,18 @@ from ..models.registry import display_name
 from . import icons, motion, theme
 from .animated import reduced_motion
 from .chrome import IconButton
-from .kit import Drawer, MeterBar, TierPill, card, section_title, stagger_in
-from .model_drawer import Switch
+from .kit import FrostedDrawer, MeterBar, TierPill, card, section_title, stagger_in
+from .model_detail import Switch
 from .widgets import button, label
 
 STATE_COLORS = {"ok": "#34D399", "warn": "#FBBF24", "bad": "#F87171", "off": "#8A949E", "planned": "#8A949E"}
 STATE_WORDS = {"ok": "Running", "warn": "Needs attention", "bad": "Failed", "off": "Off", "planned": "Planned"}
 NODE_W, NODE_H = 236, 64
 CORE_R = 74.0
+BADGE_R = 26.0                  # a collapsed node (zoomed out or narrow): an icon badge
+LOD_ZOOM = 0.78                 # below this zoom the nodes collapse
+NARROW_W = 860                  # ... and in a canvas narrower than this
+ZOOM_MIN, ZOOM_MAX = 0.5, 2.2
 
 DEFAULT_POS = {"visual": (0.19, 0.27), "auditory": (0.56, 0.13), "motor": (0.81, 0.40),
                "hippocampus": (0.16, 0.60), "brainstem": (0.30, 0.86), "prefrontal": (0.74, 0.82)}
@@ -135,17 +142,45 @@ def subsystems(services) -> list[Node]:
                       "chip", "", ["A small fast model that routes browser steps before the reasoning model is "
                                    "asked (System 1)."],
                       {"page": "settings", "section": "Decision model", "setting": "decision", "action": "Configure"}))
-    smode = cfg.get("search.mode", "off")
+    on = bool(getattr(services, "web_search", False))
+    smode = cfg.get("search.mode", "auto") if on else "off"
     nodes.append(Node("prefrontal", "Prefrontal Execution", "Web search · typed tools",
-                      {"off": "Search off", "ask": "Search on request", "auto": "Search automatic"}.get(smode, smode),
-                      "ok" if smode != "off" else "off", "code", "",
+                      {"off": "Web search off", "ask": "Search on request"}.get(smode, "Search automatic"),
+                      "ok" if on else "off", "code", "",
                       ["Typed, validated actions only: model-generated code is never executed.",
                        "A dedicated coder/agent model is planned."],
                       {"page": "settings", "section": "Web search", "setting": "search", "action": "Configure"}))
     for n in nodes:
         n.color = STATE_COLORS[n.state]
         n.pos = DEFAULT_POS[n.id]
+    laya = _decision_verdict(services)
+    if laya is not None:                    # a model in memory: its border speaks of the hardware fit
+        brain = next(n for n in nodes if n.id == "brainstem")
+        brain.color = laya["color"]
+        brain.details.append(f"Hardware: {laya['label']} (≈{laya['need_gb']:.1f} GB with its runtime).")
     return nodes
+
+
+_LAYA_SIZE: dict = {}
+
+
+def _decision_verdict(services) -> Optional[dict]:
+    """The decision model's fit, from the size of its installed checkpoint files (cached per folder)."""
+    try:
+        folder = services.decision.snapshot_dir() if services.decision.installed() else None
+    except Exception:  # noqa: BLE001 - no checkpoint, no verdict
+        return None
+    if folder is None:
+        return None
+    key = str(folder)
+    if key not in _LAYA_SIZE:
+        _LAYA_SIZE[key] = sum(f.stat().st_size for f in folder.rglob("*")
+                              if f.is_file() and f.suffix in (".safetensors", ".bin", ".pt", ".pth"))
+    size = _LAYA_SIZE[key]
+    if not size:
+        return None
+    v = fit.model_compatibility({"size": size}, services.hardware)
+    return v if v.get("need_gb") is not None else None
 
 
 def _short(text: str, n: int = 38) -> str:
@@ -157,6 +192,8 @@ def _short(text: str, n: int = 38) -> str:
 class TopologyCanvas(QWidget):
     node_clicked = Signal(str)          # node id ("core" for the hub)
     layout_changed = Signal()
+    ticked = Signal()                   # one animation frame (the frosted inspector refreshes from it)
+    view_changed = Signal(float)        # zoom
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -167,6 +204,9 @@ class TopologyCanvas(QWidget):
         self.hover: Optional[str] = None
         self.selected: Optional[str] = None
         self._drag: Optional[tuple] = None        # (node id, offset, press point, moved)
+        self._pan_drag: Optional[tuple] = None    # (press point, pan at the press)
+        self.zoom, self.pan = 1.0, QPointF()
+        self._zoom_to, self._pan_to = 1.0, QPointF()
         self._grid: Optional[QPixmap] = None
         self._t0 = motion.clock()
         self._timer = QTimer(self)
@@ -177,21 +217,69 @@ class TopologyCanvas(QWidget):
     def center(self) -> QPointF:
         return QPointF(self.width() / 2, self.height() / 2)
 
+    def compact(self) -> bool:
+        """Icon badges instead of cards: zoomed out, or too narrow for the cards to sit apart."""
+        return self.zoom < LOD_ZOOM or self.width() < NARROW_W
+
+    def to_world(self, pos: QPointF) -> QPointF:
+        c = self.center()
+        return QPointF((pos.x() - c.x() - self.pan.x()) / self.zoom + c.x(),
+                       (pos.y() - c.y() - self.pan.y()) / self.zoom + c.y())
+
+    def to_screen(self, pt: QPointF) -> QPointF:
+        c = self.center()
+        return QPointF((pt.x() - c.x()) * self.zoom + c.x() + self.pan.x(),
+                       (pt.y() - c.y()) * self.zoom + c.y() + self.pan.y())
+
     def node_rect(self, n: Node) -> QRectF:
+        """The node in world coordinates (the layout at zoom 1, no pan)."""
         x = n.pos[0] * self.width()
         y = n.pos[1] * self.height()
+        if self.compact():
+            return QRectF(x - BADGE_R, y - BADGE_R, 2 * BADGE_R, 2 * BADGE_R)
         return QRectF(x - NODE_W / 2, y - NODE_H / 2, NODE_W, NODE_H)
+
+    # view
+    def zoom_by(self, factor: float, anchor: Optional[QPointF] = None) -> None:
+        """Zoom toward ``anchor`` (screen point; default the centre): the point under it stays put."""
+        z = min(ZOOM_MAX, max(ZOOM_MIN, self._zoom_to * factor))
+        a = anchor if anchor is not None else self.center()
+        c = self.center()
+        wx = (a.x() - c.x() - self._pan_to.x()) / self._zoom_to
+        wy = (a.y() - c.y() - self._pan_to.y()) / self._zoom_to
+        self._set_view(z, QPointF(a.x() - c.x() - wx * z, a.y() - c.y() - wy * z))
+
+    def reset_view(self) -> None:
+        self._set_view(1.0, QPointF())
+
+    def _set_view(self, zoom: float, pan: QPointF) -> None:
+        self._zoom_to, self._pan_to = zoom, pan
+        if reduced_motion() or not self._timer.isActive():
+            self.zoom, self.pan = zoom, QPointF(pan)
+        self.view_changed.emit(self._zoom_to)
+        self.update()
+
+    def _approach(self) -> None:
+        dz = self._zoom_to - self.zoom
+        dp = self._pan_to - self.pan
+        if abs(dz) < 1e-3 and abs(dp.x()) + abs(dp.y()) < 0.3:
+            self.zoom, self.pan = self._zoom_to, QPointF(self._pan_to)
+            return
+        self.zoom += dz * 0.28
+        self.pan = self.pan + dp * 0.28
 
     def core_rect(self) -> QRectF:
         c = self.center()
         return QRectF(c.x() - CORE_R, c.y() - CORE_R, 2 * CORE_R, 2 * CORE_R)
 
     def hit(self, pos: QPointF) -> Optional[str]:
+        """What is under a screen point."""
+        w = self.to_world(pos)
         for n in reversed(self.nodes):
-            if self.node_rect(n).contains(pos):
+            if self.node_rect(n).contains(w):
                 return n.id
         c = self.center()
-        if math.hypot(pos.x() - c.x(), pos.y() - c.y()) <= CORE_R:
+        if math.hypot(w.x() - c.x(), w.y() - c.y()) <= CORE_R:
             return "core"
         return None
 
@@ -232,7 +320,9 @@ class TopologyCanvas(QWidget):
 
     def _tick(self) -> None:
         if not self.window().isMinimized():          # pulses and breathing only while someone can see them
+            self._approach()
             self.update()
+            self.ticked.emit()
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
@@ -253,20 +343,30 @@ class TopologyCanvas(QWidget):
         if hit and hit != "core":
             n = next(x for x in self.nodes if x.id == hit)
             r = self.node_rect(n)
-            self._drag = (hit, e.position() - r.center(), e.position(), False)
+            self._drag = (hit, self.to_world(e.position()) - r.center(), e.position(), False)
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
         elif hit == "core":
             self._drag = ("core", QPointF(), e.position(), False)
+        else:                                          # the background pans the view
+            self._pan_drag = (e.position(), QPointF(self._pan_to))
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
         pos = e.position()
+        if self._pan_drag is not None:
+            start, pan = self._pan_drag
+            self.pan = self._pan_to = pan + (pos - start)
+            self.update()
+            return
         if self._drag and self._drag[0] != "core":
             nid, off, start, moved = self._drag
             if moved or (pos - start).manhattanLength() > 4:
                 n = next(x for x in self.nodes if x.id == nid)
-                cx = (pos.x() - off.x()) / max(1, self.width())
-                cy = (pos.y() - off.y()) / max(1, self.height())
-                mx, my = NODE_W / 2 / max(1, self.width()), NODE_H / 2 / max(1, self.height())
+                w = self.to_world(pos)
+                cx = (w.x() - off.x()) / max(1, self.width())
+                cy = (w.y() - off.y()) / max(1, self.height())
+                half_w, half_h = (BADGE_R, BADGE_R) if self.compact() else (NODE_W / 2, NODE_H / 2)
+                mx, my = half_w / max(1, self.width()), half_h / max(1, self.height())
                 n.pos = (min(1 - mx, max(mx, cx)), min(1 - my, max(my, cy)))
                 self._drag = (nid, off, start, True)
                 self.update()
@@ -277,8 +377,17 @@ class TopologyCanvas(QWidget):
             self.setCursor(Qt.CursorShape.OpenHandCursor if hit and hit != "core" else
                            Qt.CursorShape.PointingHandCursor if hit else Qt.CursorShape.ArrowCursor)
             self.update()
+            node = next((x for x in self.nodes if x.id == hit), None)
+            if node is not None and self.compact():    # badges carry their name in a tooltip
+                QToolTip.showText(e.globalPosition().toPoint(), f"{node.title}\n{node.engine} • {node.status}", self)
+            elif hit is None:
+                QToolTip.hideText()
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if self._pan_drag is not None:
+            self._pan_drag = None
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            return
         drag, self._drag = self._drag, None
         if drag is None:
             return
@@ -291,6 +400,16 @@ class TopologyCanvas(QWidget):
             self.selected = nid
             self.node_clicked.emit(nid)
             self.update()
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        if self.hit(e.position()) is None:
+            self.reset_view()
+
+    def wheelEvent(self, e) -> None:  # noqa: N802
+        steps = e.angleDelta().y() / 120.0 or e.pixelDelta().y() / 60.0
+        if steps:
+            self.zoom_by(1.15 ** steps, e.position())
+        e.accept()
 
     def leaveEvent(self, e) -> None:  # noqa: N802
         self.hover = None
@@ -329,11 +448,19 @@ class TopologyCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.drawPixmap(0, 0, self._grid)
         now = motion.clock() - self._t0
+        c = self.center()
+        p.translate(c.x() + self.pan.x(), c.y() + self.pan.y())
+        p.scale(self.zoom, self.zoom)
+        p.translate(-c.x(), -c.y())
+        compact = self.compact()
         for n in self.nodes:
             self._paint_link(p, n, now)
         self._paint_core(p, now)
         for n in self.nodes:
-            self._paint_node(p, n)
+            if compact:
+                self._paint_badge(p, n)
+            else:
+                self._paint_node(p, n)
 
     def _paint_link(self, p: QPainter, n: Node, now: float) -> None:
         path = self.link_path(n)
@@ -373,6 +500,11 @@ class TopologyCanvas(QWidget):
         breathe = 0.0 if reduced_motion() else math.sin(now * 1.3)
         state_col = QColor(STATE_COLORS.get(self.core.get("state", "off"), theme.MUTED))
         hot = self.hover == "core" or self.selected == "core"
+        verdict = self.core.get("verdict")
+        if hot and verdict:                                 # the core's hardware fit, as a 1.5 px ring
+            p.setPen(QPen(QColor(verdict["color"]), 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(c, CORE_R + 30, CORE_R + 30)
         g = QRadialGradient(c, CORE_R * 1.9)
         g.setColorAt(0.0, QColor(56, 189, 248, 70 if hot else 46))
         g.setColorAt(1.0, QColor(56, 189, 248, 0))
@@ -448,6 +580,30 @@ class TopologyCanvas(QWidget):
         p.setBrush(QColor(STATE_COLORS[n.state]))
         p.drawEllipse(QPointF(r.right() - 14, r.top() + 21), 3.2, 3.2)
 
+    def _paint_badge(self, p: QPainter, n: Node) -> None:
+        """A collapsed node: its icon in a round badge, the state dot, the border on hover."""
+        r = self.node_rect(n)
+        c = r.center()
+        hot = n.id == self.hover or (self._drag is not None and self._drag[0] == n.id)
+        chosen = n.id == self.selected
+        col = QColor(n.color)
+        if hot or chosen:
+            glow = QColor(col)
+            glow.setAlphaF(0.12)
+            p.setPen(QPen(glow, 6))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(c, BADGE_R + 3, BADGE_R + 3)
+        pen = QPen(col if (hot or chosen) else QColor(255, 255, 255, 30), 1.5 if (hot or chosen) else 1.0)
+        if n.state == "planned":
+            pen.setStyle(Qt.PenStyle.DashLine)
+        p.setPen(pen)
+        p.setBrush(QColor(17, 22, 32, 240))
+        p.drawEllipse(c, BADGE_R, BADGE_R)
+        icons.paint(p, n.icon, QRectF(c.x() - 11, c.y() - 11, 22, 22), QColor(theme.TEXT_2), 1.5)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(STATE_COLORS[n.state]))
+        p.drawEllipse(QPointF(c.x() + BADGE_R * 0.68, c.y() - BADGE_R * 0.68), 3.4, 3.4)
+
 
 # -- the page -----------------------------------------------------------------------------------------------
 class OverviewPage(QWidget):
@@ -469,18 +625,32 @@ class OverviewPage(QWidget):
         title.setProperty("role", "title")
         texts.addWidget(title)
         texts.addWidget(label("Arnold's subsystems around the reasoning core, live. Drag a region to arrange the "
-                              "map; click it for details.", "faint"))
+                              "map, scroll to zoom, drag the background to pan; click a region for details.", "faint"))
         head.addLayout(texts, 1)
+        self.btn_zoom_out = IconButton("minimize", "Zoom out", size=QSize(34, 34))
+        self.zoom_label = QLabel("100%")
+        self.zoom_label.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
+        self.zoom_label.setFixedSize(42, 34)
+        self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.btn_zoom_in = IconButton("plus", "Zoom in", size=QSize(34, 34))
+        self.btn_fit = IconButton("fit", "Reset the view (double-click the background)", size=QSize(34, 34))
         self.btn_reset = IconButton("reset", "Reset layout", size=QSize(34, 34))
         self.btn_reset.clicked.connect(self.reset_layout)
-        head.addWidget(self.btn_reset, 0, Qt.AlignmentFlag.AlignTop)
+        for w in (self.btn_zoom_out, self.zoom_label, self.btn_zoom_in, self.btn_fit, self.btn_reset):
+            head.addWidget(w, 0, Qt.AlignmentFlag.AlignTop)
         box.addLayout(head)
         self.canvas = TopologyCanvas()
         box.addWidget(self.canvas, 1)
         self.canvas.layout_changed.connect(self._save_layout)
         self.canvas.node_clicked.connect(self.inspect)
-        self.inspector = Drawer(self, width=390, backdrop=False)
+        self.btn_zoom_out.clicked.connect(lambda: self.canvas.zoom_by(1 / 1.25))
+        self.btn_zoom_in.clicked.connect(lambda: self.canvas.zoom_by(1.25))
+        self.btn_fit.clicked.connect(self.canvas.reset_view)
+        self.canvas.view_changed.connect(lambda z: self.zoom_label.setText(f"{z * 100:.0f}%"))
+        self.inspector = FrostedDrawer(self, self.canvas, width=390, backdrop=False)
         self.inspector.closed.connect(self._deselect)
+        self._frames = 0
+        self.canvas.ticked.connect(self._on_canvas_frame)
         self._current: Optional[str] = None
         self._refresh_timer = QTimer(self)
         self._refresh_timer.setSingleShot(True)
@@ -492,6 +662,8 @@ class OverviewPage(QWidget):
             sig.connect(lambda _x: self._refresh_timer.start())
         s.registry.changed.connect(self._refresh_timer.start)
         s.hardware_changed.connect(self._refresh_timer.start)
+        if hasattr(s, "web_search_changed"):
+            s.web_search_changed.connect(lambda _on: self._refresh_timer.start())
         s.config.subscribe(lambda key: self._refresh_timer.start()
                            if key.split(".")[0] in ("reasoning", "voice", "search", "visual", "models") else None)
         self.refresh()
@@ -510,6 +682,11 @@ class OverviewPage(QWidget):
     def _save_layout(self) -> None:
         self.s.config.set("overview.layout", self.canvas.positions())
 
+    def _on_canvas_frame(self) -> None:
+        self._frames += 1
+        if self.inspector.isVisible() and self._frames % 2 == 0:    # the glass follows the graph at 15 fps
+            self.inspector.refresh_backdrop()
+
     def _deselect(self) -> None:
         self._current = None
         self.canvas.selected = None
@@ -518,6 +695,7 @@ class OverviewPage(QWidget):
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         self.inspector.relayout()
+        self.inspector.refresh_backdrop()
 
     # -- inspector ------------------------------------------------------------------------------------------
     def inspect(self, node_id: str, animate: bool = True) -> None:
@@ -528,6 +706,7 @@ class OverviewPage(QWidget):
         while d.footer.count():
             item = d.footer.takeAt(0)
             if item.widget() is not None:
+                item.widget().hide()
                 item.widget().deleteLater()
         if node_id == "core":
             self._inspect_core(animate)

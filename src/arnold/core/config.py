@@ -126,6 +126,11 @@ DEFAULTS: dict[str, Any] = {
         "checked": "",                    # ISO time of the last Hub check
         "items": [],                      # the last recommendation (shown until replaced)
     },
+    "showcase": {                         # Recommended for this PC, by category (Models → Recommended)
+        "fingerprint": "",                # hardware the picks were made for
+        "checked": "",                    # ISO time of the last Hub check
+        "items": [],                      # picks with category, file and metadata (models/showcase.py)
+    },
     "models": {                           # lists of {"key": model key, ...} (dict keys are not kept)
         "bench": [],                      # Arnold's quick check per model: math/coding/logic/score/tok_s
         "speed": [],                      # last measured generation speed per model (real replies)

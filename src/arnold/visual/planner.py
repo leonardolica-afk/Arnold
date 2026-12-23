@@ -443,7 +443,9 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
     it = intent.read(text)
     pt = data.looks_portuguese(text)
     if (it.explicit or _SHOW_SELF.search(text)) and not gallery.wants_gallery(text):   # a demo is the gallery
-        own = about.visual_spec(text)               # "show me your milestones": drawn from Arnold's own record
+        # "show me your milestones": drawn from Arnold's own record; "show me more about those updates"
+        # borrows its subject from the earlier message
+        own = about.visual_spec(text, previous)
         if own is not None:
             spec = checked_proposal(own)
             return Plan("show", spec["kind"], spec, explicit=True, note=note(

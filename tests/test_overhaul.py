@@ -240,32 +240,35 @@ def test_models_lists_installed_models_with_their_verdict_and_filters(qapp, wind
     lib = win.models.library_view
     tiers = {r.view["name"]: r.view["verdict"]["tier"] for r in lib.rows}
     assert tiers["Qwen3-14B-Q4_K_M"] == "full" and tiers["Qwen2.5-Coder-32B-Instruct-Q4_K_M"] == "slow"
-    lib._toggle("cat", "coder", True)
+    lib.set_filters({"cat": {"coder"}})
     assert [r.view["name"] for r in lib.rows] == ["Qwen2.5-Coder-32B-Instruct-Q4_K_M"]
-    lib._toggle("cat", "coder", False)
+    assert lib.btn_filter.text().strip() == "Filter (1)" and lib.chips.isVisibleTo(lib)
+    lib.chips.reset.emit()
     lib.search.setText("abliterated")
     assert [r.view["name"] for r in lib.rows] == ["Huihui-Qwen3-14B-abliterated.Q4_K_M"]
 
 
-def test_more_info_opens_the_drawer_with_real_or_labelled_figures(qapp, window):
+def test_more_info_opens_the_page_with_real_or_labelled_figures(qapp, window):
     from PySide6.QtWidgets import QLabel
 
-    from arnold.ui.model_drawer import Switch
+    from arnold.ui.model_detail import Switch
 
     win, services = window
     key = f"org/r0@{'a' * 40}:Qwen3-14B-Q4_K_M.gguf"
-    assert win.models.open_model(key)
+    assert not win.models.open_model("org/missing@x:nothing.gguf")
+    win._open_model_info(key)                                     # Overview's "More info →"
     pump(qapp, 0.5)
-    drawer = win.models.drawer
+    drawer = win.models.detail
     texts = " ".join(lab.text() for lab in drawer.findChildren(QLabel))
-    assert drawer.is_open and "Estimated from GPU memory bandwidth" in texts and "Not checked yet" in texts
+    assert win.models.stack.currentWidget() is drawer
+    assert "Estimated from GPU memory bandwidth" in texts and "Not checked yet" in texts
     switch = drawer.findChildren(Switch)[0]
     assert switch.isEnabled() and not switch.isChecked()          # the abliterated twin is installed
     services.config.set("models.bench", [{"key": key, "math": 100, "coding": 75, "logic": 50, "score": 75,
                                           "right": 9, "total": 12, "tok_s": 38.5, "date": "2026-12-23"}])
     pump(qapp, 0.05)
     texts = " ".join(lab.text() for lab in drawer.findChildren(QLabel))
-    assert "Measured by Arnold's quick check" in texts and "Coding" in texts
+    assert "Measured by Arnold's quick check" in texts and "Logic 50 • Math 100 • Code 75" in texts
 
 
 def test_regenerate_takes_out_the_latest_exchange_only(qapp, window):

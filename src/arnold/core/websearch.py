@@ -15,6 +15,7 @@ fetched (a result could otherwise point the request into the local network).
 """
 from __future__ import annotations
 
+import datetime as _dt
 import html
 import ipaddress
 import json
@@ -282,9 +283,43 @@ _RECENT = re.compile(
 SEARCH_REQUEST = re.compile(r"^\s*\[\s*search\s*:\s*(.{2,200}?)\s*\]\s*$", re.I | re.S)
 
 
+_ASK_WEB = re.compile(r"\b(search (?:the )?(?:web|internet|online)|search for|look (?:it |this |that )?up|google (?:it|this|that)|"
+                      r"on the (?:web|internet)|online sources|pesquis[ea]|procure na internet|busque na internet|"
+                      r"na internet)\b", re.I)
+_LIVE = re.compile(r"\b(news|headlines?|weather|forecast|stock price|share price|stock market|exchange rate|"
+                   r"(?:bitcoin|crypto\w*|gold|oil) price|price of (?:bitcoin|gold|oil)|who won|final score|live scores?|"
+                   r"election results?|box office|not[ií]cias?|manchetes?|previs[aã]o do tempo|clima (?:hoje|amanh[aã])|"
+                   r"cota[cç][aã]o|quem ganhou|placar|bolsa de valores)\b", re.I)
+_TIMELY = re.compile(r"\b(today|tonight|yesterday|this (?:week|weekend|month)|right now|at the moment|"
+                     r"hoje|ontem|agora mesmo|esta semana|neste momento)\b", re.I)
+_RECENTISH = re.compile(r"\b(latest|newest|most recent|recent(?:ly)?|current(?:ly)?|up to date|prices?|release date|"
+                        r"[uú]ltim[ao]s?|recentes?|atual(?:mente)?|pre[cç]os?)\b", re.I)
+_PERSONAL = re.compile(r"\b(you|your|yours|yourself|i|me|my|mine|we|our|voc[eê]|seu|sua|eu|meu|minha|n[oó]s)\b", re.I)
+_CLOCK = re.compile(r"\bwhat(?:'s| is)? (?:the )?(?:day|date|time)\b|\bwhat day is\b|\bque (?:dia|horas)\b", re.I)
+_YEAR = re.compile(r"\b(20\d\d)\b")
+
+
+def needs_web(text: str, year: Optional[int] = None) -> bool:
+    """Does answering need live or external information (news, prices, results, recent releases), or did
+    the user ask to search? Lightweight and local: never for questions about Arnold itself, the clock,
+    small talk ("how are you today?") or a follow-up about the conversation ("more about those")."""
+    t = text or ""
+    if not t.strip() or about.about_me(t) or _CLOCK.search(t):
+        return False
+    if _ASK_WEB.search(t) or _LIVE.search(t):
+        return True
+    personal = bool(_PERSONAL.search(t))
+    if _TIMELY.search(t) and not personal:
+        return True
+    now = year or _dt.date.today().year
+    if any(int(y) >= now - 1 for y in _YEAR.findall(t)):
+        return True
+    return bool(_RECENTISH.search(t)) and not personal and not about.FOLLOW_UP.search(t)
+
+
 def wants_search(text: str) -> bool:
     """Heuristic for "auto": the question is about recent or changing facts, or asks to search."""
-    return bool(_RECENT.search(text or ""))
+    return needs_web(text)
 
 
 def requested_query(reply: str) -> Optional[str]:

@@ -137,6 +137,9 @@ class MainWindow(QMainWindow):
         # wiring
         self.rail.selected.connect(self.show_page)
         self.header.chat.clicked.connect(self.toggle_chat)
+        self.header.web.setChecked(bool(getattr(services, "web_search", False)))
+        self.header.web.toggled.connect(services.set_web_search)
+        services.web_search_changed.connect(self._on_web_search)
         self.home.chat_visibility_changed.connect(self._on_chat_visibility)
         self.home.compact_changed.connect(self.chat.set_compact)
         self.chat.close_requested.connect(self.close_chat)
@@ -189,6 +192,15 @@ class MainWindow(QMainWindow):
         self._place_floating()
         if open_chat:
             self.open_chat()
+
+    def _on_web_search(self, on: bool) -> None:
+        """The switch follows the session state (the chat's "Enable Web Search" turns it on too)."""
+        if self.header.web.isChecked() != on:
+            self.header.web.blockSignals(True)
+            self.header.web.setChecked(on)
+            self.header.web.blockSignals(False)
+            self.header.web.anim.go("on", 1.0 if on else 0.0, 240)
+            self.header.web._on_toggled(on)
 
     def open_target(self, target: dict) -> bool:
         """Follow a notice's target: open the page, then the section, with the setting highlighted."""

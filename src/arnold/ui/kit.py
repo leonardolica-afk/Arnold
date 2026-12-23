@@ -14,9 +14,10 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QFrame, QGraphicsEffect, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (QFrame, QGraphicsEffect, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
+                               QWidget)
 
 from . import icons, motion, theme
 from .animated import Anim, driver, ms, reduced_motion
@@ -218,15 +219,16 @@ class MeterBar(QWidget):
 class Gauge(QWidget):
     """A 240° arc gauge with a counter that both run from 0 to the value in 600 ms."""
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QWidget] = None, size: int = 108) -> None:
         super().__init__(parent)
         self.value: Optional[float] = None
         self.maximum = 100.0
         self.unit = ""
         self.color = theme.FOCUS
+        self.side = size
         self.anim = Anim(self)
         self.anim.track("grow", 0.0)
-        self.setFixedSize(108, 92)
+        self.setFixedSize(size, int(size * 0.88))
 
     def set(self, value: Optional[float], maximum: float, unit: str, color: str = theme.FOCUS) -> None:
         self.value, self.maximum, self.unit, self.color = value, max(1e-6, maximum), unit, color
@@ -238,8 +240,9 @@ class Gauge(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(10, 8, 88, 88)
-        pen = QPen(QColor(theme.RAISED), 7)
+        k = self.side / 108.0
+        r = QRectF(10 * k, 8 * k, 88 * k, 88 * k)
+        pen = QPen(QColor(theme.RAISED), 7 * k)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
         p.drawArc(r, 210 * 16, -240 * 16)
@@ -250,12 +253,12 @@ class Gauge(QWidget):
             p.setPen(pen)
             p.drawArc(r, 210 * 16, int(-240 * 16 * frac))
         p.setPen(QColor(theme.TEXT))
-        p.setFont(theme.ui_font(17, QFont.Weight.Medium))
+        p.setFont(theme.ui_font(int(17 * k), QFont.Weight.Medium))
         text = "—" if self.value is None else f"{self.value * g:.0f}"
-        p.drawText(QRectF(0, 30, self.width(), 26), Qt.AlignmentFlag.AlignCenter, text)
-        p.setFont(theme.ui_font(11))
+        p.drawText(QRectF(0, 30 * k, self.width(), 26 * k), Qt.AlignmentFlag.AlignCenter, text)
+        p.setFont(theme.ui_font(max(11, int(11 * k * 0.9))))
         p.setPen(QColor(theme.MUTED))
-        p.drawText(QRectF(0, 54, self.width(), 18), Qt.AlignmentFlag.AlignCenter, self.unit)
+        p.drawText(QRectF(0, 54 * k, self.width(), 18 * k), Qt.AlignmentFlag.AlignCenter, self.unit)
 
 
 # -- the slide-over drawer -----------------------------------------------------------------------
@@ -366,9 +369,72 @@ class Drawer(QFrame):
         while self.title_box.count():
             item = self.title_box.takeAt(0)
             if item.widget() is not None:
+                item.widget().hide()
                 item.widget().deleteLater()
         for w in widgets:
             self.title_box.addWidget(w)
+
+
+class FrostedDrawer(Drawer):
+    """A Drawer of frosted glass: what lies behind it on ``source`` (the Overview graph) shows through,
+    blurred and tinted rgba(13, 18, 28, 0.72), so the links keep glowing behind the inspector. Qt has
+    no backdrop filter: the part of ``source`` under the drawer is grabbed, scaled down and up (a cheap
+    blur) whenever the drawer moves or the source animates (``refresh_backdrop``)."""
+
+    TINT = QColor(13, 18, 28, 184)
+
+    def __init__(self, host: QWidget, source: QWidget, width: int = 400, **kwargs) -> None:
+        super().__init__(host, width=width, **kwargs)
+        self.source = source
+        self._frost: Optional[QPixmap] = None
+        self._frost_at = QPoint()
+        self.setStyleSheet("QFrame#drawer { background: transparent; border: none; } "
+                           "QFrame#drawer QFrame[role=\"card\"] { background: rgba(255, 255, 255, 0.035); "
+                           "border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; }")
+
+    def refresh_backdrop(self) -> None:
+        if not self.isVisible() or self.source is None or not self.source.isVisible():
+            return
+        top_left = self.source.mapFrom(self.parentWidget(), self.pos())
+        rect = QRect(top_left, self.size()).intersected(self.source.rect())
+        if rect.isEmpty():
+            self._frost = None
+            return
+        grabbed = self.source.grab(rect)
+        dpr = grabbed.devicePixelRatio()
+        img = grabbed.toImage()
+        w, h = img.width(), img.height()
+        smooth, free = Qt.TransformationMode.SmoothTransformation, Qt.AspectRatioMode.IgnoreAspectRatio
+        small = img.scaled(max(1, w // 12), max(1, h // 12), free, smooth)
+        mid = small.scaled(max(1, w // 4), max(1, h // 4), free, smooth)
+        frost = QPixmap.fromImage(mid.scaled(w, h, free, smooth))
+        frost.setDevicePixelRatio(dpr)
+        self._frost, self._frost_at = frost, rect.topLeft() - top_left
+        self.update()
+
+    def _frame(self, now: float) -> None:
+        super()._frame(now)
+        self.refresh_backdrop()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(r, 18, 18)
+        p.setClipPath(path)
+        p.fillPath(path, QColor(theme.CANVAS))         # what lies outside the graph (the header) stays hidden
+        if self._frost is not None:
+            p.drawPixmap(self._frost_at, self._frost)
+        p.fillPath(path, self.TINT)
+        sheen = QLinearGradient(r.topLeft(), r.bottomLeft())
+        sheen.setColorAt(0.0, QColor(255, 255, 255, 12))
+        sheen.setColorAt(0.35, QColor(255, 255, 255, 0))
+        p.fillPath(path, sheen)
+        p.setClipping(False)
+        p.setPen(QPen(QColor(255, 255, 255, 30), 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
 
 
 def section_title(text: str) -> QLabel:
@@ -397,3 +463,321 @@ def ease(t: float) -> float:
 
 __all__ = ["EASE_OUT", "TierPill", "CategoryBadge", "CategoryIcon", "MeterBar", "Gauge", "Drawer", "stagger_in",
            "section_title", "card", "path_point", "ease", "math"]
+
+
+# -- filters: popover and chips (Models → My models and Discover) -----------------------------------
+FILTER_GROUPS = [("cat", "MODEL TYPE"), ("tier", "HARDWARE COMPATIBILITY"), ("state", "AVAILABILITY")]
+
+
+def filter_options() -> dict:
+    """{group: [(value, label, colour)]} from the shared categories and tiers."""
+    from ..models import fit
+
+    return {"cat": [(k, text, color) for k, (text, color) in fit.CATEGORIES.items()],
+            "tier": [(k, fit.TIERS[k][0], fit.TIERS[k][1]) for k in fit.TIER_ORDER[:-1]],
+            "state": [("installed", "Installed", theme.FOCUS), ("available", "Not installed", theme.MUTED)]}
+
+
+class _Check(QWidget):
+    """One checkbox row: box, coloured icon (category) or tinted label (tier), text."""
+
+    toggled = Signal(bool)
+
+    def __init__(self, group: str, value: str, text: str, color: str, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.group, self.value, self.text, self.color = group, value, text, color
+        self.checked = False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(32)
+        self.setMinimumWidth(220)
+
+    def set_checked(self, on: bool) -> None:
+        self.checked = bool(on)
+        self.update()
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.set_checked(not self.checked)
+            self.toggled.emit(self.checked)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QRectF(2, 8, 16, 16)
+        if self.checked:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#38BDF8"))
+            p.drawRoundedRect(box, 4, 4)
+            pen = QPen(QColor("#04111A"), 2)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawPolyline([QPointF(6, 16), QPointF(9, 19), QPointF(14.5, 12.5)])
+        else:
+            p.setPen(QPen(QColor(theme.HAIRLINE), 1.2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(box, 4, 4)
+        p.setFont(theme.ui_font(13))
+        x = 30
+        if self.group == "cat":
+            icons.paint(p, CategoryBadge.ICONS.get(self.value, "chat"), QRectF(x, 8, 16, 16), QColor(self.color), 1.5)
+            p.setPen(QColor(theme.TEXT_2))
+            p.drawText(QRectF(x + 24, 0, self.width() - x - 24, 32), Qt.AlignmentFlag.AlignVCenter, self.text)
+        elif self.group == "tier":
+            w = p.fontMetrics().horizontalAdvance(self.text) + 18
+            pill = QRectF(x, 5, w, 22)
+            c = QColor(self.color)
+            fill = QColor(c)
+            fill.setAlphaF(0.14)
+            edge = QColor(c)
+            edge.setAlphaF(0.5)
+            p.setPen(QPen(edge, 1))
+            p.setBrush(fill)
+            p.drawRoundedRect(pill, 6, 6)
+            p.setPen(c.lighter(115))
+            p.drawText(pill, Qt.AlignmentFlag.AlignCenter, self.text)
+        else:
+            p.setPen(QColor(theme.TEXT_2))
+            p.drawText(QRectF(x, 0, self.width() - x, 32), Qt.AlignmentFlag.AlignVCenter, self.text)
+
+
+class FilterPopover(QFrame):
+    """The Filter popover: a "Filters" header with Reset all, three sections of checkboxes and
+    Apply Filters / Cancel. Nothing changes until Apply (Cancel keeps the filters as they were)."""
+
+    applied = Signal(dict)
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setObjectName("filterPop")
+        self.setStyleSheet(f"QFrame#filterPopInner {{ background: #121821; border: 1px solid {theme.HAIRLINE}; "
+                           f"border-radius: 14px; }}")
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        inner = QFrame()
+        inner.setObjectName("filterPopInner")
+        outer.addWidget(inner)
+        box = QVBoxLayout(inner)
+        box.setContentsMargins(20, 16, 20, 16)
+        box.setSpacing(6)
+        head = QHBoxLayout()
+        title = QLabel("Filters")
+        title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 500;")
+        head.addWidget(title)
+        head.addStretch(1)
+        reset = QPushButton("Reset all")
+        reset.setProperty("variant", "link")
+        reset.setCursor(Qt.CursorShape.PointingHandCursor)
+        reset.clicked.connect(lambda: self._set({g: set() for g, _ in FILTER_GROUPS}))
+        head.addWidget(reset)
+        box.addLayout(head)
+        self.checks: list[_Check] = []
+        for group, heading in FILTER_GROUPS:
+            line = QFrame()
+            line.setFixedHeight(1)
+            line.setStyleSheet(f"background: {theme.HAIRLINE_SOFT};")
+            box.addSpacing(4)
+            box.addWidget(line)
+            box.addSpacing(6)
+            h = QLabel(heading)
+            h.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px; letter-spacing: 1px;")
+            box.addWidget(h)
+            for value, text, color in filter_options()[group]:
+                c = _Check(group, value, text, color)
+                self.checks.append(c)
+                box.addWidget(c)
+        box.addSpacing(10)
+        foot = QHBoxLayout()
+        foot.setSpacing(10)
+        ok = QPushButton("Apply Filters")
+        ok.setProperty("variant", "primary")
+        ok.setCursor(Qt.CursorShape.PointingHandCursor)
+        ok.clicked.connect(self._apply)
+        cancel = QPushButton("Cancel")
+        cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel.clicked.connect(self.close)
+        foot.addWidget(ok)
+        foot.addWidget(cancel)
+        foot.addStretch(1)
+        box.addLayout(foot)
+
+    def _set(self, filters: dict) -> None:
+        for c in self.checks:
+            c.set_checked(c.value in filters.get(c.group, set()))
+
+    def current(self) -> dict:
+        out = {g: set() for g, _ in FILTER_GROUPS}
+        for c in self.checks:
+            if c.checked:
+                out[c.group].add(c.value)
+        return out
+
+    def _apply(self) -> None:
+        self.applied.emit(self.current())
+        self.close()
+
+    def open_at(self, anchor: QWidget, filters: dict) -> None:
+        self._set(filters)
+        self.adjustSize()
+        pos = anchor.mapToGlobal(QPoint(anchor.width() - self.width(), anchor.height() + 6))
+        screen = anchor.screen().availableGeometry() if anchor.screen() else None
+        if screen is not None:
+            pos.setX(max(screen.left() + 8, min(pos.x(), screen.right() - self.width() - 8)))
+            if pos.y() + self.height() > screen.bottom() - 8:
+                pos.setY(anchor.mapToGlobal(QPoint(0, 0)).y() - self.height() - 6)
+        self.move(pos)
+        self.show()
+
+
+class FilterChips(QWidget):
+    """The active filters as removable chips ("Conversational ×") and a Reset all link."""
+
+    removed = Signal(str, str)        # group, value
+    reset = Signal()
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.box = QHBoxLayout(self)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(8)
+
+    def set_filters(self, filters: dict) -> None:
+        while self.box.count():
+            item = self.box.takeAt(0)
+            if item.widget() is not None:
+                item.widget().hide()
+                item.widget().deleteLater()
+        labels = {g: {v: (t, c) for v, t, c in opts} for g, opts in filter_options().items()}
+        n = 0
+        for group, _ in FILTER_GROUPS:
+            for value in sorted(filters.get(group, ())):
+                text, color = labels[group].get(value, (value, theme.MUTED))
+                chip = QPushButton(f"  {text}   ×")
+                chip.setCursor(Qt.CursorShape.PointingHandCursor)
+                chip.setToolTip(f"Remove the filter “{text}”")
+                chip.setIcon(_dot_icon(color))
+                chip.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; border: 1px solid {theme.HAIRLINE}; "
+                                   f"border-radius: 13px; padding: 4px 12px; color: {theme.TEXT_2}; font-size: 12px; }} "
+                                   f"QPushButton:hover {{ border-color: {theme.SELECTED_EDGE}; color: {theme.TEXT}; }}")
+                chip.clicked.connect(lambda _c=False, g=group, v=value: self.removed.emit(g, v))
+                self.box.addWidget(chip)
+                n += 1
+        if n:
+            reset = QPushButton("Reset all")
+            reset.setProperty("variant", "link")
+            reset.setCursor(Qt.CursorShape.PointingHandCursor)
+            reset.clicked.connect(self.reset.emit)
+            self.box.addWidget(reset)
+        self.box.addStretch(1)
+        self.setVisible(bool(n))
+
+
+def _dot_icon(color: str):
+    from PySide6.QtGui import QIcon, QPixmap
+
+    pm = QPixmap(10, 10)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(color))
+    p.drawEllipse(QRectF(1, 1, 8, 8))
+    p.end()
+    return QIcon(pm)
+
+
+def matches(view: dict, filters: dict) -> bool:
+    """Does a model view (``model_view``) pass the filters? Empty groups pass everything."""
+    if filters.get("cat") and view["cat"] not in filters["cat"]:
+        return False
+    if filters.get("tier") and view["verdict"]["tier"] not in filters["tier"]:
+        return False
+    state = "installed" if view["installed"] else "available"
+    return not (filters.get("state") and state not in filters["state"])
+
+
+# -- the "Recommended for this PC" banner and segmented tabs ----------------------------------------
+class RecBanner(QFrame):
+    """A slim card with a cyan-to-magenta hairline: "Recommended for this PC" and "More info →"."""
+
+    clicked = Signal()
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumHeight(76)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(24, 14, 20, 14)
+        lay.setSpacing(16)
+        texts = QVBoxLayout()
+        texts.setSpacing(3)
+        self.title = QLabel("Recommended for this PC")
+        self.title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 500; background: transparent;")
+        self.sub = QLabel("")
+        self.sub.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
+        texts.addWidget(self.title)
+        texts.addWidget(self.sub)
+        lay.addLayout(texts, 1)
+        self.more = QPushButton("More info  →")
+        self.more.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.more.clicked.connect(self.clicked.emit)
+        lay.addWidget(self.more, 0, Qt.AlignmentFlag.AlignVCenter)
+        for w in (self.title, self.sub):
+            w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        bg = QLinearGradient(r.topLeft(), r.topRight())
+        bg.setColorAt(0.0, QColor(34, 211, 238, 18))
+        bg.setColorAt(1.0, QColor(232, 121, 249, 14))
+        edge = QLinearGradient(r.topLeft(), r.topRight())
+        edge.setColorAt(0.0, QColor(34, 211, 238, 150))
+        edge.setColorAt(1.0, QColor(232, 121, 249, 150))
+        p.setBrush(QColor(SURFACE))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(r, 14, 14)
+        p.setBrush(bg)
+        p.setPen(QPen(QBrush(edge), 1.2))
+        p.drawRoundedRect(r, 14, 14)
+
+
+class Segmented(QWidget):
+    """A row of pill tabs with icons ("All Picks", "Conversational"…); one is current."""
+
+    changed = Signal(str)
+
+    def __init__(self, items: list, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        self.buttons: dict[str, QPushButton] = {}
+        for key, text, icon_name, color in items:
+            b = QPushButton(f"  {text}")
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setIcon(icons.icon(icon_name, color, 16))
+            b.setStyleSheet(f"QPushButton {{ background: transparent; border: 1px solid {theme.HAIRLINE}; "
+                            f"border-radius: 10px; padding: 7px 14px; color: {theme.TEXT_2}; }} "
+                            f"QPushButton:hover {{ border-color: {theme.SELECTED_EDGE}; color: {theme.TEXT}; }} "
+                            f"QPushButton:checked {{ background: {theme.SELECTED}; border-color: #38BDF8; "
+                            f"color: {theme.TEXT}; }}")
+            b.clicked.connect(lambda _c=False, k=key: self.select(k))
+            lay.addWidget(b)
+            self.buttons[key] = b
+        lay.addStretch(1)
+        self.current = items[0][0] if items else ""
+        if items:
+            self.buttons[self.current].setChecked(True)
+
+    def select(self, key: str) -> None:
+        self.current = key
+        for k, b in self.buttons.items():
+            b.setChecked(k == key)
+        self.changed.emit(key)

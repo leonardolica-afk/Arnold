@@ -1,5 +1,5 @@
-"""Model Library: My models (list + details drawer), Discover (Hugging Face), Downloaded (library +
-runtime), Downloads.
+"""Model Library: My models, Discover (Hugging Face), Downloaded (library + runtime), Downloads, and
+two full pages over them: Recommended for this PC (by category) and More info (one model).
 
 Everything shown comes from real sources: hub search results, repository
 metadata pinned to a commit, the on-disk library, and the download manager.
@@ -15,25 +15,24 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
-                               QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QProgressBar,
-                               QPushButton, QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
+                               QMessageBox, QPlainTextEdit, QProgressBar, QSizePolicy, QSplitter, QStackedWidget,
+                               QTabWidget, QVBoxLayout, QWidget)
 
 from ..models import compat
 from ..models.downloads import ACTIVE_STATES, CANCELLED, COMPLETED, FAILED, QUEUED, RUNNING, VERIFYING
-from ..models.hub import format_count, format_params, format_size, recommend_file
+from ..models.hub import format_params, format_size, recommend_file  # noqa: F401 - recommend_file re-exported
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
-from .model_drawer import ModelDrawer
-from .model_library import LibraryView
-from .widgets import Card, Pill, ScrollColumn, button, clear_layout, format_duration, label, page_header, row
+from . import icons, theme
+from .kit import FilterChips, FilterPopover, RecBanner, matches, stagger_in
+from .model_detail import ModelDetailPage, ModelTile, hw_line, model_view
+from .model_library import LibraryView, count_text, filter_button
+from .model_showcase import RecommendedPage
+from .widgets import Card, Pill, ScrollColumn, button, format_duration, label, page_header, row
 
-SORTS = [("Most downloads", "downloads"), ("Most likes", "likes"), ("Recently updated", "lastModified"),
-         ("Trending", "trendingScore")]
-SIZES = [("Any size", None, None), ("Up to 4B", 0, 4.5e9), ("4B – 9B", 4.5e9, 9.5e9), ("9B – 15B", 9.5e9, 15.5e9),
-         ("15B – 35B", 15.5e9, 35.5e9), ("Over 35B", 35.5e9, None)]
-SUGGESTIONS = ["qwen3 instruct", "llama 3.2 instruct", "gemma 3", "mistral instruct", "phi 4", "abliterated"]
+SORTS = [("Sort: Most downloads", "downloads"), ("Sort: Most likes", "likes"),
+         ("Sort: Recently updated", "lastModified"), ("Sort: Trending", "trendingScore")]
 LEVEL_STATE = {"ok": "ok", "warn": "warn", "bad": "bad", "unknown": "idle"}
 
 
@@ -61,15 +60,13 @@ def _open_folder(path: str) -> None:
         subprocess.Popen(["xdg-open", folder])
 
 
-def cell_button(widget: QWidget) -> QWidget:
-    """A table cell holding a button at its natural size, centred with room around it (a bare
-    cell widget is stretched to the whole row: tall rows made huge buttons)."""
-    holder = QWidget()
-    lay = QHBoxLayout(holder)
-    lay.setContentsMargins(10, 6, 12, 6)
-    lay.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)
-    widget.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-    return holder
+def split_query(text: str) -> tuple[str, str]:
+    """"bartowski/qwen3" searches publisher bartowski for "qwen3"; anything else is a plain search."""
+    text = " ".join((text or "").split())
+    if "/" in text and " " not in text.split("/", 1)[0]:
+        author, rest = text.split("/", 1)
+        return rest.strip(), author.strip()
+    return text, ""
 
 
 class ModelsPage(QWidget):
@@ -80,21 +77,28 @@ class ModelsPage(QWidget):
         self.setObjectName("page")
         self.s = services
         self._results: list[dict] = []
-        self._details: Optional[dict] = None
         self._search_seq = 0
-        self._repo_seq = 0
         self._searched_once = False
         self._job_widgets: dict[str, dict] = {}
+        self.tiles: list[ModelTile] = []
+        self.filters: dict[str, set] = {"cat": set(), "tier": set(), "state": set()}
+        self._back_to = 0
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(32, 24, 32, 20)
-        outer.setSpacing(12)
-        outer.addWidget(page_header("Models", "Local models for reasoning, vision, and generation: find them on "
-                                              "Hugging Face, download them, and run them with llama.cpp."))
+        outer.setSpacing(0)
+        self.stack = QStackedWidget()
+        outer.addWidget(self.stack, 1)
+        main = QWidget()
+        box = QVBoxLayout(main)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(10)
+        box.addWidget(page_header("Models", "Local models for reasoning, vision, and generation: discover them on "
+                                            "Hugging Face and download them to run with llama.cpp."))
         self.hw_label = label("Detecting hardware…", "faint")
-        outer.addWidget(self.hw_label)
+        box.addWidget(self.hw_label)
         self.tabs = QTabWidget()
-        outer.addWidget(self.tabs, 1)
+        box.addWidget(self.tabs, 1)
         self.library_view = LibraryView(services)
         self.tabs.addTab(self.library_view, "My models")
         self.discover_page = self._build_discover()
@@ -102,15 +106,20 @@ class ModelsPage(QWidget):
         self.tabs.addTab(self._build_downloaded(), "Downloaded")
         self.tabs.addTab(self._build_downloads(), "Downloads")
         self.tabs.currentChanged.connect(self._on_tab)
+        self.stack.addWidget(main)
+        self.main = main
+        self.showcase_page = RecommendedPage(services)
+        self.stack.addWidget(self.showcase_page)
+        self.detail = ModelDetailPage(services)
+        self.stack.addWidget(self.detail)
 
         s = self.s
         s.hub.search_finished.connect(self._on_search)
-        s.hub.repo_finished.connect(self._on_repo)
         s.hub.busy_changed.connect(self._on_hub_busy)
         s.registry.changed.connect(self._refresh_library)
+        s.registry.changed.connect(lambda: self._render_results(animate=False))
         s.downloads.job_added.connect(self._refresh_jobs)
         s.downloads.job_changed.connect(self._on_job_changed)
-        s.downloads.job_completed.connect(lambda *_: self._refresh_details_files())
         s.runtime.state_changed.connect(lambda _s: self._refresh_runtime())
         s.runtime.log_line.connect(self._on_runtime_log)
         s.hardware_changed.connect(self._on_hardware)
@@ -118,43 +127,56 @@ class ModelsPage(QWidget):
         self._refresh_library()
         self._refresh_jobs()
         self._refresh_runtime()
-        self.drawer = ModelDrawer(self, services)
-        self.library_view.open_model.connect(self.drawer.open_model)
-        self.drawer.open_repo.connect(self._repo_from_drawer)
-        self.drawer.find_on_hub.connect(self._search_from_drawer)
-        self.drawer.use_in_chat.connect(self.use_in_chat.emit)
+        self.library_view.open_model.connect(lambda m: self.open_details(m, "Back to My models"))
+        self.library_view.open_showcase.connect(self.open_showcase)
+        self.showcase_page.back.connect(self.close_page)
+        self.showcase_page.open_model.connect(lambda m: self.open_details(m, "Back to Recommended"))
+        self.showcase_page.use_in_chat.connect(self.use_in_chat.emit)
+        self.detail.back.connect(self.close_page)
+        self.detail.use_in_chat.connect(self.use_in_chat.emit)
+        self.detail.find_on_hub.connect(self._search_from_detail)
 
-    # -- the details drawer -------------------------------------------------------------------------------
+    # -- the pages over the tabs -------------------------------------------------------------------
+    def open_details(self, model: dict, back_text: str = "Back to Models") -> None:
+        """More info of a library entry, a Hub result or a pick (a click anywhere on its tile)."""
+        if self.stack.currentWidget() is not self.detail:
+            self._back_to = self.stack.currentIndex()
+        self.stack.setCurrentWidget(self.detail)
+        self.detail.show_model(model, back_text)
+
+    def open_showcase(self) -> None:
+        self._back_to = 0
+        self.showcase_page.btn_back.setText("←  Back to " + self.tabs.tabText(self.tabs.currentIndex()))
+        self.stack.setCurrentWidget(self.showcase_page)
+
+    def close_page(self) -> None:
+        if self.stack.currentWidget() is self.detail and self._back_to == self.stack.indexOf(self.showcase_page):
+            self.stack.setCurrentWidget(self.showcase_page)
+            self._back_to = 0
+            return
+        self.stack.setCurrentWidget(self.main)
+
     def open_model(self, key: str) -> bool:
-        """Overview's "More info →": show the drawer of a library model."""
+        """Overview's "More info →": the More info page of a library model."""
         entry = self.s.registry.get(key)
         if entry is None:
             return False
         self.tabs.setCurrentWidget(self.library_view)
-        self.drawer.open_model(entry)
+        self.stack.setCurrentWidget(self.main)
+        self.open_details(entry, "Back to My models")
         return True
 
     def show_tab(self, name: str) -> None:
+        self.stack.setCurrentWidget(self.main)
         for i in range(self.tabs.count()):
             if self.tabs.tabText(i) == name:
                 self.tabs.setCurrentIndex(i)
 
-    def _repo_from_drawer(self, repo_id: str) -> None:
-        self.drawer.close_drawer()
-        self._searched_once = True
-        self.tabs.setCurrentWidget(self.discover_page)
-        self._open_repo(repo_id)
-
-    def _search_from_drawer(self, query: str) -> None:
-        self.drawer.close_drawer()
+    def _search_from_detail(self, query: str) -> None:
+        self.stack.setCurrentWidget(self.main)
         self.tabs.setCurrentWidget(self.discover_page)
         self.q.setText(query)
         self.search()
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        if hasattr(self, "drawer"):
-            self.drawer.relayout()
 
     # ======================================================================
     # Discover
@@ -163,115 +185,61 @@ class ModelsPage(QWidget):
         page = QWidget()
         box = QVBoxLayout(page)
         box.setContentsMargins(4, 20, 4, 4)
-        box.setSpacing(16)
+        box.setSpacing(14)
+        self.banner = RecBanner()
+        self.banner.clicked.connect(self.open_showcase)
+        box.addWidget(self.banner)
         self.q = QLineEdit()
-        self.q.setPlaceholderText("Search GGUF models, e.g. \"qwen3 4b instruct\" (empty = most popular)")
+        self.q.setPlaceholderText("Search Hugging Face GGUF models (e.g. qwen3 instruct, llama 3.2, mistral)…")
+        self.q.setToolTip("Empty = the most popular. \"publisher/words\" searches one publisher.")
+        self.q.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
+        self.q.setMinimumHeight(40)
         self.q.returnPressed.connect(self.search)
-        self.author = QLineEdit()
-        self.author.setPlaceholderText("Publisher (optional)")
-        self.author.setMaximumWidth(150)
-        self.q.setMinimumWidth(200)
-        self.author.returnPressed.connect(self.search)
+        box.addWidget(self.q)
+        line = QHBoxLayout()
+        line.setSpacing(10)
+        self.chips = FilterChips()
+        self.chips.removed.connect(self._remove_filter)
+        self.chips.reset.connect(lambda: self.set_filters({"cat": set(), "tier": set(), "state": set()}))
+        self.chips.hide()
+        line.addWidget(self.chips, 1)
+        line.addStretch(0)
+        self.btn_filter = filter_button()
+        self.popover = FilterPopover(self)
+        self.popover.applied.connect(self.set_filters)
+        self.btn_filter.clicked.connect(lambda: self.popover.open_at(self.btn_filter, self.filters))
+        line.addWidget(self.btn_filter)
         self.sort = QComboBox()
         for text, value in SORTS:
             self.sort.addItem(text, value)
-        self.size = QComboBox()
-        for text, lo, hi in SIZES:
-            self.size.addItem(text, (lo, hi))
-        self.size.currentIndexChanged.connect(lambda _i: self._render_results())
-        self.only_chat = QCheckBox("Chat-capable only")
-        self.only_chat.setChecked(True)
-        self.only_chat.toggled.connect(lambda _c: self._render_results())
+        self.sort.currentIndexChanged.connect(lambda _i: self.search() if self._searched_once else None)
+        line.addWidget(self.sort)
         self.btn_search = button("Search", "primary", self.search)
-        box.addWidget(self._build_recommended())
-        box.addLayout(row(self.q, self.author, self.sort, self.size, self.only_chat, self.btn_search))
-        chips = QHBoxLayout()
-        chips.setSpacing(6)
-        chips.addWidget(label("Try:", "faint", wrap=False))
-        for text in SUGGESTIONS:
-            chip = button(text, "link", lambda t=text: (self.q.setText(t), self.search()))
-            chips.addWidget(chip)
-        chips.addStretch(1)
-        box.addLayout(chips)
+        line.addWidget(self.btn_search)
+        box.addLayout(line)
         self.search_status = label("", "muted")
         box.addWidget(self.search_status)
-
-        split = QSplitter(Qt.Orientation.Horizontal)
-        self.results = QListWidget()
-        self.results.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.results.currentItemChanged.connect(self._on_result_selected)
-        self.results.setMinimumWidth(320)
-        _wrap_list(self.results)
-        split.addWidget(self.results)
-        self.details = ScrollColumn(spacing=12, margins=12)
-        self.details.setMinimumWidth(320)
-        split.addWidget(self.details)
-        _split_two_to_three(split)
-        box.addWidget(split, 1)
-        self._show_details_placeholder("Select a model to see its files, licence and compatibility.")
+        self.results = ScrollColumn(spacing=12)
+        self.results.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.results.body.setStyleSheet("background: transparent;")
+        box.addWidget(self.results, 1)
         return page
 
-    def _build_recommended(self) -> QWidget:
-        card = Card(margins=20, spacing=12)
-        head = QHBoxLayout()
-        head.setSpacing(10)
-        head.addWidget(label("Recommended for this PC", "section", wrap=False))
-        self.rec_status = label("", "faint", wrap=False)
-        head.addWidget(self.rec_status, 1)
-        self.btn_recheck = button("Check again", "link", lambda: self.s.recommender.check(manual=True),
-                                  "Ask Hugging Face again (popular and trending GGUF chat models)")
-        head.addWidget(self.btn_recheck)
-        card.box.addLayout(head)
-        self.rec_row = QHBoxLayout()
-        self.rec_row.setSpacing(16)
-        card.box.addLayout(self.rec_row)
-        self.s.recommender.changed.connect(self._render_recommended)
-        self._render_recommended()
-        return card
+    def set_filters(self, filters: dict) -> None:
+        self.filters = {g: set(filters.get(g, set())) for g in ("cat", "tier", "state")}
+        self.btn_filter.setText(count_text(self.filters))
+        self.chips.set_filters(self.filters)
+        self._render_results(animate=False)
 
-    def _render_recommended(self) -> None:
-        rec = self.s.recommender
-        clear_layout(self.rec_row)
-        items = rec.items
-        if rec.busy:
-            self.rec_status.setText("Checking Hugging Face…")
-        elif rec.error:
-            self.rec_status.setText(rec.error + (f" Last result: {rec.checked[:10]}." if items else ""))
-        elif rec.checked:
-            self.rec_status.setText(f"From Hugging Face, {rec.checked[:10]} · re-checked when the hardware "
-                                    "changes or weekly")
-        else:
-            self.rec_status.setText("Not checked yet: needs the hardware probe and an internet connection.")
-        self.btn_recheck.setEnabled(not rec.busy)
-        for item in items[:3]:
-            tile = QPushButton()
-            tile.setObjectName("recTile")
-            tile.setCursor(Qt.CursorShape.PointingHandCursor)
-            tile.setToolTip(f"{item['id']}\n{item.get('file', '')}\nClick to see its files")
-            tile.setMinimumHeight(64)
-            tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            lay = QVBoxLayout(tile)
-            lay.setContentsMargins(12, 8, 12, 8)
-            lay.setSpacing(2)
-            name = label(item["id"].split("/")[-1], None, wrap=False)
-            name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            why = label(f"{item.get('quant', '')} · {item.get('why', '')}", "faint", wrap=True)
-            why.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            lay.addWidget(name)
-            lay.addWidget(why)
-            tile.clicked.connect(lambda _c=False, rid=item["id"]: self._open_repo(rid))
-            self.rec_row.addWidget(tile, 1)
-        if not items:
-            self.rec_row.addWidget(label("No recommendation yet.", "muted"))
-
-    def _open_repo(self, repo_id: str) -> None:
-        self._repo_seq = self.s.hub.repo(repo_id)
-        self._show_details_placeholder(f"Loading {repo_id}…")
+    def _remove_filter(self, group: str, value: str) -> None:
+        f = {g: set(v) for g, v in self.filters.items()}
+        f[group].discard(value)
+        self.set_filters(f)
 
     def search(self) -> None:
         self._searched_once = True
-        self._search_seq = self.s.hub.search(self.q.text().strip(), self.author.text().strip(),
-                                             self.sort.currentData(), limit=50)
+        query, author = split_query(self.q.text())
+        self._search_seq = self.s.hub.search(query, author, self.sort.currentData(), limit=50)
         self.search_status.setText("Searching Hugging Face…")
 
     def _on_hub_busy(self, kind: str, busy: bool) -> None:
@@ -284,6 +252,7 @@ class ModelsPage(QWidget):
         if not payload.get("ok"):
             self._results = []
             self.results.clear()
+            self.tiles = []
             self.search_status.setText(f"Search failed: {payload.get('message') or payload.get('error')} "
                                        "— nothing is shown instead of real results.")
             self.search_status.setProperty("role", "error")
@@ -295,169 +264,36 @@ class ModelsPage(QWidget):
         self._render_results()
 
     def _visible_results(self) -> list[dict]:
-        lo, hi = self.size.currentData()
-        items = []
+        """Hub results as model views, filtered. Models that cannot chat are left out, except the image
+        models (Image Generation is a category of its own, shown as such)."""
+        out = []
         for r in self._results:
-            params = r.get("params")
-            if lo is not None or hi is not None:
-                if not params:
-                    continue
-                if lo is not None and params < lo:
-                    continue
-                if hi is not None and params >= hi:
-                    continue
-            if self.only_chat.isChecked():
-                level, _ = compat.assess(r.get("architecture", ""), r.get("has_chat_template") if r.get(
-                    "architecture") else None, r.get("pipeline_tag", ""))
-                if level == "bad":
-                    continue
-            items.append(r)
-        return items
-
-    def _render_results(self) -> None:
-        self.results.clear()
-        items = self._visible_results()
-        for r in items:
-            level, _why = compat.assess(r.get("architecture", ""), r.get("has_chat_template") if r.get(
+            v = model_view(self.s, r)
+            level, _ = compat.assess(r.get("architecture", ""), r.get("has_chat_template") if r.get(
                 "architecture") else None, r.get("pipeline_tag", ""))
-            mark = {"ok": "✓", "warn": "!", "bad": "✕"}.get(level, "?")
-            line2 = " · ".join(x for x in [
-                format_params(r.get("params")) + " params" if r.get("params") else "",
-                r.get("architecture", ""), r.get("license", ""),
-                f"↓ {format_count(r.get('downloads'))}", f"♥ {format_count(r.get('likes'))}",
-                r.get("last_modified", "")] if x)
-            item = QListWidgetItem(f"{mark}  {r['id']}\n     {line2}")
-            item.setData(Qt.ItemDataRole.UserRole, r["id"])
-            item.setToolTip(_why)
-            self.results.addItem(item)
-        hidden = len(self._results) - len(items)
-        text = f"{len(items)} models" + (f" ({hidden} hidden by filters)" if hidden else "")
+            if level == "bad" and v["cat"] != "image":
+                continue
+            if matches(dict(v, installed=v["on_disk"]), self.filters):
+                out.append(v)
+        return out
+
+    def _render_results(self, animate: bool = True) -> None:
+        self.results.clear()
+        self.tiles = []
+        views = self._visible_results()
+        for v in views:
+            tile = ModelTile(v)
+            tile.clicked.connect(lambda m: self.open_details(m, "Back to Discover"))
+            self.results.add(tile)
+            self.tiles.append(tile)
+        hidden = len(self._results) - len(views)
+        text = f"{len(views)} models found" + (f" ({hidden} hidden by filters or not chat models)" if hidden else "")
         if not self._results:
-            text = "No GGUF models matched. Try a broader search."
+            text = "No GGUF models matched. Try a broader search." if self._searched_once else ""
         self.search_status.setText(text)
+        if animate and self.isVisible():
+            stagger_in(self.tiles[:12])
 
-    def _on_result_selected(self, current: Optional[QListWidgetItem], _prev=None) -> None:
-        if current is None:
-            return
-        repo_id = current.data(Qt.ItemDataRole.UserRole)
-        self._repo_seq = self.s.hub.repo(repo_id)
-        self._show_details_placeholder(f"Loading {repo_id}…")
-
-    def _show_details_placeholder(self, text: str) -> None:
-        self.details.clear()
-        self.details.add(label(text, "muted"))
-
-    def _on_repo(self, seq: int, payload: dict) -> None:
-        if seq != self._repo_seq:
-            return
-        if not payload.get("ok"):
-            self._details = None
-            self._show_details_placeholder(f"Could not load the repository: {payload.get('message') or payload.get('error')}")
-            return
-        self._details = payload
-        self._render_details()
-
-    def _render_details(self) -> None:
-        d = self._details
-        if not d:
-            return
-        self.details.clear()
-        title = label(d["id"], "subtitle", selectable=True)
-        self.details.add(title)
-        level, why = compat.assess(d.get("architecture", ""), d.get("has_chat_template") if d.get("architecture") else None,
-                                   d.get("pipeline_tag", ""))
-        pill = Pill({"ok": "Compatible", "warn": "Check notes", "bad": "Not usable for chat"}.get(level, "Unknown"),
-                    LEVEL_STATE.get(level, "idle"))
-        self.details.add(pill)
-        self.details.add(label(why, "muted"))
-        facts = [
-            ("Parameters", format_params(d.get("params")) if d.get("params") else "not published"),
-            ("Architecture", d.get("architecture") or "not published"),
-            ("Trained context", f"{d['context_length']:,} tokens" if d.get("context_length") else "not published"),
-            ("Licence", d.get("license") or "not stated — check the model card before use"),
-            ("Base model", ", ".join(d.get("base_models") or []) or "-"),
-            ("Pinned revision", (d.get("revision") or "")[:12]),
-            ("Downloads / likes", f"{format_count(d.get('downloads'))} / {format_count(d.get('likes'))}"),
-        ]
-        if d.get("gated"):
-            facts.append(("Access", "gated — requires a Hugging Face account; Arnold only downloads public files"))
-        card = Card()
-        for name, value in facts:
-            card.box.addLayout(row(label(f"{name}:", "muted", wrap=False), label(value, selectable=True), None))
-        self.details.add(card)
-        self.details.add(label("Files (single-file GGUF). Download size ≠ parameter count ≠ memory use; the memory "
-                               "column estimates what loading needs at your context size.", "faint"))
-        self.files_table = QTableWidget(0, 5)
-        self.files_table.setHorizontalHeaderLabels(["Quantization", "Download size", "Est. memory", "File", ""])
-        self.files_table.verticalHeader().setVisible(False)
-        self.files_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.files_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        header = self.files_table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.details.add(self.files_table)
-        self._refresh_details_files()
-        skipped = d.get("skipped") or {}
-        notes = []
-        if skipped.get("split_parts"):
-            notes.append(f"{skipped['split_parts']} split-model parts are not supported yet")
-        if skipped.get("auxiliary"):
-            notes.append(f"{skipped['auxiliary']} auxiliary files (vision projectors, imatrix) hidden")
-        if notes:
-            self.details.add(label("; ".join(notes) + ".", "faint"))
-        self.details.add(label(d.get("disclaimer", ""), "faint"))
-
-    def _refresh_details_files(self) -> None:
-        d = self._details
-        table = getattr(self, "files_table", None)
-        if not d or table is None:
-            return
-        try:
-            table.rowCount()
-        except RuntimeError:  # deleted with the previous details view
-            return
-        files = d.get("files") or []
-        hw = self.s.hardware
-        gpu = hw.best_gpu if hw else None
-        ctx = int(self.s.config.get("reasoning.local.ctx_size", 8192))
-        best = recommend_file(files, (gpu.vram_total_mb * 2**20 * 0.8) if gpu else None)
-        table.setRowCount(len(files))
-        for i, f in enumerate(files):
-            quant = f.get("quant") or "?"
-            if best is not None and f["path"] == best["path"]:
-                quant += "  (suggested)"
-            table.setItem(i, 0, QTableWidgetItem(quant))
-            table.setItem(i, 1, QTableWidgetItem(f.get("size_text", "?")))
-            fit = compat.estimate_fit(f.get("size"), ctx, gpu.vram_free_mb if gpu else None,
-                                      hw.ram_free_mb if hw else None)
-            fit_item = QTableWidgetItem(fit["text"])
-            fit_item.setToolTip("Estimate: weights + KV cache for the configured context + buffers.")
-            table.setItem(i, 2, fit_item)
-            table.setItem(i, 3, QTableWidgetItem(f["path"]))
-            table.setCellWidget(i, 4, cell_button(self._file_action(d, f)))
-        table.resizeRowsToContents()
-        table.setMinimumHeight(min(420, 34 + 32 * max(1, len(files))))
-
-    def _file_action(self, d: dict, f: dict) -> QWidget:
-        rev = d.get("revision", "")
-        existing = self.s.registry.find(d["id"], rev, f["path"])
-        job = self.s.downloads.active_job_for(d["id"], rev, f["path"])
-        if existing and not existing.get("missing"):
-            return button("In library", None, lambda: self.tabs.setCurrentIndex(1))
-        if job is not None:
-            return button("Downloading…", None, lambda: self.tabs.setCurrentIndex(2))
-        if d.get("gated"):
-            b = button("Gated", None)
-            b.setEnabled(False)
-            return b
-        return button("Download", "primary", lambda: self._download(d, f))
-
-    def _download(self, d: dict, f: dict) -> None:
-        job_id, message = self.s.downloads.request(d["id"], d.get("revision", ""), f["path"], f.get("size"),
-                                                   f.get("sha256") or "", d.get("license", ""))
-        if job_id is None:
-            QMessageBox.information(self, "Download", message)
-        self._refresh_details_files()
 
     # ======================================================================
     # Downloaded (library + runtime)
@@ -711,8 +547,6 @@ class ModelsPage(QWidget):
             self._refresh_jobs()
         else:
             self._update_job(job_id)
-        if self._details:
-            QTimer.singleShot(0, self._refresh_details_files)
 
     def _update_job(self, job_id: str) -> None:
         job = self.s.downloads.job(job_id)
@@ -750,9 +584,11 @@ class ModelsPage(QWidget):
     def _on_hardware(self) -> None:
         hw = self.s.hardware
         if hw is not None:
-            self.hw_label.setText("This computer: " + hw.summary())
-        if self._details:
-            self._refresh_details_files()
+            self.hw_label.setText(hw_line(hw))
+            gpu = hw.best_gpu
+            self.banner.sub.setText(f"Hardware-optimized models based on your {gpu.vram_total_mb / 1024:.0f} GB VRAM "
+                                    f"& {hw.ram_total_mb / 1024:.0f} GB RAM" if gpu else
+                                    f"Models that run from your {hw.ram_total_mb / 1024:.0f} GB of RAM")
         self._render_library_details()
 
     def _on_tab(self, index: int) -> None:
