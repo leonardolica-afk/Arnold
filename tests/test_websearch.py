@@ -344,3 +344,62 @@ def test_after_a_human_check_duckduckgo_is_left_alone_for_a_while(monkeypatch):
     second = W.search("python release", 5, 0, open_url=open_url, resolve=public, provider="web")
     assert "confirm a person" in first.provider and "confirm a person" in second.provider
     assert asked.count(W.WEB_SEARCH_URL) == 1 and second.results       # Wikipedia answered at once
+
+
+def _repo_web(log, tree_status=200):
+    """What DuckDuckGo returned live (2026-12-23): pages that use up the reading budget, then the repository's
+    front page, in both searches; never the data file itself."""
+    pages = ["https://www.epi.org/productivity-pay-gap/", "https://www.bls.gov/productivity/data-overview.htm",
+             "https://www.brookings.edu/articles/wages", "https://www.statista.com/chart/23410/",
+             "https://github.com/Economic/productivity_pay_gap"]
+    listing = "".join(f'<a class="result-link" href="{u}">{u.split("/")[2]}</a>'
+                      f'<td class="result-snippet">Productivity and pay.</td>' for u in pages).encode()
+    tree = json.dumps({"truncated": False, "tree": [
+        {"path": "data_final", "type": "tree"},
+        {"path": "data_final/epi_productivity_pay_gap.csv", "type": "blob", "size": 202112},
+        {"path": "data_final/epi_productivity_pay_gap_sources.csv", "type": "blob", "size": 1780},
+        {"path": "data_raw/bls_api_output.csv", "type": "blob", "size": 259756},
+        {"path": "data_raw/fetch_log.csv", "type": "blob", "size": 131},
+        {"path": "README.md", "type": "blob", "size": 900}]}).encode()
+
+    def open_url(request, timeout):
+        url = request.full_url
+        log.append(url)
+        if url == W.WEB_SEARCH_URL:
+            return 200, "text/html", listing
+        if url.startswith("https://api.github.com/"):
+            return tree_status, "application/json", tree if tree_status == 200 else b'{"message": "rate limit"}'
+        if url == ("https://raw.githubusercontent.com/Economic/productivity_pay_gap/HEAD/data_final/"
+                   "epi_productivity_pay_gap.csv"):
+            return 200, "text/plain; charset=utf-8", LONG_CSV
+        if "epi.org" in url or "raw.githubusercontent.com" in url:
+            return 404, "text/html", b"no"
+        return 200, "text/html", b"<html><body><p>" + b"Productivity and pay grew apart. " * 20 + b"</p></body></html>"
+    return open_url
+
+
+def test_a_repository_in_the_results_is_searched_for_its_data_file():
+    log = []
+    found = W.search(ASK, 5, 2, open_url=_repo_web(log), resolve=public, provider="web", data=True)
+    table = next(r for r in found.results if r.data and r.text)
+    assert table.title == "Data file epi_productivity_pay_gap.csv" and "1948 | 100 | 100" in table.text
+    assert table.url == ("https://github.com/Economic/productivity_pay_gap/blob/HEAD/data_final/"
+                         "epi_productivity_pay_gap.csv")
+    assert [u for u in log if "api.github.com" in u] == [
+        "https://api.github.com/repos/Economic/productivity_pay_gap/git/trees/HEAD?recursive=1"]
+    plain = []
+    W.search(ASK, 5, 2, open_url=_repo_web(plain), resolve=public, provider="web")
+    assert not any("api.github.com" in u for u in plain)              # only chart searches look for data
+
+
+def test_a_repository_that_cannot_be_listed_leaves_the_pages_standing():
+    found = W.search(ASK, 5, 2, open_url=_repo_web([], tree_status=403), resolve=public, provider="web", data=True)
+    assert found.results and not any(r.data and r.text for r in found.results) and not found.error
+
+
+def test_repository_addresses_and_the_choice_of_file():
+    assert W.github_repo("https://github.com/Economic/productivity_pay_gap") == ("Economic", "productivity_pay_gap")
+    assert W.github_repo("https://github.com/owid/owid-datasets/tree/master/datasets") == ("owid", "owid-datasets")
+    assert W.github_repo("https://github.com/Economic/productivity_pay_gap/issues/3") is None
+    assert W.github_repo("https://github.com/topics/data") is None
+    assert W.github_repo("https://gitlab.com/a/b") is None

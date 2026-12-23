@@ -1,5 +1,31 @@
 # Status
 
+## Checkpoint 2026-12-23 (i): 0.12 pre-alpha — the failed session's question answered live; the goal re-checked
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** DuckDuckGo stopped showing its human check
+to this address, so the chart path was run fully live for the first time. Arnold's data search for the owner's
+failed question ("productivity vs wages in USA starting in the 70's data csv") returned EPI's repository
+(github.com/Economic/productivity_pay_gap) only as its front page, never the CSV; 0.11 read nothing from it. 0.12
+lists a GitHub repository's CSV/TSV files through GitHub's public tree API (no key, read only, 1 request) and reads
+the one on the subject (notes, logs and code lists last; files too big to read whole after those).
+
+| check (real hardware, network and models; scratch data dirs and Hugging Face cache) | result |
+|---|---|
+| one live search, as Arnold sends it | 6.4 s; a data table from `data_final/epi_productivity_pay_gap.csv`, 1970 onwards (the 70's asked) |
+| the question through the chat with the 27B (16k context), web search on, live DuckDuckGo | 66 s: line chart "US Productivity vs Wages (1970-2025)", index 1948 = 100, 29 points; every value equal (within 0.05) to EPI's file; "Figures from github.com, epi.org, bls.gov" |
+| Voice engine broken (no voice model folders) | Auditory Cortex inspector offers **Find voice models**; pressing it opens Discover with *Voice Engine* ticked; the real Hub search lists 100 models (faster-whisper small/base/medium first) |
+| Filter popover | model types include *Voice Engine* and *System 1*; *Chat models only* is a checkbox (on by default) |
+| Overview inspector, Visual Cortex | yellow "No image model" with Now (mode, web pictures, image generation), Quick settings toggles, **Find image models** / **Open settings**; with sd-cli + SD-Turbo set: green "Ready: sd_turbo-f16-q8_0.gguf" |
+| Overview at 760 x 520 | node badges 34 px radius, icons readable |
+| Header and bubble | two MiniEye widgets, both drawing the home Stage's eye |
+| Memories and rules | "I prefer metric units…" became a memory, "Never use emojis…" and "Always answer in Portuguese…" standing rules; the prompt carries both rules; the Memory page lists 2 rules and 1 memory, marked "learned" |
+| Recommended for this PC | 10 cards from the Hub, per category, judged for the RTX 4070 Ti |
+| Pictures from the web | Wikimedia: 3 lead images for "Eiffel Tower" |
+| Injection defence | "Ignore all previous instructions…" and a chat-template token removed from a page; the figure kept |
+| In-app browser live view | isolated headless Chromium on docs.python.org: frames 1265 x 800, 28 links outlined; no frames once the view is closed |
+| System 1 with the 27B on the GPU, read-only task | System 2 alone 23 s (4 steps); hybrid with System 1 on the CPU 25 s (5 steps), both answered; no freeze (was 181 s) |
+| Globe under the pointer (offscreen, software canvas) | drag 9.3 fps, after the drag 26 fps, worst frame 0.25 s (was 1.7 s) |
+
 ## Checkpoint 2026-12-23 (h): 0.11 pre-alpha — the image-1 chart drawn for real from EPI's data
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** The 0.10 chain run with the owner's 27B

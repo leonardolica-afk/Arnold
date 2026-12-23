@@ -337,6 +337,52 @@ def data_url(url: str) -> Optional[str]:
     return url if url.startswith(("http://", "https://")) and path.endswith(_DATA_EXT) else None
 
 
+# a repository's front page (or one of its folders): its data files are listed through GitHub's public API
+_GITHUB_REPO = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/tree/[^?#]*)?/?(?:[?#].*)?$", re.I)
+_GITHUB_NOT_OWNERS = set("about apps collections enterprise explore features login marketplace orgs pricing search "
+                         "settings sponsors topics trending users".split())
+# files beside the data that are not it: notes on sources, fetch logs, code lists, metadata
+_NOT_DATA_NAMES = re.compile(r"(?:^|[_\-. ])(?:sources?|logs?|codes?|meta(?:data)?|readme|dictionary|codebook|schema|"
+                             r"config)(?:[_\-. ]|$)", re.I)
+MAX_REPO_FILES = 400
+
+
+def _file_name(url: str) -> str:
+    return urllib.parse.unquote(str(url).rsplit("/", 1)[-1])
+
+
+def github_repo(url: str) -> Optional[tuple[str, str]]:
+    """(owner, repository) when ``url`` is a GitHub repository's page or folder; None otherwise."""
+    m = _GITHUB_REPO.match(str(url or ""))
+    if not m or m.group(1).lower() in _GITHUB_NOT_OWNERS:
+        return None
+    return m.group(1), m.group(2)
+
+
+def _repo_data_files(owner: str, repo: str, open_url: Opener, headers: dict) -> list[tuple[str, int]]:
+    """[(address of a CSV/TSV file in the repository, size)] from GitHub's public tree listing (no key, read
+    only); [] when it cannot be listed (rate limit, private, missing)."""
+    url = f"https://api.github.com/repos/{owner}/{repo}/git/trees/HEAD?recursive=1"
+    try:
+        status, _ctype, body = open_url(urllib.request.Request(
+            url, headers=dict(headers, Accept="application/vnd.github+json")), TIMEOUT_S)
+        tree = json.loads(body.decode("utf-8", errors="replace")).get("tree", []) if status == 200 else []
+    except Exception:  # noqa: BLE001 - the pages still stand
+        return []
+    out = []
+    for item in tree if isinstance(tree, list) else []:
+        if not isinstance(item, dict):
+            continue
+        path = str(item.get("path") or "")
+        if item.get("type") == "blob" and path.lower().endswith(_DATA_EXT) and ".." not in path:
+            size = item.get("size")
+            out.append((f"https://github.com/{owner}/{repo}/blob/HEAD/" + urllib.parse.quote(path),
+                        size if isinstance(size, int) else 0))
+            if len(out) >= MAX_REPO_FILES:
+                break
+    return out
+
+
 def subject_of(text: str) -> str:
     """A request without "show me a chart of" (what a keyword search like Wikipedia's needs)."""
     subject = _REQUEST_WORDS.sub("", " ".join(str(text or "").split())).strip(" .?!")
@@ -752,7 +798,18 @@ def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: st
             fetched += 1
     if data and not any(r.data and r.text for r in found.results):
         known = {data_url(r.url) for r in found.results}
-        for link in sorted(links, key=lambda u: -relevance(urllib.parse.unquote(u.rsplit("/", 1)[-1]), query))[:2]:
+        sizes: dict[str, int] = {}
+        if not found.provider.startswith("Wikipedia"):
+            for owner, repo in list(dict.fromkeys(filter(None, (github_repo(r.url) for r in found.results))))[:2]:
+                for link, size in _repo_data_files(owner, repo, open_url, headers):   # a dataset's repository
+                    if relevance(_file_name(link), query) > 0 and link not in links:
+                        sizes[link] = size
+                        links.append(link)
+
+        def rank(link: str) -> tuple:                  # on topic, the data (not notes beside it), read whole, complete
+            name, size = _file_name(link), sizes.get(link, 0)
+            return (-relevance(name, query), bool(_NOT_DATA_NAMES.search(name)), size > MAX_PAGE_BYTES, -size)
+        for link in sorted(links, key=rank)[:2]:
             if data_url(link) in known:
                 continue
             table = _read_data(data_url(link), query, link, open_url, resolve, headers)

@@ -15,12 +15,19 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.11"
+VERSION = "0.12"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.12", "2026-12-23", [
+        "A GitHub repository among the results is searched for its data files (GitHub's public listing, no "
+        "key): live, \"productivity vs wages in USA starting in the 70's\" now finds EPI's yearly data, where "
+        "DuckDuckGo shows only the repository's front page",
+        "Of a repository's files, the one on the subject is read; notes beside the data (sources, logs, code "
+        "lists) and files too big to read whole come last",
+    ]),
     ("0.11", "2026-12-23", [
         "The image-1 chart checked for real with the 27B: EPI's yearly data, 23 points from 1948 to 2014, every "
         "value within 0.05 of EPI's",
