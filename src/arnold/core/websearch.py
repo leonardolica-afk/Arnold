@@ -305,7 +305,7 @@ def parse_web(body: bytes) -> list[Result]:
 # A chart of real figures needs a figure for every year; pages state a few, data files (CSV) have them all.
 # measured: EPI's productivity-pay page answers 403 to scripts, while its CSV on GitHub reads fine
 DATA_CHARS = 2600
-MAX_DATA_ROWS = 34                   # the chart schema takes 60 categories; 34 keep the table short
+MAX_DATA_ROWS = 30                   # a chart panel takes at most 30 categories (visual/catalog.py schemas)
 MAX_DATA_SERIES = 6                  # a shortlist: the model picks the series that answer the question
 _DATA_EXT = (".csv", ".tsv")
 _GITHUB_BLOB = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+)/blob/([^?#]+\.(?:csv|tsv))(?:[?#].*)?$", re.I)

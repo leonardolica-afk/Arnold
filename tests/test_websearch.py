@@ -233,7 +233,8 @@ def test_a_long_data_file_becomes_a_yearly_table_of_the_series_asked_for():
     years = [int(r[0]) for r in rows]
     assert years[0] == 1948 and years[-1] == 2014 and len(years) <= W.MAX_DATA_ROWS      # the years asked
     assert rows[-1][1:3] == ["337.6", "187.5"]                        # yearly rows only: no quarterly 999
-    assert "999" not in table and "every 2 years" in lines[0]
+    assert not any("999" in r[1:] for r in rows)                      # no quarterly value in any cell
+    assert "every 3 years" in lines[0]                                # at most 30 rows: a panel's limit
     assert "instructions" not in table.lower()                        # a name addressed to an AI is dropped
 
 

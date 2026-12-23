@@ -15,12 +15,17 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.10"
+VERSION = "0.11"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.11", "2026-12-23", [
+        "The image-1 chart checked for real with the 27B: EPI's yearly data, 23 points from 1948 to 2014, every "
+        "value within 0.05 of EPI's",
+        "Data tables stop at 30 rows, the most a chart panel takes (they had 34; the 27B then failed to draw)",
+    ]),
     ("0.10", "2026-12-23", [
         "Charts from the web read data files: a CSV found by the search (or linked from a page it read, such as a "
         "GitHub folder) becomes a year-by-year table",

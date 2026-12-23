@@ -1,5 +1,22 @@
 # Status
 
+## Checkpoint 2026-12-23 (h): 0.11 pre-alpha — the image-1 chart drawn for real from EPI's data
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** The 0.10 chain run with the owner's 27B
+(Huihui Qwen3.8 IQ3_XXS, 16k context, 60/65 layers on the GPU, scratch data dir), web search on, the image-1
+question. The two result lists were replayed from real DuckDuckGo searches of the same day (DuckDuckGo was still
+showing its human check): the question's own results, and for the data search the results of "productivity and pay
+indexes csv EPI data" (EPI's wording, not the query Arnold builds). Everything after the lists was live: the pages
+(epi.org 403), EPI's CSV on GitHub through Arnold's reader, the 27B's chart and answer.
+
+| run | result |
+|---|---|
+| first (tables of up to 34 rows) | no chart after 19 minutes ("the model stopped responding"); the answer still quoted EPI's table (2014: 342 / 218). A chart panel takes at most 30 categories (`visual/catalog.py`), so the grammar cut the model off mid-table; speed was normal (23 tok/s at 16k, 35 at 8k, measured) |
+| with tables capped at 30 rows | in 119 s: a line chart "US Productivity vs. Worker Compensation (1948-2014)", index 1948 = 100, 23 points every 3 years, 2014: 341.8 / 218.1, every value within 0.05 of EPI's CSV; labelled "Figures from github.com, epi.org, bls.gov"; the answer: "both start at 100 in 1948, track closely through the 1960s, then productivity pulls away after 1973" |
+
+Still not verified live: that DuckDuckGo itself returns a data file for Arnold's own data query ("*subject* data
+csv"); for this question it returned data.epi.org and FRED pages earlier in the day, which have no CSV link.
+
 ## Checkpoint 2026-12-23 (g): 0.10 pre-alpha — charts from data files, follow-up searches, an audit
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); the end-to-end chart run is not verified (below).**
