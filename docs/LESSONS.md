@@ -3,6 +3,14 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-23 (f): 0.09, image generation run for real
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| The model file's checksum "did not match" | The Hub tree JSON lists `oid` before `path`; a grep from the file name onward read the next file's checksum | Parse the tree JSON (`lfs.oid` of the entry whose `path` matches); never grep JSON across entries. |
+| The generator ran every model with 20 steps and the program's default guidance | Written for full Stable Diffusion models; distilled few-step models were not considered | Read the model card's sampling settings before wiring a model family; pick them per model, with a test. |
+| A grab of the visual host offscreen came back blank although the stage said "rendered" | Offscreen grabs of a GPU-composited web view are empty | Check stage pixels with the GPU-off render script (`setImages` + `present`), or in the real window. |
+
 ## 2026-12-23 (e): 0.08, the 0.07 goal checked with real models
 
 | What went wrong | Why | Rule |

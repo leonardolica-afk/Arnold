@@ -535,10 +535,10 @@ class ChatSession(QObject):
         cfg = self.s.config
         if not images.generator_ready(cfg):
             reply = ("I can't generate images yet: no image-generation model is set up on this computer. Choose "
-                     "stable-diffusion.cpp's sd.exe and a model file in Settings \u2192 Voice & appearance \u2192 "
-                     "Visual answers (Models \u2192 Discover \u2192 Image Generation finds models). With web search "
-                     "on, I can show you photos from Wikimedia Commons instead: ask for \u201ca picture of "
-                     f"{subject}\u201d.")
+                     "stable-diffusion.cpp's sd-cli.exe (sd.exe in older builds) and a model file in Settings "
+                     "\u2192 Voice & appearance \u2192 Visual answers (Models \u2192 Discover \u2192 Image Generation "
+                     "finds models). With web search on, I can show you photos from Wikimedia Commons instead: "
+                     f"ask for \u201ca picture of {subject}\u201d.")
             assistant = self.conversation.add("assistant", reply, status="ok", backend="Arnold (local)",
                                               kind="image_unavailable")
             self.message_added.emit(assistant)

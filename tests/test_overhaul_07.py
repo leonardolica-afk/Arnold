@@ -267,6 +267,27 @@ def test_generation_runs_the_chosen_program_with_the_prompt_as_one_argument(tmp_
     assert images.generate(off, "x")[0] is None and images.generator_label(off) == "Not set up"
 
 
+def test_a_few_step_model_is_run_with_its_own_steps_and_guidance(tmp_path, qapp):
+    # measured: sd-cli's defaults (20 steps, guidance 7) are for full models; SD-Turbo's card asks 1-4 steps at 1.0
+    exe = tmp_path / "sd-cli.exe"
+    exe.write_bytes(b"MZ")
+    seen = []
+
+    def run(args, **kwargs):
+        seen.append(args)
+        Path(args[args.index("-o") + 1]).write_bytes(_png())
+        return SimpleNamespace(returncode=0, stderr=b"")
+    for name in ("sd_turbo-f16-q8_0.gguf", "v1-5-pruned-emaonly.safetensors"):
+        model = tmp_path / name
+        model.write_bytes(b"GGUF")
+        cfg = {"visual.image_runtime": str(exe), "visual.image_model": str(model)}
+        assert images.generate(SimpleNamespace(get=lambda k, d=None, c=cfg: c.get(k, d)), "a fox", run=run)[0]
+    turbo, full = seen
+    assert turbo[turbo.index("--steps") + 1] == "4" and turbo[turbo.index("--cfg-scale") + 1] == "1.0"
+    assert full[full.index("--steps") + 1] == "20" and full[full.index("--cfg-scale") + 1] == "7.0"
+    assert images.sampling_for("SDXL-Lightning_4step.gguf") == (4, 1.0)
+
+
 def test_asking_for_an_image_without_a_generator_says_how_to_set_one_up(qapp, mworld):
     mworld.s.config.set("visual.mode", "auto")
     before = len(mworld.server.posts())

@@ -253,7 +253,7 @@ class SettingsPage(QWidget):
         form.addRow("", self._bind_check(QCheckBox("Show pictures from Wikimedia Commons when web search is on"),
                                          "visual.web_images"))
         for key, text, hint, pick in (
-                ("visual.image_runtime", "Image generator", "sd.exe from stable-diffusion.cpp (optional)",
+                ("visual.image_runtime", "Image generator", "sd-cli.exe from stable-diffusion.cpp (optional)",
                  "Executables (*.exe)"),
                 ("visual.image_model", "Image model", "a .gguf or .safetensors model for it",
                  "Models (*.gguf *.safetensors *.ckpt)")):

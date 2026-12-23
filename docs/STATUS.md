@@ -1,5 +1,26 @@
 # Status
 
+## Checkpoint 2026-12-23 (f): 0.09 pre-alpha — image generation run for real
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** The owner approved the download that 0.08
+was missing: stable-diffusion.cpp `master-1288-addada6` (Windows Vulkan build, 32.8 MB) and SD-Turbo
+`sd_turbo-f16-q8_0.gguf` from `Green-Sky/SD-Turbo-GGUF@19a31586` (2.02 GB, SHA-256 checked against the Hub), both
+in the session scratchpad, not in the data dir.
+
+| check (real) | result |
+|---|---|
+| Chat "generate an image of a red fox in the snow", generator set in a scratch data dir, no reasoning model loaded | Visual Cortex "Ready" before; reply after 29.7 s (model load included): "Here is an image of a red fox in the snow, generated on this computer with sd_turbo-f16-q8_0.gguf."; an `image` visual with caption, credit and "Generated locally" |
+| The same visual in the stage page (`setImages` + `present`, as the bridge does) | drawn: title, the 512 × 512 fox, caption and credit |
+| Settings for few-step models | sd-cli's defaults (20 steps, guidance 7) are for full models; SD-Turbo's card asks 1–4 steps at 1.0. `images.sampling_for` picks 4 / 1.0 for Turbo, Lightning, LCM, Hyper and schnell files, 20 / 7.0 otherwise (the real run used 4 / 1.0) |
+
+Still not as in image 2: the productivity-vs-pay chart has the three points EPI states in readable text
+(1948, 1973, 2014). EPI's year-by-year typical-worker series is only on epi.org, which answers 403 to scripts (not
+bypassed). The readable yearly pages found are other measures: comparethedata.com lists BLS hourly compensation
+before inflation (chained, it would show pay outgrowing productivity, the opposite of EPI's chart), and
+drorpoleg.com's real-compensation chart loads its numbers in a frame, for all workers rather than the typical one.
+Evidence: `tests/test_overhaul_07.py::test_a_few_step_model_is_run_with_its_own_steps_and_guidance`. Full suite on
+Windows: 1151 passed in about 4 minutes (vault tests deselected: `cryptography` missing).
+
 ## Checkpoint 2026-12-23 (e): 0.08 pre-alpha — the 0.07 goal checked with real models on this PC
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** 0.07 was verified with fakes only; this pass

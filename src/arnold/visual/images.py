@@ -220,7 +220,19 @@ def wikimedia(subject: str, lang: str = "en", limit: int = 3, open_url: Opener =
 
 
 # -- generated ---------------------------------------------------------------------------------------
-def generate(cfg, prompt: str, steps: int = 20, size: int = 512, run=subprocess.run) -> tuple[Optional[bytes], str]:
+# distilled few-step models (SD-Turbo, SDXL-Lightning, LCM, Hyper-SD, FLUX schnell): sd-cli's defaults (20 steps,
+# guidance 7) are for full models and overcook these; their cards ask 1-4 steps without guidance (1.0)
+FEW_STEP_MARKS = ("turbo", "lightning", "lcm", "hyper", "schnell")
+
+
+def sampling_for(model: str) -> tuple[int, float]:
+    """(steps, guidance scale) for a model file, from its name."""
+    name = Path(str(model or "")).name.lower()
+    return (4, 1.0) if any(mark in name for mark in FEW_STEP_MARKS) else (20, 7.0)
+
+
+def generate(cfg, prompt: str, steps: Optional[int] = None, size: int = 512,
+             run=subprocess.run) -> tuple[Optional[bytes], str]:
     """Run stable-diffusion.cpp: (PNG bytes, "") or (None, reason). Blocking: call from a worker thread."""
     if not generator_ready(cfg):
         return None, "Image generation is not set up (Settings \u2192 Voice & appearance \u2192 Visual answers)."
@@ -230,8 +242,9 @@ def generate(cfg, prompt: str, steps: int = 20, size: int = 512, run=subprocess.
     exe, model = str(cfg.get("visual.image_runtime")), str(cfg.get("visual.image_model"))
     with tempfile.TemporaryDirectory(prefix="arnold-sd-") as tmp:
         out = Path(tmp) / "out.png"
-        args = [exe, "-m", model, "-p", prompt, "-o", str(out), "--steps", str(int(steps)),
-                "-W", str(int(size)), "-H", str(int(size))]
+        default_steps, guidance = sampling_for(model)
+        args = [exe, "-m", model, "-p", prompt, "-o", str(out), "--steps", str(int(steps or default_steps)),
+                "--cfg-scale", str(guidance), "-W", str(int(size)), "-H", str(int(size))]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             done = run(args, capture_output=True, timeout=GENERATE_TIMEOUT_S, creationflags=flags, cwd=tmp)

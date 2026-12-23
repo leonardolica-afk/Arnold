@@ -15,12 +15,19 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.08"
+VERSION = "0.09"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.09", "2026-12-23", [
+        "Image generation checked for real: a red fox in the snow, made on this PC with stable-diffusion.cpp and "
+        "SD-Turbo in 30 s and shown in the visual engine",
+        "Few-step image models (Turbo, Lightning, LCM, Hyper, schnell) run with their own 4 steps and guidance "
+        "1.0; full models keep 20 steps and 7.0",
+        "Settings and the no-generator reply name sd-cli.exe, the program's name in current builds",
+    ]),
     ("0.08", "2026-12-23", [
         "Voice: the engine now finds its models when Arnold lives in a folder with accents (\"Área de "
         "Trabalho\"); checked speaking and hearing in English and Portuguese",
