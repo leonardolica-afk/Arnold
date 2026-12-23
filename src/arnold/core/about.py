@@ -15,12 +15,22 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.15"
+VERSION = "0.16"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.16", "2026-12-23", [
+        "System 1 is offered only what the task's mode allows: in read-only mode no search box, dropdown or "
+        "form button, which it kept choosing (typing into \"Quick search\") and then had to abstain on. Beside "
+        "the 27B it now makes the first click itself and the json task finishes first in all three pairs "
+        "(13-14 s vs 17-22 s for System 2 alone)",
+        "The home eye's frame work no longer piles up: each visit to another page left one more copy of it "
+        "running every frame (11 after 10 round trips)",
+        "\"My favourite programming language is Rust\" is remembered: a favourite of more than one word was "
+        "not learned",
+    ]),
     ("0.15", "2026-12-23", [
         "System 1 is offered 30 links (and 30 dropdown options) at a time, not 60: on the real docs.python.org "
         "page it was 0.59 sure of \"Tutorial\" with 60 (under its 0.60 threshold, so it abstained) and is 0.74 "

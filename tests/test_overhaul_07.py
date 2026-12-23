@@ -38,6 +38,10 @@ def public(host, port):
     ("My name is Lia. I live in Lisbon.", [], ["The user's name is Lia.", "The user lives in Lisbon."]),
     ("I like pizza and I hate rain", [], ["The user likes pizza.", "The user dislikes rain."]),
     ("Remember that the server is on port 8080.", [], ["The server is on port 8080."]),
+    # a favourite of more than one word (found in a real chat with the 4B: it was not learned)
+    ("Always end your replies with the word Over. My favourite programming language is Rust.",
+     ["Always end your replies with the word Over."], ["The user's favourite programming language is Rust."]),
+    ("My favorite color is teal", [], ["The user's favorite color is teal."]),
     ("What if I never sleep?", [], []),
     ("Should I always do that?", [], []),
     ("Write `never do this` in a code block", [], []),

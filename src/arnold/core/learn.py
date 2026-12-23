@@ -45,7 +45,7 @@ _FACT_PATTERNS = [
     (r"^i (?:really\s+)?(?:like|love|enjoy)\s+(.+)$", "The user likes {0}"),
     (r"^i (?:don't|do not) like\s+(.+)$", "The user does not like {0}"),
     (r"^i hate\s+(.+)$", "The user dislikes {0}"),
-    (r"^my (favou?rite \w+|birthday|timezone|time zone|job|role|email|language) is\s+(.+)$", "The user's {0} is {1}"),
+    (r"^my (favou?rite(?: \w+){1,3}?|birthday|timezone|time zone|job|role|email|language) is\s+(.+)$", "The user's {0} is {1}"),
     (r"^meu nome (?:é|e)\s+(.+)$", "O nome do usuário é {0}"),
     (r"^(?:me chame|pode me chamar) de\s+(.+)$", "O usuário quer ser chamado de {0}"),
     (r"^(?:eu )?moro em\s+(.+)$", "O usuário mora em {0}"),

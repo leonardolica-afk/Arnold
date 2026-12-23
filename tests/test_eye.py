@@ -248,6 +248,41 @@ def test_idle_stage_has_no_repaint_loop(qapp):
     stage.close()
 
 
+def test_the_stage_ticks_once_a_frame_however_often_it_was_hidden_and_shown(qapp):
+    # every hide/show (each visit to another page) and every rest left one more copy of the stage's frame
+    # work registered with the frame driver: after 10 page round trips it ran 11 times a frame
+    from helpers import pump
+
+    from arnold.ui import motion
+    from arnold.ui.animated import driver
+    from arnold.ui.stage import Stage
+
+    def registered():
+        return [t for t in driver()._owners.values() if getattr(t, "__self__", None) is stage]
+
+    stage = Stage(seed=1)
+    stage.resize(800, 600)
+    stage.show()
+    stage.eye.on_usable(motion.clock())
+    counts = []
+    for _ in range(5):
+        stage.kick()
+        counts.append(len(registered()))    # moving: registered once
+        pump(qapp, 0.05)
+        stage.hide()
+        pump(qapp, 0.05)                # a frame sees the stage hidden and goes idle
+        stage.show()
+        pump(qapp, 0.05)
+        counts.append(len(registered()))    # shown again: once while it moves, not at all at rest
+    stage.kick()
+    stage.kick()
+    assert counts[0::2] == [1] * 5 and max(counts) == 1 and len(registered()) == 1
+    stage.hide()
+    pump(qapp, 0.1)
+    assert registered() == []           # hidden: nothing of it is left with the driver (nor kept alive by it)
+    stage.close()
+
+
 def test_stage_handoff_channels_never_show_two_lights(qapp):
     from arnold.ui.stage import Stage
 

@@ -97,9 +97,11 @@ class FakeDecider:
         self.decisions = list(decisions or [])
         self.error = error
         self.calls = 0
+        self.modes = []
 
-    async def decide(self, goal, obs, history):
+    async def decide(self, goal, obs, history, mode=None):
         self.calls += 1
+        self.modes.append(mode)
         if self.error:
             raise self.error
         d = self.decisions.pop(0) if self.decisions else {"operation": "BLOCKED", "operation_probability": 0.9}
@@ -357,3 +359,9 @@ def test_metrics_shape():
                 "step_ms_median", "step_ms_p90", "observe_ms_median", "reasoning_calls", "decision_calls"):
         assert key in m, key
     assert agent_mod._percentile([1, 2, 3, 4, 100], 90) == 100
+
+
+def test_system1_is_asked_within_the_tasks_mode():
+    decider = FakeDecider([laya_click(4)])
+    run_task(decider=decider, reasoner=FakeReasoner([click_label("API reference")]), max_steps=2)
+    assert decider.modes and set(decider.modes) == {"read_only"}

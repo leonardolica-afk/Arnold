@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-23 (m): 0.16 pre-alpha — System 1 speeds up the 27B; the eye's frame work stops piling up
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| Why System 1 did not help the 27B (l) | a relay recorded every request of the json task: Laya wanted to type into "Quick search" (0.86–0.90 sure) on every page; read-only mode refuses typing, so System 1 abstained every step |
+| Fix | System 1 is offered only the elements the mode permits (the policy's own check: no fields, dropdowns or form buttons in read-only mode; never a password field) |
+| json task, 27B on the GPU + System 1 on the CPU, three pairs | System 2 alone 22 / 18 / 17 s, hybrid 14 / 13 / 13 s; in every hybrid run System 1 made the first click ("Library reference") itself |
+| Stutter after interaction (found while hunting the suite's crash) | the home stage forgot its frame-driver registration without removing it when it went idle or hidden; each later wake added another. After 10 Home ↔ Memory round trips its frame work ran 11 times a frame (121 calls a second); now once, and nothing at rest. A closed window's stage no longer stays registered (it did, ticking, for the rest of the process) |
+| Memory, real chat with the 4B | "Always end your replies with the word Over. My favourite programming language is Rust." → one rule and (after a fix: multi-word favourites were not matched) one fact; a new conversation answered "Rust, because … you already love it … Over"; "Forget that …" removed the fact |
+| Web search breadth, live | "population of Brazil by year since 1960": nine sites (worldstats, statbase, georank, macrotrends, historydata, World Bank, FRED, a GitHub CSV), one read as a year-by-year table; "how does a heat pump work": five sites. No injected lines on these pages (the filter removed 2 of 2 in the hostile check) |
+| Suite crash | located: `Fatal Python error: Aborted` inside Qt event processing while the first window of `test_overhaul_07` is shown (2 of 2 full verbose runs: 1 crash). Not reproduced in 8 runs of the two window files nor 2 runs of the first half. Suspect: closed windows. The global frame driver held each closed window's stage (fixed above), but a closed window and its services are still not freed after the fix, by a reference not yet found, so every window test leaves one more hidden window behind. After the fix the full suite passed three times in a row (1188), against 3 crashes in about 11 runs before: evidence, not proof. If it comes back, the verbose log names the test |
+| Test suite | 1188 passed, three full runs in a row |
+
 ## Checkpoint 2026-12-23 (l): 0.15 pre-alpha — System 1 sure enough to act; checks inside the running app
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**

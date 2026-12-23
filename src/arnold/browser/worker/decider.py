@@ -48,9 +48,9 @@ class Decider:
             await self._client.aclose()
             self._client = None
 
-    async def decide(self, goal: str, obs: dict, history: list[dict]) -> dict:
+    async def decide(self, goal: str, obs: dict, history: list[dict], mode: Optional[str] = None) -> dict:
         client = await self._http()
-        body = {"page": to_laya_page(obs), "goal": goal, "history": laya_history(history),
+        body = {"page": to_laya_page(obs, mode), "goal": goal, "history": laya_history(history),
                 "observation_id": obs.get("signature", "")}
         t0 = time.perf_counter()
         response = await client.post(f"{self.url}/v1/decide", json=body,

@@ -165,7 +165,7 @@ class TaskRunner:
             info["system1"] = {"why": "skipped: a blank page needs navigation, which only System 2 can choose"}
         elif self._uses("decision") and self.decider is not None:
             try:
-                decision = await self.decider.decide(self.goal, obs, self.history)
+                decision = await self.decider.decide(self.goal, obs, self.history, mode=self.mode)
                 self.metrics["decision_ms"].append(decision.get("rtt_ms") or 0.0)
                 info["system1"] = {k: decision.get(k) for k in ("operation", "operation_probability",
                                                                   "target_probability", "confidence",

@@ -17,6 +17,8 @@ import hashlib
 from typing import Optional
 from urllib.parse import urlsplit
 
+from ..policy import DENY, action_permission
+
 LABEL_CHARS = 80
 SYSTEM2_TEXT_CHARS = 3000
 SYSTEM1_TEXT_CHARS = 1200
@@ -50,11 +52,23 @@ def page_signature(url: str, title: str, text: str, scroll_y: int = 0) -> str:
     return hashlib.sha1(f"{url}\n{title}\n{scroll_y}\n{text[:4000]}".encode("utf-8", "replace")).hexdigest()[:16]
 
 
-def to_laya_page(obs: dict) -> dict:
-    """The jev-ultrafast observation format the Laya checkpoint was trained on."""
+_ACTION_OF_KIND = {"click": "click", "fill": "type", "select": "select"}
+
+
+def to_laya_page(obs: dict, mode: Optional[str] = None) -> dict:
+    """The jev-ultrafast observation format the Laya checkpoint was trained on.
+
+    With ``mode``, only the elements the task's mode would let System 1 act on
+    are offered: in read-only mode a search box, dropdown or form button is
+    left out, so System 1 chooses among the links and scrolling it may use
+    instead of proposing a move the policy refuses and abstaining.
+    """
     actions = []
     for c in obs.get("candidates", []):
         if c.get("disabled"):
+            continue
+        if mode is not None and action_permission(
+                {"type": _ACTION_OF_KIND.get(c.get("kind"), "click")}, c, mode)[0] == DENY:
             continue
         base = {"node": c["id"], "label": c.get("label") or c.get("tag", "element")}
         if c.get("role"):

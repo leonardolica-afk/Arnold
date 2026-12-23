@@ -104,11 +104,18 @@ class Stage(QWidget):
             self._token = driver().register(self._tick)
         driver().wake()
 
+    def _release(self) -> None:
+        # The driver keeps a tick until it is unregistered (returning False only means "not busy this
+        # frame"); forgetting the token alone left the old registration running beside the next kick's.
+        if self._token is not None:
+            driver().unregister(self._token)
+            self._token = None
+
     def _tick(self, now: float) -> bool:
         if not self.isVisible() or self.window().isMinimized():
             # Hidden (another page, minimized, closed): no frames at all. Every value is a function
             # of time, so showing the stage again (showEvent -> kick) resumes exactly where it is.
-            self._token = None
+            self._release()
             self._wake.stop()
             return False
         busy = self.eye.animating(now) or self.p.active(now)
@@ -131,7 +138,7 @@ class Stage(QWidget):
             self._retire()                          # fully closed: free the page's view
         if not busy:
             self.p.settle(now)
-            self._token = None
+            self._release()
             nxt = self.eye.next_wakeup()
             if nxt is not None:      # a scheduled decision while nothing moves: a cancellable one-shot
                 self._wake.start(max(1, int((nxt - now) * 1000)))
