@@ -36,6 +36,17 @@ def decode_frame(event: dict) -> Optional[QImage]:
     return None if img.isNull() else img
 
 
+def tag_rect(rect: QRectF, width: float, bounds: QRectF) -> QRectF:
+    """Where the "Clicking: ..." label of the agent's target goes: just above the element (below it when
+    there is no room), moved and narrowed so it stays inside the view."""
+    width = min(width, bounds.width() - 12)
+    tag = QRectF(rect.x() - 3, rect.y() - 28, width, 22)
+    if tag.y() < bounds.top() + 4:
+        tag.moveTop(rect.bottom() + 6)
+    tag.moveLeft(max(bounds.left() + 6, min(tag.left(), bounds.right() - 6 - width)))
+    return tag
+
+
 class LiveView(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -153,10 +164,8 @@ class LiveView(QWidget):
         text = f"{word}: {box.get('label') or 'this element'}"[:70]
         p.setFont(theme.ui_font(12, QFont.Weight.Medium))
         fm = p.fontMetrics()
-        w = fm.horizontalAdvance(text) + 18
-        tag = QRectF(rect.x() - 3, rect.y() - 28, w, 22)
-        if tag.y() < 4:
-            tag.moveTop(rect.bottom() + 6)
+        tag = tag_rect(rect, fm.horizontalAdvance(text) + 18, QRectF(self.rect()))
+        text = fm.elidedText(text, Qt.TextElideMode.ElideRight, int(tag.width()) - 14)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(17, 22, 32, 235))
         p.drawRoundedRect(tag, 7, 7)

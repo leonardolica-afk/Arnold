@@ -385,6 +385,25 @@ def test_find_voice_models_opens_discover_with_the_voice_engine_type(qapp, windo
     assert [t.view["cat"] for t in win.models.tiles] == ["voice"]
 
 
+def test_chat_models_only_is_not_shown_as_a_filter_on_voice_or_system1_searches(qapp, window, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+
+    win, services = window
+    monkeypatch.setattr(services.hub, "search", lambda *a, **k: 7)
+    page = win.models
+
+    def chips():
+        return [b.text().strip(" ×") for b in page.chips.findChildren(QPushButton) if "×" in b.text() and not b.isHidden()]
+    for cat, name in (("voice", "Voice Engine"), ("decision", "System 1")):
+        page.set_filters({"cat": {cat}, "opt": {"chat"}})
+        pump(qapp, 0.05)
+        assert chips() == [name] and page.btn_filter.text().strip() == "Filter (1)"
+        assert "chat" in page.filters["opt"]                       # kept for the next chat-model search
+    page.set_filters({"cat": {"coder"}, "opt": {"chat"}})
+    pump(qapp, 0.05)
+    assert "Chat models only" in chips() and page.btn_filter.text().strip() == "Filter (2)"
+
+
 def test_the_overview_inspector_has_facts_quick_settings_and_actions(qapp, window):
     from arnold.ui import overview_page as O
 
@@ -468,6 +487,21 @@ def test_the_live_view_draws_frames_and_highlights(qapp):
     shot = view.grab().toImage()
     assert not shot.isNull()
     view.clear()
+
+
+def test_the_label_of_the_agents_target_stays_inside_the_view(qapp):
+    from PySide6.QtCore import QRectF
+
+    from arnold.ui.browser_live import tag_rect
+
+    bounds = QRectF(0, 0, 960, 620)
+    near_right = tag_rect(QRectF(900, 30, 30, 18), 240, bounds)
+    assert near_right.right() <= bounds.right() - 6 and near_right.left() >= 6
+    assert near_right.top() >= 4                                    # no room above: placed below the element
+    wide = tag_rect(QRectF(10, 300, 40, 18), 2000, bounds)
+    assert wide.width() <= bounds.width() - 12 and wide.left() >= 6
+    plain = tag_rect(QRectF(200, 300, 40, 18), 120, bounds)
+    assert (plain.x(), plain.y(), plain.width()) == (197, 272, 120)  # above the element, as before
 
 
 def test_frames_are_only_passed_on_while_the_live_view_is_open(qapp):
@@ -583,3 +617,25 @@ def test_voice_and_system1_models_show_no_meaningless_fit_pill():
     assert not fits_shown({"cat": "decision", "verdict": {"tier": "unknown"}})
     assert fits_shown({"cat": "voice", "verdict": {"tier": "full"}})
     assert fits_shown({"cat": "conversational", "verdict": {"tier": "unknown"}})
+
+
+def test_the_chat_status_links_to_models_when_there_is_no_model(qapp, window):
+    win, services = window
+    services.config.set("reasoning.mode", "disabled")
+    win.chat._update_status()
+    detail = win.chat.status_detail
+    assert "Reasoning is off" in detail.text() and 'href="models"' in detail.text()
+    win.show_page("home", animated=False)
+    detail.linkActivated.emit("models")
+    pump(qapp, 0.05)
+    assert win.stack.currentWidget() is win.models
+
+
+def test_a_failed_model_names_its_error_as_text_beside_the_models_link(qapp, window, monkeypatch):
+    win, services = window
+    services.config.set("reasoning.mode", "local")
+    monkeypatch.setattr(services.runtime, "_state", "failed")
+    monkeypatch.setattr(services.runtime, "error", "bad <b>file</b>")
+    win.chat._update_status()
+    text = win.chat.status_detail.text()
+    assert "bad &lt;b&gt;file&lt;/b&gt;" in text and 'href="models"' in text

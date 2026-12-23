@@ -10,6 +10,7 @@ Without a voice the text is simply shown at full opacity: nothing pretends to be
 """
 from __future__ import annotations
 
+import html
 from typing import Optional
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
@@ -506,6 +507,7 @@ class ChatPage(QWidget):
         backend.addWidget(self.btn_load)
         outer.addLayout(backend)
         self.status_detail = label("", "faint")
+        self.status_detail.linkActivated.connect(lambda _href: self.open_models.emit())   # "Open Models"
         outer.addWidget(self.status_detail)
         rule = QFrame()
         rule.setFixedHeight(1)
@@ -620,13 +622,18 @@ class ChatPage(QWidget):
             QMessageBox.warning(self, "Local model", message)
         self.refresh_backend()
 
+    @staticmethod
+    def _models_link(text: str) -> str:
+        return f'<a href="models" style="color:{theme.FOCUS}; text-decoration:none;">{text}</a>'
+
     def _update_status(self) -> None:
         mode = self.s.config.get("reasoning.mode", "disabled")
         rt = self.s.runtime
         self.btn_load.setVisible(mode == "local" and rt.state not in ("starting", "loading", "ready", "stopping"))
         if mode == "disabled":
             self.status.set("Disabled", "idle")
-            self.status_detail.setText("Reasoning is off. Choose a local model or an API profile to chat.")
+            self.status_detail.setText("Reasoning is off. Choose a local model or an API profile to chat: "
+                                       + self._models_link("Open Models"))
         elif mode == "local":
             entry = self.s.registry.get(self.s.config.get("reasoning.local.model_key", ""))
             name = display_name(rt.model) if rt.model else (display_name(entry) if entry else "no model")
@@ -643,7 +650,8 @@ class ChatPage(QWidget):
                 self.status_detail.setText(f"Loading {name}…")
             elif state == "failed":
                 self.status.set("Local · failed", "bad")
-                self.status_detail.setText(f"{rt.error}  (Models → Downloaded to retry)")
+                self.status_detail.setText(f"{html.escape(str(rt.error))}  ({self._models_link('Models')} → Downloaded "
+                                           "to retry)")
             else:
                 self.status.set("Local · not loaded", "warn")
                 auto = self.s.config.get("general.autoload_model", True)

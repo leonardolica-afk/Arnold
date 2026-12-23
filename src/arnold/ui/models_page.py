@@ -245,8 +245,11 @@ class ModelsPage(QWidget):
 
     def set_filters(self, filters: dict) -> None:
         self.filters = {g: set(filters.get(g, set())) for g, _ in DISCOVER_GROUPS}
-        self.btn_filter.setText(count_text(self.filters))
-        self.chips.set_filters(self.filters)
+        shown = self.filters
+        if search_kind(self.filters) != "gguf":        # Voice Engine / System 1: "Chat models only" does not apply
+            shown = dict(self.filters, opt=self.filters["opt"] - {"chat"})   # (kept for the next chat search)
+        self.btn_filter.setText(count_text(shown))
+        self.chips.set_filters(shown)
         self.q.setPlaceholderText(PLACEHOLDERS[search_kind(self.filters)])
         if self._searched_once and search_kind(self.filters) != self._kind:
             self.search()                  # Voice Engine and System 1 models are not GGUF: ask the Hub again

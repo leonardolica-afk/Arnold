@@ -1,5 +1,22 @@
 # Status
 
+## Checkpoint 2026-12-23 (j): 0.13 pre-alpha — what checkpoint (i) left open
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| System 1 speeding up browser tasks (Qwen3-4B as System 2, System 1 on the GPU beside it, 7.1 GB VRAM) | link-click task "open the Python tutorial … title of its first chapter", each routing twice: System 2 alone 7 s and 31 s (a detour through Changelog); hybrid 2 s both times: System 1 clicked "Tutorial" in 1.3 s, System 2 only confirmed the answer. On an open question ("what is the json module for") System 1 abstained at every step and the 4B wandered until the repeat guard stopped it (23 s vs 21 s, both failed); with the 27B on the GPU, System 1 runs on the CPU and cannot be faster (25 s vs 23 s) |
+| The agent marks its own selections in the live view | during the task: the element about to be clicked ringed in the accent colour with "Clicking: The Python Tutorial"; the label ran off the right edge, now kept inside (`tag_rect`) |
+| Stutter on other 3D scenes (offscreen, software canvas) | caffeine 35–38 fps, solar system 36–39 fps, surface 40–46 fps during hover, drag and after; worst frame 50 ms |
+| Overview core panel | Default model (the 27B), Mode, VRAM allocation 10.5 / 12 GB, speed estimate, **Load** and **Change model** |
+| "Chat models only" on Voice Engine / System 1 searches | no longer shown as a chip or counted; kept for the next chat-model search |
+| Dead signals | `ChatPage.open_models` now fires from a Models link in the chat status line; `ChatSession.notice` removed. Still emitted with no listener (kept as hooks): `local_model_changed`, browser `task_finished` (used by scripts), voice `level`, `speech_detected`, `chunk_started` |
+| Vault | `cryptography 51.0.1`, `cffi 2.1.1`, `pycparser 3.12` (the pins in `requirements/app.txt`) installed into `.venv`; the 9 vault tests pass |
+
+Noticed, not changed: the 27B's registry entry says IQ3_S (the GGUF header's file type) for a file named IQ3_XXS;
+its size (10.5 GB, ~3.1 bits a weight) fits the name. Arnold trusts the header first.
+
 ## Checkpoint 2026-12-23 (i): 0.12 pre-alpha — the failed session's question answered live; the goal re-checked
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** DuckDuckGo stopped showing its human check

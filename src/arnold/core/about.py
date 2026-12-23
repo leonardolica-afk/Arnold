@@ -15,12 +15,19 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.12"
+VERSION = "0.13"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.13", "2026-12-23", [
+        "Voice Engine and System 1 searches no longer show \"Chat models only\" as an active filter (it does not "
+        "apply to them; it is kept for the next chat-model search)",
+        "The chat's status line links to Models when reasoning is off or the model failed to load",
+        "The live view keeps the agent's \"Clicking: ...\" label inside the view (it ran off the right edge)",
+        "Removed a chat signal nothing sent or listened to",
+    ]),
     ("0.12", "2026-12-23", [
         "A GitHub repository among the results is searched for its data files (GitHub's public listing, no "
         "key): live, \"productivity vs wages in USA starting in the 70's\" now finds EPI's yearly data, where "

@@ -81,7 +81,6 @@ class ChatSession(QObject):
     message_added = Signal(dict)
     message_updated = Signal(str)          # message id
     busy_changed = Signal(bool)
-    notice = Signal(str)
     phase = Signal()                       # a meaningful new phase (reasoning finished, answer begins)
     visual_ready = Signal(str, str, bool)  # conversation id, message id, open it now (explicit request)
     visual_busy = Signal(bool)             # the structured visual pass is running
