@@ -65,13 +65,51 @@ def test_wide_choices_are_split_and_recombined():
     actions[99]["label"] = "API reference"
     page = {"url": "u", "title": "t", "text": "", "actions": actions}
     agent = FakeAgent()
-    result = laya_format.decide(agent, page, "Open the API reference page.")
-    assert result["action"]["node"] == 100
+    state, questions, targets, _ = laya_format.build_request(page, "Open the API reference page.")
+    answers = laya_format.predict_chunked(agent, state, questions)
+    assert targets["CLICK"][answers["click_target"]["choice"]]["node"] == 100
     first_round = agent.questions[0]
     assert any("__chunk" in qid for qid in first_round)
     assert all(len(q["criteria"]) <= laya_format.MAXOPT for q in first_round.values())
     assert abs(sum(laya_format.predict_chunked(FakeAgent(), *laya_format.build_request(page, "g")[:2])
                    ["click_target"]["probabilities"].values()) - 1.0) < 1e-6
+
+
+def _wide_page(n=300, target_at=250, label="json \u2014 JSON encoder and decoder"):
+    actions = [{"id": "q", "kind": "fill", "node": 0, "label": "Quick search", "role": "searchbox"}]
+    actions += [{"id": f"e{i}", "kind": "click", "node": i, "label": f"module{i} \u2014 standard library",
+                 "href": f"https://docs.python.org/3/library/m{i}.html"} for i in range(1, n + 1)]
+    actions[target_at]["label"] = label
+    actions += [{"id": "scroll_down", "kind": "scroll", "label": "Scroll down"},
+                {"id": "wait", "kind": "wait", "label": "Wait for the page to update"}]
+    return {"url": "https://docs.python.org/3/library/", "title": "The Python Standard Library", "text": "",
+            "actions": actions}
+
+
+def test_a_wide_page_is_decided_in_one_pass_over_a_shortlist():
+    # 300 links took System 1 five chunk passes and a final one (4.9 s on the CPU, measured) and left the
+    # chosen link at 7 % probability, under the routing threshold: it then abstained anyway
+    agent = FakeAgent(label="JSON encoder")
+    result = laya_format.decide(agent, _wide_page(), "Open the Library reference and tell me what the json module is for.")
+    assert len(agent.questions) == 1 and not any("__chunk" in qid for qid in agent.questions[0])
+    assert len(agent.questions[0]["click_target"]["criteria"]) == laya_format.SHORTLIST
+    assert result["action"]["node"] == 250 and result["target_probability"] == pytest.approx(0.9)
+    assert result["offered"] == {"clicks": laya_format.SHORTLIST, "of": 300}
+
+
+def test_the_shortlist_keeps_fields_controls_matches_and_page_order():
+    page = _wide_page()
+    kept = laya_format.shortlist(page["actions"], "what is the json module for")
+    ids = [a["id"] for a in kept]
+    assert ids[0] == "q" and ids[-2:] == ["scroll_down", "wait"]               # fields and controls stay
+    assert "e250" in ids and ids.index("e250") > ids.index("e59")               # the match, in page order
+    assert [a for a in kept if a["kind"] == "click"][:3] == page["actions"][1:4]   # then the top of the page
+    assert len([a for a in kept if a["kind"] == "click"]) == laya_format.SHORTLIST
+    narrow = _wide_page(n=40, target_at=5)
+    assert laya_format.shortlist(narrow["actions"], "json") == narrow["actions"]   # nothing to cut
+    href = _wide_page(label="Encoders")
+    href["actions"][250]["href"] = "https://docs.python.org/3/library/json.html"
+    assert "e250" in [a["id"] for a in laya_format.shortlist(href["actions"], "the json module")]
 
 
 @pytest.mark.parametrize("body, message", [

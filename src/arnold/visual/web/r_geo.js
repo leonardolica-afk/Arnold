@@ -11,10 +11,13 @@
     if (GEO) return GEO;
     var src = window.ARNOLD_GEO;
     function decode(topo) {
-      var fc = topojson.feature(topo, topo.objects.countries), byId = {};
+      var fc = topojson.feature(topo, topo.objects.countries), byId = {}, land = null;
       fc.features.forEach(function (f) { if (f.id != null) byId[String(f.id)] = f; });
       return {fc: fc, byId: byId, borders: topojson.mesh(topo, topo.objects.countries, function (a, b) { return a !== b; }),
-              coast: topojson.mesh(topo, topo.objects.countries, function (a, b) { return a === b; })};
+              coast: topojson.mesh(topo, topo.objects.countries, function (a, b) { return a === b; }),
+              /* the land as one shape (made on first use): filling it projects each coast once instead of
+                 every country's outline, 12 ms instead of 45 a moving frame (real window, measured) */
+              land: function () { return land || (land = topojson.merge(topo, topo.objects.countries.geometries)); }};
     }
     GEO = {hi: decode(src.c50), lo: decode(src.c110)};
     return GEO;
@@ -148,7 +151,7 @@
          hemisphere took ~1.5 s a redraw (measured, software canvas) and stalled the page after every drag.
          The detailed coastline and borders are lines, which clip cheaply, drawn over it when settled. */
       var set = hiRes ? c.g.hi : c.g.lo;
-      b2.fillStyle = "#1c2c3a"; b2.beginPath(); bpath(c.g.lo.fc); b2.fill();
+      b2.fillStyle = "#1c2c3a"; b2.beginPath(); bpath(c.g.lo.land()); b2.fill();
       if (hiRes) { b2.strokeStyle = "#1c2c3a"; b2.lineWidth = 1.2; b2.beginPath(); bpath(set.coast); b2.stroke(); }
       b2.strokeStyle = "#344a5d"; b2.lineWidth = 0.5; b2.beginPath(); bpath(set.borders); b2.stroke();
       (spec.countries || []).forEach(function (cc) {
@@ -294,7 +297,7 @@
       g2.fillStyle = "#08131d"; g2.beginPath(); path({type: "Sphere"}); g2.fill();
       g2.strokeStyle = "#ffffff0e"; g2.lineWidth = 0.6 / view.k; g2.beginPath(); path(d3.geoGraticule10()); g2.stroke();
       var set = view.k > 2 ? c.g.hi : c.g.lo;
-      g2.fillStyle = "#1c2c3a"; g2.beginPath(); path(set.fc); g2.fill();
+      g2.fillStyle = "#1c2c3a"; g2.beginPath(); path(set.land()); g2.fill();
       g2.strokeStyle = "#344a5d"; g2.lineWidth = 0.5 / view.k; g2.beginPath(); path(set.borders); g2.stroke();
       g2.globalAlpha = fade;
       (spec.countries || []).forEach(function (cc) {

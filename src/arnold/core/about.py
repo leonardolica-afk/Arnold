@@ -15,12 +15,20 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.13"
+VERSION = "0.14"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.14", "2026-12-23", [
+        "System 1 decides a page of hundreds of links in one pass over a shortlist of 60 (the links that match "
+        "the goal, then the top of the page): 4.9 s and a 7 % pick became one pass; beside the 27B a decision "
+        "takes 2.7 s instead of 4.6 s and hybrid browser tasks finish first (34 s vs 37-39 s)",
+        "System 1 on the CPU uses every hardware thread (1.46 s -> 1.15 s a decision)",
+        "The globe and the world map fill the land as one shape: a moving globe frame 60 -> 27 ms, 17-23 -> 32-33 "
+        "fps in the real window",
+    ]),
     ("0.13", "2026-12-23", [
         "Voice Engine and System 1 searches no longer show \"Chat models only\" as an active filter (it does not "
         "apply to them; it is kept for the next chat-model search)",

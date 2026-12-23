@@ -1,5 +1,18 @@
 # Status
 
+## Checkpoint 2026-12-23 (k): 0.14 pre-alpha — System 1 faster beside the 27B; the globe smooth in the real window
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** Measured on this PC (Ryzen 9 5900X, RTX 4070 Ti).
+
+| item | before | cause | after |
+|---|---|---|---|
+| System 1 on the CPU, one decision | docs index (47 links) 1.46 s; 300 links 4.9 s, the pick at 7 % (under the routing threshold: it abstained after spending the time); beside the 27B 4.6 s a decision | Laya splits more than 60 options into a pass per 60 plus a final one, and multiplies the chunk probabilities; PyTorch used the 12 cores, not the 24 threads | links shortlisted to 60 (goal words weighted by rarity, then page order; fields and controls always kept): one pass; 24 threads: 1.15 s on the docs index. Beside the 27B: 2.7 s a decision |
+| "what is the json module for" with the 27B on the GPU, System 1 on the CPU, each routing twice | hybrid 25 s vs System 2 alone 23 s | the decisions above | hybrid 34 s and 34 s vs System 2 alone 37 s and 39 s (the 27B ran slower in this session than in (j); the routings alternated) |
+| Globe, real window (GPU), pointer moving | hover 17 fps, drag 23 fps; the globe's script 60 ms a frame | the land was filled from the 177 country outlines (45 ms a frame; one merged shape: 12 ms) | 32 fps hover, 33 fps drag (the stage's frame rate), 27 ms a frame; settled view unchanged (checked: Italy, Antarctica around the pole, the world map) |
+| World map, real window | not measured | same fill | 56 fps hover, 38 fps pan, 60 fps after |
+
+Tried and dropped: painting the moving globe layer at 65 % resolution (no change: the cost was geometry, not pixels).
+
 ## Checkpoint 2026-12-23 (j): 0.13 pre-alpha — what checkpoint (i) left open
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
