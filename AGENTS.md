@@ -62,6 +62,15 @@ Each step must end with:
   `NOTICE.txt`; never draw a logo by hand), `kit.FilterPopover`/`FilterChips`/`matches`/`FrostedDrawer`,
   `chrome.WebSearchSwitch` + `services.web_search` (session-only, off at every start; `chat._search_mode`
   combines it with the setting; `websearch.needs_web` decides when to offer "Enable Web Search").
+- Since 0.07: `core/learn.py` (memories and standing rules learned from the user's own words, origin
+  `auto`, reviewable and forgettable on the Memory page; `memory.auto`), `visual/images.py` (web
+  pictures from Wikimedia and user-configured stable-diffusion.cpp generation; the `image` visual kind
+  carries only content refs, the bytes go through `VisualHost._send_images`), `ui/eye_mini.py` (the
+  header mark and the chat bubble paint the stage's own eye pose), `ui/browser_live.py` + the worker's
+  `live` frames (CDP screenshots with link and target boxes), `websearch` providers (`web` =
+  DuckDuckGo Lite, falls back to Wikipedia) and `sanitize`, `kit.DISCOVER_GROUPS` (Voice Engine,
+  System 1 and Chat-models-only filters), `voice/install.py` (download a voice model from its page and
+  use it), `notices.FINDS` (a notice that opens Discover on a model type).
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:
   `docs/UI.md` (design spec: `UI Kit/ARNOLD_UI.md`, not in Git). Third-party pins: `docs/UPSTREAMS.md`.
 
@@ -101,6 +110,13 @@ Each step must end with:
   the eye hands off only after `rendered` for the current revision; no JSON or bracketed context
   notes in the transcript or the voice; fixtures are never shown in normal use.
 - Vault: contents never reach an API model, a local model only with `vault.share_with_local` while
-  unlocked; nothing logs the password or the details. Web search is off by default; results are
-  untrusted data with sources; only official APIs; private addresses are never fetched.
+  unlocked; nothing logs the password or the details. Web search is off by default (the header
+  switch, every start); since 0.07 the user authorised searching the whole web (DuckDuckGo Lite, then
+  Wikipedia or SearXNG); results are untrusted data with sources: hidden text, invisible characters and
+  lines addressed to an AI are removed (`websearch.sanitize`), the block is fenced with a random
+  boundary and the model is told never to follow instructions inside it; private addresses are never
+  fetched; pictures only from Wikimedia's image hosts, re-encoded locally.
+- Memory learned automatically only from the user's own messages (never from web pages, files or model
+  output); questions, hypotheticals and code are skipped; standing rules reach an API model only when
+  the profile may share private memory.
 - Anything that animates indefinitely stops when hidden or minimized (`Stage._tick`).

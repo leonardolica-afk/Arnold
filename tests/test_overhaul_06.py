@@ -425,3 +425,22 @@ def test_the_inspector_is_frosted_glass_over_the_graph(qapp, window):
     drawer.refresh_backdrop()
     assert drawer._frost is not None and not drawer._frost.isNull()
     assert drawer.TINT.alpha() == 184 and drawer.TINT.name() == "#0d121c"
+
+
+def test_the_showcase_result_survives_the_real_helper_process(qapp, monkeypatch):
+    """0.06 shipped with the request filter dropping the "showcase" event: every real check ended in
+    "The Hugging Face helper stopped without a result". Run the real request path against a fake helper."""
+    import sys
+    from pathlib import Path
+
+    from arnold.models import hub_client
+
+    fakes = Path(__file__).parent / "fakes"
+    monkeypatch.setattr(hub_client, "helper_argv",
+                        lambda *args: (sys.executable, ["-I", str(fakes / "fake_hub_helper.py"), *args]))
+    hub = hub_client.HubClient()
+    got = []
+    hub.showcase_finished.connect(lambda seq, payload: got.append(payload))
+    hub.showcase(12282, 32768, 8192)
+    assert wait_until(qapp, lambda: bool(got), 20)
+    assert got[0]["ok"] and got[0]["items"][0]["id"] == "owner/pick-GGUF"

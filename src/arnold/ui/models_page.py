@@ -19,13 +19,13 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLineEdit, Q
                                QMessageBox, QPlainTextEdit, QProgressBar, QSizePolicy, QSplitter, QStackedWidget,
                                QTabWidget, QVBoxLayout, QWidget)
 
-from ..models import compat
+from ..models import compat, fit
 from ..models.downloads import ACTIVE_STATES, CANCELLED, COMPLETED, FAILED, QUEUED, RUNNING, VERIFYING
 from ..models.hub import format_params, format_size, recommend_file  # noqa: F401 - recommend_file re-exported
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
 from . import icons, theme
-from .kit import FilterChips, FilterPopover, RecBanner, matches, stagger_in
+from .kit import DISCOVER_GROUPS, FilterChips, FilterPopover, RecBanner, matches, stagger_in
 from .model_detail import ModelDetailPage, ModelTile, hw_line, model_view
 from .model_library import LibraryView, count_text, filter_button
 from .model_showcase import RecommendedPage
@@ -69,6 +69,22 @@ def split_query(text: str) -> tuple[str, str]:
     return text, ""
 
 
+PLACEHOLDERS = {"gguf": "Search Hugging Face GGUF models (e.g. qwen3 instruct, llama 3.2, mistral)…",
+                "voice": "Search voice models (e.g. faster-whisper, kokoro)…",
+                "decision": "Search System 1 decision models for the Brainstem…"}
+
+
+def search_kind(filters: dict) -> str:
+    """What Discover asks the Hub for: Voice Engine or System 1 models when only that type is picked
+    (they are not GGUF files), GGUF otherwise."""
+    cats = set(filters.get("cat", ()))
+    if cats and cats <= {"voice"}:
+        return "voice"
+    if cats and cats <= {"decision"}:
+        return "decision"
+    return "gguf"
+
+
 class ModelsPage(QWidget):
     use_in_chat = Signal()
 
@@ -81,7 +97,8 @@ class ModelsPage(QWidget):
         self._searched_once = False
         self._job_widgets: dict[str, dict] = {}
         self.tiles: list[ModelTile] = []
-        self.filters: dict[str, set] = {"cat": set(), "tier": set(), "state": set()}
+        self.filters: dict[str, set] = {"cat": set(), "tier": set(), "state": set(), "opt": {"chat"}}
+        self._kind = "gguf"                # what the last search asked the Hub for (gguf, voice, decision)
         self._back_to = 0
 
         outer = QVBoxLayout(self)
@@ -132,6 +149,7 @@ class ModelsPage(QWidget):
         self.showcase_page.back.connect(self.close_page)
         self.showcase_page.open_model.connect(lambda m: self.open_details(m, "Back to Recommended"))
         self.showcase_page.use_in_chat.connect(self.use_in_chat.emit)
+        self.showcase_page.find.connect(self.find)
         self.detail.back.connect(self.close_page)
         self.detail.use_in_chat.connect(self.use_in_chat.emit)
         self.detail.find_on_hub.connect(self._search_from_detail)
@@ -190,7 +208,7 @@ class ModelsPage(QWidget):
         self.banner.clicked.connect(self.open_showcase)
         box.addWidget(self.banner)
         self.q = QLineEdit()
-        self.q.setPlaceholderText("Search Hugging Face GGUF models (e.g. qwen3 instruct, llama 3.2, mistral)…")
+        self.q.setPlaceholderText(PLACEHOLDERS["gguf"])
         self.q.setToolTip("Empty = the most popular. \"publisher/words\" searches one publisher.")
         self.q.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.q.setMinimumHeight(40)
@@ -200,12 +218,12 @@ class ModelsPage(QWidget):
         line.setSpacing(10)
         self.chips = FilterChips()
         self.chips.removed.connect(self._remove_filter)
-        self.chips.reset.connect(lambda: self.set_filters({"cat": set(), "tier": set(), "state": set()}))
+        self.chips.reset.connect(lambda: self.set_filters({}))
         self.chips.hide()
         line.addWidget(self.chips, 1)
         line.addStretch(0)
         self.btn_filter = filter_button()
-        self.popover = FilterPopover(self)
+        self.popover = FilterPopover(self, DISCOVER_GROUPS)
         self.popover.applied.connect(self.set_filters)
         self.btn_filter.clicked.connect(lambda: self.popover.open_at(self.btn_filter, self.filters))
         line.addWidget(self.btn_filter)
@@ -226,10 +244,24 @@ class ModelsPage(QWidget):
         return page
 
     def set_filters(self, filters: dict) -> None:
-        self.filters = {g: set(filters.get(g, set())) for g in ("cat", "tier", "state")}
+        self.filters = {g: set(filters.get(g, set())) for g, _ in DISCOVER_GROUPS}
         self.btn_filter.setText(count_text(self.filters))
         self.chips.set_filters(self.filters)
-        self._render_results(animate=False)
+        self.q.setPlaceholderText(PLACEHOLDERS[search_kind(self.filters)])
+        if self._searched_once and search_kind(self.filters) != self._kind:
+            self.search()                  # Voice Engine and System 1 models are not GGUF: ask the Hub again
+        else:
+            self._render_results(animate=False)
+
+    def find(self, query: str, categories: set) -> None:
+        """Open Discover with a model type picked and a search run (the "Find voice models" buttons)."""
+        self.stack.setCurrentWidget(self.main)
+        self.tabs.setCurrentWidget(self.discover_page)
+        self.q.setText(query)
+        self._searched_once = True
+        self.set_filters(dict(self.filters, cat=set(categories)))
+        if search_kind(self.filters) == self._kind:
+            self.search()
 
     def _remove_filter(self, group: str, value: str) -> None:
         f = {g: set(v) for g, v in self.filters.items()}
@@ -239,8 +271,10 @@ class ModelsPage(QWidget):
     def search(self) -> None:
         self._searched_once = True
         query, author = split_query(self.q.text())
-        self._search_seq = self.s.hub.search(query, author, self.sort.currentData(), limit=50)
-        self.search_status.setText("Searching Hugging Face…")
+        self._kind = search_kind(self.filters)
+        self._search_seq = self.s.hub.search(query, author, self.sort.currentData(), limit=50, kind=self._kind)
+        what = {"voice": "Voice Engine models", "decision": "System 1 decision models"}.get(self._kind, "GGUF models")
+        self.search_status.setText(f"Searching Hugging Face for {what}…")
 
     def _on_hub_busy(self, kind: str, busy: bool) -> None:
         if kind == "search":
@@ -264,15 +298,14 @@ class ModelsPage(QWidget):
         self._render_results()
 
     def _visible_results(self) -> list[dict]:
-        """Hub results as model views, filtered. Models that cannot chat are left out, except the image
-        models (Image Generation is a category of its own, shown as such)."""
+        """Hub results as model views, filtered. "Chat models only" (a filter, on by default) leaves out
+        the models that cannot chat, unless their type was picked on purpose."""
         out = []
         for r in self._results:
             v = model_view(self.s, r)
             level, _ = compat.assess(r.get("architecture", ""), r.get("has_chat_template") if r.get(
                 "architecture") else None, r.get("pipeline_tag", ""))
-            if level == "bad" and v["cat"] != "image":
-                continue
+            v["chat"] = level != "bad" and v["cat"] in fit.CHAT_CATEGORIES
             if matches(dict(v, installed=v["on_disk"]), self.filters):
                 out.append(v)
         return out
@@ -287,9 +320,11 @@ class ModelsPage(QWidget):
             self.results.add(tile)
             self.tiles.append(tile)
         hidden = len(self._results) - len(views)
-        text = f"{len(views)} models found" + (f" ({hidden} hidden by filters or not chat models)" if hidden else "")
+        why = "by filters (\u201cChat models only\u201d is one)" if "chat" in self.filters.get("opt", ()) else "by filters"
+        text = f"{len(views)} models found" + (f" ({hidden} hidden {why})" if hidden else "")
         if not self._results:
-            text = "No GGUF models matched. Try a broader search." if self._searched_once else ""
+            what = {"voice": "Voice Engine", "decision": "System 1"}.get(self._kind, "GGUF")
+            text = f"No {what} models matched. Try a broader search." if self._searched_once else ""
         self.search_status.setText(text)
         if animate and self.isVisible():
             stagger_in(self.tiles[:12])

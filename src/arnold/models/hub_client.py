@@ -55,7 +55,7 @@ class _Request(QObject):
         self._proc.kill(tree=False)
 
     def _on_event(self, payload: dict) -> None:
-        if payload.get("event") in ("search", "repo", "recommend", "error"):
+        if payload.get("event") in ("search", "repo", "recommend", "showcase", "error"):
             self._result = payload
 
     def _on_timeout(self) -> None:
@@ -117,8 +117,11 @@ class HubClient(QObject):
         request.start()
         return seq
 
-    def search(self, query: str, author: str = "", sort: str = "downloads", limit: int = 40) -> int:
+    def search(self, query: str, author: str = "", sort: str = "downloads", limit: int = 40,
+               kind: str = "gguf") -> int:
         args = ["search", query or "", "--sort", sort, "--limit", str(limit)]
+        if kind != "gguf":
+            args += ["--kind", kind]
         if author:
             args += ["--author", author]
         return self._launch("search", args, self.search_finished)

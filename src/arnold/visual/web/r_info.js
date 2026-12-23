@@ -41,6 +41,37 @@
             focus: function (id) { markSel(nodes, id); }, reset: function () { markSel(nodes, null); }};
   };
 
+  /* Pictures (Wikimedia Commons or generated on this computer). The pixels come from the host as data:
+   * URIs keyed by digest (ArnoldViz.setImages); the spec only names digests, captions and credits. */
+  AV.renderers.image = function (body, spec, ctx) {
+    var wrap = AV.el("div", "av-images n" + spec.images.length), nodes = [], loads = [];
+    body.appendChild(wrap);
+    var items = spec.images.map(function (im, i) {
+      var fig = AV.el("figure", "av-image"), id = "image-" + i, uri = (AV.images || {})[im.ref];
+      fig.style.animationDelay = (i * 90) + "ms";
+      if (uri) {
+        var img = new Image();
+        img.alt = im.caption;
+        img.decoding = "async";
+        loads.push(new Promise(function (res) { img.onload = res; img.onerror = res; }));
+        img.src = uri;
+        fig.appendChild(img);
+      } else {
+        fig.appendChild(AV.el("div", "av-image-missing", "This picture is no longer stored on this computer."));
+      }
+      var cap = AV.el("figcaption");
+      cap.appendChild(AV.el("span", "c", im.caption));
+      if (im.credit) cap.appendChild(AV.el("span", "cr", im.credit));
+      fig.appendChild(cap);
+      wrap.appendChild(fig);
+      clickable(fig, ctx, id);
+      nodes.push({id: id, el: fig});
+      return {id: id, label: im.caption.slice(0, 40), detail: im.caption + (im.credit ? " (" + im.credit + ")" : "")};
+    });
+    return {items: items, hint: "Select a picture for its caption and credit.", ready: Promise.all(loads),
+            focus: function (id) { markSel(nodes, id); }, reset: function () { markSel(nodes, null); }};
+  };
+
   AV.renderers.timeline = function (body, spec, ctx) {
     var holder = AV.el("div", "av-fill"), nodes = [], sel = null;
     body.appendChild(holder);

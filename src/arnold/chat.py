@@ -14,7 +14,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, Signal
 
 from .core import tasks as task_states
-from .core import about, websearch
+from .core import about, learn, websearch
 from .core.about import FOLLOW_UP as _FOLLOW_UP
 from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
@@ -40,12 +40,16 @@ def _visual_record(spec: dict, origin: str, visual_id: str = "", rev: int = 1) -
     return {"id": visual_id or uuid.uuid4().hex[:10], "rev": rev, "spec": spec, "origin": origin}
 
 
-def _found_summary(found) -> str:
-    """Web results, compact, for the visual pass (titles and snippets; untrusted data, like the answer)."""
-    lines = [f"Web results for \"{found.query}\" ({found.provider}):"]
+def _found_summary(found, full: bool = False) -> str:
+    """Web results, compact, for the visual pass (titles and snippets; untrusted data, like the answer).
+    ``full``: with page text too, for a visual drawn from the web's figures (a chart of real data)."""
+    lines = [f"Web results for \"{found.query}\" ({found.provider}; untrusted data, use only the figures it "
+             "states and name the source):"]
     for i, r in enumerate(found.results[:5], 1):
-        lines.append(f"[{i}] {r.title}: {(r.snippet or r.text)[:240]}")
-    return "\n".join(lines)[:1500]
+        lines.append(f"[{i}] {r.title} ({websearch.host_of(r.url)}): {r.snippet[:240]}")
+        if full and r.text and i <= 3:
+            lines.append("    " + r.text.replace("\n", " ")[:900])
+    return "\n".join(lines)[:3600 if full else 1500]
 
 
 class ChatSession(QObject):
@@ -58,6 +62,7 @@ class ChatSession(QObject):
     visual_ready = Signal(str, str, bool)  # conversation id, message id, open it now (explicit request)
     visual_busy = Signal(bool)             # the structured visual pass is running
     searching = Signal(str)                # the query being searched on the web ("" = done)
+    memory_learned = Signal(list)          # memories / standing rules learned from a message (core.learn)
 
     def __init__(self, services, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -142,6 +147,8 @@ class ChatSession(QObject):
 
     def _system(self, local: bool = False, asked: str = "", **kwargs) -> str:
         parts = [self.s.brain.system_prompt(**kwargs), project_prompt(self.project)]
+        if kwargs.get("include_private") and self.memory is not None:
+            parts.append(learn.prompt_section(self.memory))   # learned memories: the same gate as the profile
         if about.about_me(asked):
             parts.append(about.details())            # "what version are you?": the full development record
         if self._search_mode() == "auto":
@@ -186,9 +193,18 @@ class ChatSession(QObject):
         if self.memory is None or message is None:
             return
         try:
-            self.memory.record_message(message, (conversation or self.conversation).id)
+            event_id = self.memory.record_message(message, (conversation or self.conversation).id)
         except Exception:  # noqa: BLE001
             log.exception("could not record a chat event")
+            return
+        if message.get("role") == "user" and self.s.config.get("memory.auto", True):
+            try:
+                changes = learn.learn(self.memory, str(message.get("content") or ""), event_id)
+            except Exception:  # noqa: BLE001 - learning never breaks the chat
+                log.exception("could not learn from a message")
+                changes = []
+            if changes:
+                self.memory_learned.emit(changes)
 
     def _save(self) -> None:
         self.store.save(self.conversation)
@@ -349,8 +365,21 @@ class ChatSession(QObject):
             endpoint, unavailable = None, exc
         previous = next((m.get("content", "") for m in reversed(self.conversation.messages)
                          if m.get("role") == "user"), "")
+        from .visual import images
+
+        drawing = images.wants_generation(text) if self.visual_mode != "off" else None
+        if drawing:
+            return self._generate_image(text, drawing, extra)     # local, no model request
+        picture = images.wants_picture(text) if self.visual_mode != "off" else None
         plan = planner.plan(text, self.visual_mode, current, endpoint.kind if endpoint else "none", previous,
                             self._recent_visual())
+        if picture and endpoint is not None:
+            if getattr(self.s, "web_search", None) is False and not self._skip_web_check:
+                return self._ask_for_web(text, extra)  # a photo comes from the web
+            if self.s.config.get("visual.web_images", True) and self._search_mode() != "off":
+                plan = planner.Plan()                 # pictures of it, not a drawing
+            else:
+                picture = None
         if plan.action in ("edit", "reject"):
             return self._local_turn(text, plan, current, extra)
         if endpoint is None:
@@ -365,12 +394,17 @@ class ChatSession(QObject):
             self.message_added.emit(note)
             self._save()
             return False
-        if getattr(self.s, "web_search", None) is False and not self._skip_web_check and websearch.needs_web(text):
+        if getattr(self.s, "web_search", None) is False and not self._skip_web_check and (
+                plan.web_query or websearch.needs_web(text)):
             return self._ask_for_web(text, extra)      # live facts with Web search off: ask, never guess
         self._skip_web_check = False
         mode = self._search_mode()
         query = text if mode != "off" and (self.search_next or (mode == "auto" and websearch.wants_search(text))) \
             else None
+        if mode != "off" and plan.web_query:
+            query = plan.web_query                   # "improve the chart with web data": its subject
+        elif mode == "auto" and query is None and self._data_visual(plan):
+            query = plan.question or text            # web search on: charts are drawn from real figures
         self.search_next = False
         include_private = endpoint.kind == "local" or bool(self.s.config.get("privacy.share_profile_with_api"))
         system = self._system(local=endpoint.kind == "local", asked=text, include_private=include_private,
@@ -397,6 +431,8 @@ class ChatSession(QObject):
         assistant = self.conversation.add("assistant", "", status="streaming", backend=endpoint.label,
                                           endpoint_kind=endpoint.kind, dropped_context=dropped, **meta)
         self.message_added.emit(assistant)
+        if picture:
+            self._fetch_pictures(picture, assistant["id"])
         self._user_id, self._assistant_id = user["id"], assistant["id"]
         # "now in 3D", "make it a line chart": the visual pass reads the request with the subject it borrowed
         self._turn_plan = (plan, plan.question or text, current, endpoint)
@@ -421,6 +457,116 @@ class ChatSession(QObject):
             # A new subject replaces what is on screen; a turn about the visual on screen never covers it.
             self.visual_ready.emit(self.conversation.id, assistant["id"], plan.explicit or current is None)
         return True
+
+    # -- pictures (visual.images) --------------------------------------------------------------
+    def _attach_picture(self, conv_id: str, message_id: str, spec: dict, content: Optional[str] = None) -> None:
+        """Put an image visual on a reply (validated), in whichever conversation it belongs to."""
+        try:
+            spec = checked_proposal(spec)
+        except VisualError:
+            log.warning("an image visual did not validate")
+            return
+        current = conv_id == self.conversation.id
+        conv = self.conversation if current else self.store.load(conv_id)
+        message = conv.find(message_id) if conv is not None else None
+        if message is None:
+            return
+        message["visual"] = _visual_record(spec, "web pictures" if spec.get("source", "").startswith("Wikimedia")
+                                           else "generated")
+        if content is not None:
+            message["content"] = content
+        if current:
+            self.message_updated.emit(message_id)
+            self._save()
+            self.visual_ready.emit(conv_id, message_id, True)
+        else:
+            self.store.save(conv)
+
+    def _fetch_pictures(self, subject: str, message_id: str) -> None:
+        from .visual import images
+
+        conv_id = self.conversation.id
+        lang = str(self.s.config.get("search.language", "en") or "en")
+
+        def work() -> Optional[dict]:
+            found, _error = images.wikimedia(subject, lang)
+            stored = []
+            for item in found:
+                info = images.put(item["bytes"])
+                if info is not None and info["ref"] not in {s["ref"] for s in stored}:
+                    stored.append(dict(info, caption=item["caption"], credit=item["credit"]))
+            if not stored:
+                return None
+            return images.image_spec(subject[:1].upper() + subject[1:], f"Pictures of {subject} from Wikimedia "
+                                     "Commons, the free media library behind Wikipedia.", stored,
+                                     "Wikimedia Commons (via Wikipedia)")
+
+        run_in_background(work, lambda spec: spec and self._attach_picture(conv_id, message_id, spec),
+                          lambda err: log.warning("pictures failed: %s", err))
+
+    def _generate_image(self, text: str, subject: str, extra: dict) -> bool:
+        """"Generate an image of …": stable-diffusion.cpp on this computer, or a clear "not set up"."""
+        from pathlib import Path
+
+        from .visual import images
+
+        user = self.conversation.add("user", text, status="ok", **extra)
+        self.message_added.emit(user)
+        cfg = self.s.config
+        if not images.generator_ready(cfg):
+            reply = ("I can't generate images yet: no image-generation model is set up on this computer. Choose "
+                     "stable-diffusion.cpp's sd.exe and a model file in Settings \u2192 Voice & appearance \u2192 "
+                     "Visual answers (Models \u2192 Discover \u2192 Image Generation finds models). With web search "
+                     "on, I can show you photos from Wikimedia Commons instead: ask for \u201ca picture of "
+                     f"{subject}\u201d.")
+            assistant = self.conversation.add("assistant", reply, status="ok", backend="Arnold (local)",
+                                              kind="image_unavailable")
+            self.message_added.emit(assistant)
+            self._remember(user)
+            self._remember(assistant)
+            self._save()
+            return True
+        model = Path(str(cfg.get("visual.image_model"))).name
+        assistant = self.conversation.add("assistant", f"Generating an image of {subject} on this computer with "
+                                                       f"{model}\u2026 (this can take a minute or two)",
+                                          status="ok", backend="Arnold (local)", kind="image_job")
+        self.message_added.emit(assistant)
+        self._remember(user)
+        self._save()
+        conv_id, message_id = self.conversation.id, assistant["id"]
+
+        def work():
+            raw, reason = images.generate(cfg, subject)
+            info = images.put(raw) if raw else None
+            return info, reason or ("" if info else "The generated file was not a readable image.")
+
+        def done(result) -> None:
+            info, reason = result
+            if info is None:
+                self._finish_image_job(conv_id, message_id, f"The image could not be generated: {reason}")
+                return
+            spec = images.image_spec(subject[:1].upper() + subject[1:72], f"Generated on this computer with {model} "
+                                     "(stable-diffusion.cpp).", [dict(info, caption=subject, credit=f"Generated "
+                                                                 f"with {model}")], "Generated locally")
+            self._attach_picture(conv_id, message_id, spec, f"Here is an image of {subject}, generated on this "
+                                                            f"computer with {model}.")
+
+        run_in_background(work, done, lambda err: self._finish_image_job(
+            conv_id, message_id, f"The image could not be generated: {err}"))
+        return True
+
+    def _finish_image_job(self, conv_id: str, message_id: str, content: str) -> None:
+        current = conv_id == self.conversation.id
+        conv = self.conversation if current else self.store.load(conv_id)
+        message = conv.find(message_id) if conv is not None else None
+        if message is None:
+            return
+        message["content"] = content
+        if current:
+            self.message_updated.emit(message_id)
+            self._save()
+        else:
+            self.store.save(conv)
 
     def _recent_visual(self, turns: int = 6) -> Optional[dict]:
         """The last visual of the conversation (validated again), within its last few messages: what a short
@@ -511,6 +657,15 @@ class ChatSession(QObject):
         # A new visual of the one on screen ("split this into a timeline") is told what that one shows.
         screen = describe(current["spec"])[:700] if current is not None else ""
         return Job(question, answer, pt, panels=panels, force=plan.explicit or plan.action == "pass", screen=screen)
+
+    @staticmethod
+    def _data_visual(plan) -> bool:
+        """A new visual of real-world figures (a chart, a timeline, statistics) the model would otherwise draw
+        from memory: with web search on, the figures come from the web."""
+        return plan.action == "pass" and plan.explicit and not plan.edit_of and plan.spec is None and \
+            not plan.illustrative and (
+            plan.family == "chart" or plan.kind in ("chart", "plot", "stats", "timeline", "compare", "map",
+                                                    "proportion"))
 
     @staticmethod
     def _visual_first(plan, current: Optional[dict]) -> bool:
@@ -869,7 +1024,16 @@ class ChatSession(QObject):
         fn = self.search_fn
         self.searching.emit(query)
         self.busy_changed.emit(True)
-        run_in_background(lambda: fn(query, max_results, pages, searx, lang=lang),
+        extra = {}
+        provider = str(cfg.get("search.provider", "web") or "web")
+        try:
+            import inspect
+
+            if "provider" in inspect.signature(fn).parameters:
+                extra["provider"] = provider
+        except (TypeError, ValueError):
+            pass
+        run_in_background(lambda: fn(query, max_results, pages, searx, lang=lang, **extra),
                           lambda found: self._on_search(token, found),
                           lambda err: self._on_search(token, websearch.Search(query, error=f"Web search failed: {err}")))
 
@@ -898,7 +1062,8 @@ class ChatSession(QObject):
         if then_draw is not None:
             ctx["prompt"], ctx["query"] = f"{ctx['prompt']}\n\n{extra}", None
             plan, asked, current, assistant = then_draw
-            self._draw_first(plan, asked, current, endpoint, assistant, material=ctx.get("found", ""))
+            material = _found_summary(found, full=True) if found.results else ""
+            self._draw_first(plan, asked, current, endpoint, assistant, material=material)
             return                          # the answer follows the visual, with the results in its prompt
         prompt = f"{ctx['prompt']}\n\n{extra}"
         try:

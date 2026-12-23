@@ -34,11 +34,15 @@ def spring_step(x: float, v: float, target: float, dt: float) -> tuple[float, fl
 
 
 class ChatBubble(QAbstractButton):
-    """52 px round button: Arnold's 'A' and a status dot."""
+    """52 px round button: Arnold's eye, small (the home eye's own state and motion), and a status dot."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setFixedSize(BUBBLE, BUBBLE)
+        from .eye_mini import MiniEye
+
+        self.eye = MiniEye(BUBBLE - 10, self)
+        self.eye.move(5, 5)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("Chat with Arnold")
         self.setAccessibleName("Open the chat")
@@ -62,7 +66,8 @@ class ChatBubble(QAbstractButton):
         p.setPen(QPen(glow, 1.2))
         p.setBrush(QColor("#111620"))
         p.drawEllipse(r)
-        icons.paint_mark(p, QRectF(15, 14, 22, 22), QColor(theme.TEXT))
+        if self.eye.source is None:
+            icons.paint_mark(p, QRectF(15, 14, 22, 22), QColor(theme.TEXT))
         p.setPen(QPen(QColor("#111620"), 2))
         p.setBrush(QColor(self.status))
         p.drawEllipse(QPointF(BUBBLE - 11, 11), 5, 5)

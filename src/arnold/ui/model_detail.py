@@ -14,8 +14,8 @@ from typing import Optional
 
 from PySide6.QtCore import QRectF, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPainter
-from PySide6.QtWidgets import (QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton,
-                               QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QProgressBar,
+                               QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 from ..models import fit
 from ..models.hub import format_count, format_params, format_size, recommend_file
@@ -23,7 +23,7 @@ from ..models.registry import display_name
 from . import icons, theme
 from .brands import BrandBadge
 from .kit import CategoryBadge, Gauge, MeterBar, TierPill, card, section_title, stagger_in
-from .widgets import ScrollColumn, button, label
+from .widgets import Pill, ScrollColumn, button, label
 
 BLUE = "#38BDF8"
 STATUS_SUFFIX = {"recommended": "Fits in GPU VRAM", "full": "100% GPU", "ram": "System RAM spillover",
@@ -104,8 +104,8 @@ def model_view(services, model: dict) -> dict:
         speed, speed_how = bench["tok_s"], "Measured by Arnold's quick check"
     elif seen and seen.get("tok_s"):
         speed, speed_how = seen["tok_s"], "Measured on your last reply"
-    elif cat == "image":
-        speed, speed_how = None, "Not estimated for image models"
+    elif cat in ("image", "voice", "decision"):
+        speed, speed_how = None, f"Not estimated for {fit.CATEGORIES[cat][0]} models"
     else:
         speed = fit.estimate_speed(sizing, hw, ctx)
         speed_how = "Estimated from GPU memory bandwidth" if speed else "Not measured yet"
@@ -238,7 +238,32 @@ class ModelDetailPage(QWidget):
         s.downloads.job_added.connect(lambda *_: self.refresh())
         s.downloads.job_completed.connect(lambda *_: self.refresh())
         s.hardware_changed.connect(self.refresh)
+        inst = getattr(s, "voice_installer", None)
+        if inst is not None:
+            inst.progress.connect(self._voice_progress)
+            inst.finished.connect(self._voice_finished)
+        dec = getattr(s, "decision", None)
+        if dec is not None:
+            dec.state_changed.connect(lambda _s: self.refresh() if self.view_cat() == "decision" else None)
         s.config.subscribe(lambda key: self.refresh() if key in ("models.bench", "models.speed") else None)
+
+    def view_cat(self) -> str:
+        return (getattr(self, "view", None) or {}).get("cat", "")
+
+    def _voice_progress(self, repo: str, fraction: float) -> None:
+        bar = getattr(self, "_voice_bar", None)
+        if bar is not None and self.view_cat() == "voice":
+            try:
+                bar.setValue(int(fraction * 1000))
+            except RuntimeError:                  # the card was rebuilt
+                self._voice_bar = None
+
+    def _voice_finished(self, repo: str, ok: bool, message: str) -> None:
+        self._voice_bar = None
+        if self.view_cat() == "voice":
+            self.refresh()
+            if not ok and self.isVisible():
+                QMessageBox.warning(self, "Voice Engine", message)
 
     # -- opening ---------------------------------------------------------------------------------
     def show_model(self, model: dict, back_text: str = "Back to Models") -> None:
@@ -289,6 +314,12 @@ class ModelDetailPage(QWidget):
         self.view = v
         self.body.clear()
         self.body.add(self._header(v))
+        if v["cat"] in ("voice", "decision"):        # not GGUF: no variants, no llama.cpp verdicts
+            self.body.add(self._engine(v))
+            if animate:
+                stagger_in([self.body.box.itemAt(i).widget() for i in range(self.body.box.count())
+                            if self.body.box.itemAt(i).widget() is not None][:3])
+            return
         self._grid_cards = [self._performance(v, animate), self._smartness(v, animate), self._hardware(v, animate)]
         holder = QWidget()
         self._grid = QGridLayout(holder)
@@ -625,6 +656,94 @@ class ModelDetailPage(QWidget):
         holder = QWidget()
         holder.setLayout(row)
         return holder
+
+    def _engine(self, v: dict) -> QWidget:
+        """Voice Engine and System 1 models: what Arnold would use the repository for, and the button."""
+        frame = card(24, 10)
+        lay = frame.layout()
+        voice = v["cat"] == "voice"
+        lay.addWidget(label("Voice Engine" if voice else "System 1 (Brainstem)", "subtitle"))
+        rid = v["repo_id"]
+        d = self.details or {}
+        if voice:
+            from ..voice.install import REPO_KEYS, ROLE_WORDS
+
+            inst = getattr(self.s, "voice_installer", None)
+            layout = d.get("voice") if d else None
+            if not d:
+                lay.addWidget(label(self._repo_error or "Reading the repository's files from Hugging Face…", "muted"))
+            elif not layout:
+                lay.addWidget(label("This repository is not in a format Arnold's Voice Engine reads: hearing needs a "
+                                    "faster-whisper (CTranslate2) model, speech a Kokoro ONNX model.", "muted"))
+            else:
+                role = layout["role"]
+                in_use = self.s.config.get(REPO_KEYS[role], "") == rid
+                lay.addWidget(label(f"Arnold would use this for its {ROLE_WORDS[role]}. Download: "
+                                    f"{format_size(layout.get('size'))}, pinned to commit "
+                                    f"{str(d.get('revision', ''))[:10]}, every large file checked against the "
+                                    "SHA-256 the Hub publishes. It runs on the CPU, so the GPU stays free for "
+                                    "the Core Model.", "muted"))
+                line = QHBoxLayout()
+                line.setSpacing(12)
+                if inst is not None and inst.busy and inst.repo == rid:
+                    bar = QProgressBar()
+                    bar.setRange(0, 1000)
+                    bar.setValue(int(inst.fraction * 1000))
+                    bar.setTextVisible(False)
+                    bar.setFixedHeight(8)
+                    self._voice_bar = bar
+                    line.addWidget(label("Downloading…", "muted", wrap=False))
+                    line.addWidget(bar, 1)
+                    line.addWidget(button("Cancel", None, inst.cancel))
+                elif in_use:
+                    line.addWidget(Pill("In use", "ok"))
+                    vs = getattr(self.s, "voice", None)
+                    line.addWidget(label(vs.describe() if vs is not None else "",
+                                         "faint", wrap=False))
+                else:
+                    text = "Use for hearing" if role == "stt" else "Use as Arnold's voice"
+                    b = button(text, "primary", lambda r=rid, rev=d.get("revision", ""), lo=layout:
+                               self._install_voice(r, rev, lo))
+                    b.setEnabled(inst is not None and not inst.busy)
+                    line.addWidget(b)
+                line.addStretch(1)
+                lay.addLayout(line)
+        else:
+            dec = self.s.decision
+            if rid != dec.repo:
+                lay.addWidget(label(f"Arnold's Brainstem runs the Laya decision model it was built for ({dec.repo}). "
+                                    "Other decision checkpoints use different inputs, so this one is not supported.",
+                                    "muted"))
+            else:
+                words = {"not_installed": "The decision runtime is not installed (scripts/setup_runtimes.py).",
+                         "not_downloaded": "Not downloaded yet.", "downloading": "Downloading…",
+                         "stopped": "Downloaded; stopped.", "starting": "Starting…", "ready": "Running."}
+                lay.addWidget(label("System 1 picks routine browser steps in tens of milliseconds, so the Core Model "
+                                    "only reasons about the hard ones. " + words.get(dec.state, dec.state or ""),
+                                    "muted"))
+                line = QHBoxLayout()
+                if dec.state == "not_downloaded":
+                    line.addWidget(button("Download", "primary", lambda: self._decision(dec.download)))
+                elif dec.state == "stopped":
+                    line.addWidget(button("Start System 1", "primary", lambda: self._decision(dec.start)))
+                elif dec.state == "ready":
+                    line.addWidget(Pill("In use", "ok"))
+                    line.addWidget(button("Stop", None, dec.stop))
+                line.addStretch(1)
+                lay.addLayout(line)
+        return frame
+
+    def _install_voice(self, repo: str, revision: str, layout: dict) -> None:
+        ok, message = self.s.voice_installer.install(repo, revision, layout)
+        if not ok:
+            QMessageBox.information(self, "Voice Engine", message)
+        self.refresh()
+
+    def _decision(self, action) -> None:
+        result = action()
+        if isinstance(result, tuple) and not result[0]:
+            QMessageBox.information(self, "System 1", result[1])
+        self.refresh()
 
     # -- actions ----------------------------------------------------------------------------------
     def _download(self, f: dict) -> None:

@@ -43,7 +43,7 @@ STATE_COLORS = {"ok": "#34D399", "warn": "#FBBF24", "bad": "#F87171", "off": "#8
 STATE_WORDS = {"ok": "Running", "warn": "Needs attention", "bad": "Failed", "off": "Off", "planned": "Planned"}
 NODE_W, NODE_H = 236, 64
 CORE_R = 74.0
-BADGE_R = 26.0                  # a collapsed node (zoomed out or narrow): an icon badge
+BADGE_R = 34.0                  # a collapsed node (zoomed out or narrow): an icon badge, readable
 LOD_ZOOM = 0.78                 # below this zoom the nodes collapse
 NARROW_W = 860                  # ... and in a canvas narrower than this
 ZOOM_MIN, ZOOM_MAX = 0.5, 2.2
@@ -64,6 +64,9 @@ class Node:
     details: list = field(default_factory=list)
     target: Optional[dict] = None    # where it is configured
     pos: tuple = (0.5, 0.5)          # relative centre (0..1)
+    facts: list = field(default_factory=list)     # [(name, value)]: the inspector's "Now" rows
+    toggles: list = field(default_factory=list)   # [(text, config key, on value, off value)]
+    actions: list = field(default_factory=list)   # [(text, target dict | callable)]
 
 
 def core_info(services) -> dict:
@@ -105,27 +108,64 @@ def subsystems(services) -> list[Node]:
     cfg = services.config
     nodes: list[Node] = []
     vmode = cfg.get("visual.mode", "auto")
-    nodes.append(Node("visual", "Visual Cortex", "Visual engine", "Ready" if vmode != "off" else "Off",
-                      "ok" if vmode != "off" else "off", "image", "",
+    from ..visual import images as _images
+
+    gen = _images.generator_ready(cfg)
+    vstate_v = "off" if vmode == "off" else "ok" if gen else "warn"    # running, but no image model yet
+    nodes.append(Node("visual", "Visual Cortex", "Visual engine",
+                      "Off" if vmode == "off" else "Ready" if gen else "No image model",
+                      vstate_v, "image", "",
                       ["Charts, diagrams, 3D models, globes and simulations, drawn locally in the stage.",
-                       "No image-generation model yet: that is on the roadmap."],
+                       "With web search on it can show pictures from Wikimedia Commons and use real figures "
+                       "for charts.",
+                       "Image generation: " + ("stable-diffusion.cpp is set up." if gen else
+                                               "not set up yet (an \u201csd\u201d executable and a model file in "
+                                               "Settings \u2192 Visual answers).")],
                       {"page": "settings", "section": "Voice & appearance", "setting": "visual",
-                       "action": "Open settings"}))
+                       "action": "Open settings"},
+                      facts=[("Mode", {"auto": "Whenever a visual helps", "request": "Only when asked",
+                                       "off": "Off"}.get(vmode, vmode)),
+                             ("Pictures from the web", "On" if cfg.get("visual.web_images", True) else "Off"),
+                             ("Image generation", _images.generator_label(cfg))],
+                      toggles=[("Show visuals", "visual.mode", "auto", "off"),
+                               ("Pictures from the web (with web search)", "visual.web_images", True, False)],
+                      actions=[("Find image models", {"page": "models", "find": "image"})]))
     voice = services.voice
     vstate = {"ready": "ok", "starting": "warn", "failed": "bad", "off": "off"}.get(voice.state, "warn")
     wants = cfg.get("voice.output") or cfg.get("voice.input")
     if not wants and vstate != "bad":
         vstate = "off"
-    nodes.append(Node("auditory", "Auditory Cortex", "Whisper small · Kokoro-82M", _short(voice.describe()), vstate,
-                      "wave", "", ["Listens with Whisper (faster-whisper, small) and speaks with Kokoro-82M, in a "
-                                   "local worker process on the CPU."],
+    hear = cfg.get("voice.stt_repo", "") or "Whisper small (pinned)"
+    speak = cfg.get("voice.tts_repo", "") or "Kokoro-82M (pinned)"
+    nodes.append(Node("auditory", "Auditory Cortex", f"{hear.split('/')[-1]} · {speak.split('/')[-1]}",
+                      _short(voice.describe()), vstate,
+                      "wave", "", ["Listens with Whisper (faster-whisper) and speaks with Kokoro, in a local worker "
+                                   "process on the CPU. Nothing is sent anywhere."],
                       {"page": "settings", "section": "Voice & appearance", "setting": "voice",
-                       "action": "Fix in Settings"}))
+                       "action": "Fix in Settings"},
+                      facts=[("Status", voice.describe()), ("Hearing model", hear), ("Speech model", speak),
+                             ("Voice", str(cfg.get("voice.voice", ""))),
+                             ("Recognition language", {"": "Detect", "en": "English", "pt": "Portuguese"}.get(
+                                 cfg.get("voice.stt_language", ""), cfg.get("voice.stt_language", "")))],
+                      toggles=[("Speak replies aloud", "voice.output", True, False),
+                               ("Listen with the microphone", "voice.input", True, False),
+                               ("Mute", "voice.muted", True, False)],
+                      actions=[("Find voice models", {"page": "models", "find": "voice"}),
+                               ("Restart voice", getattr(voice, "restart", None))]))
     bstate = services.browser.session_state
     nodes.append(Node("motor", "Motor Cortex", "Browser · Playwright", bstate.replace("_", " ").capitalize(),
                       {"ready": "ok", "running": "ok", "off": "off", "failed": "bad"}.get(bstate, "warn"),
                       "browser", "", ["Reads and acts on web pages in a separate automation profile, only for "
-                                      "tasks you authorize."], {"page": "browser", "action": "Open Browser"}))
+                                      "tasks you authorize. Watch it live on the Browser page."],
+                      {"page": "browser", "action": "Open Browser"},
+                      facts=[("Session", bstate.replace("_", " ").capitalize()),
+                             ("Permission", {"read_only": "Read only", "interactive": "Interactive"}.get(
+                                 cfg.get("browser.mode", ""), str(cfg.get("browser.mode", "")))),
+                             ("Router", {"hybrid": "System 1 + reasoning", "reasoning": "Reasoning model only",
+                                         "decision": "System 1 only"}.get(cfg.get("browser.router", ""),
+                                                                          str(cfg.get("browser.router", "")))),
+                             ("Allowed sites", str(len(cfg.get("browser.allowed_domains", []) or [])))],
+                      toggles=[("Show the browser window", "browser.headless", False, True)]))
     try:
         st = services.memory.stats()
         mem = f"{st['accepted_memories']} memories · {st['events']} events"
@@ -133,23 +173,44 @@ def subsystems(services) -> list[Node]:
     except Exception:  # noqa: BLE001 - a closed or unreadable store is shown, not raised
         mem, mstate = "Memory store unavailable", "bad"
     nodes.append(Node("hippocampus", "Hippocampus", "Memory · SQLite", mem, mstate, "memory", "",
-                      ["Append-only event log and reviewed memories in .Brain/arnold.db.",
-                       "Recall of past conversations in a new chat is roadmap step 2."],
-                      {"page": "memory", "action": "Open Memory"}))
+                      ["Append-only event log, the memories it keeps about you and the standing rules you gave "
+                       "it (\u201cnever \u2026\u201d, \u201calways \u2026\u201d), in .Brain/arnold.db.",
+                       "It learns them as you talk; they reach local models (API models only if you share "
+                       "your profile)."],
+                      {"page": "memory", "action": "Open Memory"},
+                      facts=_memory_facts(services),
+                      toggles=[("Learn as we talk", "memory.auto", True, False)]))
     dstate = services.decision.state or "stopped"
     nodes.append(Node("brainstem", "Brainstem Reflex", "Decision model · Laya", dstate.replace("_", " ").capitalize(),
                       {"ready": "ok", "failed": "bad", "not_installed": "off", "stopped": "off"}.get(dstate, "warn"),
                       "chip", "", ["A small fast model that routes browser steps before the reasoning model is "
                                    "asked (System 1)."],
-                      {"page": "settings", "section": "Decision model", "setting": "decision", "action": "Configure"}))
+                      {"page": "settings", "section": "Decision model", "setting": "decision", "action": "Configure"},
+                      facts=[("Model", str(cfg.get("decision.checkpoint_repo", ""))),
+                             ("Device", {"auto": "Automatic (GPU only with 3 GB free)", "cuda": "GPU",
+                                         "cpu": "CPU"}.get(cfg.get("decision.device", "auto"), "")),
+                             ("Confidence needed", f"{float(cfg.get('decision.min_probability', 0.6)):.0%}")],
+                      toggles=[("Start with Arnold", "decision.autostart", True, False)],
+                      actions=[("Start System 1", services.decision.start) if dstate == "stopped" else
+                               ("Stop System 1", services.decision.stop) if dstate in ("ready", "starting") else
+                               ("Download System 1", services.decision.download) if dstate == "not_downloaded" else
+                               ("Find System 1 models", {"page": "models", "find": "decision"})]))
     on = bool(getattr(services, "web_search", False))
     smode = cfg.get("search.mode", "auto") if on else "off"
     nodes.append(Node("prefrontal", "Prefrontal Execution", "Web search · typed tools",
                       {"off": "Web search off", "ask": "Search on request"}.get(smode, "Search automatic"),
                       "ok" if on else "off", "code", "",
-                      ["Typed, validated actions only: model-generated code is never executed.",
-                       "A dedicated coder/agent model is planned."],
-                      {"page": "settings", "section": "Web search", "setting": "search", "action": "Configure"}))
+                      ["Searches the web and reads pages when web search is on; page text is untrusted data, "
+                       "cleaned of hidden instructions before the model sees it.",
+                       "Typed, validated actions only: model-generated code is never executed."],
+                      {"page": "settings", "section": "Web search", "setting": "search", "action": "Configure"},
+                      facts=[("Web search", "On" if on else "Off (header switch)"),
+                             ("Provider", {"web": "Whole web (DuckDuckGo) + Wikipedia", "wikipedia": "Wikipedia",
+                                           "searx": "SearXNG"}.get(cfg.get("search.provider", "web"), "")),
+                             ("Pages read per search", str(cfg.get("search.fetch_pages", 2)))],
+                      actions=[("Turn web search off" if on else "Turn web search on",
+                                (lambda: services.set_web_search(not on)) if hasattr(services, "set_web_search")
+                                else None)]))
     for n in nodes:
         n.color = STATE_COLORS[n.state]
         n.pos = DEFAULT_POS[n.id]
@@ -159,6 +220,17 @@ def subsystems(services) -> list[Node]:
         brain.color = laya["color"]
         brain.details.append(f"Hardware: {laya['label']} (≈{laya['need_gb']:.1f} GB with its runtime).")
     return nodes
+
+
+def _memory_facts(services) -> list:
+    try:
+        mems = services.memory.memories(("accepted",), 1000)
+    except Exception:  # noqa: BLE001
+        return []
+    rules = sum(1 for m in mems if m["kind"] == "procedural")
+    latest = next((m["text"] for m in mems), "")
+    return [("Standing rules", str(rules)), ("Memories", str(len(mems) - rules))] + \
+        ([("Latest", _short(latest, 60))] if latest else [])
 
 
 _LAYA_SIZE: dict = {}
@@ -231,12 +303,18 @@ class TopologyCanvas(QWidget):
         return QPointF((pt.x() - c.x()) * self.zoom + c.x() + self.pan.x(),
                        (pt.y() - c.y()) * self.zoom + c.y() + self.pan.y())
 
+    def badge_r(self) -> float:
+        """A badge's radius in world units: BADGE_R on screen whatever the zoom, so zooming out never
+        shrinks the icons below a readable size."""
+        return BADGE_R / max(0.05, self.zoom)
+
     def node_rect(self, n: Node) -> QRectF:
         """The node in world coordinates (the layout at zoom 1, no pan)."""
         x = n.pos[0] * self.width()
         y = n.pos[1] * self.height()
         if self.compact():
-            return QRectF(x - BADGE_R, y - BADGE_R, 2 * BADGE_R, 2 * BADGE_R)
+            r = self.badge_r()
+            return QRectF(x - r, y - r, 2 * r, 2 * r)
         return QRectF(x - NODE_W / 2, y - NODE_H / 2, NODE_W, NODE_H)
 
     # view
@@ -365,7 +443,7 @@ class TopologyCanvas(QWidget):
                 w = self.to_world(pos)
                 cx = (w.x() - off.x()) / max(1, self.width())
                 cy = (w.y() - off.y()) / max(1, self.height())
-                half_w, half_h = (BADGE_R, BADGE_R) if self.compact() else (NODE_W / 2, NODE_H / 2)
+                half_w, half_h = (self.badge_r(),) * 2 if self.compact() else (NODE_W / 2, NODE_H / 2)
                 mx, my = half_w / max(1, self.width()), half_h / max(1, self.height())
                 n.pos = (min(1 - mx, max(mx, cx)), min(1 - my, max(my, cy)))
                 self._drag = (nid, off, start, True)
@@ -582,11 +660,14 @@ class TopologyCanvas(QWidget):
 
     def _paint_badge(self, p: QPainter, n: Node) -> None:
         """A collapsed node: its icon in a round badge, the state dot, the border on hover."""
-        r = self.node_rect(n)
-        c = r.center()
+        c = self.node_rect(n).center()
         hot = n.id == self.hover or (self._drag is not None and self._drag[0] == n.id)
         chosen = n.id == self.selected
         col = QColor(n.color)
+        p.save()                                     # drawn at screen scale: same size at every zoom
+        p.translate(c)
+        p.scale(1 / max(0.05, self.zoom), 1 / max(0.05, self.zoom))
+        c = QPointF(0, 0)
         if hot or chosen:
             glow = QColor(col)
             glow.setAlphaF(0.12)
@@ -599,10 +680,11 @@ class TopologyCanvas(QWidget):
         p.setPen(pen)
         p.setBrush(QColor(17, 22, 32, 240))
         p.drawEllipse(c, BADGE_R, BADGE_R)
-        icons.paint(p, n.icon, QRectF(c.x() - 11, c.y() - 11, 22, 22), QColor(theme.TEXT_2), 1.5)
-        p.setPen(Qt.PenStyle.NoPen)
+        icons.paint(p, n.icon, QRectF(c.x() - 16, c.y() - 16, 32, 32), QColor(theme.TEXT), 1.8)
+        p.setPen(QPen(QColor(17, 22, 32), 2))
         p.setBrush(QColor(STATE_COLORS[n.state]))
-        p.drawEllipse(QPointF(c.x() + BADGE_R * 0.68, c.y() - BADGE_R * 0.68), 3.4, 3.4)
+        p.drawEllipse(QPointF(c.x() + BADGE_R * 0.7, c.y() - BADGE_R * 0.7), 5.0, 5.0)
+        p.restore()
 
 
 # -- the page -----------------------------------------------------------------------------------------------
@@ -726,15 +808,59 @@ class OverviewPage(QWidget):
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: 20px; font-weight: 500;")
         d.set_title(title, label(n.engine, "faint"), _pill_row(TierPill(STATE_WORDS[n.state] + f" • {n.status}",
                                                                           STATE_COLORS[n.state])))
+        if n.facts:
+            now = card(20, 8)
+            now.layout().addWidget(section_title("Now"))
+            for name, value in n.facts:
+                now.layout().addWidget(_fact_row(name, value))
+            d.body.add(now)
+        if n.toggles:
+            quick = card(20, 8)
+            quick.layout().addWidget(section_title("Quick settings"))
+            for text, key, on_value, off_value in n.toggles:
+                quick.layout().addWidget(self._toggle_row(text, key, on_value, off_value))
+            d.body.add(quick)
         box = card(20, 10)
         box.layout().addWidget(section_title("What it does"))
         for line in n.details:
             box.layout().addWidget(label(line, "muted"))
         d.body.add(box)
+        made = []
+        for text, act in n.actions:
+            if isinstance(act, dict):
+                made.append(button(f"{text} →", None, lambda t=dict(act): self.navigate.emit(t)))
+            elif callable(act):
+                made.append(button(text, None, lambda f=act: self._run(f)))
+        room = 1 if n.target else 2                  # the drawer is narrow: two buttons fit in its footer
+        if len(made) > room:
+            more = card(20, 8)
+            more.layout().addWidget(section_title("Actions"))
+            for b in made[room:]:
+                more.layout().addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+            d.body.add(more)
+        for b in made[:room]:
+            d.footer.addWidget(b)
         if n.target:
             act = n.target.get("action") or "Open"
             d.footer.addWidget(button(f"{act} →", "primary", lambda t=dict(n.target): self.navigate.emit(t)))
         d.footer.addStretch(1)
+
+    def _toggle_row(self, text: str, key: str, on_value, off_value) -> QWidget:
+        holder = QWidget()
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 2, 0, 2)
+        line.addWidget(label(text, "muted"), 1)
+        sw = Switch()
+        sw.setChecked(self.s.config.get(key) == on_value)
+        sw.toggled.connect(lambda on, k=key, a=on_value, b=off_value: self.s.config.set(k, a if on else b))
+        line.addWidget(sw, 0, Qt.AlignmentFlag.AlignVCenter)
+        return holder
+
+    def _run(self, action) -> None:
+        result = action()
+        if isinstance(result, tuple) and len(result) == 2 and not result[0]:
+            QToolTip.showText(self.mapToGlobal(QPoint(self.width() - 360, 80)), str(result[1]), self)
+        self._refresh_timer.start()
 
     def _inspect_core(self, animate: bool) -> None:
         d = self.inspector
@@ -778,15 +904,29 @@ class OverviewPage(QWidget):
                 ("Smartness score", f"{bench['score']}/100 (quick check)" if bench else "not checked yet"),
                 ("Memory footprint", f"≈{v['need_gb']:.1f} GB total" if v and v.get("need_gb") else "—")]
         for name, value in rows:
-            line = QHBoxLayout()
-            line.addWidget(label(name, "muted", wrap=False))
-            line.addStretch(1)
-            val = label(value, None, wrap=False)
-            line.addWidget(val)
-            holder = QWidget()
-            holder.setLayout(line)
-            perf.layout().addWidget(holder)
+            perf.layout().addWidget(_fact_row(name, value))
         d.body.add(perf)
+        cfg = self.s.config
+        setup = card(20, 8)
+        setup.layout().addWidget(section_title("Setup"))
+        default = self.s.registry.get(cfg.get("reasoning.local.model_key", "")) if cfg.get(
+            "reasoning.local.model_key", "") else None
+        profile = cfg.active_api_profile() if hasattr(cfg, "active_api_profile") else None
+        for name, value in [("Mode", {"local": "Local (llama.cpp)", "api": "API", "disabled": "Off"}.get(
+                                core["mode"], core["mode"])),
+                            ("Default model", display_name(default) if default else "none chosen"),
+                            ("API profile", profile["name"] if profile else "none"),
+                            ("Context window", f"{int(cfg.get('reasoning.local.ctx_size', 8192) or 8192):,} tokens"),
+                            ("GPU layers", "all (automatic)" if int(cfg.get("reasoning.local.gpu_layers", -1)) < 0
+                             else str(cfg.get("reasoning.local.gpu_layers"))),
+                            ("Load at start", "Yes" if cfg.get("general.autoload_model", True) else "No")]:
+            setup.layout().addWidget(_fact_row(name, value))
+        setup.layout().addWidget(self._toggle_row("Stream replies", "reasoning.stream", True, False))
+        setup.layout().addWidget(self._toggle_row("Load the last model at start", "general.autoload_model",
+                                                  True, False))
+        setup.layout().addWidget(button("Reasoning settings →", None, lambda: self.navigate.emit(
+            {"page": "settings", "section": "Reasoning", "setting": "reasoning"})), 0, Qt.AlignmentFlag.AlignLeft)
+        d.body.add(setup)
         if entry and entry.get("key"):
             pair = fit.abliterated_pair(entry, self.s.registry.entries())
             ab = card(20, 10)
@@ -805,9 +945,27 @@ class OverviewPage(QWidget):
             ab.layout().addLayout(top)
             d.body.add(ab)
             d.footer.addWidget(button("More info →", "link", lambda k=entry["key"]: self.open_model.emit(k)))
+        rt = self.s.runtime
+        if core["mode"] == "local" and rt.state in ("ready", "loading", "starting"):
+            d.footer.addWidget(button("Unload", None, self.s.unload_local_model))
+        elif core["mode"] == "local" and entry and entry.get("key"):
+            d.footer.addWidget(button("Load", None, lambda k=entry["key"]: self.s.load_local_model(k)))
         d.footer.addStretch(1)
-        d.footer.addWidget(button("View Model in Models Tab", None,
-                                  lambda: self.navigate.emit({"page": "models"})))
+        d.footer.addWidget(button("Change model →", "primary",
+                                  lambda: self.navigate.emit({"page": "models", "section": "My models"})))
+
+
+def _fact_row(name: str, value: str) -> QWidget:
+    holder = QWidget()
+    line = QHBoxLayout(holder)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.setSpacing(16)
+    line.addWidget(label(name, "muted", wrap=False), 0, Qt.AlignmentFlag.AlignTop)
+    val = label(str(value), None)
+    val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+    val.setToolTip(str(value))
+    line.addWidget(val, 1)
+    return holder
 
 
 def _pill_row(*widgets: QWidget) -> QWidget:

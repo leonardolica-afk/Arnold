@@ -130,7 +130,7 @@ class CategoryBadge(QWidget):
     """A functional category: its icon in its colour and the name, in a quiet capsule."""
 
     ICONS = {"conversational": "chat", "image": "image", "multimodal": "cube", "coder": "code",
-             "agentic": "cursor"}
+             "agentic": "cursor", "voice": "wave", "decision": "chip"}
 
     def __init__(self, cat: str, label: str, color: str, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -467,6 +467,9 @@ __all__ = ["EASE_OUT", "TierPill", "CategoryBadge", "CategoryIcon", "MeterBar", 
 
 # -- filters: popover and chips (Models → My models and Discover) -----------------------------------
 FILTER_GROUPS = [("cat", "MODEL TYPE"), ("tier", "HARDWARE COMPATIBILITY"), ("state", "AVAILABILITY")]
+# Discover adds a "Chat models only" option (on by default): models that cannot chat are hidden unless
+# their type (Image Generation, Voice Engine, System 1) is picked on purpose.
+DISCOVER_GROUPS = FILTER_GROUPS + [("opt", "SHOW")]
 
 
 def filter_options() -> dict:
@@ -475,7 +478,8 @@ def filter_options() -> dict:
 
     return {"cat": [(k, text, color) for k, (text, color) in fit.CATEGORIES.items()],
             "tier": [(k, fit.TIERS[k][0], fit.TIERS[k][1]) for k in fit.TIER_ORDER[:-1]],
-            "state": [("installed", "Installed", theme.FOCUS), ("available", "Not installed", theme.MUTED)]}
+            "state": [("installed", "Installed", theme.FOCUS), ("available", "Not installed", theme.MUTED)],
+            "opt": [("chat", "Chat models only", theme.ACCENT)]}
 
 
 class _Check(QWidget):
@@ -546,8 +550,9 @@ class FilterPopover(QFrame):
 
     applied = Signal(dict)
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QWidget] = None, groups: Optional[list] = None) -> None:
         super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
+        self.groups = list(groups or FILTER_GROUPS)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setObjectName("filterPop")
         self.setStyleSheet(f"QFrame#filterPopInner {{ background: #121821; border: 1px solid {theme.HAIRLINE}; "
@@ -568,11 +573,11 @@ class FilterPopover(QFrame):
         reset = QPushButton("Reset all")
         reset.setProperty("variant", "link")
         reset.setCursor(Qt.CursorShape.PointingHandCursor)
-        reset.clicked.connect(lambda: self._set({g: set() for g, _ in FILTER_GROUPS}))
+        reset.clicked.connect(lambda: self._set({g: set() for g, _ in self.groups}))
         head.addWidget(reset)
         box.addLayout(head)
         self.checks: list[_Check] = []
-        for group, heading in FILTER_GROUPS:
+        for group, heading in self.groups:
             line = QFrame()
             line.setFixedHeight(1)
             line.setStyleSheet(f"background: {theme.HAIRLINE_SOFT};")
@@ -606,7 +611,7 @@ class FilterPopover(QFrame):
             c.set_checked(c.value in filters.get(c.group, set()))
 
     def current(self) -> dict:
-        out = {g: set() for g, _ in FILTER_GROUPS}
+        out = {g: set() for g, _ in self.groups}
         for c in self.checks:
             if c.checked:
                 out[c.group].add(c.value)
@@ -649,7 +654,7 @@ class FilterChips(QWidget):
                 item.widget().deleteLater()
         labels = {g: {v: (t, c) for v, t, c in opts} for g, opts in filter_options().items()}
         n = 0
-        for group, _ in FILTER_GROUPS:
+        for group, _ in DISCOVER_GROUPS:
             for value in sorted(filters.get(group, ())):
                 text, color = labels[group].get(value, (value, theme.MUTED))
                 chip = QPushButton(f"  {text}   ×")
@@ -693,7 +698,11 @@ def matches(view: dict, filters: dict) -> bool:
     if filters.get("tier") and view["verdict"]["tier"] not in filters["tier"]:
         return False
     state = "installed" if view["installed"] else "available"
-    return not (filters.get("state") and state not in filters["state"])
+    if filters.get("state") and state not in filters["state"]:
+        return False
+    if "chat" in filters.get("opt", ()) and not view.get("chat", True):
+        return view["cat"] in filters.get("cat", ())   # a non-chat type the user picked on purpose
+    return True
 
 
 # -- the "Recommended for this PC" banner and segmented tabs ----------------------------------------

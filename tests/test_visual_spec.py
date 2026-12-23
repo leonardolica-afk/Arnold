@@ -75,7 +75,7 @@ def test_validator_rejects_everything_it_should():
 def test_schema_file_is_the_source_of_the_limits():
     assert {b["properties"]["kind"]["const"] for b in schema()["oneOf"]} == {
         "graph", "chart", "orbit", "plot", "globe", "map", "scene", "sim", "stats", "timeline", "compare",
-        "proportion", "code", "board"}
+        "proportion", "code", "image", "board"}
     assert branch("graph")["properties"]["nodes"]["maxItems"] == 20
     m = model_schema("graph")
     assert "pattern" not in json.dumps(m) and m["properties"]["nodes"]["maxItems"] == 20

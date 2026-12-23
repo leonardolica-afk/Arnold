@@ -50,7 +50,13 @@ TARGETS = {
     "model": {"page": "models", "action": "Open Models"},
     "download": {"page": "models", "section": "Downloads", "action": "Open Downloads"},
     "browser": {"page": "browser", "action": "Open Browser"},
+    "memory": {"page": "memory", "action": "Open Memory"},
+    "voice_models": {"page": "models", "find": "voice", "action": "Find voice models"},
+    "decision_models": {"page": "models", "find": "decision", "action": "Find System 1 models"},
 }
+
+# What a "find" target searches in Models → Discover: (query, model types picked in the filters).
+FINDS = {"voice": ("", {"voice"}), "decision": ("", {"decision"}), "image": ("stable diffusion", {"image"})}
 
 
 class NoticeCenter(QObject):

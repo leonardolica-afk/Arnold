@@ -64,6 +64,9 @@ BRIDGE_JS = r"""
         index: typeof d.index === "number" ? d.index : null,
         dir: typeof d.dir === "number" ? d.dir : null}));
     });
+    host.imagesRequested.connect(function (text) {
+      try { window.ArnoldViz.setImages(JSON.parse(text)); } catch (e) { window.ArnoldViz.setImages({}); }
+    });
     host.presentRequested.connect(function (rev, text, story) {
       var spec;
       try { spec = JSON.parse(text); } catch (err) { host.failed(rev, "bad json"); return; }
@@ -120,6 +123,7 @@ def _finite(value, lo: float, hi: float) -> Optional[float]:
 class _Bridge(QObject):
     """The only object the page can reach. Signals go to the page; slots come from it."""
     presentRequested = Signal(int, str, bool)      # revision, spec JSON, a board starts as a storyboard
+    imagesRequested = Signal(str)                 # {digest: data URI} for the image visual that follows
     focusRequested = Signal(str)
     storyRequested = Signal(int)                  # show board panel i alone (following the voice)
     gridRequested = Signal()
@@ -299,10 +303,21 @@ class VisualHost(QObject):
         story = bool(story) and spec.get("kind") == "board"
         self.resume()
         if self._ready:
+            self._send_images(spec)
             self._bridge.presentRequested.emit(rev, text, story)
         else:
             self._pending = (rev, text, story)
         return rev
+
+    def _send_images(self, spec: dict) -> None:
+        """The pixels of an image visual (from Arnold's image store, never from the spec), before the spec."""
+        from ..visual import images
+
+        try:
+            payload = images.payload_for(spec)
+        except Exception:  # noqa: BLE001 - a missing picture is drawn as missing
+            payload = {}
+        self._bridge.imagesRequested.emit(json.dumps(payload, ensure_ascii=True))
 
     def _board_size(self) -> int:
         spec = self._specs.get(self.shown_revision) or {}
@@ -448,6 +463,7 @@ class VisualHost(QObject):
             rev, text, story = self._pending
             self._pending = None
             if rev == self._revision:
+                self._send_images(self._specs.get(rev) or {})
                 self._bridge.presentRequested.emit(rev, text, story)
         if self._history[1]:
             self._bridge.historyRequested.emit(*self._history)

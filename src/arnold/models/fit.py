@@ -49,7 +49,11 @@ CATEGORIES = {                      # functional categories with their colour
     "multimodal": ("Multi-Modal", "#FBBF24"),
     "coder": ("Coder", "#34D399"),
     "agentic": ("Agentic", "#FB7185"),
+    "voice": ("Voice Engine", "#818CF8"),        # speech recognition / synthesis for the Auditory Cortex
+    "decision": ("System 1", "#2DD4BF"),         # fast typed-decision models for the Brainstem
 }
+CPU_CATEGORIES = {"voice"}                      # run on the CPU worker: judged against system RAM only
+CHAT_CATEGORIES = {"conversational", "multimodal", "coder", "agentic"}   # what the reasoning core can load
 
 # Published memory bandwidth (GB/s) of common GPUs, longest name first when matching. Used only for
 # a labelled speed *estimate*; a GPU not listed simply gets no estimate.
@@ -122,6 +126,8 @@ def model_compatibility(model: dict, hw, ctx: int = CONTEXT, recommended: bool =
     Profile keys: ``need_gb`` (total estimate), ``vram_gb`` (on the GPU), ``ram_gb`` (spilled into
     system RAM), ``vram_total_gb``, ``gpu_share`` (0..1 of the model resident on the GPU)."""
     vram_mb, ram_mb, ram_free_mb, gpu_name = _hw_numbers(hw)
+    if (model.get("category") or category(model)) in CPU_CATEGORIES:
+        return cpu_compatibility(model, hw)
     need = need_bytes(model, ctx)
     result = {"need_gb": None, "vram_gb": 0.0, "ram_gb": 0.0, "vram_total_gb": vram_mb / 1024,
               "ram_total_gb": ram_mb / 1024, "gpu_share": 0.0, "gpu": gpu_name}
@@ -154,6 +160,26 @@ def model_compatibility(model: dict, hw, ctx: int = CONTEXT, recommended: bool =
     return _verdict(tier, result)
 
 
+def cpu_compatibility(model: dict, hw) -> dict:
+    """Voice models run in the CPU worker: only system RAM matters (the GPU stays with the core)."""
+    vram_mb, ram_mb, ram_free_mb, gpu_name = _hw_numbers(hw)
+    size = model.get("size") or model.get("file_size")
+    result = {"need_gb": None, "vram_gb": 0.0, "ram_gb": 0.0, "vram_total_gb": vram_mb / 1024,
+              "ram_total_gb": ram_mb / 1024, "gpu_share": 0.0, "gpu": gpu_name}
+    if not size or not ram_mb:
+        out = _verdict("unknown", result)
+        out["why"] = "Runs on the CPU in system RAM; the size is not known yet."
+        return out
+    need_mb = int(size) * 1.3 / 2**20
+    result.update(need_gb=need_mb / 1024, ram_gb=need_mb / 1024)
+    usable = max(ram_free_mb, ram_mb * 0.5) * 0.8
+    tier = "full" if need_mb <= usable * 0.5 else "ram" if need_mb <= usable else "beyond"
+    out = _verdict(tier, result)
+    if tier == "full":
+        out["why"] = "Runs on the CPU in system RAM; the GPU stays free for the reasoning model."
+    return out
+
+
 def _verdict(tier: str, result: dict) -> dict:
     label, color, why = TIERS[tier]
     result.update(tier=tier, label=label, color=color, why=why)
@@ -184,6 +210,11 @@ def category(model: dict) -> str:
     name = " ".join(str(model.get(k) or "") for k in ("id", "repo_id", "filename", "name")).lower()
     arch = str(model.get("architecture") or "").lower()
     pipeline = str(model.get("pipeline_tag") or "")
+    if pipeline in ("automatic-speech-recognition", "text-to-speech", "text-to-audio") or \
+            re.search(r"whisper|kokoro|piper|(?<![a-z])tts(?![a-z])|parakeet|moonshine", name):
+        return "voice"
+    if re.search(r"laya", name):
+        return "decision"
     if pipeline == "text-to-image" or re.search(r"\b(flux|sdxl|stable-diffusion|sd3)\b", name):
         return "image"
     if re.search(r"coder|codestral|starcoder|codegemma|deepseek-coder|code-?llama", name):

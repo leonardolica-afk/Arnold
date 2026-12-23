@@ -59,6 +59,7 @@ class BrowserController(QObject):
     task_started = Signal(str)
     task_finished = Signal(str, dict)
     log_line = Signal(str)
+    frame = Signal(dict)                # live view: {"jpeg" (base64), "width", "height", "boxes", "focus"}
 
     def __init__(self, services, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -75,6 +76,13 @@ class BrowserController(QObject):
         self.approval: Optional[dict] = None
         self._log: list[str] = []
         self._shutting_down = False
+        self.live = False                   # the live view is open: the worker streams frames
+
+    def set_live(self, on: bool) -> None:
+        """Frames for the live view while it is open (about one a second); nothing otherwise."""
+        self.live = bool(on)
+        if self._proc is not None:
+            self._send({"cmd": "live", "on": self.live, "interval": 0.9})
 
     @property
     def headless(self) -> bool:
@@ -343,6 +351,11 @@ class BrowserController(QObject):
             self._append_log(f"[{event.get('level', 'info')}] {event.get('message', '')}")
         elif kind == "ready":
             self._append_log(f"browser worker started (pid {event.get('pid')})")
+            if self.live:
+                self._send({"cmd": "live", "on": True, "interval": 0.9})
+        elif kind == "frame":
+            if self.live:
+                self.frame.emit({k: event.get(k) for k in ("jpeg", "width", "height", "boxes", "focus", "task_id")})
 
     def _finish_task(self, task_id: str, event: dict) -> None:
         status = {"succeeded": T.SUCCEEDED, "cancelled": T.CANCELLED}.get(event.get("status"), T.FAILED)

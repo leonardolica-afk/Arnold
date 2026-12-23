@@ -26,7 +26,8 @@ from .widgets import ScrollColumn, button, label
 TABS = [("all", "All Picks", "star", "#E879F9")] + [
     (k, text, CategoryBadge.ICONS[k], color) for k, (text, color) in fit.CATEGORIES.items()]
 HEADINGS = {"conversational": "Conversational & Reasoning", "image": "Image Generation", "multimodal": "Multi-Modal",
-            "coder": "Coder", "agentic": "Agentic"}
+            "coder": "Coder", "agentic": "Agentic", "voice": "Voice Engine (hearing and speech)",
+            "decision": "System 1 (Brainstem decisions)"}
 
 
 class SpotlightCard(QFrame):
@@ -134,6 +135,7 @@ class RecommendedPage(QWidget):
     back = Signal()
     open_model = Signal(dict)
     use_in_chat = Signal()
+    find = Signal(str, set)            # Models → Discover with a query and model types picked
 
     def __init__(self, services) -> None:
         super().__init__()
@@ -191,6 +193,9 @@ class RecommendedPage(QWidget):
         self.scroll.clear()
         self.cards = []
         cat = self.tabs.current
+        if cat in ("voice", "decision"):
+            self.scroll.add(self._engine_tab(cat))     # not GGUF: what is in use, and where to find more
+            return
         items = [i for i in showcase.pick_order(sc.items) if cat == "all" or i.get("category") == cat]
         holder = QWidget()
         grid = QGridLayout(holder)
@@ -213,6 +218,35 @@ class RecommendedPage(QWidget):
             self.scroll.add(label(text, "muted"))
         if animate and self.isVisible():
             stagger_in(list(self.cards))
+
+    def _engine_tab(self, cat: str) -> QWidget:
+        from .kit import card, section_title
+
+        box = card(24, 10)
+        lay = box.layout()
+        cfg = self.s.config
+        if cat == "voice":
+            lay.addWidget(section_title("Voice Engine (hearing and speech)"))
+            lay.addWidget(label("Voice models run on the CPU in system RAM, so they fit any PC and leave the GPU to "
+                                "the Core Model. Hearing uses faster-whisper (CTranslate2) models, speech Kokoro "
+                                "ONNX models; smaller Whisper models answer faster, larger ones hear better.",
+                                "muted"))
+            voice = getattr(self.s, "voice", None)
+            lay.addWidget(label(f"In use: hearing {cfg.get('voice.stt_repo', '') or 'Whisper small (pinned)'}, "
+                                f"speech {cfg.get('voice.tts_repo', '') or 'Kokoro-82M (pinned)'}."
+                                + (f" {voice.describe()}." if voice is not None else ""), "faint"))
+            lay.addWidget(button("Browse Voice Engine models →", "primary", lambda: self.find.emit("", {"voice"})),
+                          0, Qt.AlignmentFlag.AlignLeft)
+        else:
+            dec = self.s.decision
+            lay.addWidget(section_title("System 1 (Brainstem decisions)"))
+            lay.addWidget(label("A small decision model picks routine browser steps in tens of milliseconds, so the "
+                                "Core Model only reasons about the hard ones. Arnold runs the Laya model it was "
+                                "built for; with less than 3 GB of free GPU memory it runs on the CPU.", "muted"))
+            lay.addWidget(label(f"In use: {dec.repo} ({(dec.state or 'stopped').replace('_', ' ')}).", "faint"))
+            lay.addWidget(button("Open in Discover →", "primary", lambda: self.find.emit("", {"decision"})),
+                          0, Qt.AlignmentFlag.AlignLeft)
+        return box
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)

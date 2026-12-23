@@ -273,3 +273,24 @@ def test_scroll_wait_select_and_type():
 def test_laya_history_format():
     h = laya_history([{"summary": "type 'x'", "action": {"type": "type", "text": "x"}, "page_changed": False}])
     assert h == [{"action": "type 'x'", "kind": "fill", "text": "x", "page_changed": False}]
+
+
+def test_system1_does_not_scroll_a_page_that_is_already_at_the_bottom():
+    # seen on the owner's PC: Laya chose "scroll down" (p=0.97) on about:blank as the first step
+    at_bottom = dict(obs(), scroll_y=0, scroll_max=0)
+    action, why = decider().to_action(decision("SCROLL_DOWN"), at_bottom, "g", [])
+    assert action is None and "already at the bottom" in why
+    assert decider().to_action(decision("SCROLL_DOWN"), dict(obs(), scroll_y=0, scroll_max=900), "g", [])[0] == \
+        {"type": "scroll_down"}
+
+
+def test_a_blank_page_goes_to_system_2_and_the_device_leaves_the_gpu_to_the_reasoning_model():
+    from arnold.browser.worker.agent import needs_navigation
+    from arnold.decision.runtime import pick_device
+
+    assert needs_navigation(obs(url="about:blank")) and needs_navigation(obs(candidates=[]))
+    assert not needs_navigation(obs())
+    assert pick_device("auto", 2400)[0] == "cpu"            # 27B model loaded: 2.4 GB free on a 12 GB card
+    assert pick_device("auto", 9000)[0] == "auto"
+    assert pick_device("auto", None)[0] == "cpu"
+    assert pick_device("cuda", 100)[0] == "cuda"            # an explicit choice is kept

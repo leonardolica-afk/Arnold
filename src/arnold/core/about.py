@@ -15,12 +15,28 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.06"
+VERSION = "0.07"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.07", "2026-12-23", [
+        "Memory: facts you tell Arnold and rules you give it (\"never ...\", \"always ...\") are kept as you talk, "
+        "shown on the Memory page and followed in every reply",
+        "Web search: the whole web (DuckDuckGo results, pages read as text); hidden text and lines written to "
+        "instruct an AI are removed, and the rest is fenced as untrusted data",
+        "Visuals: \"improve it with web data\" redraws the chart on screen from real figures; with web search on, "
+        "charts are drawn from what the web says",
+        "Pictures: photos from Wikimedia Commons, and images generated on this computer once a "
+        "stable-diffusion.cpp model is set up",
+        "Models: Voice Engine and System 1 types in Discover; a Whisper or Kokoro model downloads verified and "
+        "becomes Arnold's hearing or voice; Chat models only is a filter",
+        "Fixes: the voice engine loads from folders with accents; Recommended for this PC shows its picks; "
+        "System 1 moves to the CPU when the GPU is nearly full",
+        "Interface: a live view of the browser inside Arnold, a small copy of the eye in the chat bubble and "
+        "the header, a richer Overview inspector, bigger badges, smoother 3D",
+    ]),
     ("0.06", "2026-12-23", [
         "Web search: a header switch, off at every start; a question that needs live facts offers Enable Web "
         "Search instead of a guess, and the results feed the answer and its visual",
@@ -89,6 +105,8 @@ MILESTONES = [
      "benchmark, notifications that lead to the fix", "done"),
     ("2026-12-23", "Models and web switch", "Picks for this PC by category, More info on every model, a web "
      "search switch that asks before guessing, a zoomable Overview", "done"),
+    ("2026-12-23", "Memories and pictures", "Facts and standing rules learned as you talk, whole-web search "
+     "with injection defences, pictures and image generation, a live browser view", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -116,21 +134,22 @@ CAN = [
     "show its subsystems live on the Overview map and judge how well each model fits this computer's GPU "
     "and RAM, with measured speed and a 12-question quick check of the loaded model",
     "recommend Hub models for this computer by category, with strengths, pros and cons from their model cards",
+    "remember facts about the user and the standing rules the user gives (\"never ...\", \"always ...\"), "
+    "learned as they talk and reviewable on the Memory page",
+    "show pictures from Wikimedia Commons, and generate images when a stable-diffusion.cpp model is set up",
 ]
 CANNOT = [
-    "recall earlier conversations by itself (step 2): each chat starts from this self-knowledge and the "
-    "user's profile, not from memories of past chats",
+    "recall what was said in earlier conversations (step 2): only the facts and rules it learned carry "
+    "over, not the conversations themselves",
     "perceive time between sessions (step 3)",
     "keep running when the window is closed (step 4)",
     "consult other models or know how reliable each is (step 5)",
     "change its own personality (step 6)",
     "run code it writes: code is only shown as text (by design)",
-    "generate images: image models can be found and downloaded but not run yet (the visual engine draws "
-    "charts, diagrams and 3D)",
 ]
 # short forms for the table (a compare visual takes at most 12 rows: keep CAN_SHORT + CANNOT_SHORT <= 12)
 CAN_SHORT = ["Chat with local or API models", "Listen and speak", "Interactive visuals",
-             "Browser tasks and web search", "Vault, projects, event log",
+             "Browser tasks and web search", "Memories, rules, vault",
              "Overview map and model fit"]
 CANNOT_SHORT = [("Recall past conversations", "Roadmap step 2"), ("Perceive time", "Roadmap step 3"),
                 ("Run with the window closed", "Roadmap step 4"), ("Consult other models", "Roadmap step 5"),

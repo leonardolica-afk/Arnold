@@ -83,6 +83,7 @@ class Plan:
     types: list = field(default_factory=list)   # the ranked suggestion (logs, tests)
     family: Optional[str] = None       # the form asked for ("chart", "3d", "sim"): ``fit.FAMILIES``
     question: str = ""                 # the request with its subject, when it borrowed one ("draw it in 3D")
+    web_query: str = ""                # search the web for this first and draw from what it finds
 
 
 _SCENE_WHAT = {"solar_system": "3D model of the solar system", "atom": "3D model of the atom",
@@ -433,6 +434,25 @@ _SHOW_SELF = re.compile(r"^\s*(?:please\s+|can you\s+|could you\s+)?(?:show|draw
                         r"mostr[ae]|desenh[ae]|exib[ae])\b", re.I)    # "show your roadmap": about Arnold itself
 
 
+# "gather information from the web to improve the visual", "use real data from the internet for this chart":
+# a request about the visual on screen (or the last one), not a question about web scraping.
+_WEB_IMPROVE = re.compile(
+    r"\b(?:gather\w*|get|find|search|use|pull|fetch|look\s+up|research|check|verify|fix|improve|update|correct)\b"
+    r"[^.?!]{0,60}\b(?:web|internet|online|real (?:data|figures|numbers)|sources?|actual (?:data|figures|numbers))\b"
+    r"|\b(?:busque|pesquise|procure|use|pegue|colete|melhore|corrija|atualize)\b[^.?!]{0,60}"
+    r"\b(?:web|internet|online|dados reais|fontes?)\b", re.I)
+_ABOUT_VISUAL = re.compile(r"\b(?:visual|chart|graph|plot|diagram|map|figure|it|this|that|data|numbers|figures|"
+                           r"gr[aá]fico|diagrama|mapa|isso|isto|dados)\b", re.I)
+
+
+def web_improve(text: str, spec: Optional[dict]) -> Optional[str]:
+    """The search query when the user asks to improve the visual with web data: its subject (title)."""
+    if spec is None or not _WEB_IMPROVE.search(text or "") or not _ABOUT_VISUAL.search(text or ""):
+        return None
+    title = " ".join(str(spec.get("title", "")).split())
+    return title[:160] or None
+
+
 def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: str = "local",
          previous: str = "", recent: Optional[dict] = None) -> Plan:
     """``previous``: the user's earlier message, the subject of a follow-up that names none ("now in 3D").
@@ -451,6 +471,24 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
             return Plan("show", spec["kind"], spec, explicit=True, note=note(
                 SHOWN_NOTE.format(what=what_is(spec), desc=describe(spec)[:400]),
                 "It was drawn from your own development record."))
+    on_screen = current["spec"] if current is not None else recent
+    subject = web_improve(text, on_screen)
+    if subject:
+        # the same visual again, drawn from what the web says about its subject (never a scraping essay)
+        word = {"chart": "chart", "plot": "chart", "graph": "diagram", "timeline": "timeline", "map": "map",
+                "globe": "map", "stats": "figures", "compare": "comparison"}.get(on_screen.get("kind", ""), "visual")
+        asked = f"Show me a {word} of {subject}, with real figures from the web sources"
+        p = plan(asked, mode, None, endpoint_kind)
+        if p.action not in ("show", "pass"):
+            p = Plan("pass", on_screen.get("kind"))
+        p.explicit = True
+        p.question = (f"{subject}: redraw the {word} with the real figures in the web results; label the source "
+                      "and leave out anything the sources do not give")
+        p.web_query = subject
+        p.note = note(
+            f"The user asked to improve the {word} \u201c{subject}\u201d with information from the web. Answer "
+            "about that subject using the web results (cite them); do not explain how web scraping works.")
+        return p
     if current is not None:
         edit = _edit(text, it, current, pt)
         if edit is not None:

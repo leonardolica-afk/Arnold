@@ -28,8 +28,8 @@ COUNTRIES_PATH = Path(__file__).with_name("countries.json")
 MAX_BYTES = 65536
 MAX_BOARD_BYTES = 196608
 KINDS = ("graph", "chart", "orbit", "plot", "globe", "map", "scene", "sim", "stats", "timeline", "compare",
-         "proportion", "code", "board")
-PANEL_KINDS = tuple(k for k in KINDS if k != "board")
+         "proportion", "code", "image", "board")
+PANEL_KINDS = tuple(k for k in KINDS if k not in ("board", "image"))
 _URLISH = re.compile(r"\b[a-z][a-z0-9+.-]{1,15}://|\bjavascript:|\bdata:[a-z]+/", re.I)
 # A line of a code panel ("x-verbatim" in the schema) is shown as written, as text (the page never runs or
 # links it): indentation, "<" and URLs in strings are kept; control characters other than a tab are not.
@@ -309,6 +309,8 @@ def _semantic(spec: dict) -> None:
                 raise VisualError(f"Unknown country code {cid}.")
         if kind == "map" and not (spec.get("countries") or spec.get("markers") or spec.get("arcs")):
             raise VisualError("A map needs countries, places or routes to show.")
+    elif kind == "image":
+        _unique([i["ref"] for i in spec["images"]], "a picture")
     elif kind == "scene":
         scene = spec["scene"]
         if scene == "solar_system":
@@ -559,6 +561,9 @@ def _items(spec: dict) -> list[tuple[str, str, str]]:
     if kind == "board":
         return [(f"p{k}.{i}", label, detail) for k, panel in enumerate(spec["panels"])
                 for i, label, detail in _items(panel)]
+    if kind == "image":
+        return [(f"image-{i}", x["caption"][:40], f"{x['caption']}" + (f" ({x['credit']})" if x.get("credit") else ""))
+                for i, x in enumerate(spec["images"])]
     return []
 
 
@@ -619,7 +624,8 @@ def describe(spec: dict) -> str:
     labels = ", ".join(label for _, label, _ in _items(spec)[:24])
     name = {"globe": "3D globe", "map": "World map", "scene": f"3D {spec.get('scene', '').replace('_', ' ')}",
             "sim": f"Interactive {spec.get('sim', '').replace('_', ' ')} simulation", "stats": "Key figures",
-            "timeline": "Timeline", "compare": "Comparison table", "proportion": "Proportions"}.get(kind, "Visual")
+            "timeline": "Timeline", "compare": "Comparison table", "proportion": "Proportions",
+            "image": "Picture"}.get(kind, "Visual")
     return f"{name}: {head}" + (f" Showing: {labels}." if labels else "")
 
 

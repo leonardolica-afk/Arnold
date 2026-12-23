@@ -1,5 +1,40 @@
 # Status
 
+## Checkpoint 2026-12-23 (d): 0.07 pre-alpha — memories, voice and System 1 models, live browser, pictures
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). Acceptance pending: the real window on the
+owner's PC (live browser view, a Whisper install from Discover, an image generator, the EPI-style chart from a
+live search).**
+
+Asked by the user (a `/goal` with ten screenshots): a wrong productivity-vs-pay chart, no way to fix the voice
+engine, an empty Overview inspector, an all-green Visual Cortex, the browser outside the app, unreadable Overview
+badges, the old logo in the bubble and the header, no memories, chat-only and voice/System 1 filters, a broken
+Recommended page, System 1 freezing browser tasks, pictures, wider and safer web search, and visual stutter.
+
+| what | how | where |
+|---|---|---|
+| Visual from the web | "gather information from the web to improve the visual" now searches for the visual's own subject and redraws it from the results (it used to answer with an essay on scraping). Data visuals search first when web search is on; the full page text goes only to the draw step | `visual/planner.py::web_improve`, `chat.py::_data_visual/_found_summary` |
+| Whole-web search, injection defences | Provider *the web*: DuckDuckGo Lite (the HTML endpoint answers 202 to scripts), Wikipedia when it refuses; pages are read without hidden elements, invisible characters or lines addressed to an AI, and the block is fenced with a random boundary | `core/websearch.py` |
+| Voice Engine and System 1 in Discover | New model types (Hub searches by kind), a *Chat models only* checkbox in the filter, More info for a voice model has **Use for hearing / Use as Arnold's voice** (downloads the files it needs, checks them, restarts the voice); the voice notice and Settings open Discover on Voice Engine | `ui/kit.py`, `ui/models_page.py`, `ui/model_detail.py`, `voice/install.py`, `core/notices.py` |
+| Recommended for this PC | The showcase event was dropped by the client, so the page never filled | `models/hub_client.py` |
+| System 1 freezing the browser | It was loaded on the GPU next to the chat model, which spilled into shared memory (WDDM sysmem fallback) and slowed both; now it goes to the CPU unless 3 GB stay free, scroll loops are cut off and navigation goes straight to the reasoning model | `decision/runtime.py::pick_device`, `browser/worker/decider.py`, `agent.py` |
+| Overview | Bigger badges and icons; the inspector shows what each region is doing, quick toggles and buttons (the core: default model, API profile, context, GPU layers, Load/Unload); the Visual Cortex is yellow until an image generator is set | `ui/overview_page.py` |
+| Live browser | **Live view** in Browser shows the isolated browser inside Arnold (JPEG frames from CDP), links outlined, the target pulsing with what is being done; tasks run without the user | `browser/worker/session.py/main.py`, `browser/controller.py`, `ui/browser_live.py`, `ui/browser_page.py` |
+| Mini eye | The bubble and the header show the home eye in miniature, driven by the stage's own pose (idle, thinking, speaking) | `ui/eye_mini.py`, `ui/stage.py::pose` |
+| Memories and rules | Facts ("my name is…", "I live in…") and rules ("always…", "never…") are learned as you talk (EN and PT), shown on the Memory page under *Skills and standing rules*, forgettable; rules go into the system prompt | `core/learn.py`, `chat.py`, `ui/memory_page.py` |
+| Pictures | "show me a picture of…" fetches Wikimedia lead images (web search on); "generate an image of…" runs the stable-diffusion.cpp program and model chosen in Settings | `visual/images.py`, `visual/web/r_info.js`, `ui/visual_host.py`, `ui/settings_page.py` |
+| Stutter | Hover picking once per frame, labels restyled only when they change, pixel ratio ≤ 1.5, and the eye under a visual repaints at 12–30 fps | `visual/web/r_scene.js`, `ui/stage.py` |
+
+Evidence: `tests/test_overhaul_07.py` (learn, web parse/sanitize/fallback/fence, web improve, pictures and
+generation, voice install, filters, Overview inspector, mini eye, live frames), plus the updated schema, voice and
+showcase tests. Full suite on Windows: 1142 passed in about 4 minutes; the same 8 vault failures + 1 error
+(`cryptography` missing in this PC's `.venv`). Offscreen screenshots of the new screens were checked; they caught
+clipped buttons in the core inspector and badges still shrinking with the zoom (both fixed, with tests). Real checks on this PC: a whole-web search for "productivity pay gap 1948 2014" returned EPI and BLS
+pages in 2.3 s; Wikimedia returned two Eiffel Tower pictures in 0.6 s (this check found that Wikipedia now serves
+thumbnails from `thumb.wikimedia.org`; added). Not verified: the real window, a real live-view session, a real
+Whisper install, a real `sd.exe`. Downloads: Hub metadata, DuckDuckGo/EPI/Wikimedia test pages and two thumbnails;
+no model weights.
+
 ## Checkpoint 2026-12-23 (c): 0.06 pre-alpha — Models redesign, Web search switch, zoomable Overview
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). Acceptance pending: the real window on the

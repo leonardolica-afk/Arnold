@@ -1,7 +1,8 @@
 /* Arnold visual page: validation, the responsive board, selection and the host contract.
  *
  * The host (Python) only ever calls window.ArnoldViz.{present, focus, story, grid, history, reset,
- * snapshot, setReducedMotion, dispose} with validated data, and only hears "arnold-viz" events of
+ * snapshot, setReducedMotion, setImages, dispose} with validated data (setImages: the pixels of an
+ * image visual, {digest: "data:image/png|jpeg;base64,..."}; anything else is dropped), and only hears "arnold-viz" events of
  * five types: select, close, change, page (the user turned a board's page) and history (the user
  * asked for the previous/next visual of the conversation). Nothing here fetches, evaluates or
  * navigates anything.
@@ -564,6 +565,17 @@
       return snap;
     },
     setReducedMotion: function (on) { document.body.classList.toggle("quiet", !!on); },
+    setImages: function (map) {
+      AV.images = {};
+      if (!map || typeof map !== "object") return 0;
+      var n = 0;
+      Object.keys(map).forEach(function (ref) {
+        var uri = map[ref];
+        if (/^[0-9a-f]{16}$/.test(ref) && typeof uri === "string" && uri.length < 12000000 &&
+            /^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(uri)) { AV.images[ref] = uri; n++; }
+      });
+      return n;
+    },
     dispose: function () {
       state.gen++;
       teardown();

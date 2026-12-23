@@ -13,6 +13,9 @@ Isolation and restrictions (see docs/ARCHITECTURE.md, "Browser boundary"):
   send_keys(Enter), scroll, navigate, go_back. ``evaluate`` (arbitrary JS),
   file upload/read/write, web search and extraction LLM calls are excluded.
   The only JavaScript run is Arnold's own fixed read-only snippets below.
+* the live view (``frame``) only reads: a JPEG of the viewport (CDP ``Page.captureScreenshot``)
+  and the boxes of the elements on it (``DOM.getBoxModel``); the highlights are drawn by
+  Arnold's window over the picture, never into the page.
 """
 from __future__ import annotations
 
@@ -92,6 +95,8 @@ class BrowserWorkerSession:
         self.allowed: list[str] = []
         self.allow_loopback = False
         self._last_selector: dict[int, object] = {}
+        self._last_cands: list[dict] = []
+        self.focus: dict = {}                       # the element the current step acts on (live view)
 
     @property
     def running(self) -> bool:
@@ -172,6 +177,45 @@ class BrowserWorkerSession:
         except Exception:  # noqa: BLE001 - element vanished or lives in another frame
             return {}
 
+    async def frame(self, max_links: int = 40) -> Optional[dict]:
+        """The live view: the viewport as a JPEG and the boxes of its links and of the element the
+        current step acts on (CSS pixels of the viewport). Read-only; None when nothing is open."""
+        if self.bs is None:
+            return None
+        cdp = await self._cdp()
+        send, sid = cdp.cdp_client.send, cdp.session_id
+        shot = await send.Page.captureScreenshot(params={"format": "jpeg", "quality": 62,
+                                                         "optimizeForSpeed": True}, session_id=sid)
+        metrics = await send.Page.getLayoutMetrics(session_id=sid)
+        view = metrics.get("cssVisualViewport") or metrics.get("visualViewport") or {}
+        width, height = float(view.get("clientWidth") or 0), float(view.get("clientHeight") or 0)
+        focus = dict(self.focus or {})
+        boxes = []
+        cands = list(self._last_cands or [])
+        wanted = [c for c in cands if c.get("id") == focus.get("id")] + \
+            [c for c in cands if c.get("href") and c.get("id") != focus.get("id")][:max_links]
+        for cand in wanted:
+            node = (self._last_selector or {}).get(cand["id"])
+            if node is None:
+                continue
+            try:
+                model = await send.DOM.getBoxModel(params={"backendNodeId": node.backend_node_id}, session_id=sid)
+            except Exception:  # noqa: BLE001 - gone, or in another frame
+                continue
+            quad = (model.get("model") or {}).get("border") or []
+            if len(quad) < 8:
+                continue
+            xs, ys = quad[0::2], quad[1::2]
+            x, y, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+            if w < 2 or h < 2 or x > width or y > height or x + w < 0 or y + h < 0:
+                continue
+            target = cand["id"] == focus.get("id")
+            boxes.append({"x": round(x, 1), "y": round(y, 1), "w": round(w, 1), "h": round(h, 1),
+                          "kind": "target" if target else "link", "label": str(cand.get("label", ""))[:60],
+                          "action": focus.get("type", "") if target else ""})
+        return {"jpeg": shot.get("data", ""), "width": width, "height": height, "boxes": boxes,
+                "focus": focus}
+
     async def observe(self) -> dict:
         t0 = time.perf_counter()
         state = await self.bs.get_browser_state_summary(include_screenshot=False)
@@ -225,6 +269,7 @@ class BrowserWorkerSession:
                 if live.get("disabled"):
                     cand["disabled"] = True
             candidates.append(cand)
+        self._last_cands = candidates
         text = page.get("text") or ""
         scroll_y, scroll_max = int(page.get("scroll_y") or 0), int(page.get("scroll_max") or 0)
         return {"url": url, "title": title or "", "text": text, "candidates": candidates,
@@ -236,6 +281,8 @@ class BrowserWorkerSession:
     async def execute(self, action: dict, timeout_s: float) -> dict:
         """Run one validated typed action. Returns ``{"ok", "error", "elapsed_ms"}``."""
         kind = action["type"]
+        label = next((c.get("label", "") for c in (self._last_cands or []) if c.get("id") == action.get("element")), "")
+        self.focus = {"id": action.get("element"), "type": kind, "label": str(label)[:60], "at": time.time()}
         params: Optional[dict] = None
         if kind == "click":
             params = {"click": {"index": action["element"]}}

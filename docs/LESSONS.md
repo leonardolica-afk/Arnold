@@ -3,6 +3,17 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-23 (d): memories, voice and System 1 models, live browser, pictures
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| Recommended for this PC never filled | The client's event filter did not list the new `showcase` event, so the result was dropped; the tests drove the page directly | Test a new worker event through `HubClient` end to end, with the fake helper emitting it. |
+| System 1 made browser tasks slower, not faster | Loaded on the GPU beside the chat model, it pushed VRAM past the limit; on Windows the driver then spills into shared system memory (WDDM sysmem fallback) instead of failing | Place a second model on the CPU unless clear headroom stays free (`decision.runtime.pick_device`, 3 GB). |
+| "gather information from the web to improve the visual" gave an essay on web scraping | The planner read "web" and "information" as the subject | A request to improve the current visual searches for the visual's own subject (`planner.web_improve`). |
+| Editing files rewrote whole files in the diff | `Path.write_text` writes CRLF on Windows; Git Bash `sed -i` writes LF | Edit through bytes and keep each file's own ending (`git ls-files --eol`). |
+| Web pictures came back empty in a real request, though the tests passed | Wikipedia now serves thumbnails from `thumb.wikimedia.org`; the fakes used the old host | After a network feature, make one real request with a harmless query before calling it done. |
+| DuckDuckGo's HTML endpoint answered 202 to every script request | It is a bot check; the Lite endpoint works | Use Lite with a POST and fall back to Wikipedia. The 0.06 rule "only official APIs" was changed because the user authorised whole-web search in 0.07; the private-address guard and injection defences stay. |
+
 ## 2026-12-23 (c): Models redesign, web search switch, zoomable Overview
 
 | What went wrong | Why | Rule |

@@ -44,6 +44,13 @@ Approve = Callable[[dict, str], Awaitable[bool]]
 LOOP_LIMIT = 3
 MAX_CONSECUTIVE_FAILURES = 3
 OBSERVE_TIMEOUT_S = 30.0
+REASONING_STEP_TIMEOUT_S = 150.0   # one System 2 step; normally 2-8 s with a local model
+
+
+def needs_navigation(obs: dict) -> bool:
+    """A blank page offers System 1 nothing to choose from (Laya cannot type a URL): go to System 2."""
+    url = str(obs.get("url") or "")
+    return url in ("", "about:blank") or url.startswith(("about:", "chrome://newtab")) or not obs.get("candidates")
 NAVIGATING_ACTIONS = ("click", "navigate", "press_enter", "go_back")
 
 
@@ -153,7 +160,9 @@ class TaskRunner:
             elif action is not None:
                 return action, "deterministic", info
         note = ""
-        if self._uses("decision") and self.decider is not None:
+        if self._uses("decision") and self.decider is not None and needs_navigation(obs):
+            info["system1"] = {"why": "skipped: a blank page needs navigation, which only System 2 can choose"}
+        elif self._uses("decision") and self.decider is not None:
             try:
                 decision = await self.decider.decide(self.goal, obs, self.history)
                 self.metrics["decision_ms"].append(decision.get("rtt_ms") or 0.0)
@@ -192,7 +201,7 @@ class TaskRunner:
             if self.router == "hybrid" and ("system1" in info or "system1_error" in info):
                 self.metrics["escalations"] += 1
             t0 = time.perf_counter()
-            action = await self.reasoner.decide(self.goal, obs, self.history, self.mode, self.allowed, note)
+            action = await self._reason(self.goal, obs, self.history, self.mode, self.allowed, note)
             self.metrics["reasoning_ms"].append(round((time.perf_counter() - t0) * 1000, 1))
             if action.get("type") not in ("done", "fail") and self._key(obs, action) in self._no_effect:
                 # Re-ask once instead of executing a step that already took effect on this page state.
@@ -202,11 +211,22 @@ class TaskRunner:
                                "and would change nothing. Do not repeat it: choose the next step, or reply done "
                                "if PAGE_TEXT shows that the goal is complete.")
                 t0 = time.perf_counter()
-                action = await self.reasoner.decide(self.goal, obs, self.history, self.mode, self.allowed,
+                action = await self._reason(self.goal, obs, self.history, self.mode, self.allowed,
                                                     f"{note} {repeat_note}".strip())
                 self.metrics["reasoning_ms"].append(round((time.perf_counter() - t0) * 1000, 1))
             return action, "reasoning", info
         return None, "stop", info
+
+    async def _reason(self, *args):
+        """One System 2 step with a deadline: a reasoning model slowed to a crawl (a full GPU paging
+        into system RAM) used to leave the task looking frozen with no explanation."""
+        try:
+            return await asyncio.wait_for(self.reasoner.decide(*args), timeout=REASONING_STEP_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            raise RuntimeError(f"The reasoning model took more than {REASONING_STEP_TIMEOUT_S:.0f} s for one step. "
+                               "If the GPU memory is full (for example the decision model on the GPU next to a "
+                               "large reasoning model), Windows pages it into system RAM and everything slows "
+                               "down; set Settings → Decision device to CPU or load a smaller model.") from None
 
     def _validate(self, action: dict, obs: dict) -> tuple[str, str]:
         kind = action.get("type")

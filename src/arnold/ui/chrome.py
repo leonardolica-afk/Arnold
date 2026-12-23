@@ -373,7 +373,9 @@ class Header(QWidget):
         box = QHBoxLayout(self)
         box.setContentsMargins(20, 0, 12, 0)
         box.setSpacing(10)
-        self.mark = _Mark(self)
+        from .eye_mini import MiniEye
+
+        self.mark = MiniEye(32, self)          # the home eye, small (its source is set by the main window)
         box.addWidget(self.mark)
         self.wordmark = QLabel(name)
         self.wordmark.setFont(theme.ui_font(20, QFont.Weight.Normal))
@@ -420,16 +422,6 @@ class Header(QWidget):
         p.fillRect(self.rect(), QColor(theme.HEADER))
         p.setPen(QColor(theme.HAIRLINE_SOFT))
         p.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
-
-
-class _Mark(QWidget):
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.setFixedSize(30, 30)
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        p = QPainter(self)
-        icons.paint_mark(p, QRectF(2, 3, 26, 24), QColor(theme.TEXT))
 
 
 class _StatusButton(_KeyboardFocus, QAbstractButton):

@@ -149,13 +149,31 @@ def cmd_search(args) -> int:
     api = HfApi(token=False)
     sort = args.sort if args.sort in SORTS else "downloads"
     limit = max(1, min(100, args.limit))
+    kind = getattr(args, "kind", "gguf") or "gguf"
+    # GGUF chat/image models; Voice Engine: faster-whisper (CTranslate2) and Kokoro (ONNX) repositories;
+    # System 1: Laya decision checkpoints. Each kind is a few official list_models queries.
+    queries = {"gguf": [{"search": args.query or None, "filter": "gguf"}],
+               "voice": [{"search": args.query or "whisper", "filter": "ctranslate2"},
+                         {"search": args.query or "kokoro", "filter": "onnx"}],
+               "decision": [{"search": args.query or "laya-browser"}]}.get(kind, [])
+    if not queries:
+        return fail(KIND_INVALID, f"Unknown model kind {kind!r}.", query=args.query)
+    models, seen = [], set()
     try:
-        models = list(api.list_models(search=args.query or None, author=args.author or None, filter="gguf",
-                                      sort=sort, limit=limit, expand=EXPAND))
+        for q in queries:
+            for m in api.list_models(author=args.author or None, sort=sort, limit=limit, expand=EXPAND, **q):
+                mid = m.get("id") if isinstance(m, dict) else getattr(m, "id", None)
+                if mid is None or mid not in seen:
+                    seen.add(mid)
+                    models.append(m)
     except Exception as exc:  # noqa: BLE001 - classified and reported
-        kind, message = classify(exc)
-        return fail(kind, message, f"{type(exc).__name__}: {exc}", query=args.query)
+        kind_, message = classify(exc)
+        return fail(kind_, message, f"{type(exc).__name__}: {exc}", query=args.query)
     results = [summarize_model(m) for m in models]
+    if kind != "gguf":
+        for r in results:
+            r["category"] = "voice" if kind == "voice" else "decision"
+            r["format"] = kind
     emit({"event": "search", "ok": True, "query": args.query, "author": args.author, "sort": sort,
           "results": results})
     return 0
@@ -506,6 +524,10 @@ def cmd_snapshot(args) -> int:
     if missing:
         return fail(KIND_INTEGRITY, f"The snapshot is incomplete ({len(missing)} files missing).", ", ".join(missing))
     lfs = {s.rfilename: (s.lfs.sha256 if s.lfs else None) for s in wanted}
+    if getattr(args, "verify_lfs", False):
+        for name, digest in lfs.items():
+            if digest and name not in expected:
+                expected[name] = digest.lower()
     verified: dict[str, bool] = {}
     for name, digest in expected.items():
         path = root / name
@@ -531,6 +553,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--author", default="")
     p.add_argument("--sort", default="downloads")
     p.add_argument("--limit", type=int, default=40)
+    p.add_argument("--kind", default="gguf", choices=["gguf", "voice", "decision"])
     p = sub.add_parser("repo")
     p.add_argument("repo_id")
     p.add_argument("--revision", default="")
@@ -548,6 +571,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--pattern", action="append", default=[])
     p.add_argument("--cache-dir", default="")
     p.add_argument("--expect", action="append", default=[])
+    p.add_argument("--verify-lfs", action="store_true",
+                   help="check every large file against the SHA-256 the Hub publishes for it")
     p = sub.add_parser("recommend")
     p.add_argument("--vram-mb", type=int, default=0)
     p.add_argument("--ram-mb", type=int, default=0)

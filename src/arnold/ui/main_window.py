@@ -22,6 +22,7 @@ from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QVBoxLayout, QWidget
 
 from ..core import about
+from ..core.notices import FINDS
 from ..models.registry import display_name
 from . import tuning, winframe
 from .activity import ActivityAdapter
@@ -128,10 +129,13 @@ class MainWindow(QMainWindow):
         self.chat.submit = self.visuals.submit
         self.activity.offer_visual = self.visuals.offer_reply
         self.bubble = ChatBubble(self.content)
+        self.bubble.eye.set_source(self.stage)          # the bubble and the header show the home eye
+        self.header.mark.set_source(self.stage)
         self.float_chat = FloatingChat(self.content, services, self.visuals.submit)
         self.bubble.clicked.connect(self.float_chat.toggle)
         self.float_chat.go_home.connect(self._float_to_home)
         self.overview.navigate.connect(self.open_target)
+        self.settings.navigate.connect(self.open_target)
         self.overview.open_model.connect(self._open_model_info)
 
         # wiring
@@ -210,6 +214,9 @@ class MainWindow(QMainWindow):
         self.show_page(page)
         if page == "settings":
             self.settings.highlight(target.get("setting", ""), target.get("section", ""))
+        elif page == "models" and target.get("find") in FINDS:
+            query, cats = FINDS[target["find"]]
+            self.models.find(query, cats)
         elif page == "models" and target.get("section"):
             self.models.show_tab(target["section"])
         return True

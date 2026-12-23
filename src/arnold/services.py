@@ -65,6 +65,9 @@ class Services(QObject):
         self.recommender = Recommender(self, self)    # three local models for this hardware
         from .models.recommender import Showcase
         self.showcase = Showcase(self, self)          # Recommended for this PC, by category
+        from .voice.install import VoiceInstaller
+
+        self.voice_installer = VoiceInstaller(self.config, self)   # Voice Engine models from Models
         self.runtime = LlamaServer(self)
         self.hardware: Optional[HardwareInfo] = None
         self._pending_load: Optional[str] = None
@@ -108,9 +111,10 @@ class Services(QObject):
                                                                    target=TARGETS["voice"]))
         self.voice.state_changed.connect(
             lambda state: n.post(ERROR, "voice", "The voice engine is off or not ready", self.voice.describe(),
-                                 target=TARGETS["voice"]) if state == "failed" else None)
+                                 target=TARGETS["voice_models"]) if state == "failed" else None)
         self.tasks.changed.connect(self._notice_task)
         self.chat.message_added.connect(self._notice_chat)
+        self.chat.memory_learned.connect(self._notice_memory)
         self.decision.state_changed.connect(
             lambda state: n.post(ERROR, "decision", "Decision model failed", self.decision.error,
                                  target=TARGETS["decision"])
@@ -147,6 +151,12 @@ class Services(QObject):
             self.notices.post(ERROR, "browser", "Browser task failed",
                               f"{task.get('goal', '')[:120]}\n{task.get('error', '')}".strip(),
                               target=TARGETS["browser"])
+
+    def _notice_memory(self, changes: list) -> None:
+        """ "Memory updated": what a message taught Arnold (core.learn), one notice per message."""
+        words = {"added": "Remembered", "replaced": "Rule updated", "forgot": "Forgot"}
+        lines = [f"{words.get(c['action'], 'Remembered')}: {c['text']}" for c in changes]
+        self.notices.post(SUCCESS, "memory", "Memory updated", "\n".join(lines)[:600], target=TARGETS["memory"])
 
     def _notice_chat(self, message: dict) -> None:
         if message.get("role") == "notice" and message.get("status") == "error":

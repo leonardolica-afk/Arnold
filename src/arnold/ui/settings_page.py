@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QUrl, Qt
+from PySide6.QtCore import QUrl, Qt, Signal
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
@@ -45,6 +45,8 @@ def _open_folder(path: Path) -> None:
 
 
 class SettingsPage(QWidget):
+    navigate = Signal(dict)          # a notice-style target (main window: open_target)
+
     def __init__(self, services) -> None:
         super().__init__()
         self.setObjectName("page")
@@ -225,8 +227,13 @@ class SettingsPage(QWidget):
         form.addRow("Recognition language", self._bind_combo(
             QComboBox(), "voice.stt_language", [("", "Detect automatically"), ("en", "English"),
                                                 ("pt", "Portuguese")]))
+        self.voice_models = label("", "faint", selectable=True)
+        form.addRow("Models", self.voice_models)
+        self.s.config.subscribe(lambda key: self._update_voice_state() if key.startswith("voice.") else None)
+        self._update_voice_state()
         form.addRow("", row(button("Start voice", None, self._start_voice), button("Stop voice", None,
-                                                                                   self.s.voice.stop), None))
+                                                                                   self.s.voice.stop),
+                            button("Find voice models →", "primary", self._find_voice_models), None))
         form.addRow("", label("Install with: python scripts/setup_runtimes.py --voice (about 0.9 GB: Python "
                               "packages + Whisper small + Kokoro-82M, digests pinned).", "faint", selectable=True))
         page.add(box)
@@ -243,6 +250,25 @@ class SettingsPage(QWidget):
                               "an API they are billed like any request). Figures that come from the model are "
                               "labelled approximate; charts of your own numbers use exactly the values you typed.",
                               "faint"))
+        form.addRow("", self._bind_check(QCheckBox("Show pictures from Wikimedia Commons when web search is on"),
+                                         "visual.web_images"))
+        for key, text, hint, pick in (
+                ("visual.image_runtime", "Image generator", "sd.exe from stable-diffusion.cpp (optional)",
+                 "Executables (*.exe)"),
+                ("visual.image_model", "Image model", "a .gguf or .safetensors model for it",
+                 "Models (*.gguf *.safetensors *.ckpt)")):
+            field = QLineEdit()
+            field.setPlaceholderText(hint)
+            self._bind(field, key, lambda f=field, k=key: f.setText(self.cfg.get(k, "")))
+            field.editingFinished.connect(lambda f=field, k=key: self.cfg.set(k, f.text().strip()))
+            form.addRow(text, row(field, button("Browse…", None, lambda f=field, k=key, flt=pick, t=text:
+                                                self._pick_file(f, k, t, flt))))
+        self.image_state = label("", "faint", selectable=True)
+        form.addRow("", self.image_state)
+        self.cfg.subscribe(lambda key: self._update_image_state() if key.startswith("visual.image") else None)
+        self._update_image_state()
+        form.addRow("", row(button("Find image models →", None, lambda: self.navigate.emit(
+            {"page": "models", "find": "image"})), None))
         page.add(box)
         box, form = _group("Appearance and motion")
         form.addRow("Reduce motion", self._bind_combo(
@@ -256,8 +282,29 @@ class SettingsPage(QWidget):
         form.addRow("", self.tuning_note)
         page.add(box)
 
+    def _pick_file(self, field: QLineEdit, key: str, title: str, pattern: str) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, title, field.text(), pattern)
+        if path:
+            field.setText(path)
+            self.cfg.set(key, path)
+
+    def _update_image_state(self) -> None:
+        from ..visual import images
+
+        self.image_state.setText(images.generator_label(self.cfg) + ". Image generation runs the program above "
+                                 "on this computer (no network); \u201cdraw/generate an image of \u2026\u201d "
+                                 "uses it.")
+
     def _update_voice_state(self) -> None:
         self.voice_state.setText(self.s.voice.describe())
+        if hasattr(self, "voice_models"):
+            hear = self.cfg.get("voice.stt_repo", "") or "Whisper small (pinned)"
+            speak = self.cfg.get("voice.tts_repo", "") or "Kokoro-82M (pinned)"
+            self.voice_models.setText(f"Hearing: {hear} · Speech: {speak}")
+
+    def _find_voice_models(self) -> None:
+        """Models → Discover with the Voice Engine type picked: Whisper and Kokoro models to download."""
+        self.navigate.emit({"page": "models", "find": "voice"})
 
     def _start_voice(self) -> None:
         ok, message = self.s.voice.start()
@@ -376,6 +423,9 @@ class SettingsPage(QWidget):
                                 [("auto", "Automatically, when a question needs current facts"),
                                  ("ask", "Only when I press the globe in the chat")])
         form.addRow("When it is on", mode)
+        form.addRow("Search", self._bind_combo(QComboBox(), "search.provider", [
+            ("web", "The whole web (DuckDuckGo results, pages read as text)"),
+            ("wikipedia", "Wikipedia only")]))
         results = QSpinBox()
         results.setRange(1, 10)
         form.addRow("Results", self._bind_spin(results, "search.max_results"))
@@ -392,9 +442,11 @@ class SettingsPage(QWidget):
         self._bind(searx, "search.searx_url", lambda: searx.setText(self.cfg.get("search.searx_url", "")))
         searx.editingFinished.connect(lambda: self.cfg.set("search.searx_url", searx.text().strip()))
         form.addRow("SearXNG address", searx)
-        form.addRow("", label("Sources: Wikipedia's public API by default (encyclopedic facts; no news, prices "
-                              "or weather). For a general web search, enter the address of a SearXNG instance "
-                              "you run or that allows API use.", "faint"))
+        form.addRow("", label("Sources: the whole web by default (DuckDuckGo's plain results page, then the top "
+                              "pages); Wikipedia's public API when that page refuses or when you choose it; a "
+                              "SearXNG instance you run, when you enter one. Hidden page text, invisible "
+                              "characters and lines written to instruct an AI are removed before the model reads "
+                              "anything, and what is left is fenced as untrusted data.", "faint"))
         form.addRow("", label("What leaves this computer: the search words (your message, or the model's own "
                               "query) go to the search service, and the top results are downloaded as text. "
                               "Nothing from your vault, memory or profile is sent. Results are treated as "
@@ -558,7 +610,7 @@ class SettingsPage(QWidget):
         self.d_progress.hide()
         form.addRow("", self.d_progress)
         device = self._bind_combo(QComboBox(), "decision.device",
-                                  [("auto", "Automatic (GPU if available)"), ("cuda", "GPU (CUDA)"), ("cpu", "CPU")])
+                                  [("auto", "Automatic (GPU only when 3 GB stay free)"), ("cuda", "GPU (CUDA)"), ("cpu", "CPU")])
         form.addRow("Device", device)
         threshold = QDoubleSpinBox()
         threshold.setRange(0.0, 0.99)

@@ -48,8 +48,18 @@ DEFAULTS: dict[str, Any] = {
     "visual": {
         "mode": "auto",                   # off | request | auto: interactive visual answers
         "auto_default_v2": False,         # one-time move of the old default ("request") to "auto"
+        "web_images": True,               # illustrate with images from Wikimedia when web search is on
+        "image_runtime": "",              # stable-diffusion.cpp "sd" executable (image generation)
+        "image_model": "",                # its model file (.gguf / .safetensors); both set = images on
+    },
+    "memory": {
+        "auto": True,                     # learn memories and standing rules from conversations
     },
     "voice": {
+        "stt_dir": "",                   # a speech-recognition model chosen in Models (empty: pinned)
+        "tts_dir": "",                   # a speech-synthesis model chosen in Models (empty: pinned)
+        "stt_repo": "",                  # the Hugging Face repository stt_dir came from
+        "tts_repo": "",                  # the Hugging Face repository tts_dir came from
         "output": True,                   # speak replies (Kokoro, local)
         "input": True,                    # microphone + speech recognition (Whisper, local)
         "voice": "am_michael",
@@ -118,6 +128,7 @@ DEFAULTS: dict[str, Any] = {
         "mode": "off",                    # off | ask (per message, globe button) | auto (recent-fact questions)
         "max_results": 5,
         "fetch_pages": 2,                 # how many result pages to read (text only)
+        "provider": "web",                # web (whole web, DuckDuckGo HTML) | wikipedia; searx_url wins
         "searx_url": "",                  # optional SearXNG instance (JSON API) instead of Wikipedia
         "language": "en",                 # Wikipedia language edition
     },

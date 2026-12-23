@@ -38,6 +38,36 @@ def emit(payload: dict) -> None:
         sys.stdout.flush()
 
 
+def ascii_espeak_data() -> str | None:
+    """espeak-ng cannot open a data folder whose path has non-ASCII characters ("Área de Trabalho"):
+    it then falls back to the path it was built with and exits the whole process. phonemizer resolves
+    8.3 short names back to the long path, so the only fix is a copy in an ASCII-only folder (18 MB,
+    once). None: use the packaged folder as it is."""
+    import shutil
+
+    import espeakng_loader
+
+    src = Path(espeakng_loader.get_data_path())
+    if str(src).isascii():
+        return None
+    for base in (os.environ.get("LOCALAPPDATA", ""), os.environ.get("PROGRAMDATA", ""), os.environ.get("TEMP", "")):
+        if not base or not base.isascii():
+            continue
+        dst = Path(base) / "Arnold" / "espeak-ng-data"
+        try:
+            if not (dst / "phontab").is_file():
+                tmp = dst.with_name("espeak-ng-data.partial")
+                shutil.rmtree(tmp, ignore_errors=True)
+                shutil.copytree(src, tmp)
+                shutil.rmtree(dst, ignore_errors=True)
+                tmp.rename(dst)
+            return str(dst)
+        except OSError:
+            continue
+    raise RuntimeError("espeak-ng needs its data in a folder whose path has only ASCII characters, "
+                       "and no such folder could be written")
+
+
 class Voice:
     def __init__(self) -> None:
         self.whisper = None
@@ -78,7 +108,9 @@ class Voice:
                 opts.inter_op_num_threads = 1
                 self.kokoro_sess = rt.InferenceSession(str(model), opts, providers=["CPUExecutionProvider"])
                 self.input_types = {i.name: i.type for i in self.kokoro_sess.get_inputs()}
-                self.tokenizer = Tokenizer()
+                from kokoro_onnx.config import EspeakConfig
+
+                self.tokenizer = Tokenizer(EspeakConfig(data_path=ascii_espeak_data()))
                 for path in sorted(Path(kokoro_dir, "voices").glob("*.bin")):
                     self.voices[path.stem] = np.fromfile(path, dtype=np.float32).reshape(-1, 1, 256)
                 tts = bool(self.voices)
