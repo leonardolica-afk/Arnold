@@ -13,7 +13,8 @@
     var canvas = AV.el("canvas", "av-canvas");
     body.appendChild(canvas);
     var renderer = new THREE.WebGLRenderer({canvas: canvas, antialias: true, alpha: true, powerPreference: "high-performance"});
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    // 1.5 at most: the page is composited into Arnold's window, and full 2x WebGL made orbiting stutter
+    renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
     renderer.setClearColor(0x000000, 0);
     var scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(opts.fov || 45, 1, 0.1, 4000);
     var labels = AV.el("div", "av-labels");
@@ -21,6 +22,7 @@
     var cam = {theta: opts.theta || 0.6, phi: opts.phi || 1.05, radius: opts.radius || 20, target: new THREE.Vector3(),
                wantRadius: opts.radius || 20, auto: opts.auto || 0, minR: opts.minR || 2, maxR: opts.maxR || 400};
     var labelList = [], lastUser = -1e9, onFrame = null, onClick = null, onHover = null, onAfter = null;
+    var hoverAt = null;          // the last pointer position to test, picked once per frame (not per event)
     function size() {
       var w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
       renderer.setSize(w, h, false);
@@ -48,9 +50,12 @@
         v.project(camera);
         var visible = v.z < 1 && v.x > -1.1 && v.x < 1.1 && v.y > -1.1 && v.y < 1.1;
         if (visible !== l.shown) { l.div.style.opacity = visible ? "1" : "0"; l.shown = visible; }
-        // a transform moves the label without a page layout each frame (left/top did one per label)
-        l.div.style.transform = "translate3d(" + ((v.x + 1) / 2 * w).toFixed(1) + "px," +
-                                ((1 - v.y) / 2 * h).toFixed(1) + "px,0) translate(-50%," + (l.center ? "-50%" : "-140%") + ")";
+        if (!visible) return;
+        // a transform moves the label without a page layout each frame (left/top did one per label);
+        // it is only written when the label really moved (a still scene restyles nothing)
+        var tf = "translate3d(" + ((v.x + 1) / 2 * w).toFixed(1) + "px," + ((1 - v.y) / 2 * h).toFixed(1) +
+                 "px,0) translate(-50%," + (l.center ? "-50%" : "-140%") + ")";
+        if (tf !== l.tf) { l.div.style.transform = tf; l.tf = tf; }
       });
     }
     var down = null, moved = false;
@@ -59,9 +64,9 @@
       var r = canvas.getBoundingClientRect();
       return [((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1];
     }
-    canvas.addEventListener("pointerleave", function () { if (onHover && !down) onHover(null); });
+    canvas.addEventListener("pointerleave", function () { hoverAt = null; if (onHover && !down) onHover(null); });
     canvas.addEventListener("pointermove", function (e) {
-      if (!down) { if (onHover) { var q = norm(e); onHover(q[0], q[1]); } return; }
+      if (!down) { if (onHover) hoverAt = norm(e); return; }
       var dx = e.clientX - down[0], dy = e.clientY - down[1];
       if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
       if (!moved) return;
@@ -118,6 +123,7 @@
           cam.radius += (cam.wantRadius - cam.radius) * Math.min(1, dt * 6);
           if (onFrame) onFrame(dt, t);
           place();
+          if (hoverAt && onHover) { var q = hoverAt; hoverAt = null; onHover(q[0], q[1]); }
           updateLabels();
           if (onAfter) onAfter(dt, t);
           renderer.render(scene, camera);

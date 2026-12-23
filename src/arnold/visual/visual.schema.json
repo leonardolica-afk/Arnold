@@ -1,7 +1,7 @@
 {
  "$schema": "http://json-schema.org/draft-07/schema#",
  "title": "Arnold visual answer (v1 + v2)",
- "description": "The only content the visual page accepts: data, never code, options, URLs or file paths. Version 1 kinds (graph, chart, orbit) stay valid. A board holds 2-4 panels, each one of the other kinds. arnold/visual/spec.py enforces this plus per-kind consistency; the page checks it again with the same file before drawing.",
+ "description": "The only content the visual page accepts: data, never code to run, options, URLs or file paths (a code panel shows lines of text, verbatim and never run). Version 1 kinds (graph, chart, orbit) stay valid. A board holds 2-4 panels, each one of the other kinds except image. An image visual names pictures only by the digest Arnold stored them under (the pixels reach the page separately, as data: URIs). arnold/visual/spec.py enforces this plus per-kind consistency; the page checks it again with the same file before drawing.",
  "oneOf": [
   {
    "type": "object",
@@ -1943,6 +1943,123 @@
     "summary",
     "kind",
     "items"
+   ],
+   "additionalProperties": false
+  },
+  {
+   "type": "object",
+   "properties": {
+    "version": {
+     "const": 2
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 72,
+     "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+    },
+    "summary": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 210,
+     "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+    },
+    "kind": {
+     "const": "code"
+    },
+    "language": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 20,
+     "pattern": "^[A-Za-z0-9+#._-]+$"
+    },
+    "lines": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 600,
+     "items": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 400,
+      "x-verbatim": true
+     }
+    }
+   },
+   "required": [
+    "version",
+    "title",
+    "summary",
+    "kind",
+    "lines"
+   ],
+   "additionalProperties": false
+  },
+  {
+   "type": "object",
+   "properties": {
+    "version": {
+     "const": 2
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 72,
+     "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+    },
+    "summary": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 210,
+     "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+    },
+    "kind": {
+     "const": "image"
+    },
+    "source": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 96,
+     "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+    },
+    "images": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 4,
+     "items": {
+      "type": "object",
+      "properties": {
+       "ref": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{16}$"
+       },
+       "caption": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+       },
+       "credit": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 96,
+        "pattern": "^[^<>\\x00-\\x1F\\x7F]*$"
+       }
+      },
+      "required": [
+       "ref",
+       "caption"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "version",
+    "title",
+    "summary",
+    "kind",
+    "images",
+    "source"
    ],
    "additionalProperties": false
   },

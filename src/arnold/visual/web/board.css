@@ -95,6 +95,18 @@ h1{font-weight:450;letter-spacing:-.035em;font-size:clamp(20px,2.1vw,30px);line-
 .av-stat{border:1px solid #27313b;border-radius:14px;padding:14px 16px;background:linear-gradient(160deg,#121a22,#0c1116);
   cursor:pointer;transition:border-color .2s,transform .2s;opacity:0;transform:translateY(8px);animation:av-in .5s var(--ease) forwards}
 .av-stat:hover,.av-stat.sel{border-color:#4a7593}
+.av-images{position:absolute;inset:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));grid-auto-rows:minmax(0,1fr);overflow:auto;padding:2px}
+.av-images.n1{grid-template-columns:1fr}
+.av-image{margin:0;border:1px solid #27313b;border-radius:14px;overflow:hidden;background:#0c1116;display:flex;flex-direction:column;min-height:0;cursor:pointer;opacity:0;transform:translateY(8px);animation:av-in .5s var(--ease) forwards}
+.av-image:hover,.av-image.sel{border-color:#4a7593}
+/* the photo takes what the caption leaves: a tall photo used to push its caption out of the card */
+.av-image img{display:block;width:100%;flex:1 1 0;min-height:0;object-fit:cover;background:#070a0d}
+.av-images.n1 .av-image img{object-fit:contain}
+.av-image figcaption{flex:none;padding:10px 14px;display:flex;flex-direction:column;gap:3px}
+.av-image figcaption .c{color:#e6eef5;font-size:13px;line-height:1.35}
+.av-image figcaption .cr{color:#7d8b98;font-size:11px}
+.av-image-missing{padding:40px 16px;color:#7d8b98;font-size:13px;text-align:center}
+body.quiet .av-image{animation:none;opacity:1;transform:none}
 .av-stat .v{font-size:clamp(22px,3vw,34px);font-weight:500;letter-spacing:-.03em;color:#f2f8ff;font-variant-numeric:tabular-nums}
 .av-stat .u{font-size:14px;color:#9fb3c4;margin-left:4px}
 .av-stat .l{font-size:13px;color:#a9b6c3;margin-top:2px}
@@ -118,3 +130,10 @@ h1{font-weight:450;letter-spacing:-.035em;font-size:clamp(20px,2.1vw,30px);line-
 @media(max-width:760px){main{padding:16px 12px 0}.av-head p{font-size:13px}.av-foot{gap:10px;padding-right:44px;min-height:64px}
   .details{font-size:13px}.details b{display:block}#av-count{display:none}.av-pager .mode{padding:4px 7px}}
 @media(max-height:540px){main{padding-top:10px}.av-stage{margin:6px 0}.av-foot{min-height:50px;padding-top:6px;padding-bottom:6px}.av-head p{display:none}}
+.av-code{position:absolute;inset:0;overflow:auto;font:13px/1.55 'Cascadia Mono',Consolas,'DejaVu Sans Mono',monospace;background:#0d1218;border-radius:10px;padding:10px 0;user-select:text;-webkit-user-select:text}
+.av-code-lang{position:sticky;top:0;float:right;margin:0 10px;padding:1px 8px;border-radius:8px;background:#1a2430;color:#8fa3b8;font-size:11px}
+.av-code-lines{display:table;min-width:100%}
+.av-code-row{display:table-row}
+.av-code-no{display:table-cell;padding:0 12px 0 14px;text-align:right;color:#4d5e70;user-select:none;-webkit-user-select:none;width:1%}
+.av-code-text{display:table-cell;white-space:pre;color:#dbe4ee;padding-right:16px}
+.tk-k{color:#b39dff}.tk-s{color:#9be38a}.tk-n{color:#ffc46b}.tk-c{color:#6b7d90;font-style:italic}

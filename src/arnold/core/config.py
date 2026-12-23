@@ -48,8 +48,18 @@ DEFAULTS: dict[str, Any] = {
     "visual": {
         "mode": "auto",                   # off | request | auto: interactive visual answers
         "auto_default_v2": False,         # one-time move of the old default ("request") to "auto"
+        "web_images": True,               # illustrate with images from Wikimedia when web search is on
+        "image_runtime": "",              # stable-diffusion.cpp "sd" executable (image generation)
+        "image_model": "",                # its model file (.gguf / .safetensors); both set = images on
+    },
+    "memory": {
+        "auto": True,                     # learn memories and standing rules from conversations
     },
     "voice": {
+        "stt_dir": "",                   # a speech-recognition model chosen in Models (empty: pinned)
+        "tts_dir": "",                   # a speech-synthesis model chosen in Models (empty: pinned)
+        "stt_repo": "",                  # the Hugging Face repository stt_dir came from
+        "tts_repo": "",                  # the Hugging Face repository tts_dir came from
         "output": True,                   # speak replies (Kokoro, local)
         "input": True,                    # microphone + speech recognition (Whisper, local)
         "voice": "am_michael",
@@ -118,6 +128,7 @@ DEFAULTS: dict[str, Any] = {
         "mode": "off",                    # off | ask (per message, globe button) | auto (recent-fact questions)
         "max_results": 5,
         "fetch_pages": 2,                 # how many result pages to read (text only)
+        "provider": "web",                # web (whole web, DuckDuckGo HTML) | wikipedia; searx_url wins
         "searx_url": "",                  # optional SearXNG instance (JSON API) instead of Wikipedia
         "language": "en",                 # Wikipedia language edition
     },
@@ -125,6 +136,18 @@ DEFAULTS: dict[str, Any] = {
         "fingerprint": "",                # hardware the last recommendation was made for
         "checked": "",                    # ISO time of the last Hub check
         "items": [],                      # the last recommendation (shown until replaced)
+    },
+    "showcase": {                         # Recommended for this PC, by category (Models → Recommended)
+        "fingerprint": "",                # hardware the picks were made for
+        "checked": "",                    # ISO time of the last Hub check
+        "items": [],                      # picks with category, file and metadata (models/showcase.py)
+    },
+    "models": {                           # lists of {"key": model key, ...} (dict keys are not kept)
+        "bench": [],                      # Arnold's quick check per model: math/coding/logic/score/tok_s
+        "speed": [],                      # last measured generation speed per model (real replies)
+    },
+    "overview": {
+        "layout": [],                     # [{"id", "x", "y"}] node positions the user dragged (0..1)
     },
     "migrations": [],
 }

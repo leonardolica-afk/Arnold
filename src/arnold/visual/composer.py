@@ -76,13 +76,16 @@ def structured_extra(endpoint) -> Optional[dict]:
     return None
 
 
-def context_text(job_question: str, answer: str, limit: int) -> str:
+def context_text(job_question: str, answer: str, limit: int, screen: str = "") -> str:
     """The question and, when it exists, the answer, for a structured request. Before the answer (an
     explicit request draws first, so the answer can talk about what is really on screen) the model fills
-    the visual from well-established knowledge, approximate figures rounded."""
+    the visual from well-established knowledge, approximate figures rounded. ``screen``: the visual on
+    screen when the user asked, which "this" and "it" refer to ("split this into a timeline")."""
+    shown = (f"\n\nOn screen when the user asked (\"this\" or \"it\" in the question means this visual): "
+             f"{screen[:700]}") if screen.strip() else ""
     if answer.strip():
-        return f"Question: {job_question}\n\nAnswer: {answer[:limit]}"
-    return (f"Question: {job_question}\n\n(No answer has been written yet: use well-established knowledge "
+        return f"Question: {job_question}{shown}\n\nAnswer: {answer[:limit]}"
+    return (f"Question: {job_question}{shown}\n\n(No answer has been written yet: use well-established knowledge "
             "about the question; round figures you only know approximately.)")
 
 
@@ -133,12 +136,26 @@ def finish(kind: str, raw: str, illustrative: bool = False, portuguese: bool = F
     return checked_proposal(obj)
 
 
+def _copied_series(spec: dict) -> bool:
+    """Two named series with the same three or more values: one was copied from the other."""
+    seen = set()
+    for s in spec.get("series") or []:
+        values = tuple(s.get("values") or [])
+        if len([v for v in values if v is not None]) >= 3 and len(set(values)) > 1:
+            if values in seen:
+                return True
+            seen.add(values)
+    return False
+
+
 def finish_panel(type_id: str, raw: str, *, question: str = "", answer: str = "", pt: bool = False,
-                 title: str = "", focus: str = "", illustrative: bool = False, last: bool = False) -> dict:
-    """One reply for one catalog type -> a validated, data-checked spec (raises VisualError)."""
+                 title: str = "", focus: str = "", illustrative: bool = False, last: bool = False,
+                 keep: bool = False, source: str = "") -> dict:
+    """One reply for one catalog type -> a validated, data-checked spec (raises VisualError).
+    ``keep``: the user named this chart type, so the data check keeps it whenever it can be drawn."""
     obj = _read(raw)
     entry = catalog.CATALOG[type_id]
-    source = normalize.EXAMPLE_SOURCE[pt] if illustrative else None
+    source = normalize.EXAMPLE_SOURCE[pt] if illustrative else (source or None)
     spec = normalize.normalize(type_id, obj, pt=pt, question=question, title=title, summary=focus, source=source,
                                illustrative=illustrative)
     if spec is None:
@@ -156,10 +173,14 @@ def finish_panel(type_id: str, raw: str, *, question: str = "", answer: str = ""
         if choose.mixed_up(spec):
             raise VisualError("The categories repeat the series names. Put the compared items (for example the "
                               "countries) in categories and one series per measure.")
+        if not illustrative and _copied_series(spec):
+            # measured with a 27B model and web figures: "Real Compensation" repeated the productivity values
+            raise VisualError("Two series have exactly the same values. Give each series its own figures from the "
+                              "material, or leave out a series it gives no figures for.")
         if choose.synthetic(spec) and not illustrative:
             raise VisualError("These values look made up (straight lines from the same start). Use real "
                               "approximate figures, or choose a diagram instead of a chart.")
-        spec = choose.refine_plot(spec)
+        spec = choose.refine_plot(spec, keep=keep)
         parts = choose.split_scales(spec)
         if len(parts) > 1:                                      # one panel per measure, never a hidden bar
             return checked_proposal({"version": 2, "kind": "board", "title": spec["title"],
@@ -225,6 +246,8 @@ class Job:
     base: Optional[dict] = None            # graph edit: the current diagram
     revise: Optional[tuple] = None         # (type_id, current spec): edit of another panel type
     illustrative: bool = False             # legacy example chart
+    screen: str = ""                       # the visual on screen the request refers to ("split this into...")
+    source: str = ""                       # the source label when the figures come from web results
     signals: Optional[fit.Signals] = None  # what the question and answer offer a picture (``fit``)
     # running state
     built: list = field(default_factory=list)
@@ -240,6 +263,7 @@ class VisualComposer(QObject):
     done = Signal(str, dict)          # token, validated spec
     failed = Signal(str, str)         # token, reason (safe to show)
     skipped = Signal(str)             # token: the model decided no visual is needed
+    drawing = Signal(str)             # token: a visual is being written (past "should I draw?"), once per job
 
     def __init__(self, client, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -279,7 +303,7 @@ class VisualComposer(QObject):
         job.signals = fit.signals(intent.fix_typos(job.question), job.answer)
         job.signals.ahead = not job.answer.strip()        # drawn before the answer: the question decides
         if job.illustrative:
-            self._ask(CHART_RULES, f"{context_text(job.question, job.answer, 2000)}\n\n"
+            self._ask(CHART_RULES, f"{context_text(job.question, job.answer, 2000, job.screen)}\n\n"
                                    "Return the JSON object now.", _chart_example_schema(), "example")
         elif job.base is not None:
             self._ask(EDIT_RULES, f"Current diagram:\n{json.dumps(job.base, ensure_ascii=False)}\n\nRequested change: "
@@ -303,8 +327,8 @@ class VisualComposer(QObject):
             hint = fit.best(job.signals, job.force)
             note = f"Arnold's own reading suggests: {hint}.\n\n" if hint else ""
             self._ask(catalog.decide_prompt(types),
-                      f"{context_text(job.question, job.answer, 1500)}\n\n{note}Return the JSON object now.",
-                      catalog.decide_schema(types), "decide")
+                      f"{context_text(job.question, job.answer, 1500, job.screen)}\n\n{note}Return the JSON "
+                      "object now.", catalog.decide_schema(types), "decide")
         else:
             job.panels = fit.check_panels(job.panels, job.signals, job.force) or job.panels
             self._next_panel()
@@ -320,6 +344,8 @@ class VisualComposer(QObject):
         if job.requests >= MAX_REQUESTS:
             self._finish()
             return
+        if stage != "decide" and job.stage in ("", "decide"):
+            self.drawing.emit(self._token)          # from here on something is really being drawn
         job.stage = stage
         self._messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         self._format = json_schema_format("arnold_visual", schema) if schema else None
@@ -445,7 +471,7 @@ class VisualComposer(QObject):
             job.repaired = False
             focus_line = f"\nThis panel shows: {focus}" if focus else ""
             self._ask(catalog.compose_prompt(type_id),
-                      f"{context_text(job.question, job.answer, 3000)}{focus_line}\n\n"
+                      f"{context_text(job.question, job.answer, 3000, job.screen)}{focus_line}\n\n"
                       "Return the JSON object now.", entry["schema"], "panel")
             return
         self._finish()
@@ -454,8 +480,10 @@ class VisualComposer(QObject):
         job = self._job
         type_id, focus = job.panels[job.index]
         try:
+            named = job.signals is not None and job.signals.named == type_id
             spec = finish_panel(type_id, raw, question=job.question, answer=job.answer, pt=job.pt,
-                                title=job.title if len(job.panels) == 1 else "", focus=focus, last=job.repaired)
+                                title=job.title if len(job.panels) == 1 else "", focus=focus, last=job.repaired,
+                                keep=named, source=job.source)
         except VisualError as exc:
             if self._repair(raw, exc):
                 return
@@ -493,7 +521,8 @@ class VisualComposer(QObject):
                 spec = finish("graph", raw, False, job.pt, job.question)
             else:
                 type_id, _ = job.revise
-                spec = finish_panel(type_id, raw, question=job.question, pt=job.pt, last=job.repaired)
+                spec = finish_panel(type_id, raw, question=job.question, pt=job.pt, last=job.repaired,
+                                    source=job.source)
         except VisualError as exc:
             if self._repair(raw, exc):
                 return

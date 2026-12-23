@@ -17,7 +17,7 @@ import copy
 import re
 from dataclasses import dataclass, field
 
-from . import geo, numwords, templates
+from . import geo, intent, numwords, templates
 from .normalize import ordered
 
 _F = re.I | re.U
@@ -57,6 +57,12 @@ CUES = [
      r"nodes and antinodes)\b", {"wave": 4}),
     (r"\b(orbit\w*|[oó]rbita\w*|satellite\w*|sat[eé]lite\w*|escape velocity|velocidade de escape|kepler)\b",
      {"orbit": 3}),
+    # "a simulation of gravity": the orbit simulation (speed and gravity sliders) is the one about gravity
+    (r"\b(?:simulat\w*|simul[ae]\w*)\b.{0,40}\b(?:gravity|gravit\w*|gravidade)\b|"
+     r"\b(?:gravity|gravidade)\b.{0,40}\bsimul\w*", {"orbit": 3}),
+    # "simulate a wave", "an animation of waves": the wave simulation
+    (r"\b(?:simulat\w*|simul[ae]\w*|animat\w*|anima[cç][aã]o)\b.{0,30}\b(?:waves?|ondas?)\b|"
+     r"\b(?:waves?|ondas?)\b.{0,20}\b(?:simulat\w*|simula[cç][aã]o)\b", {"wave": 3}),
     (r"\b(solar system|sistema solar|the planets|os planetas|planets? (?:orbit|size)|planet sizes)\b",
      {"solar_system": 5}),
     (r"\b(atom\w*|[aá]tomo\w*|electron shells?|camadas eletr[oô]nicas|bohr|el[eé]trons|electrons|protons|"
@@ -170,7 +176,7 @@ PROCESS = re.compile(
     r"\bcomo\s+(?:[\w-]+\s+){0,5}?(?:aprende|aprendem|cresce|crescem|evolui|evoluem|se desenvolvem?|se espalham?|se reproduzem?|envelhecem?)\b|"
     r"\bwalk me through\b|\bwhat are the (?:steps|stages|phases)\b|\bsteps (?:to|for|of)\b|"
     r"\bcomo\s+(?:[\w-]+\s+){0,5}?(?:funcion\w*|[eé] feit[oa]|se forma\w*|acontece)\b|\bexpli\w*\s+(?:\w+\s+){0,2}?como\b|"
-    r"\bquais\s+(?:s[aã]o\s+)?(?:as\s+)?(?:etapas|fases|passos)\b", _F)
+    r"\bquais\s+(?:s[aã]o\s+)?(?:as\s+)?(?:etapas|fases|passos)\b|" + intent.THIRD_PERSON_PROCESS, _F)
 
 # No visual: the answer is a word, a number, a translation, code or small talk.
 NO_VISUAL = [
@@ -227,10 +233,23 @@ _MOLECULE = re.compile(r"\b(molecul\w*|mol[eé]cula\w*|ball[- ]and[- ]stick|chem
 _STRUCTURE = re.compile(r"\b(structure|estrutura|shape|formato|geometry|geometria|3d|model|modelo|bonds?|"
                         r"liga[cç]\w*|atoms?|[aá]tomos?|looks? like|parece)\b", _F)
 _SHOW = re.compile(r"\b(show|draw|display|render|visuali[sz]e|mostr\w*|desenh\w*|exib\w*)\b", _F)
+# "draw a house", "sketch me a cat": the whole message is one object to draw. Arnold draws objects as a 3D model
+# built from solids (there is no 2D drawing); a mind map of a house was the old outcome.
+_DRAW_OBJECT = re.compile(r"^\s*(?:please\s+|can you\s+|could you\s+|por favor\s+)?(?:draw|sketch|render|build|sculpt|"
+                          r"desenhe|desenha|esboce|renderize|construa)\s+(?:me\s+|for me\s+)?(?:an?|the|some|um|uma|o|a)\s+"
+                          r"(?:(?:picture|image|drawing|imagem|desenho)\s+(?:of|de|do|da)\s+(?:an?\s+|the\s+|um\s+|uma\s+)?)?"
+                          r"([\w'-]+(?:\s+[\w'-]+){0,3}?)\s*(?:please|por favor)?\s*[.!?]*\s*$", _F)
+_NOT_AN_OBJECT = re.compile(r"\b(chart|graph|plot|diagram|flow ?chart|maps?|globe|timeline|table|mind ?map|infographic|"
+                            r"visual\w*|gr[aá]fico|diagrama|fluxograma|mapa|tabela|linha do tempo|"
+                            # "draw the steps to make bread": a procedure, not an object
+                            r"steps?|stages?|phases?|process\w*|procedures?|how|why|to|of|etapas?|passos?|"
+                            r"fases?|processos?|como|para|de)\b", _F)
 # "the structure of propanoic acid", "draw hexane": a chemical name the table does not have (the model then
 # lists the atoms, checked for valence). Only these name endings, and only beside a structure word or a
 # drawing verb, so "the structure of the purpose" or "show me the engine" are not molecules.
-_CHEM_NAME = r"(?:[a-z]{2,}(?:ane|ene|yne|anol|enol|anal|anone|oic acid|ic acid|amine|amide|aldehyde|ether|ester)|" \
+# -ane/-ene/-yne names only on a carbon-chain stem ("hexane", "ethylene"; never "airplane" or "hurricane")
+_CHEM_NAME = r"(?:[a-z]*(?:meth|eth|prop|but|pent|hex|hept|oct|non|dec|benz|tolu|styr|cyclo|vinyl|acetyl)[a-z]*" \
+             r"(?:ane|ene|yne|anol|enol|anal|anone)|[a-z]{2,}(?:oic acid|ic acid|amine|amide|aldehyde|ether|ester)|" \
              r"[a-z]{3,}(?:ose|ide|ate) (?:molecule|mol[eé]cula)|[aá]cido [a-z]{3,}(?:oico|ico))"
 _CHEM = re.compile(r"\b(?:(?:structure|shape|geometry|3d model|model|estrutura|geometria|formato|modelo)\s+(?:of|da|do|de)\s+"
                    r"(?:an?\s+|the\s+|o\s+|a\s+)?" + _CHEM_NAME + r"|(?:show|draw|display|render|mostr\w*|desenh\w*)\s+"
@@ -279,6 +298,9 @@ def suggest(text: str) -> Suggestion:
     if len(s.countries) >= 2 and _MEASURE.search(text):
         scores["bar_horizontal" if len(s.countries) >= 5 else "bar"] = scores.get("bar", 0) + 3
         scores["map"] = scores.get("map", 0) + 1
+    if "compare" in scores and _MEASURE.search(text):
+        # "compare the GDP of the G7": figures to compare are bars; the table is for qualities ("cats and dogs")
+        scores["bar"] = max(scores.get("bar", 0), scores["compare"] + 1)
     if s.countries:
         if "globe" in scores or "map" in scores:
             scores["globe" if len(s.countries) <= 2 and "map" not in scores else "map"] = \
@@ -319,6 +341,9 @@ def suggest(text: str) -> Suggestion:
         scores["function"] = scores.get("function", 0) + 4
     elif scores.get("function", 0) < 3:
         scores.pop("function", None)
+    obj = _DRAW_OBJECT.match(text)
+    if obj and max(scores.values(), default=0) < 3 and not _NOT_AN_OBJECT.search(obj.group(1)):
+        scores["model"] = 3                        # "draw a house": an object, built in 3D (a specific cue wins)
     s.scores = scores
     s.types = sorted(scores, key=lambda t: (-scores[t], list(_ORDER).index(t) if t in _ORDER else 99))
     return s
@@ -336,8 +361,12 @@ def _long_labels(cats: list[str]) -> bool:
     return bool(cats) and (sum(len(c) for c in cats) / len(cats) > 11 or max(len(c) for c in cats) > 18)
 
 
-def refine_plot(spec: dict) -> dict:
-    """A better chart type for the data, when the chosen one would mislead or read badly. Data unchanged."""
+def refine_plot(spec: dict, keep: bool = False) -> dict:
+    """A better chart type for the data, when the chosen one would mislead or read badly. Data unchanged.
+
+    ``keep``: the user named this chart type ("a line chart of ..."). Then only what cannot be drawn as asked
+    is changed (negative parts of a whole, a radar with two axes, a dumbbell without two series...); a line over
+    unordered categories or bars over many years stay as asked."""
     if spec.get("kind") != "plot":
         return spec
     spec = copy.deepcopy(spec)
@@ -347,11 +376,11 @@ def refine_plot(spec: dict) -> dict:
         items = spec["items"]
         if any(x["value"] < 0 for x in items):
             return _items_to_bars(out, "bar")
-        if chart in ("pie", "donut", "rose") and len(items) > 8:
+        if chart in ("pie", "donut", "rose") and len(items) > (12 if keep else 8):
             out["chart"] = "treemap" if len(items) <= 40 else "bar_horizontal"
             if out["chart"] == "bar_horizontal":
                 return _items_to_bars(out, "bar_horizontal")
-        elif chart == "pie" and len(items) > 6:
+        elif chart == "pie" and len(items) > 6 and not keep:
             out["chart"] = "donut"
         elif chart == "funnel":
             values = [x["value"] for x in items]
@@ -367,19 +396,19 @@ def refine_plot(spec: dict) -> dict:
         cats, series = spec["categories"], spec["series"]
         n_series, n_cats = len(series), len(cats)
         is_ordered = ordered(cats)
-        if chart in ("line", "area", "area_stacked") and not is_ordered and n_cats <= 12:
+        if chart in ("line", "area", "area_stacked") and not is_ordered and n_cats <= 12 and not keep:
             out["chart"] = "bar" if n_series == 1 else "bar_grouped"
-        elif chart in ("line", "area") and n_cats == 2 and n_series >= 2:
+        elif chart in ("line", "area") and n_cats == 2 and n_series >= 2 and not keep:
             out["chart"] = "dumbbell" if n_series == 2 else "bar_grouped"
         elif chart == "bar" and n_series > 1:
-            out["chart"] = "line" if is_ordered and n_cats >= 6 else "bar_grouped"
+            out["chart"] = "line" if is_ordered and n_cats >= 6 and not keep else "bar_grouped"
         elif chart == "bar" and is_ordered and n_cats >= 12:
-            out["chart"] = "line" if n_cats >= 20 else "bar"
+            out["chart"] = "line" if n_cats >= 20 and not keep else "bar"
         elif chart == "bar" and (_long_labels(cats) or n_cats > 12) and not is_ordered:
             out["chart"] = "bar_horizontal"
         elif chart in ("bar_grouped", "bar_stacked") and n_series == 1:
             out["chart"] = "bar_horizontal" if _long_labels(cats) or n_cats > 12 else "bar"
-        elif chart == "bar_grouped" and is_ordered and n_cats >= 10:
+        elif chart == "bar_grouped" and is_ordered and n_cats >= 10 and not keep:
             out["chart"] = "line"
         elif chart == "radar" and (n_cats < 3 or n_series > 3):
             out["chart"] = "bar_grouped" if n_series > 1 else "bar"
@@ -425,7 +454,11 @@ QUANTITATIVE = re.compile(
     r"budget|or[cç]amento|sales|vendas|revenue|receita|income|renda|wages?|salary|salaries|sal[aá]rios?|emissions?|emiss[oõ]es|"
     r"temperature|temperatura|distribution|distribui[cç][aã]o|composition|composi[cç][aã]o|proportion|breakdown|"
     r"split (?:between|among|across|by)|dividid[oa]s? (?:entre|por)|"
-    r"propor[cç][aã]o|average|m[eé]dia|size|tamanho|speed|velocidade|mass|massa)\b", re.I)
+    r"propor[cç][aã]o|average|m[eé]dia|size|tamanho|speed|velocidade|mass|massa|"
+    # measures named on their own ("a graph of the inflation in Brazil", "the economy of Japan")
+    r"inflation|infla[cç][aã]o|unemployment|desemprego|interest rates?|juros|econom(?:y|ies)|economia|"
+    r"exports?|exporta[cç][oõ]es|imports?|importa[cç][oõ]es|debt|d[ií]vida|wealth|riqueza|production|produ[cç][aã]o|"
+    r"consumption|consumo|life expectancy|expectativa de vida|literacy|alfabetiza[cç][aã]o|per capita)\b", re.I)
 
 
 def quantitative(question: str, answer: str = "") -> bool:

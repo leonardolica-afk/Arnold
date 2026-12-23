@@ -30,6 +30,7 @@ import datetime as _dt
 from pathlib import Path
 from typing import Any, Optional
 
+from . import about
 from .config import atomic_write_json, read_json
 from .paths import data_dir
 
@@ -143,6 +144,7 @@ class Brain:
             lines.append(persona["style_notes"].strip())
         lines.append("Never claim to have done something you did not do, and never invent memories "
                      "or facts about the user.")
+        lines.append(about.brief())                 # version, stage, purpose: in every chat, with every model
         if spoken:
             lines.append("Your replies are read aloud by a voice, so write for the ear: plain sentences, no "
                          "markdown, emoji or raw URLs unless the user asks for written detail.")
@@ -160,16 +162,19 @@ class Brain:
                          "with a note from the app; then rely on that note without repeating it. Without such a "
                          "note nothing is on screen: never say that you drew, sent, are drawing or will show "
                          "something, and never say \"here it is\". Never write JSON, diagram code or chart data.")
+            lines.append("When the user asks for code, write it in a fenced block that names its language "
+                         "(```python ... ```); the app shows short code in the chat and long code beside the "
+                         "answer, as text.")
         else:
             lines.append("You answer in words only. You cannot draw, display or see pictures, and you never "
                          "describe an image, diagram or screen that you imagine.")
         if include_private:
-            about = []
+            profile = []
             if user["name"]:
-                about.append(f"The user's name is {user['name']}.")
+                profile.append(f"The user's name is {user['name']}.")
             if user["preferred_language"]:
-                about.append(f"Reply in {user['preferred_language']} unless asked otherwise.")
+                profile.append(f"Reply in {user['preferred_language']} unless asked otherwise.")
             if user["notes"]:
-                about.append("Things the user asked you to keep in mind: " + "; ".join(user["notes"]))
-            lines.extend(about)
+                profile.append("Things the user asked you to keep in mind: " + "; ".join(user["notes"]))
+            lines.extend(profile)
         return "\n".join(lines)

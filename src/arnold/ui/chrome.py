@@ -171,8 +171,13 @@ class NavRail(QWidget):
             self._box.addWidget(self._make(key, icon, label), 0, Qt.AlignmentFlag.AlignHCenter)
         self._box.addStretch(1)
         self._rule_y = 0
-        for key, icon, label in bottom:
-            b = self._make(key, icon, label, show_label=False)
+        for key, icon, label, *caption in bottom:
+            if caption:                  # a small caption under the icon (the version on the Logs button)
+                b = self._make(key, icon, caption[0])
+                b.setToolTip(f"{label} · Arnold {caption[0]}")
+                b.setAccessibleName(f"{label}, Arnold {caption[0]}")
+            else:
+                b = self._make(key, icon, label, show_label=False)
             self._box.addWidget(b, 0, Qt.AlignmentFlag.AlignHCenter)
         self.current = ""
         self.compact = False
@@ -284,6 +289,78 @@ class StatusDot(QWidget):
         p.drawEllipse(QPointF(5, 5), 3, 3)
 
 
+class WebSearchSwitch(_KeyboardFocus, QAbstractButton):
+    """The header's "Web search" switch: may the models look things up on the web this session?
+    Off at every start (never saved); the composer, Settings and the chat follow it."""
+
+    ON = "#38BDF8"
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setFixedSize(158, 34)
+        self.setAccessibleName("Web search")
+        self.anim = Anim(self)
+        self.anim.track("hover")
+        self.anim.track("on")
+        self.toggled.connect(self._on_toggled)
+        self._on_toggled(False)
+
+    def _on_toggled(self, on: bool) -> None:
+        self.anim.go("on", 1.0 if on else 0.0, 240, motion.RELEASE)
+        self.setToolTip("Web search is on: questions about live facts are looked up (Settings → Web search "
+                        "chooses where). Click to turn it off." if on else
+                        "Web search is off: models answer from what they know, and Arnold asks before a question "
+                        "that needs live facts. Click to turn it on for this session.")
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self.anim.go("hover", 1.0, T.motion.hover_ms, motion.RELEASE)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self.anim.go("hover", 0.0, T.motion.hover_ms, motion.RELEASE)
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        on, hover = self.anim.value("on"), self.anim.value("hover")
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        edge = QColor(theme.HAIRLINE)
+        if on > 0:
+            tint = QColor(self.ON)
+            edge = QColor(int(edge.red() + (tint.red() - edge.red()) * on * 0.55),
+                          int(edge.green() + (tint.green() - edge.green()) * on * 0.55),
+                          int(edge.blue() + (tint.blue() - edge.blue()) * on * 0.55))
+        fill = QColor(theme.RAISED)
+        fill.setAlphaF(0.35 + 0.4 * hover)
+        p.setPen(QPen(edge, 1))
+        p.setBrush(fill)
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        color = theme.TEXT if on > 0.5 else theme.TEXT_2
+        icons.icon("globe", self.ON if on > 0.5 else theme.MUTED, 16).paint(p, 12, 9, 16, 16)
+        p.setPen(QColor(color))
+        p.setFont(theme.ui_font(13))
+        p.drawText(QRectF(34, 0, 84, r.height()), Qt.AlignmentFlag.AlignVCenter, "Web search")
+        track = QRectF(self.width() - 42, 10, 28, 15)
+        off_c, on_c = QColor("#2A323B"), QColor(self.ON)
+        mix = QColor(int(off_c.red() + (on_c.red() - off_c.red()) * on),
+                     int(off_c.green() + (on_c.green() - off_c.green()) * on),
+                     int(off_c.blue() + (on_c.blue() - off_c.blue()) * on))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(mix)
+        p.drawRoundedRect(track, 7.5, 7.5)
+        p.setBrush(QColor(theme.TEXT))
+        x = track.left() + 7.5 + (track.width() - 15) * on
+        p.drawEllipse(QPointF(x, track.center().y()), 5.5, 5.5)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(theme.FOCUS), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), r.height() / 2 - 1, r.height() / 2 - 1)
+
+
 class Header(QWidget):
     """Mark, wordmark, truthful status; mic/stop, chat toggle; window controls when frameless."""
 
@@ -296,7 +373,9 @@ class Header(QWidget):
         box = QHBoxLayout(self)
         box.setContentsMargins(20, 0, 12, 0)
         box.setSpacing(10)
-        self.mark = _Mark(self)
+        from .eye_mini import MiniEye
+
+        self.mark = MiniEye(32, self)          # the home eye, small (its source is set by the main window)
         box.addWidget(self.mark)
         self.wordmark = QLabel(name)
         self.wordmark.setFont(theme.ui_font(20, QFont.Weight.Normal))
@@ -317,6 +396,9 @@ class Header(QWidget):
         self.chat = IconButton("chat", "Chat (Ctrl+J)", size=QSize(38, 38))
         self.chat.setCheckable(True)
         self.bell = BellButton()
+        self.web = WebSearchSwitch()
+        box.addWidget(self.web)
+        box.addSpacing(6)
         for b in (self.bell, self.mic, self.stop, self.chat):
             box.addWidget(b)
         self.window_buttons: list[IconButton] = []
@@ -340,16 +422,6 @@ class Header(QWidget):
         p.fillRect(self.rect(), QColor(theme.HEADER))
         p.setPen(QColor(theme.HAIRLINE_SOFT))
         p.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
-
-
-class _Mark(QWidget):
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.setFixedSize(30, 30)
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        p = QPainter(self)
-        icons.paint_mark(p, QRectF(2, 3, 26, 24), QColor(theme.TEXT))
 
 
 class _StatusButton(_KeyboardFocus, QAbstractButton):
@@ -470,7 +542,10 @@ def _ago(ts: float, now: float) -> str:
 
 
 class NotificationsPanel(QFrame):
-    """Popup list behind the bell: newest first, one row per notice."""
+    """Popup list behind the bell: newest first, one row per notice. A notice with a target shows
+    its action ("Configure →", "Fix in Settings →"): ``act`` carries the target to the window."""
+
+    act = Signal(dict)
 
     def __init__(self, center, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
@@ -511,12 +586,18 @@ class NotificationsPanel(QFrame):
         self.center.mark_all_read()          # seen once the list was open
         super().hideEvent(event)
 
+    def _act(self, target: dict) -> None:
+        self.hide()
+        self.act.emit(target)
+
     def _clear(self) -> None:
         self.center.clear()
         self.rebuild()
 
     def rebuild(self) -> None:
         import time as _time
+
+        from PySide6.QtWidgets import QPushButton
         while self.rows.count():
             item = self.rows.takeAt(0)
             if item.widget() is not None:
@@ -554,6 +635,12 @@ class NotificationsPanel(QFrame):
             when = QLabel(f"{n.source} · {_ago(n.ts, now)}")
             when.setStyleSheet(f"color: {theme.FAINT}; font-size: 11px;")
             text.addWidget(when)
+            if n.target:
+                go = QPushButton(f"{n.target.get('action') or 'Open'} →")
+                go.setProperty("variant", "link")
+                go.setCursor(Qt.CursorShape.PointingHandCursor)
+                go.clicked.connect(lambda _c=False, t=dict(n.target): self._act(t))
+                text.addWidget(go, 0, Qt.AlignmentFlag.AlignLeft)
             grid.addLayout(text, 1)
             self.rows.addWidget(row)
         self.rows.addStretch(1)

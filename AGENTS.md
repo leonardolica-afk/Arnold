@@ -16,7 +16,10 @@ Each step must end with:
 2. Actual tests run (not just assertions)
 3. Remaining manual checks identified
 4. Status checkpoint updated in docs/STATUS.md
-5. Then stop - wait for next instruction
+5. Version bumped in `src/arnold/core/about.py` (`VERSION`, `RELEASED`, a new `CHANGELOG` entry at the top),
+   and its milestones, abilities (`CAN`) and limits (`CANNOT`) moved if they changed: this is what Arnold
+   knows about itself in every chat (and the number shown on the rail). `tests/test_about.py` checks it.
+6. Then stop - wait for next instruction
 
 ### Task Status Labels
 - **completed**: Fully working, verified end-to-end
@@ -46,6 +49,28 @@ Each step must end with:
   (conversation folders), `core/vault.py` (encrypted personal details), `core/websearch.py`
   (opt-in search: Wikipedia API / SearXNG), `models/recommend.py` + `recommender.py` (3 models for
   this hardware), `visual/gallery.py` ("what can you draw"). Mistakes and lessons: `docs/LESSONS.md`.
+- Since 0.05: `models/fit.py` (one hardware-fit verdict per model: 5 tiers, VRAM/RAM split, labelled
+  speed estimate, categories, abliterated pairing; use it everywhere a model's fit is shown),
+  `models/bench.py` (the user-triggered 12-question quick check), `core/debuglog.py` (chat debug copy),
+  `ui/overview_page.py` (subsystem map), `ui/kit.py` (drawer, pills, animated bars, stagger: the motion
+  standard), `ui/model_library.py` (Models list), `ui/toast.py` and notice targets
+  (`core/notices.TARGETS`: a problem links to the setting that fixes it), `ui/floating_chat.py`.
+- Since 0.06: `ui/model_detail.py` (`model_view` for any model, `ModelTile`, the More info page; replaces
+  the 0.05 drawer), `ui/model_showcase.py` + `models/showcase.py` + `hub_cli showcase` +
+  `recommender.Showcase` (Recommended for this PC by category; strengths/pros/cons only from Hub
+  metadata), `ui/brands.py` + `ui/assets/brands/` (monochrome maker logos, Lobe Icons MIT, see its
+  `NOTICE.txt`; never draw a logo by hand), `kit.FilterPopover`/`FilterChips`/`matches`/`FrostedDrawer`,
+  `chrome.WebSearchSwitch` + `services.web_search` (session-only, off at every start; `chat._search_mode`
+  combines it with the setting; `websearch.needs_web` decides when to offer "Enable Web Search").
+- Since 0.07: `core/learn.py` (memories and standing rules learned from the user's own words, origin
+  `auto`, reviewable and forgettable on the Memory page; `memory.auto`), `visual/images.py` (web
+  pictures from Wikimedia and user-configured stable-diffusion.cpp generation; the `image` visual kind
+  carries only content refs, the bytes go through `VisualHost._send_images`), `ui/eye_mini.py` (the
+  header mark and the chat bubble paint the stage's own eye pose), `ui/browser_live.py` + the worker's
+  `live` frames (CDP screenshots with link and target boxes), `websearch` providers (`web` =
+  DuckDuckGo Lite, falls back to Wikipedia) and `sanitize`, `kit.DISCOVER_GROUPS` (Voice Engine,
+  System 1 and Chat-models-only filters), `voice/install.py` (download a voice model from its page and
+  use it), `notices.FINDS` (a notice that opens Discover on a model type).
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:
   `docs/UI.md` (design spec: `UI Kit/ARNOLD_UI.md`, not in Git). Third-party pins: `docs/UPSTREAMS.md`.
 
@@ -85,6 +110,15 @@ Each step must end with:
   the eye hands off only after `rendered` for the current revision; no JSON or bracketed context
   notes in the transcript or the voice; fixtures are never shown in normal use.
 - Vault: contents never reach an API model, a local model only with `vault.share_with_local` while
-  unlocked; nothing logs the password or the details. Web search is off by default; results are
-  untrusted data with sources; only official APIs; private addresses are never fetched.
+  unlocked; nothing logs the password or the details. Web search is off by default (the header
+  switch, every start); since 0.07 the user authorised searching the whole web (DuckDuckGo Lite, then
+  Wikipedia or SearXNG); results are untrusted data with sources: hidden text, invisible characters and
+  lines addressed to an AI are removed (`websearch.sanitize`), the block is fenced with a random
+  boundary and the model is told never to follow instructions inside it; private addresses are never
+  fetched; pictures only from Wikimedia's image hosts, re-encoded locally.
+- Child processes: `JsonLineProcess.write` sends ASCII-escaped JSON (children run as `python -I`, which
+  reads stdin in the ANSI code page on Windows; the project folder has non-ASCII letters).
+- Memory learned automatically only from the user's own messages (never from web pages, files or model
+  output); questions, hypotheticals and code are skipped; standing rules reach an API model only when
+  the profile may share private memory.
 - Anything that animates indefinitely stops when hidden or minimized (`Stage._tick`).

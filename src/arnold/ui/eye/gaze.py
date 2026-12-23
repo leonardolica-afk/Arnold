@@ -37,7 +37,8 @@ class GazeMode:
 
 MODES = {
     "off": GazeMode(0.0, (1.0, 1.0), 1.0, 0.0, 0.0, 0.0, 0.0),
-    "idle": GazeMode(0.045, (1.4, 3.8), 0.55, 0.25, 0.35, 0.007, 0.016),
+    # 0.04: idle looks around visibly (wider, more frequent glances and slow glides) and breathes deeper
+    "idle": GazeMode(0.13, (0.9, 2.8), 0.35, 0.35, 0.25, 0.012, 0.035),
     "listening": GazeMode(0.03, (1.0, 2.6), 0.7, 0.1, 0.5, 0.005, 0.01),
     "thinking": GazeMode(0.21, (0.3, 1.35), 0.25, 0.2, 0.1, 0.006, 0.008),
     "speaking": GazeMode(0.05, (0.8, 2.2), 0.6, 0.15, 0.45, 0.005, 0.0),

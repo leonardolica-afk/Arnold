@@ -26,7 +26,7 @@ from .core.identity import Brain
 from .core.memory import MemoryStore
 from .core.projects import ProjectStore
 from .core.vault import Vault
-from .core.notices import ERROR, INFO, SUCCESS, WARNING, NoticeCenter, watch_network
+from .core.notices import ERROR, INFO, SUCCESS, TARGETS, WARNING, NoticeCenter, watch_network
 from .core.paths import data_dir_is_default
 from .core.tasks import TaskStore
 from .models.downloads import DownloadManager
@@ -41,10 +41,12 @@ class Services(QObject):
     hardware_changed = Signal()
     library_scan_finished = Signal(int)   # number of newly registered files
     local_model_changed = Signal()
+    web_search_changed = Signal(bool)    # the header switch (session only: off at every start)
 
     def __init__(self, parent: Optional[QObject] = None, credentials: Optional[CredentialStore] = None) -> None:
         super().__init__(parent)
         self.config = ConfigStore()
+        self.web_search = False                    # off at every start; never saved
         self.notices = NoticeCenter(self)         # the header bell (session only)
         self.credentials = credentials or CredentialStore()
         self.brain = Brain()
@@ -61,6 +63,11 @@ class Services(QObject):
         self.hub = HubClient(self)
         from .models.recommender import Recommender
         self.recommender = Recommender(self, self)    # three local models for this hardware
+        from .models.recommender import Showcase
+        self.showcase = Showcase(self, self)          # Recommended for this PC, by category
+        from .voice.install import VoiceInstaller
+
+        self.voice_installer = VoiceInstaller(self.config, self)   # Voice Engine models from Models
         self.runtime = LlamaServer(self)
         self.hardware: Optional[HardwareInfo] = None
         self._pending_load: Optional[str] = None
@@ -73,6 +80,8 @@ class Services(QObject):
 
         self.voice = VoiceService(self.config, self)      # speech in/out (local worker process)
         self.chat = ChatSession(self, self)
+        from .models.bench import QuickBench
+        self.bench = QuickBench(self, self)               # "Benchmark model": user-triggered quick check
         from .browser.controller import BrowserController
         from .decision.runtime import DecisionRuntime
         from .voice.director import SpeechDirector
@@ -93,14 +102,22 @@ class Services(QObject):
     def _wire_notices(self) -> None:
         n = self.notices
         self.runtime.ready.connect(lambda: n.post(SUCCESS, "model", f"Model ready: {self._model_name()}"))
-        self.runtime.failed.connect(lambda msg: n.post(ERROR, "model", "The local model stopped", msg))
+        self.runtime.failed.connect(lambda msg: n.post(ERROR, "model", "The local model stopped", msg,
+                                                       target=TARGETS["model"]))
         self.downloads.job_changed.connect(self._notice_download)
-        self.speech.voice_error.connect(lambda msg: n.post(WARNING, "voice", "Voice problem", msg))
-        self.voice.request_failed.connect(lambda _rid, msg: n.post(WARNING, "voice", "A voice request failed", msg))
+        self.speech.voice_error.connect(lambda msg: n.post(WARNING, "voice", "Voice problem", msg,
+                                                           target=TARGETS["voice"]))
+        self.voice.request_failed.connect(lambda _rid, msg: n.post(WARNING, "voice", "A voice request failed", msg,
+                                                                   target=TARGETS["voice"]))
+        self.voice.state_changed.connect(
+            lambda state: n.post(ERROR, "voice", "The voice engine is off or not ready", self.voice.describe(),
+                                 target=TARGETS["voice_models"]) if state == "failed" else None)
         self.tasks.changed.connect(self._notice_task)
         self.chat.message_added.connect(self._notice_chat)
+        self.chat.memory_learned.connect(self._notice_memory)
         self.decision.state_changed.connect(
-            lambda state: n.post(ERROR, "decision", "Decision model failed", self.decision.error)
+            lambda state: n.post(ERROR, "decision", "Decision model failed", self.decision.error,
+                                 target=TARGETS["decision"])
             if state == "failed" else None)
 
     def start_network_watch(self) -> bool:
@@ -122,7 +139,8 @@ class Services(QObject):
         if job.state == COMPLETED:
             self.notices.post(SUCCESS, "download", f"Download finished: {job.filename}", job.repo_id)
         elif job.state == FAILED:
-            self.notices.post(ERROR, "download", f"Download failed: {job.filename}", job.error or job.detail)
+            self.notices.post(ERROR, "download", f"Download failed: {job.filename}", job.error or job.detail,
+                              target=TARGETS["download"])
         else:
             self.notices.post(INFO, "download", f"Download cancelled: {job.filename}")
 
@@ -131,11 +149,19 @@ class Services(QObject):
         if task and task.get("status") == "failed" and task_id not in self._notified_jobs:
             self._notified_jobs.add(task_id)
             self.notices.post(ERROR, "browser", "Browser task failed",
-                              f"{task.get('goal', '')[:120]}\n{task.get('error', '')}".strip())
+                              f"{task.get('goal', '')[:120]}\n{task.get('error', '')}".strip(),
+                              target=TARGETS["browser"])
+
+    def _notice_memory(self, changes: list) -> None:
+        """ "Memory updated": what a message taught Arnold (core.learn), one notice per message."""
+        words = {"added": "Remembered", "replaced": "Rule updated", "forgot": "Forgot"}
+        lines = [f"{words.get(c['action'], 'Remembered')}: {c['text']}" for c in changes]
+        self.notices.post(SUCCESS, "memory", "Memory updated", "\n".join(lines)[:600], target=TARGETS["memory"])
 
     def _notice_chat(self, message: dict) -> None:
         if message.get("role") == "notice" and message.get("status") == "error":
-            self.notices.post(WARNING, "chat", "Arnold could not answer", message.get("content", ""))
+            self.notices.post(WARNING, "chat", "Arnold could not answer", message.get("content", ""),
+                              target=TARGETS["reasoning"])
 
     # -- startup --------------------------------------------------------------
     def start(self, scan_cache: bool = True, migrate_legacy: Optional[bool] = None) -> list[str]:
@@ -264,6 +290,13 @@ class Services(QObject):
         self.local_model_changed.emit()
 
     # -- shutdown ---------------------------------------------------------------
+    def set_web_search(self, on: bool) -> None:
+        """The header switch: may local and API models look things up on the web this session?"""
+        on = bool(on)
+        if on != self.web_search:
+            self.web_search = on
+            self.web_search_changed.emit(on)
+
     def shutdown(self) -> None:
         """Stop every owned child process. Idempotent (window close and app exit both call it)."""
         if self._shut_down:

@@ -59,6 +59,23 @@ class Worker:
         self.task_id = ""
         self.approvals: dict[str, asyncio.Future] = {}
         self.session_cfg: dict = {}
+        self.live: asyncio.Task | None = None       # the live view's frame loop (on while the view is open)
+
+    async def _live_loop(self, interval: float) -> None:
+        """Frames for Arnold's live view, about one a second, while the view is open. A frame that fails
+        (page navigating) is skipped; the loop never touches the page."""
+        while True:
+            if self.session.running:
+                try:
+                    frame = await asyncio.wait_for(self.session.frame(), timeout=5)
+                    if frame:
+                        emit({"event": "frame", "task_id": self.task_id if self.task and not self.task.done()
+                              else "", **frame})
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # noqa: BLE001 - the next frame will do
+                    pass
+            await asyncio.sleep(interval)
 
     def _reader(self) -> None:
         for raw in sys.stdin.buffer:
@@ -132,6 +149,14 @@ class Worker:
                       "error": "Another browser task is already running.", "answer": "", "metrics": {}})
             else:
                 self.task = asyncio.create_task(self._run_task(task))
+        elif cmd == "live":
+            on = bool(message.get("on"))
+            if self.live is not None:
+                self.live.cancel()
+                self.live = None
+            if on:
+                interval = max(0.4, min(3.0, float(message.get("interval") or 0.9)))
+                self.live = asyncio.create_task(self._live_loop(interval))
         elif cmd == "cancel":
             await self._cancel_task()
         elif cmd == "approve":
@@ -156,6 +181,8 @@ class Worker:
                 emit({"event": "page", "url": obs["url"], "title": obs["title"], "candidates": len(obs["candidates"]),
                       "observation": {k: obs[k] for k in ("url", "title", "candidates", "observe_ms")}})
         elif cmd == "shutdown":
+            if self.live is not None:
+                self.live.cancel()
             await self._cancel_task()
             await self.session.stop()
             emit({"event": "session", "state": "stopped"})

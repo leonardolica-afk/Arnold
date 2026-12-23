@@ -28,9 +28,12 @@ COUNTRIES_PATH = Path(__file__).with_name("countries.json")
 MAX_BYTES = 65536
 MAX_BOARD_BYTES = 196608
 KINDS = ("graph", "chart", "orbit", "plot", "globe", "map", "scene", "sim", "stats", "timeline", "compare",
-         "proportion", "board")
-PANEL_KINDS = tuple(k for k in KINDS if k != "board")
+         "proportion", "code", "image", "board")
+PANEL_KINDS = tuple(k for k in KINDS if k not in ("board", "image"))
 _URLISH = re.compile(r"\b[a-z][a-z0-9+.-]{1,15}://|\bjavascript:|\bdata:[a-z]+/", re.I)
+# A line of a code panel ("x-verbatim" in the schema) is shown as written, as text (the page never runs or
+# links it): indentation, "<" and URLs in strings are kept; control characters other than a tab are not.
+_CONTROL = re.compile(r"[\x00-\x08\x0A-\x1F\x7F]")
 
 # Plot types by the data they need (mirrors r_chart.js).
 CATEGORICAL = ("bar", "bar_horizontal", "bar_grouped", "bar_stacked", "line", "area", "area_stacked", "combo",
@@ -137,6 +140,12 @@ def _check(node: Any, rule: dict, path: str) -> None:
     elif kind == "string":
         if not isinstance(node, str):
             raise VisualError(f"{path} must be text.")
+        if rule.get("x-verbatim"):
+            if len(node) > rule.get("maxLength", 1 << 30):
+                raise VisualError(f"{path} must be at most {rule.get('maxLength')} characters.")
+            if _CONTROL.search(node):
+                raise VisualError(f"{path} contains characters that are not allowed.")
+            return
         if not node.strip():
             raise VisualError(f"{path} is empty.")
         if len(node) > rule.get("maxLength", 1 << 30) or len(node) < rule.get("minLength", 0):
@@ -158,13 +167,15 @@ def _check(node: Any, rule: dict, path: str) -> None:
 
 
 def _tidy(node: Any) -> Any:
-    """Collapse runs of whitespace in text (a model's line breaks are not content)."""
+    """Collapse runs of whitespace in text (a model's line breaks are not content); the lines of a code
+    panel are kept as written (indentation is content there)."""
     if isinstance(node, str):
         return " ".join(node.split())
     if isinstance(node, list):
         return [_tidy(v) for v in node]
     if isinstance(node, dict):
-        return {k: _tidy(v) for k, v in node.items()}
+        verbatim = node.get("kind") == "code"
+        return {k: (v if verbatim and k == "lines" and isinstance(v, list) else _tidy(v)) for k, v in node.items()}
     return node
 
 
@@ -298,6 +309,8 @@ def _semantic(spec: dict) -> None:
                 raise VisualError(f"Unknown country code {cid}.")
         if kind == "map" and not (spec.get("countries") or spec.get("markers") or spec.get("arcs")):
             raise VisualError("A map needs countries, places or routes to show.")
+    elif kind == "image":
+        _unique([i["ref"] for i in spec["images"]], "a picture")
     elif kind == "scene":
         scene = spec["scene"]
         if scene == "solar_system":
@@ -341,6 +354,9 @@ def _semantic(spec: dict) -> None:
             raise VisualError("Every comparison row needs one value per column.")
     elif kind == "proportion":
         _unique([x["label"] for x in spec["items"]], "a label")
+    elif kind == "code":
+        if not any(line.strip() for line in spec["lines"]):
+            raise VisualError("The code panel has no code.")
 
 
 def _semantic_molecule(mol: Any) -> None:
@@ -545,6 +561,9 @@ def _items(spec: dict) -> list[tuple[str, str, str]]:
     if kind == "board":
         return [(f"p{k}.{i}", label, detail) for k, panel in enumerate(spec["panels"])
                 for i, label, detail in _items(panel)]
+    if kind == "image":
+        return [(f"image-{i}", x["caption"][:40], f"{x['caption']}" + (f" ({x['credit']})" if x.get("credit") else ""))
+                for i, x in enumerate(spec["images"])]
     return []
 
 
@@ -593,6 +612,9 @@ def describe(spec: dict) -> str:
         return f"{head} {_describe_plot(spec)} Source: {spec['source']}."
     if kind == "board":
         return f"{head} " + " ".join(f"Panel {k + 1}: {describe(p)}" for k, p in enumerate(spec["panels"]))
+    if kind == "code":
+        lang = f" ({spec['language']})" if spec.get("language") else ""
+        return f"Code{lang}: {head} {len(spec['lines'])} lines, shown as text."
     if kind == "scene" and spec.get("scene") == "molecule":
         legend = spec["molecule"]["legend"]
         return f"3D molecule: {head} " + "; ".join(f"{x['label']}: {x['detail']}" for x in legend) + "."
@@ -602,7 +624,8 @@ def describe(spec: dict) -> str:
     labels = ", ".join(label for _, label, _ in _items(spec)[:24])
     name = {"globe": "3D globe", "map": "World map", "scene": f"3D {spec.get('scene', '').replace('_', ' ')}",
             "sim": f"Interactive {spec.get('sim', '').replace('_', ' ')} simulation", "stats": "Key figures",
-            "timeline": "Timeline", "compare": "Comparison table", "proportion": "Proportions"}.get(kind, "Visual")
+            "timeline": "Timeline", "compare": "Comparison table", "proportion": "Proportions",
+            "image": "Picture"}.get(kind, "Visual")
     return f"{name}: {head}" + (f" Showing: {labels}." if labels else "")
 
 

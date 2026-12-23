@@ -1,14 +1,14 @@
 {
   "page": "arnold-visual-board",
-  "stage_sha256": "4616bbc7cb68854cedd8c62cf8e96a15270a414585fb3369de1790a01242ecee",
+  "stage_sha256": "4d0e62fab14948c8b20f27361d09f1e9b5aa357a9015344609e63a1974fa5cd6",
   "script_hashes": [
-    "sha256-eGRGa6E2LqfTSzcJJgjxkSuTJHSPRnq+zzx8VopgnEg=",
+    "sha256-RkRjqqTMB0UGm2IB/+KedTGI8E3V2870ve2dqR391kM=",
     "sha256-tmslrrTfhOMxmdwhaUAU0zbSIsvZ3rDlp8FL1qoND9A=",
     "sha256-AfjrE2UeKrV21Zs3VwBnB6kW5GCChwfeN6NLQLeg/wY=",
     "sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=",
     "sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=",
     "sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=",
-    "sha256-q2lVBSVUmUbZW5Ts2YylJzd+lKaqA7BmiTSRGVab/RM="
+    "sha256-e/at+pAz2ZqQbL7mKFBDo+WOjlD/8YOeQ8Fv7v80xJk="
   ],
   "libraries": {
     "echarts": "6.1.0",
@@ -20,14 +20,14 @@
   },
   "sources": {
     "page.html": "4436cae43c205745d8589ba86f622d27597a5a9d7358a15730ac57cc5a5578fa",
-    "board.css": "7fa69bc49ae93806e716c7fbd5cdb692207e45d70babdc8a43d05fe6a691fe9b",
-    "core.js": "7452cd253c9976c2aaf8be15619e483c8045949419abb5d83ad368fd0c3bec8c",
+    "board.css": "027f1c4668e67e6f76a8f9a21e811a5920c51d9920fd385bb48997933b308145",
+    "core.js": "c55563762f3fb9c1499af228334c746625f4edb74599660582242992d5d22d59",
     "r_chart.js": "ca513befb8ab72f07daefb0b2f28fe12807929cda35c7d58fd5f9709ac608a37",
     "r_graph.js": "a65fc9d32c3ca40fc4b42238b6e280f5dec23205fa2c1502a919c71907ab3157",
-    "r_geo.js": "378548d51e3e14a9059ed4a6dd2963da96292326a42a17119247c1c3e0328ace",
-    "r_scene.js": "cdc02a43ad31582c8c8d432ee1ff7afdda0003f9873c65f41148906b8886e0c3",
+    "r_geo.js": "513666b29ac876e0f174bfb9a635177dd9804f96ae1ceeefc1797af214171f09",
+    "r_scene.js": "8676bf29075df45ddc0c3049f13d377c767926845867f73c33f360157f483287",
     "r_sim.js": "313894507e9afb4a49f0edbfca08ab5b385bf6c63b677ff145c913a938e2db20",
-    "r_info.js": "123a7de3b9c7ac419e414475092164e890e014cd45c234fdf6b74657c07e5e26"
+    "r_info.js": "d8f870f57758abe5ea1b50f4aeb275e8c41f8d6b71089dbd432ea0bfff8a2bc9"
   },
-  "schema_sha256": "74a9dca8dfd6b26cd7cb3bed584d7e957390752e25dcd34646a3d94edca13b3c"
+  "schema_sha256": "0e518a14a742ac9990de5a8965508e688be9429e95bd120529bc174a2d4a52c0"
 }

@@ -32,7 +32,7 @@ class LogsPage(QWidget):
         self.setObjectName("page")
         self.s = services
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(28, 22, 28, 20)
+        outer.setContentsMargins(32, 24, 32, 20)
         outer.setSpacing(10)
         self.path = logs_dir() / "arnold.log"
         outer.addWidget(page_header("Logs", "Arnold's own log (secrets are redacted before anything is written)."))

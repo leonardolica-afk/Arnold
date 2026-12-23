@@ -396,3 +396,22 @@ def test_the_example_gallery_renders_in_both_languages(qapp, env):
         assert not [f for f in log["failed"] if f[0] == rev]
         assert js(qapp, host, "document.querySelectorAll('.av-panel').length") == 4
         assert js(qapp, host, "document.querySelectorAll('.av-error').length") == 0
+
+
+def test_a_code_panel_is_shown_as_text_never_as_markup(qapp, env):
+    """Long code from an answer: every line as written, with its indentation; markup in it stays text."""
+    from arnold.visual.spec import checked_proposal
+
+    host, log = env
+    lines = ["<script>window.PWNED = 1</script>", "<img src=x onerror=\"window.PWNED = 2\">", "",
+             "def f(x):", "    return x < 3  # see https://example.org"]
+    spec = checked_proposal({"version": 2, "kind": "code", "title": "Python code", "summary": "From the answer.",
+                             "language": "python", "lines": lines})
+    show(qapp, host, log, spec)
+    pump(qapp, 0.3)
+    assert js(qapp, host, "document.querySelectorAll('.av-code-row').length") == len(lines)
+    assert js(qapp, host, "document.querySelector('.av-code img, .av-code script, .av-code a') === null") is True
+    assert js(qapp, host, "typeof window.PWNED") == "undefined"
+    texts = json.loads(js(qapp, host, "JSON.stringify(Array.from(document.querySelectorAll('.av-code-text'))"
+                          ".map(function (e) { return e.textContent; }))"))
+    assert texts[0] == lines[0] and texts[4] == lines[4]                  # verbatim, indentation kept

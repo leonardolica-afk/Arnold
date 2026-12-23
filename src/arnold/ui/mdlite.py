@@ -74,8 +74,10 @@ def _inline(out: _Out, line: str, offset: int) -> None:
     out.text(line[pos:], offset + pos)
 
 
-def render(raw: str, heard: Optional[int] = None, full: str = "#F1F4F7", dim_alpha: float = 0.5) -> str:
-    """HTML for ``raw``. ``heard`` None = all at full opacity."""
+def render(raw: str, heard: Optional[int] = None, full: str = "#F1F4F7", dim_alpha: float = 0.5,
+           code_preview: int = 0, code_note: str = "") -> str:
+    """HTML for ``raw``. ``heard`` None = all at full opacity. ``code_preview`` > 0: a code block longer than
+    that shows only its first lines and ``code_note`` (the whole listing is in the visual view)."""
     a = max(0, min(255, int(round(dim_alpha * 255))))
     dim = "#%02X%s" % (a, full.lstrip("#").upper())
     out = _Out(heard, dim, full)
@@ -119,12 +121,22 @@ def render(raw: str, heard: Optional[int] = None, full: str = "#F1F4F7", dim_alp
                 body.append((lines[j], offsets[j]))
                 j += 1
             if lang != "diagram":
+                shown = body
+                if code_preview > 0 and len(body) > code_preview:
+                    shown = body[:max(1, code_preview // 2)]
+                if lang:
+                    out.raw('<p style="margin-top:2px; margin-bottom:0px; font-size:11px; color:#8FA3B8;">'
+                            f'{html.escape(lang)}</p>')
                 out.raw('<pre style="font-family: Cascadia Mono, Consolas, monospace; font-size: 13px; '
                         'background:#12171D; margin-top:2px; margin-bottom:8px;">')
-                for n, (text, toff) in enumerate(body):
+                for n, (text, toff) in enumerate(shown):
                     if n:
                         out.raw("\n")
                     out.text(text, toff)
+                if shown is not body:
+                    more = len(body) - len(shown)
+                    out.raw(f'\n<span style="color:#8FA3B8">… {more} more lines'
+                            f'{html.escape(" · " + code_note) if code_note else ""}</span>')
                 out.raw("</pre>")
             i = j + 1
             continue

@@ -306,10 +306,39 @@ def summarize_model(model: Any) -> dict:
     }
 
 
+STT_FILES = ("model.bin", "config.json", "tokenizer.json")          # a faster-whisper (CTranslate2) model
+STT_PATTERNS = ["model.bin", "config.json", "tokenizer.json", "vocabulary.*", "preprocessor_config.json"]
+TTS_PATTERNS = ["onnx/model.onnx", "voices/*.bin", "config.json"]   # a Kokoro ONNX export
+
+
+def voice_layout(siblings: list) -> Optional[dict]:
+    """What Arnold's voice worker can load from a repository: speech recognition (faster-whisper /
+    CTranslate2) or speech synthesis (Kokoro ONNX with voice files), with the files to fetch. None
+    when the repository has neither layout (other formats need a different engine)."""
+    import fnmatch
+
+    def name_size(s):
+        name = s.get("rfilename") if isinstance(s, dict) else getattr(s, "rfilename", "")
+        size = s.get("size") if isinstance(s, dict) else getattr(s, "size", None)
+        return str(name or ""), int(size or 0)
+
+    files = [name_size(s) for s in siblings]
+    names = {n for n, _ in files}
+    if all(f in names for f in STT_FILES) and any(n.startswith("vocabulary.") for n in names):
+        role, patterns = "stt", STT_PATTERNS
+    elif "onnx/model.onnx" in names and any(fnmatch.fnmatch(n, "voices/*.bin") for n in names):
+        role, patterns = "tts", TTS_PATTERNS
+    else:
+        return None
+    size = sum(sz for n, sz in files if any(fnmatch.fnmatch(n, p) for p in patterns))
+    return {"role": role, "patterns": list(patterns), "size": size}
+
+
 def build_repo_details(info: Any) -> dict:
     summary = summarize_model(info)
     siblings = list(getattr(info, "siblings", None) or (info.get("siblings") if isinstance(info, dict) else []) or [])
     files, skipped = select_candidates(siblings)
+    summary["voice"] = voice_layout(siblings)
     summary.update({
         "ok": True,
         "repo_id": summary["id"],

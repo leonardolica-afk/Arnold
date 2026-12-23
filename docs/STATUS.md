@@ -1,5 +1,415 @@
 # Status
 
+## Checkpoint 2026-12-23 (m): 0.16 pre-alpha — System 1 speeds up the 27B; the eye's frame work stops piling up
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| Why System 1 did not help the 27B (l) | a relay recorded every request of the json task: Laya wanted to type into "Quick search" (0.86–0.90 sure) on every page; read-only mode refuses typing, so System 1 abstained every step |
+| Fix | System 1 is offered only the elements the mode permits (the policy's own check: no fields, dropdowns or form buttons in read-only mode; never a password field) |
+| json task, 27B on the GPU + System 1 on the CPU, three pairs | System 2 alone 22 / 18 / 17 s, hybrid 14 / 13 / 13 s; in every hybrid run System 1 made the first click ("Library reference") itself |
+| Stutter after interaction (found while hunting the suite's crash) | the home stage forgot its frame-driver registration without removing it when it went idle or hidden; each later wake added another. After 10 Home ↔ Memory round trips its frame work ran 11 times a frame (121 calls a second); now once, and nothing at rest. A closed window's stage no longer stays registered (it did, ticking, for the rest of the process) |
+| Memory, real chat with the 4B | "Always end your replies with the word Over. My favourite programming language is Rust." → one rule and (after a fix: multi-word favourites were not matched) one fact; a new conversation answered "Rust, because … you already love it … Over"; "Forget that …" removed the fact |
+| Web search breadth, live | "population of Brazil by year since 1960": nine sites (worldstats, statbase, georank, macrotrends, historydata, World Bank, FRED, a GitHub CSV), one read as a year-by-year table; "how does a heat pump work": five sites. No injected lines on these pages (the filter removed 2 of 2 in the hostile check) |
+| Suite crash | located: `Fatal Python error: Aborted` inside Qt event processing while the first window of `test_overhaul_07` is shown (2 of 2 full verbose runs: 1 crash). Not reproduced in 8 runs of the two window files nor 2 runs of the first half. Suspect: closed windows. The global frame driver held each closed window's stage (fixed above), but a closed window and its services are still not freed after the fix, by a reference not yet found, so every window test leaves one more hidden window behind. After the fix the full suite passed three times in a row (1188), against 3 crashes in about 11 runs before: evidence, not proof. If it comes back, the verbose log names the test |
+| Test suite | 1188 passed, three full runs in a row |
+
+## Checkpoint 2026-12-23 (l): 0.15 pre-alpha — System 1 sure enough to act; checks inside the running app
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| System 1 after the 0.14 shortlist (60) | regression found: on the tutorial task it abstained where it used to click. A loopback relay recorded the real request: docs.python.org has 85 links and 82 dropdown options; with 60 links offered Laya picked "Tutorial" at 0.587, under the 0.60 threshold (40: 0.680, 30: 0.737, 20: 0.806). Now 30 links and 30 options: 0.742, 2.3 s on the CPU (was 3.6 s), 53 ms on the GPU |
+| Tutorial task, 4B + System 1 on the GPU | System 1 clicks "Tutorial" itself again: 2 s, against 7 s and 31 s for System 2 alone |
+| json task, 27B on the GPU + System 1 on the CPU, three pairs | System 2 alone 43 / 29 / 31 s, hybrid 31 / 27 / 40 s: level (median 31 s each). The 27B's steps vary 5–20 s; System 1 (2.2 s a decision) abstains on these pages. **Correction to (k):** its "34 s vs 37–39 s" was within this noise |
+| In-app browser, driven by the Browser page's own buttons (main window, 4B + System 1) | **Live view** shows the page inside Arnold; **Authorize and run** starts the task; with the user moved to the Memory page the task carried on (steps 1 → 3) and finished in 4.5 s; staying on the page: 3.9–4.0 s, System 1 made the click |
+| Bug found there | after a task "Stop task" stayed lit: the controller announced the new status before clearing the running task, and the page refreshed its buttons on that announcement. Fixed (cleared first) |
+| Visuals inside the running app (main window on screen, GPU, Stage.show_visual, pointer in the app's web view) | globe 32 fps hover / drag / after; molecule 32 fps throughout; world map 60 fps hover and after, 38 fps panning |
+| Test suite | 1183 passed (twice in a row). **Open:** two earlier full runs ended in a native crash during a fixture's setup (Python's fault handler printed only pytest frames; the C stack is not available on Windows); not reproduced in the next three runs, test not identified |
+| Overview panels | each lists its facts, quick settings and buttons, e.g. Motor Cortex: session, permission, router, allowed sites; Brainstem: model, device, confidence needed, Start System 1; Prefrontal: provider, pages read per search, Turn web search on; core: default model, VRAM, Load / Change model |
+
+## Checkpoint 2026-12-23 (k): 0.14 pre-alpha — System 1 faster beside the 27B; the globe smooth in the real window
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** Measured on this PC (Ryzen 9 5900X, RTX 4070 Ti).
+
+| item | before | cause | after |
+|---|---|---|---|
+| System 1 on the CPU, one decision | docs index (47 links) 1.46 s; 300 links 4.9 s, the pick at 7 % (under the routing threshold: it abstained after spending the time); beside the 27B 4.6 s a decision | Laya splits more than 60 options into a pass per 60 plus a final one, and multiplies the chunk probabilities; PyTorch used the 12 cores, not the 24 threads | links shortlisted to 60 (goal words weighted by rarity, then page order; fields and controls always kept): one pass; 24 threads: 1.15 s on the docs index. Beside the 27B: 2.7 s a decision |
+| "what is the json module for" with the 27B on the GPU, System 1 on the CPU, each routing twice | hybrid 25 s vs System 2 alone 23 s | the decisions above | hybrid 34 s and 34 s vs System 2 alone 37 s and 39 s (the 27B ran slower in this session than in (j); the routings alternated) |
+| Globe, real window (GPU), pointer moving | hover 17 fps, drag 23 fps; the globe's script 60 ms a frame | the land was filled from the 177 country outlines (45 ms a frame; one merged shape: 12 ms) | 32 fps hover, 33 fps drag (the stage's frame rate), 27 ms a frame; settled view unchanged (checked: Italy, Antarctica around the pole, the world map) |
+| World map, real window | not measured | same fill | 56 fps hover, 38 fps pan, 60 fps after |
+
+Tried and dropped: painting the moving globe layer at 65 % resolution (no change: the cost was geometry, not pixels).
+
+## Checkpoint 2026-12-23 (j): 0.13 pre-alpha — what checkpoint (i) left open
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| System 1 speeding up browser tasks (Qwen3-4B as System 2, System 1 on the GPU beside it, 7.1 GB VRAM) | link-click task "open the Python tutorial … title of its first chapter", each routing twice: System 2 alone 7 s and 31 s (a detour through Changelog); hybrid 2 s both times: System 1 clicked "Tutorial" in 1.3 s, System 2 only confirmed the answer. On an open question ("what is the json module for") System 1 abstained at every step and the 4B wandered until the repeat guard stopped it (23 s vs 21 s, both failed); with the 27B on the GPU, System 1 runs on the CPU and cannot be faster (25 s vs 23 s) |
+| The agent marks its own selections in the live view | during the task: the element about to be clicked ringed in the accent colour with "Clicking: The Python Tutorial"; the label ran off the right edge, now kept inside (`tag_rect`) |
+| Stutter on other 3D scenes (offscreen, software canvas) | caffeine 35–38 fps, solar system 36–39 fps, surface 40–46 fps during hover, drag and after; worst frame 50 ms |
+| Overview core panel | Default model (the 27B), Mode, VRAM allocation 10.5 / 12 GB, speed estimate, **Load** and **Change model** |
+| "Chat models only" on Voice Engine / System 1 searches | no longer shown as a chip or counted; kept for the next chat-model search |
+| Dead signals | `ChatPage.open_models` now fires from a Models link in the chat status line; `ChatSession.notice` removed. Still emitted with no listener (kept as hooks): `local_model_changed`, browser `task_finished` (used by scripts), voice `level`, `speech_detected`, `chunk_started` |
+| Vault | `cryptography 51.0.1`, `cffi 2.1.1`, `pycparser 3.12` (the pins in `requirements/app.txt`) installed into `.venv`; the 9 vault tests pass |
+
+Noticed, not changed: the 27B's registry entry says IQ3_S (the GGUF header's file type) for a file named IQ3_XXS;
+its size (10.5 GB, ~3.1 bits a weight) fits the name. Arnold trusts the header first.
+
+## Checkpoint 2026-12-23 (i): 0.12 pre-alpha — the failed session's question answered live; the goal re-checked
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** DuckDuckGo stopped showing its human check
+to this address, so the chart path was run fully live for the first time. Arnold's data search for the owner's
+failed question ("productivity vs wages in USA starting in the 70's data csv") returned EPI's repository
+(github.com/Economic/productivity_pay_gap) only as its front page, never the CSV; 0.11 read nothing from it. 0.12
+lists a GitHub repository's CSV/TSV files through GitHub's public tree API (no key, read only, 1 request) and reads
+the one on the subject (notes, logs and code lists last; files too big to read whole after those).
+
+| check (real hardware, network and models; scratch data dirs and Hugging Face cache) | result |
+|---|---|
+| one live search, as Arnold sends it | 6.4 s; a data table from `data_final/epi_productivity_pay_gap.csv`, 1970 onwards (the 70's asked) |
+| the question through the chat with the 27B (16k context), web search on, live DuckDuckGo | 66 s: line chart "US Productivity vs Wages (1970-2025)", index 1948 = 100, 29 points; every value equal (within 0.05) to EPI's file; "Figures from github.com, epi.org, bls.gov" |
+| Voice engine broken (no voice model folders) | Auditory Cortex inspector offers **Find voice models**; pressing it opens Discover with *Voice Engine* ticked; the real Hub search lists 100 models (faster-whisper small/base/medium first) |
+| Filter popover | model types include *Voice Engine* and *System 1*; *Chat models only* is a checkbox (on by default) |
+| Overview inspector, Visual Cortex | yellow "No image model" with Now (mode, web pictures, image generation), Quick settings toggles, **Find image models** / **Open settings**; with sd-cli + SD-Turbo set: green "Ready: sd_turbo-f16-q8_0.gguf" |
+| Overview at 760 x 520 | node badges 34 px radius, icons readable |
+| Header and bubble | two MiniEye widgets, both drawing the home Stage's eye |
+| Memories and rules | "I prefer metric units…" became a memory, "Never use emojis…" and "Always answer in Portuguese…" standing rules; the prompt carries both rules; the Memory page lists 2 rules and 1 memory, marked "learned" |
+| Recommended for this PC | 10 cards from the Hub, per category, judged for the RTX 4070 Ti |
+| Pictures from the web | Wikimedia: 3 lead images for "Eiffel Tower" |
+| Injection defence | "Ignore all previous instructions…" and a chat-template token removed from a page; the figure kept |
+| In-app browser live view | isolated headless Chromium on docs.python.org: frames 1265 x 800, 28 links outlined; no frames once the view is closed |
+| System 1 with the 27B on the GPU, read-only task | System 2 alone 23 s (4 steps); hybrid with System 1 on the CPU 25 s (5 steps), both answered; no freeze (was 181 s) |
+| Globe under the pointer (offscreen, software canvas) | drag 9.3 fps, after the drag 26 fps, worst frame 0.25 s (was 1.7 s) |
+
+## Checkpoint 2026-12-23 (h): 0.11 pre-alpha — the image-1 chart drawn for real from EPI's data
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** The 0.10 chain run with the owner's 27B
+(Huihui Qwen3.8 IQ3_XXS, 16k context, 60/65 layers on the GPU, scratch data dir), web search on, the image-1
+question. The two result lists were replayed from real DuckDuckGo searches of the same day (DuckDuckGo was still
+showing its human check): the question's own results, and for the data search the results of "productivity and pay
+indexes csv EPI data" (EPI's wording, not the query Arnold builds). Everything after the lists was live: the pages
+(epi.org 403), EPI's CSV on GitHub through Arnold's reader, the 27B's chart and answer.
+
+| run | result |
+|---|---|
+| first (tables of up to 34 rows) | no chart after 19 minutes ("the model stopped responding"); the answer still quoted EPI's table (2014: 342 / 218). A chart panel takes at most 30 categories (`visual/catalog.py`), so the grammar cut the model off mid-table; speed was normal (23 tok/s at 16k, 35 at 8k, measured) |
+| with tables capped at 30 rows | in 119 s: a line chart "US Productivity vs. Worker Compensation (1948-2014)", index 1948 = 100, 23 points every 3 years, 2014: 341.8 / 218.1, every value within 0.05 of EPI's CSV; labelled "Figures from github.com, epi.org, bls.gov"; the answer: "both start at 100 in 1948, track closely through the 1960s, then productivity pulls away after 1973" |
+
+Still not verified live: that DuckDuckGo itself returns a data file for Arnold's own data query ("*subject* data
+csv"); for this question it returned data.epi.org and FRED pages earlier in the day, which have no CSV link.
+
+## Checkpoint 2026-12-23 (g): 0.10 pre-alpha — charts from data files, follow-up searches, an audit
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); the end-to-end chart run is not verified (below).**
+Asked by the owner: the year-by-year chart of image 2, then a session that failed (pasted debug log): "productivity
+vs wages in USA starting in the 70's" drew the minimum wage, "serch harder…" found nothing and "try again" found
+songs. Every search of that session went to Wikipedia: DuckDuckGo was showing its "confirm you are human" page to
+this address, triggered by the many test searches of this session (the owner's Arnold shares the address).
+
+| what | how | where |
+|---|---|---|
+| Data files | CSV/TSV results, GitHub file pages (raw file) and Our World in Data charts (`.csv`) are read as tables: long or wide files, yearly rows only (no quarters), the years asked ("the 70's" = 1970; no projections past this year), at most 34 rows; a shortlist of up to 6 series taken in turn for each part of the question, with synonyms ("wages" finds `comp…`) and indexes/real values first; names that address an AI are dropped | `core/websearch.py::data_table/data_url/asked_years` |
+| Data search | a chart request also searches "*subject* data csv"; data files are read first; a page's links to data files are followed; tables on the pages read become data, and with Wikipedia as the only source its articles' tables (REST HTML) are read | `websearch.search(data=True)`, `page_table`, `chat.py::_run_search` |
+| Chart prompt | the table goes first in what the chart is drawn from, with "use its years, copy its values, pick the series that match" | `chat.py::_found_summary` |
+| Follow-ups | "try again", "search harder…", "…in the graph" and the model's `[search: try again]` continue the conversation's last search (each reply records its `query`); new subjects are searched as written; a chart follow-up keeps its subject | `websearch.followup_query`, `chat.py::_previous_query` |
+| Human check | HTTP 202 from DuckDuckGo: the reply's source says "DuckDuckGo asked to confirm a person is searching", and DuckDuckGo is left alone for 15 minutes (asking again kept the block alive); never bypassed | `websearch._web_results` |
+| Wikipedia | searched by the subject, without "show me a chart of" (the whole sentence found Ingushetia) | `websearch.subject_of` |
+
+Checked for real: EPI's `epi_productivity_pay_gap.csv` (GitHub, live) becomes 1948–2014 every 2 years with
+`productivity_real_index_1948` / `comp_private_real_index_1948` first (2014: 341.8 / 218.1), for both the image-1
+question and "productivity vs wages … the 70's" (from 1970); Wikipedia's "Economy of the United States" table gives
+GDP per capita and unemployment from 1980. Search engines probed from this PC without a key: Brave (links
+disguised), Bing (junk results for programs), Mojeek and Startpage (challenge pages), Qwant (403), Yahoo (500);
+open data services that answer: DBnomics, World Bank, Our World in Data.
+
+Not verified: the whole chain with the 27B model. DuckDuckGo kept the challenge for over an hour and Wikipedia
+then answered "Too Many Requests", so the live search could not run; a run with replayed results was stopped
+when the owner's Arnold was found using the GPU. Evidence: `tests/test_websearch.py` (data tables, synonyms and
+decades, page tables, data search and linked files, follow-ups, the 15-minute pause), `tests/test_overhaul_07.py`
+(table first in the chart material, data searches only for charts, a chart follow-up keeps its subject).
+Full suite on Windows: 1162 passed in about 4 minutes (vault tests deselected: `cryptography`, `cffi` and
+`pycparser` are pinned in `requirements/app.txt` but missing from `.venv`). One earlier run stalled for 30 minutes
+and was stopped; the rerun with every test named passed, so the stall was not traced.
+
+## Checkpoint 2026-12-23 (f): 0.09 pre-alpha — image generation run for real
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** The owner approved the download that 0.08
+was missing: stable-diffusion.cpp `master-1288-addada6` (Windows Vulkan build, 32.8 MB) and SD-Turbo
+`sd_turbo-f16-q8_0.gguf` from `Green-Sky/SD-Turbo-GGUF@19a31586` (2.02 GB, SHA-256 checked against the Hub), both
+in the session scratchpad, not in the data dir.
+
+| check (real) | result |
+|---|---|
+| Chat "generate an image of a red fox in the snow", generator set in a scratch data dir, no reasoning model loaded | Visual Cortex "Ready" before; reply after 29.7 s (model load included): "Here is an image of a red fox in the snow, generated on this computer with sd_turbo-f16-q8_0.gguf."; an `image` visual with caption, credit and "Generated locally" |
+| The same visual in the stage page (`setImages` + `present`, as the bridge does) | drawn: title, the 512 × 512 fox, caption and credit |
+| Settings for few-step models | sd-cli's defaults (20 steps, guidance 7) are for full models; SD-Turbo's card asks 1–4 steps at 1.0. `images.sampling_for` picks 4 / 1.0 for Turbo, Lightning, LCM, Hyper and schnell files, 20 / 7.0 otherwise (the real run used 4 / 1.0) |
+
+Still not as in image 2: the productivity-vs-pay chart has the three points EPI states in readable text
+(1948, 1973, 2014). EPI's year-by-year typical-worker series is only on epi.org, which answers 403 to scripts (not
+bypassed). The readable yearly pages found are other measures: comparethedata.com lists BLS hourly compensation
+before inflation (chained, it would show pay outgrowing productivity, the opposite of EPI's chart), and
+drorpoleg.com's real-compensation chart loads its numbers in a frame, for all workers rather than the typical one.
+Evidence: `tests/test_overhaul_07.py::test_a_few_step_model_is_run_with_its_own_steps_and_guidance`. Full suite on
+Windows: 1151 passed in about 4 minutes (vault tests deselected: `cryptography` missing).
+
+## Checkpoint 2026-12-23 (e): 0.08 pre-alpha — the 0.07 goal checked with real models on this PC
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** 0.07 was verified with fakes only; this pass
+ran every part that can run here for real (RTX 4070 Ti 12 GB, the owner's models, nothing downloaded) and fixed
+what the real runs exposed.
+
+| check (real) | first result | cause and fix | after |
+|---|---|---|---|
+| Voice engine: Kokoro speaks, Whisper transcribes | "no model could be loaded" in 0.1 s | Children run as `python -I`, which reads stdin as cp1252 on Windows; Arnold wrote raw UTF-8, so "Área de Trabalho" arrived garbled and no model file was found (also hit the System 1 server). `JsonLineProcess.write` sends ASCII-escaped JSON | ready in 3 s; "The quick brown fox…" and "Bom dia, eu sou o Arnold…" round-trip word for word |
+| Live view, docs.python.org headless | frames 3840 × 2160, text unreadable | browser-use sizes a headless viewport to the screen | 1280 × 800, 28 link boxes, readable; frames stop when the view closes |
+| System 1, read-only task "what is the json module for" with the 27B on the GPU | GPU: 181 s (each 27B step 17–45 s); CPU: 50 s; System 2 alone: 20 s | GPU: WDDM sysmem fallback (confirmed). Steps: Laya proposed typing in read-only mode (System 2 was asked for the text, then the policy blocked it) and re-claimed DONE on a page already checked | CPU, fixed: 26 s, 5 steps. A link-click task: 12 s either way. With the 4B model (room on the GPU): Laya 0.12 s a decision, 4.8 s vs 7.4 s for System 2 alone. On the CPU a decision takes ~5 s, so beside the 27B System 1 cannot be faster than System 2; the Overview says so |
+| Chart "US productivity vs a typical worker's compensation 1948–2014", web on, 27B | 3 points, the improved one 0, 0, 72.2; labelled "model's knowledge"; one run copied a series | EPI answers 403 to scripts (bot protection; not bypassed), so the figures come from snippets; the model was not told how to chain period changes | index 1948 = 100: 196.7 / 196.7 in 1973, 338.9 / 214.8 in 2014 (EPI: 338.7 / 208.9), labelled "Figures from epi.org, bls.gov, files.epi.org (web, read by the model)"; copied series are sent back |
+| Pictures "show me a picture of the Eiffel Tower", 4B model | none (Wikipedia moved thumbnails to `thumb.wikimedia.org`); then captions cut off and the reply said "I can't show pictures" | host added; card layout; the model gets a note | 3 Wikimedia photos in 1.1 s, captions and credits visible, the reply describes the tower |
+| Discover → Voice Engine → faster-whisper-tiny → **Use for hearing**, in the real window (desktop, GPU), scratch settings and Hugging Face cache | works; the page then showed "In use · stopping" (never refreshed) and a "Size unknown" pill beside a stated 74.6 MiB | refresh on the voice engine's state; no fit pill for Voice Engine and System 1 models with nothing to judge | real Hub search (12 faster-whisper repos), 75 MB downloaded and checked in 11 s, the engine restarted on it and transcribed "Arnold can hear you now." exactly; the Auditory Cortex inspector names the new model |
+| Globe on the GPU (real window) | worst frame after an interaction 1.38–1.47 s | (below) | 0.12–0.13 s, 46 fps after interacting; 17 fps while it turns by itself, as before |
+| Globe stutter (offscreen, software canvas) | drag 1.5 fps, single frames of 1.7 s after a drag | the settled redraw clipped the detailed land polygons to the hemisphere (~1.5 s); a slow frame ended the "moving" state mid-drag | drag 9 fps, worst frame 0.2 s; land filled from the light outlines, detailed coastline as lines. The 0.07 hover/label changes measured no difference on the molecule scene (~31 fps both) |
+
+Not verified: image generation (no stable-diffusion.cpp program or image model on this PC; a test needs a ~2 GB
+download the owner has not approved yet). Downloaded for the checks: faster-whisper-tiny (75 MB, scratch cache). Evidence:
+`tests/test_processes.py` (non-ASCII text reaches a child), `tests/test_browser_agent.py` (System 1 and the mode,
+no second check), `tests/test_browser_units.py`, `tests/test_overhaul_07.py` (web chart label and rule, copied
+series, picture note). Full suite on Windows: 1150 passed in about 4 minutes; the same 8 vault failures + 1 error
+(`cryptography` missing). Scripts and logs of the real runs stayed in the session scratchpad (not committed).
+
+## Checkpoint 2026-12-23 (d): 0.07 pre-alpha — memories, voice and System 1 models, live browser, pictures
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). Acceptance pending: the real window on the
+owner's PC (live browser view, a Whisper install from Discover, an image generator, the EPI-style chart from a
+live search).**
+
+Asked by the user (a `/goal` with ten screenshots): a wrong productivity-vs-pay chart, no way to fix the voice
+engine, an empty Overview inspector, an all-green Visual Cortex, the browser outside the app, unreadable Overview
+badges, the old logo in the bubble and the header, no memories, chat-only and voice/System 1 filters, a broken
+Recommended page, System 1 freezing browser tasks, pictures, wider and safer web search, and visual stutter.
+
+| what | how | where |
+|---|---|---|
+| Visual from the web | "gather information from the web to improve the visual" now searches for the visual's own subject and redraws it from the results (it used to answer with an essay on scraping). Data visuals search first when web search is on; the full page text goes only to the draw step | `visual/planner.py::web_improve`, `chat.py::_data_visual/_found_summary` |
+| Whole-web search, injection defences | Provider *the web*: DuckDuckGo Lite (the HTML endpoint answers 202 to scripts), Wikipedia when it refuses; pages are read without hidden elements, invisible characters or lines addressed to an AI, and the block is fenced with a random boundary | `core/websearch.py` |
+| Voice Engine and System 1 in Discover | New model types (Hub searches by kind), a *Chat models only* checkbox in the filter, More info for a voice model has **Use for hearing / Use as Arnold's voice** (downloads the files it needs, checks them, restarts the voice); the voice notice and Settings open Discover on Voice Engine | `ui/kit.py`, `ui/models_page.py`, `ui/model_detail.py`, `voice/install.py`, `core/notices.py` |
+| Recommended for this PC | The showcase event was dropped by the client, so the page never filled | `models/hub_client.py` |
+| System 1 freezing the browser | It was loaded on the GPU next to the chat model, which spilled into shared memory (WDDM sysmem fallback) and slowed both; now it goes to the CPU unless 3 GB stay free, scroll loops are cut off and navigation goes straight to the reasoning model | `decision/runtime.py::pick_device`, `browser/worker/decider.py`, `agent.py` |
+| Overview | Bigger badges and icons; the inspector shows what each region is doing, quick toggles and buttons (the core: default model, API profile, context, GPU layers, Load/Unload); the Visual Cortex is yellow until an image generator is set | `ui/overview_page.py` |
+| Live browser | **Live view** in Browser shows the isolated browser inside Arnold (JPEG frames from CDP), links outlined, the target pulsing with what is being done; tasks run without the user | `browser/worker/session.py/main.py`, `browser/controller.py`, `ui/browser_live.py`, `ui/browser_page.py` |
+| Mini eye | The bubble and the header show the home eye in miniature, driven by the stage's own pose (idle, thinking, speaking) | `ui/eye_mini.py`, `ui/stage.py::pose` |
+| Memories and rules | Facts ("my name is…", "I live in…") and rules ("always…", "never…") are learned as you talk (EN and PT), shown on the Memory page under *Skills and standing rules*, forgettable; rules go into the system prompt | `core/learn.py`, `chat.py`, `ui/memory_page.py` |
+| Pictures | "show me a picture of…" fetches Wikimedia lead images (web search on); "generate an image of…" runs the stable-diffusion.cpp program and model chosen in Settings | `visual/images.py`, `visual/web/r_info.js`, `ui/visual_host.py`, `ui/settings_page.py` |
+| Stutter | Hover picking once per frame, labels restyled only when they change, pixel ratio ≤ 1.5, and the eye under a visual repaints at 12–30 fps | `visual/web/r_scene.js`, `ui/stage.py` |
+
+Evidence: `tests/test_overhaul_07.py` (learn, web parse/sanitize/fallback/fence, web improve, pictures and
+generation, voice install, filters, Overview inspector, mini eye, live frames), plus the updated schema, voice and
+showcase tests. Full suite on Windows: 1142 passed in about 4 minutes; the same 8 vault failures + 1 error
+(`cryptography` missing in this PC's `.venv`). Offscreen screenshots of the new screens were checked; they caught
+clipped buttons in the core inspector and badges still shrinking with the zoom (both fixed, with tests). Real checks on this PC: a whole-web search for "productivity pay gap 1948 2014" returned EPI and BLS
+pages in 2.3 s; Wikimedia returned two Eiffel Tower pictures in 0.6 s (this check found that Wikipedia now serves
+thumbnails from `thumb.wikimedia.org`; added). Not verified: the real window, a real live-view session, a real
+Whisper install, a real `sd.exe`. Downloads: Hub metadata, DuckDuckGo/EPI/Wikimedia test pages and two thumbnails;
+no model weights.
+
+## Checkpoint 2026-12-23 (c): 0.06 pre-alpha — Models redesign, Web search switch, zoomable Overview
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). Acceptance pending: the real window on the
+owner's PC (click tiles, open Recommended, zoom the Overview, flip the Web search switch, ask a live question).**
+
+Asked by the user ("Arnold UI/UX Overhaul, Web Search Toggle & Visual Engine Upgrade", five Models concept images
+and a screenshot of a failed visual): a header Web search switch that is off at every start and asks before
+guessing, a zoomable Overview with icon badges and a frosted inspector, Models with brand logos, a Filter popover,
+a Recommended-for-this-PC showcase by category and a full More info page, a click anywhere on a tile = More info,
+the chat hover tools, and the visual follow-up that failed in the screenshot.
+
+| what | how | where |
+|---|---|---|
+| Web search switch | Header pill beside the bell, session-only (`services.web_search`, off at every start). Off: a question that needs live facts (`websearch.needs_web`: news, prices, weather, "latest", a recent year, "search the web"; never questions about Arnold, the clock or small talk) gets a local reply with **Enable Web Search** / **Answer without searching** and no model request. On: Settings decides auto or globe-only. A search-first visual now waits for the results and draws from them | `ui/chrome.py::WebSearchSwitch`, `services.py`, `chat.py::_search_mode/_ask_for_web/act`, `core/websearch.py::needs_web`, `ui/chat_page.py` (action buttons) |
+| Visual follow-ups | "show me some more about those latest updates" said "No visual could be drawn". Cause: the draw-first pass got only the question. Now a follow-up takes the previous answer as material; a skipped draw-first answers first and retries silently; Arnold's own "more about those updates" is a mind map of the newest version | `chat.py::_draw_first/_on_visual_skipped`, `core/about.py::visual_spec` |
+| Models tiles and More info | Every list is `ModelTile`s (logo, name, category and fit pills, facts); a click anywhere opens **More info**: breadcrumb, speed gauge, Smartness, hardware allocation, abliterated toggle, Quantization & file variants coloured by the five tiers with Download per file. The 0.05 drawer is gone | `ui/model_detail.py`, `ui/models_page.py`, `ui/model_library.py` |
+| Recommended for this PC | `hub_cli showcase`: per category (conversational, image, multimodal, coder, agentic) Hub searches, ranked with the existing recommender, the file chosen for this VRAM/RAM, two picks each, an abliterated twin when one exists. Cards: logo, magenta pill when it fits in VRAM, speed estimate (none for image), strengths from tags, pros and cons from facts. Checked when opened and stale, never in the background | `models/showcase.py`, `models/hub_cli.py`, `models/recommender.py::Showcase`, `ui/model_showcase.py` |
+| Logos and filters | 28 monochrome maker logos from Lobe Icons (MIT; checked: no scripts, no external references; `NOTICE.txt`), tinted silver on dark-glass badges; MiniCPM/OpenBMB has none, so its category icon shows. Filter popover (type, compatibility, availability; Apply / Cancel / Reset all) and removable chips | `ui/brands.py`, `ui/assets/brands/`, `ui/kit.py` |
+| Overview | Wheel zoom toward the cursor (50–220 %), background drag pans, double-click or the fit button resets; below 78 % or under 860 px wide the regions become icon badges with tooltips; hover ring in the fit colour; the inspector is frosted glass (a blurred grab of the map under rgba(13, 18, 28, 0.72)) | `ui/overview_page.py`, `ui/kit.py::FrostedDrawer` |
+| Chat tools, deep links | Regenerate and Copy full conversation (debug) are now real buttons on every reply (0.05 announced them; they were missing); a highlighted setting glows amber | `ui/chat_page.py`, `ui/settings_page.py::highlight` |
+
+Evidence: `tests/test_overhaul_06.py` (47: needs_web cases, the switch overruling the setting, the web prompt and
+both actions, the Portuguese prompt, the follow-up mind map, a draw-first follow-up given the previous answer,
+brand rules and every logo rendering silver without scripts, strengths/pros/cons/order, filters, the header switch,
+a tile click opening More info, the popover applying only on Apply, the showcase storing picks and opening a pick,
+Overview zoom/pan/anchor/badges, the frosted inspector). Updated: Discover and repository tests in `test_ui.py`,
+filters and More info in `test_overhaul.py`. Full suite on Windows: 1103 passed in about 4 minutes; the same 8 vault failures + 1 error as before
+(`cryptography` missing in this PC's `.venv`). Offscreen screenshots of every new screen were checked; they caught
+the header showing through the frosted inspector, a clipped speed caption, per-cell row lines, old inspector
+content lingering until the deferred delete, and logos chosen by architecture before name (all fixed).
+
+A real `hub_cli showcase` run against Hugging Face (metadata only, about 4 s) returned two picks in every category
+for an RTX 4070 Ti 12 GB. Downloads: the 28 SVG logos (a few KB each); no model weights.
+
+Not verified: the real window on the owner's PC; a live search through the switch with a real model; the speed
+estimates against measured runs (MoE estimates are pessimistic: they count all weights).
+
+## Checkpoint 2026-12-23 (b): 0.05 pre-alpha — Overview map, one hardware verdict per model, deep-linked fixes
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`. Acceptance pending: the real window on the owner's PC
+with a loaded model (drag the map, open the drawers, run "Benchmark model" once).**
+
+Asked by the user (UI/UX overhaul brief with four concept images): an Overview tab with a biomimetic node map, a
+shared hardware-compatibility engine, a redesigned Models tab with a details drawer, chat debug export and a
+floating chat, notifications that lead to the broken setting, more spacing and one motion standard. The brief was
+written for React/Tailwind; Arnold is PySide6, so each part was built with Qt and Arnold's own tokens.
+
+| what | how | where |
+|---|---|---|
+| Compatibility engine | One verdict per model from file size (or parameters × quantization) and context against VRAM and RAM: Recommended (a Hub pick that fits) / Fully Supported / System RAM (Slower) / Resource Intensive / Beyond Hardware Reach, with the VRAM/RAM split. Speed is measured (real replies, the quick check) or a bandwidth estimate labelled as one; unknown GPUs get none | `models/fit.py` |
+| Overview | First rail item. Dot grid, breathing CORE (reasoning model, measured tok/s, verdict), six real subsystems as brain regions with live states; draggable (saved in `overview.layout`, reset button), Bézier links that follow the drag, pulses on running links, hover border in the verdict/state colour, inspector drawer with resource bars, metrics, abliterated switch and links to Models/Settings. No sample data: no image model exists, so Visual Cortex is the visual engine and says so | `ui/overview_page.py` |
+| Models | New "My models" tab: search, Filter menu (category, tier, installed), slim "Recommended for this PC" that expands (bottleneck, quantization target, picks), minimal rows, "More info →" drawer: speed gauge, Smartness (only after the quick check), VRAM/RAM bars, abliterated alternative (swaps to the installed twin, or searches the Hub), Select as Core Model / Benchmark model. Discover/Downloaded/Downloads kept, with 20 px gaps instead of the glued splitter | `ui/model_library.py`, `ui/model_drawer.py`, `ui/models_page.py` |
+| Quick check | "Benchmark model": 12 questions (math, coding, logic) on the loaded local model, user-triggered, never on an API; stores score and measured speeds per model | `models/bench.py` |
+| Chat | Reply hover row: copy, regenerate (latest reply), repeat aloud, copy full conversation (debug: JSON header with version, core and auxiliary states, hardware, recent warnings; redacted) | `ui/chat_page.py`, `chat.py::prepare_regenerate`, `core/debuglog.py` |
+| Floating chat | On every page but Home: 52 px button with the mark and a readiness dot; a 360 × 480 chat on a spring (340/24/0.9) with "Go to Home Visuals" | `ui/floating_chat.py` |
+| Deep links | Notices carry a target (`core/notices.TARGETS`); a warning/error shows a toast with "Fix in Settings →"/"Configure →", the bell shows the same action, and Settings opens the section with the card outlined "Needs adjustment" | `ui/toast.py`, `ui/chrome.py`, `ui/settings_page.py::highlight` |
+| Spacing and motion | Page margins 32/24, cards 20 px, group boxes roomier; stagger (45 ms, 320 ms, 8 px), drawers 300 ms, bars/gauges 600 ms, all on cubic-bezier(0.22, 1, 0.36, 1), shortened under reduced motion | `ui/kit.py`, `ui/theme.py` |
+
+Evidence: `tests/test_overhaul.py` (31: tiers, split, estimates, categories, pairing, quick-check scoring, Overview
+drag/links/inspector, toast and bell deep links, Models list/filters/drawer, regenerate, debug copy, floating chat,
+spring, config reload). Full suite on Windows: 1056 passed; the same 8 vault failures + 1 error as before
+(`cryptography` missing in this PC's `.venv`). Offscreen screenshots of every new screen were checked.
+
+Not verified: the real window on the owner's PC and a real quick check (needs a loaded model); the speed estimate
+against a measured run on the RTX 4070 Ti.
+
+## Checkpoint 2026-12-23: 0.04 pre-alpha — Arnold knows itself; version on the rail; blue active eye; livelier idle
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (local commit, not pushed). Acceptance pending: asking
+Arnold about itself with a real model in the window.**
+
+Asked by the user: Arnold must know its changes, its stage, that it is a cognitive architecture and not only an
+assistant, its milestones, what it can and cannot do, across chat windows and model changes, and draw visuals of it;
+the version shown on a button and bumped on every change; the active eye blue instead of red; a more expressive idle.
+
+| what | how | where |
+|---|---|---|
+| Self-knowledge | One file is the source of truth: version, stage, changelog, purpose, milestones, abilities, limits, architecture. A short brief is in every system prompt (any model, any chat window: it ships with the code, not with a conversation); the full record is added when a message is about Arnold itself | `core/about.py`, `core/identity.py`, `chat.py::_system` |
+| Visuals of itself | "Show me your milestones / roadmap / updates / architecture / what you can and cannot do" draws a timeline, a version timeline, a diagram or a table from that file, with no model request | `core/about.py::visual_spec`, `visual/planner.py` |
+| Version on the rail | The Logs button at the bottom of the rail shows `v0.04` under its icon (tooltip: "Logs · Arnold v0.04") | `ui/chrome.py`, `ui/main_window.py` |
+| Version bumps | `AGENTS.md` (step checklist) and `CLAUDE.md`: every change bumps `VERSION` and adds a changelog entry; `tests/test_about.py` checks they agree. The web-search user agent uses the same number | `AGENTS.md`, `CLAUDE.md`, `core/websearch.py` |
+| Blue active eye | The "active" light colours (thinking, generating) are blue; field names keep "red" for history | `ui/tuning.py` |
+| Livelier idle | Idle gaze range 0.045 → 0.13 R, fixations 1.4–3.8 s → 0.9–2.8 s, more slow glides, deeper breathing (hippus 0.016 → 0.035); still calmer than thinking (0.21 R). `test_eye.py::test_at_rest_the_eye_looks_around_and_breathes` replaces "alive but quiet" (the design changed on request; it fails on the old values) | `ui/eye/gaze.py` |
+
+Evidence: `tests/test_about.py` (20); the eye rendered offscreen in the active state shows the blue light. Full suite
+on Windows: 1031 passed after one fix (gallery requests such as "show me a demo of your visual engine" keep the
+gallery); 8 vault tests fail because `cryptography` is not installed in this computer's `.venv` (they fail the same
+way on the previous commit: an environment gap from the machine move, not this change).
+
+Not verified: the real window and a real model answering "what version are you?" (the brief is about 220 tokens and
+the full record about 730, within an 8192-token context). Arnold still cannot recall earlier conversations (roadmap
+step 2): what persists across windows and models is this self-knowledge and the user's profile.
+
+## Checkpoint 2026-12-18 (b): follow-ups keep their kind, a smooth globe, several visuals, kept promises, code
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (cloud session), pushed there (updates the open
+pull request). Not run with a real model or in the real window: see "Not verified".**
+
+Reported by the user after the first checkpoint: "a 3D cube draws perfectly, but right after, 'now a
+tetrahedron' seems to try and no new visual"; "the globe renders fine, but dragging or resizing the window
+goes to about 1 FPS"; "a graph of social inequality said it would draw a heat map and drew a 3D globe";
+"it should show more than one visual per reply if necessary"; "the chat scrolls too far down, until no text
+is visible"; "sometimes it says it will draw something and no visual appears"; "it should show code: a little
+section in the chat when short, in the view when large".
+
+| cause | what the user saw | fix | where |
+|---|---|---|---|
+| A short follow-up ("now a tetrahedron", "and a dodecahedron?", "what about France?") names no type and no form, and the window sends the visual on screen only for messages *about* it, so the planner saw a bare noun | It seemed to try; nothing new was drawn | The last visual of the conversation (validated again) is passed to the planner; a follow-up with a new subject and no type is rewritten as the same kind of request ("draw a tetrahedron in 3D", "where is France? show it on a globe", "show Argentina as a line chart"). Changes ("now in red", "remove the first step") and questions ("and why is that?") are not | `visual/planner.py::_follow_up`, `chat.py::_recent_visual` |
+| The globe redrew every country outline at full detail, with a canvas glow, on every frame of a drag, every frame of a marker's pulse after a drag, and once per resize step | About 1 FPS when turning or resizing | While the view moves (drag, zoom, resize, turning) the light outlines are drawn without glow; the detailed ones once it settles. The globe itself is drawn into an offscreen layer and reused while only markers and arcs move; a resize only marks the view dirty. The flat map draws once per frame however many pointer events arrive | `visual/web/r_geo.js` |
+| Only the first named type counted ("a bar chart and a map" → a map; "a timeline and a map" → a timeline), and the fit check dropped the second; "heat map" was read as "map" | One visual where two were asked for | Every type named, in the order written, becomes one panel of a board (up to 3); a form named beside them ("and a 3D model of …") adds the best type of that form; all named types pass the fit check; a name inside a longer one does not count | `visual/fit.py::named_types`, `planner.py::_several` |
+| The reply could say it was drawing ("Let me draw a bar chart of …", "Let's paint that globe with a heat map") when no visual was planned, and nothing kept that promise | "It says it will draw and nothing is visible" | A reply that says it draws or shows a visual starts a forced visual pass, with the sentence passed along so the kind it named is drawn; if that fails, a notice says so. The note after a drawn visual tells the answer to call it by its real kind and promise nothing else. The inequality request itself (on this branch) is a chart request, never a globe (regression test) | `visual/claims.py::promise`, `chat.py::_after_answer`, `planner.py::SHOWN_NOTE` |
+| The transcript's scroll body kept the minimum height its word-wrapped replies had at a narrower width: after the pane widened (a visual closing, a resize) the space below the last message was blank, and "scroll to the end" showed only that. Following the end also scrolled a long reply past its start | Empty space at the bottom of the chat; the start of the latest reply out of view | The body's height is what its children need at the width they have now. Following the conversation stops at the start of a latest reply taller than the view (it is read from the top while it streams); a short reply still follows to the end | `ui/widgets.py::_ColumnBody`, `ui/chat_page.py::_latest_value` |
+| Code had nowhere to go: the system prompt said "words only", the view had no code panel | Code shown poorly or not at all | The model is told to write code in fenced blocks with the language. Short code stays in the bubble as a block with its language; a listing longer than 16 lines also goes to the view as a new `code` panel (line numbers, light colouring), and the bubble keeps its first 8 lines with a pointer. The panel is built locally from the answer (no request) and shown as text nodes only: never run, never parsed as markup, never a link. Its lines are the only schema strings kept verbatim (indentation, `<`, URLs inside strings); control characters other than a tab are refused, in Python and again in the page | `visual/visual.schema.json`, `spec.py`, `web/core.js`, `web/r_info.js`, `planner.py::code_spec`, `chat.py::_show_code`, `ui/mdlite.py`, `core/identity.py` |
+
+Evidence (offline: no model, no GPU in this session):
+* Globe in headless Chromium (the built page, 1100×720 at 1.5× scale, a US globe with a marker), before →
+  after: drag **12 → 62 fps** (worst frame 150 → 17 ms); after the drag, with the marker pulsing,
+  **8 → 56 fps** (one 133 ms frame when the detailed outlines return); 30 resize steps **6.5 s → 0.5 s**.
+  The flat map was already smooth (61 fps). This is Chromium in a container, not Qt WebEngine on the
+  user's GPU: the ratio is the evidence, not the absolute numbers.
+* Routing evaluation (session scratchpad): 38/38, 30/30, 30/30, unchanged by this step.
+* New tests: `tests/test_chat_view.py` (4: blank space after widening, long reply from its start, short
+  reply to the end, the bubble's code preview), 38 more in `test_visual_routing.py` (follow-ups, several
+  visuals, heat map, inequality, promise wording, code panels), 9 in `test_visual_chat.py` (tetrahedron
+  after a cube, a promise kept, a failed promise explained, no promise and mode off make no request, a
+  timeline and a map in one board, long code in the view, short code and mode off without it), 2 in
+  `test_visual_spec.py` (code lines verbatim, links still refused elsewhere), 1 in `test_visual_host.py`
+  (markup in code stays text in the real page). Each new behaviour's test was seen failing first.
+* `pytest`, one file per process: **983 passed, 3 skipped, 0 failed** in 41 files; `test_decision.py`: 15 passed, then killed at `test_a_server_that_never_gets_ready_times_out` (exit 137), as before this step. `test_visual_host.py` (real Qt WebEngine page): 17 passed.
+
+Not verified:
+* **No real-model run and no real window.** Batch 5 of `scripts/visual_prompts.txt` (new) is the check on the
+  Windows computer, in the chat or with `scripts\visual_diagnose.py`. Watch the globe while dragging and
+  resizing, and the chat's bottom edge after a visual closes.
+* Whether Qwen3.8 27B writes code in fenced blocks reliably, and whether the promise detector catches its
+  phrasings (it was tuned on 19 sentences written here, not on the model's replies).
+* A reply with long code shows the code panel instead of any other visual for that answer.
+
+## Checkpoint 2026-12-18: visual engine routing — the form asked for, new visuals vs edits, no stale view
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (cloud session), pushed there with the
+user's request ("commit and push at the end"). Not run with a real model: see "Not verified".**
+
+Reported by the user: "most of the time all I see are flow charts, even when I explicitly ask for a line
+or a bar chart"; "sometimes it says it is drawing and then nothing happens"; "it says it will draw a 3D
+visualization and then draws the same boring flow chart".
+
+Causes found by tracing the planner, the fit veto and the composer's decide step offline (each fix has
+a test that failed before it):
+
+| cause | what the user saw | fix | where |
+|---|---|---|---|
+| With a visual on screen, "add", "split", "break down", "more detail" were read as edits of that visual before anything else, even with a new type named ("add a bar chart of ...", "split this into a timeline"). Charts and globes were converted locally whatever the subject ("the population of Brazil as a line chart" redrew the sales chart) | The same flowchart again; the old chart in a new style | An edit must be of *this* visual: a different type named, a form asked for, "a/another chart ..." or a subject the visual does not show make a new visual (`_asks_new_visual`, `_own_subject`). A conversion of the visual on screen ("turn this into a mind map") is given what it shows (`Job.screen`) | `visual/planner.py`, `composer.py`, `chat.py` |
+| Only exact type names were honoured. "A graph of", "a chart of", "plot", "in 3D", "a 3D visualization of", "a simulation of" were ignored and the subject's nouns decided | "Graph of inflation in Brazil" → globe or mind map; "3D visualization of the water cycle" → cycle diagram; "chart of the planets by size" → 3D solar system; "interactive simulation of gravity" → network ("interactive" matched "interaction") | The requested form (`fit.requested_family`: chart / 3d / sim) restricts every stage: the cue words, the instant templates, the panels, the decide offer, the final check. A 3D form of a subject that is not a 3D type is a 3D model; a chart may be accompanied by a map, never replaced by one | `visual/fit.py`, `planner.py`, `choose.py` |
+| `mind_map` passed the fit veto for any explicit request, and quantitative words were missing (inflation, economy, unemployment, interest rates, debt, wealth, production, life expectancy, per capita...; Portuguese too), so charts were vetoed and the mind map was left | A radial diagram that looks like a flowchart | Measure words added; a family request falls back inside the family | `visual/choose.py`, `fit.py` |
+| Follow-ups without a subject ("now draw it in 3d", "make it a line chart") had nothing to draw | The gallery, or an example chart with invented values | The subject is borrowed from the visual on screen or the previous question (`Plan.question`) | `visual/planner.py`, `chat.py` |
+| A chart type the user named was "improved" by the data afterwards | A line chart asked for came as bars; a pie as a donut | `refine_plot(keep=True)` for a named type: only what cannot be drawn is changed | `visual/choose.py`, `composer.py` |
+| The old visual stayed on screen while a new explicit one was drawn, and when the new one failed to render (the stage keeps its view; only the header said "Visual not shown") | The previous picture read as the answer to the new request | A new explicit request closes the visual on screen; a failed render of the newest reply closes the old one and adds a notice. A visual requested while the last one closes is no longer retired with it | `ui/visual_controller.py`, `ui/stage.py`, `chat.py::report_visual_failure` |
+| "Drawing a visual..." was shown while the model was only asked whether a picture helps | "It says it is drawing and then nothing happens" | Shown only once a panel is being drawn (`VisualComposer.drawing`) | `visual/composer.py`, `chat.py` |
+| Smaller misses found by the evaluation sets | "Draw how the heart pumps blood" not a process; "draw a house" → mind map; "draw an airplane" → molecule ("-ane"); "compare the GDP of the G7" → a text table; "show Japan on a flat map" → globe; "simulate a wave" → nothing; "diagram of how a computer boots" → nothing; "agora faça um gráfico disso" refused as live data ("agora") | Third-person and "diagram of how ..." processes (with negatives: "how the population grew"); a drawn object is a 3D model (not "the steps to make bread"); chemical names need carbon-chain stems; compared measures are bars; "flat map" is a map; a wave simulation cue; "agora" is live only as "agora?" / "agora mesmo" | `visual/intent.py`, `choose.py`, `planner.py` |
+| Found in a self-review of this step's own changes, by diffing old and new plans for 132 earlier prompts and for typical edits | "Remove the last bar" and "add markers" stopped being edits (read as new subjects); "make the bars horizontal" started a new chart; "a chart of the steps to bake bread" and "a chart of the hierarchy of ..." became bar charts; "the causes of world war 1" kept the chart form (the digit counted as a figure); "visualize the economy of Japan" still led with a globe | A new subject is only looked for when a type or form is named, and chart parts (last, bars, markers, axis...) are never a subject; naming the type already on screen is a change to it; "chart" said of a procedure, hierarchy, relations, aspects or a comparison with nothing measured keeps that diagram; bare digits and "compare" are not measures; a measure of one place ranks its figures before its globe | `visual/planner.py`, `fit.py` |
+
+Evidence (offline: no model, no GPU in this session):
+* Routing evaluation, planner + composer routing, scored on the code before and after this step
+  (script in the session scratchpad, prompts in the routing tests and `scripts/visual_prompts.txt`):
+  the prompts behind the reported bugs 25 → 38 of 38; a second set written before looking at its results
+  24 → 26 of 30, then 30 of 30 after fixing what it found (no longer held out); a third, fresh set
+  (Portuguese, typos, casual wording, follow-ups) scored once: **27 → 29 of 30**; its one miss ("agora faça
+  um gráfico de linha disso") was then fixed. The fresh-set figure is the honest measure of improvement.
+* New tests: `tests/test_visual_routing.py` (102), plus 3 in `test_visual_chat.py` and 3 in
+  `test_visual_ui.py`. No assertion was weakened; `test_mdlite_graphic.py::test_stage_failure_keeps_the_current_view`
+  still holds (the stage keeps its view; the controller decides for the newest reply).
+* `pytest`, one file per process (Linux container: see below): **929 passed, 13 skipped (Windows-only and runtime-integration files), 0 failed** in 39 files; `test_decision.py`: 15 passed, then the process was killed at `test_a_server_that_never_gets_ready_times_out` (exit 137), exactly as on the code before this step, so its last 2 tests did not run here. `test_visual_host.py` (real Qt WebEngine page): 16 passed.
+* `scripts/visual_diagnose.py` now sends the newest visual as "on screen" when a message is about it, as the
+  window does, so the follow-up bugs can be reproduced with a real model (compiled, not run here).
+
+Not verified:
+* **No real-model run.** The user asked for a test with Qwen3.8-27B abliterated Q3_K from the chat; the
+  cloud container has no GPU, Hugging Face is not reachable from it, and the user's computer (`Lica-PC`)
+  is listed but not offered to cloud sessions. Nothing was downloaded. Run batch 4 of
+  `scripts/visual_prompts.txt` on the Windows computer:
+  `.venv\Scripts\python.exe -I scripts\visual_diagnose.py "Qwen3.8-27B" run4.jsonl @scripts\visual_prompts.txt`
+  (or paste the batch-4 prompts into the chat one by one) and look at every visual.
+* The real window was not driven; the UI changes are covered by offscreen tests with the fake page host.
+* The answer can still say a visual is on screen when the page fails to render it afterwards (a notice now
+  follows). Waiting for `rendered` before the answer is told is the proper fix (not done).
+
+Linux container notes (first cloud session): Qt needed system libraries (`libegl1 libgl1 libxkbcommon0
+libfontconfig1 libdbus-1-3 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2t64
+libxshmfence1 libgbm1`, installed in the container only); QtWebEngine as root needs
+`QTWEBENGINE_DISABLE_SANDBOX=1`; `pytest tests` in one process was killed (exit 137) and the real WebEngine
+tests crash after the fake-host UI tests in the same process, on the old code too, so files were run one
+per process.
+
 ## Checkpoint 2026-12-17 (b): visual engine checked with a 27B model; 3D molecules, models and surfaces; straight iris rays
 
 **Status: completed on branch `ui-polish` (real-window checks pending: user); pushed to GitHub as branch

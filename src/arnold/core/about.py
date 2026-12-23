@@ -1,0 +1,366 @@
+"""What Arnold knows about itself: its version, the stage of its development, its milestones, what it can
+and cannot do yet, and how it is built.
+
+This file is the single source of truth. It ships with the code, so the knowledge follows every chat
+window, every conversation and every model (local or API): the chat adds ``brief()`` to every system
+prompt and ``details()`` when the user asks about Arnold itself, and the visual engine draws the
+versions, milestones, abilities and architecture from the same data (``visual_spec``).
+
+Rule for whoever changes Arnold (people and coding agents alike): every change that ships bumps
+``VERSION`` and adds a ``CHANGELOG`` entry at the top (``tests/test_about.py`` checks that they agree),
+and moves milestones, abilities and limits when they change.
+"""
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+VERSION = "0.16"
+STAGE = "pre-alpha"
+RELEASED = "2026-12-23"
+
+# newest first; the first entry is always the current VERSION
+CHANGELOG = [
+    ("0.16", "2026-12-23", [
+        "System 1 is offered only what the task's mode allows: in read-only mode no search box, dropdown or "
+        "form button, which it kept choosing (typing into \"Quick search\") and then had to abstain on. Beside "
+        "the 27B it now makes the first click itself and the json task finishes first in all three pairs "
+        "(13-14 s vs 17-22 s for System 2 alone)",
+        "The home eye's frame work no longer piles up: each visit to another page left one more copy of it "
+        "running every frame (11 after 10 round trips)",
+        "\"My favourite programming language is Rust\" is remembered: a favourite of more than one word was "
+        "not learned",
+    ]),
+    ("0.15", "2026-12-23", [
+        "System 1 is offered 30 links (and 30 dropdown options) at a time, not 60: on the real docs.python.org "
+        "page it was 0.59 sure of \"Tutorial\" with 60 (under its 0.60 threshold, so it abstained) and is 0.74 "
+        "sure with 30; it takes that step itself again (2 s vs 7-31 s for System 2 alone with the 4B)",
+        "Correction to 0.14: beside the 27B, three more pairs put hybrid and System 2 alone level (median 31 s "
+        "each); the 27B's own steps vary 5-20 s",
+        "The Browser page's buttons come back when a task ends (\"Stop task\" stayed lit)",
+    ]),
+    ("0.14", "2026-12-23", [
+        "System 1 decides a page of hundreds of links in one pass over a shortlist of 60 (the links that match "
+        "the goal, then the top of the page): 4.9 s and a 7 % pick became one pass; beside the 27B a decision "
+        "takes 2.7 s instead of 4.6 s and hybrid browser tasks finish first (34 s vs 37-39 s)",
+        "System 1 on the CPU uses every hardware thread (1.46 s -> 1.15 s a decision)",
+        "The globe and the world map fill the land as one shape: a moving globe frame 60 -> 27 ms, 17-23 -> 32-33 "
+        "fps in the real window",
+    ]),
+    ("0.13", "2026-12-23", [
+        "Voice Engine and System 1 searches no longer show \"Chat models only\" as an active filter (it does not "
+        "apply to them; it is kept for the next chat-model search)",
+        "The chat's status line links to Models when reasoning is off or the model failed to load",
+        "The live view keeps the agent's \"Clicking: ...\" label inside the view (it ran off the right edge)",
+        "Removed a chat signal nothing sent or listened to",
+    ]),
+    ("0.12", "2026-12-23", [
+        "A GitHub repository among the results is searched for its data files (GitHub's public listing, no "
+        "key): live, \"productivity vs wages in USA starting in the 70's\" now finds EPI's yearly data, where "
+        "DuckDuckGo shows only the repository's front page",
+        "Of a repository's files, the one on the subject is read; notes beside the data (sources, logs, code "
+        "lists) and files too big to read whole come last",
+    ]),
+    ("0.11", "2026-12-23", [
+        "The image-1 chart checked for real with the 27B: EPI's yearly data, 23 points from 1948 to 2014, every "
+        "value within 0.05 of EPI's",
+        "Data tables stop at 30 rows, the most a chart panel takes (they had 34; the 27B then failed to draw)",
+    ]),
+    ("0.10", "2026-12-23", [
+        "Charts from the web read data files: a CSV found by the search (or linked from a page it read, such as a "
+        "GitHub folder) becomes a year-by-year table",
+        "A chart request also searches for the data behind its subject, and the table goes first in what the "
+        "chart is drawn from",
+        "Data tables keep yearly rows and the question's years (\"the 70's\" too); \"wages\" finds "
+        "compensation; names that address an AI are dropped",
+        "Tables on the pages read (Wikipedia's too, when it is the only source) and Our World in Data charts "
+        "become chart data",
+        "Follow-ups such as \"try again\" or \"search harder to put X in the graph\" search the conversation's "
+        "subject, not those words",
+        "After DuckDuckGo asks for a human check, it is left alone for 15 minutes and the reply says why",
+        "Model fit uses the same bits per weight as Discover (IQ2_XXS is 2.1, not 2.6; UD-, MXFP4, TQ known)",
+    ]),
+    ("0.09", "2026-12-23", [
+        "Image generation checked for real: a red fox in the snow, made on this PC with stable-diffusion.cpp and "
+        "SD-Turbo in 30 s and shown in the visual engine",
+        "Few-step image models (Turbo, Lightning, LCM, Hyper, schnell) run with their own 4 steps and guidance "
+        "1.0; full models keep 20 steps and 7.0",
+        "Settings and the no-generator reply name sd-cli.exe, the program's name in current builds",
+    ]),
+    ("0.08", "2026-12-23", [
+        "Voice: the engine now finds its models when Arnold lives in a folder with accents (\"Área de "
+        "Trabalho\"); checked speaking and hearing in English and Portuguese",
+        "Browser: System 1 skips steps the mode forbids and pages already checked; beside a large model it "
+        "runs on the CPU (a test task: 181 s on the GPU, 26 s now)",
+        "Browser: the headless page is 1280 x 800 instead of the whole screen, so the live view is readable",
+        "Globe: no more long freeze after a drag (the detailed land took ~1.5 s to redraw; now its coastline "
+        "is drawn as lines)",
+        "Charts from web results name the sites their figures came from, chain growth figures into one series "
+        "and are sent back when two series copy each other",
+        "Pictures: Wikipedia's new thumbnail host is accepted, captions always fit, and Arnold knows the photos "
+        "are on screen",
+        "Models: a voice model's page follows the engine's state after \"Use for hearing\", and Voice Engine and "
+        "System 1 models no longer show \"Size unknown\"",
+    ]),
+    ("0.07", "2026-12-23", [
+        "Memory: facts you tell Arnold and rules you give it (\"never ...\", \"always ...\") are kept as you talk, "
+        "shown on the Memory page and followed in every reply",
+        "Web search: the whole web (DuckDuckGo results, pages read as text); hidden text and lines written to "
+        "instruct an AI are removed, and the rest is fenced as untrusted data",
+        "Visuals: \"improve it with web data\" redraws the chart on screen from real figures; with web search on, "
+        "charts are drawn from what the web says",
+        "Pictures: photos from Wikimedia Commons, and images generated on this computer once a "
+        "stable-diffusion.cpp model is set up",
+        "Models: Voice Engine and System 1 types in Discover; a Whisper or Kokoro model downloads verified and "
+        "becomes Arnold's hearing or voice; Chat models only is a filter",
+        "Fixes: the voice engine loads from folders with accents; Recommended for this PC shows its picks; "
+        "System 1 moves to the CPU when the GPU is nearly full",
+        "Interface: a live view of the browser inside Arnold, a small copy of the eye in the chat bubble and "
+        "the header, a richer Overview inspector, bigger badges, smoother 3D",
+    ]),
+    ("0.06", "2026-12-23", [
+        "Web search: a header switch, off at every start; a question that needs live facts offers Enable Web "
+        "Search instead of a guess, and the results feed the answer and its visual",
+        "Models: one click on a tile opens More info, with speed and smartness gauges, the VRAM/RAM split, the "
+        "abliterated toggle and every file of the model coloured by fit",
+        "Recommended for this PC: two Hub picks per category (chat, image, multimodal, coder, agentic) with "
+        "strengths, pros and cons read from the model cards",
+        "Brand logos and filters: monochrome maker logos (Lobe Icons, MIT), a Filter popover by type, hardware "
+        "fit and availability, and removable chips",
+        "Overview: zoom and pan, icon badges with tooltips when zoomed out or narrow, a hover ring in the "
+        "hardware-fit colour and a frosted-glass inspector",
+        "Visual follow-ups: \"show me more about those\" draws the previous answer instead of saying that "
+        "nothing could be drawn",
+        "Chat tools: Regenerate and Copy full conversation (debug) on every reply; announced in 0.05, now in "
+        "place",
+    ]),
+    ("0.05", "2026-12-23", [
+        "Overview: a live map of Arnold's subsystems around the reasoning CORE (visual and auditory cortex, "
+        "motor cortex, hippocampus, brainstem reflex, prefrontal execution), draggable, with an inspector",
+        "One hardware-fit verdict for every model (Recommended, Fully Supported, System RAM, Resource "
+        "Intensive, Beyond Hardware Reach); Models has a clean list, filters and a details drawer with "
+        "measured or estimated speed, VRAM/RAM bars and the abliterated alternative",
+        "Benchmark model: a 12-question quick check (math, coding, logic) on the loaded local model",
+        "Notifications link to the fix (toast, bell, highlighted setting); chat replies can be regenerated and "
+        "the whole conversation copied with a debug header; a floating chat on every page but Home",
+    ]),
+    ("0.04", "2026-12-23", [
+        "Arnold knows its own version, development stage, milestones, abilities and limits, in every chat and "
+        "with every model, and can draw them as visuals",
+        "The version is shown on the rail's bottom button",
+        "The eye's active light is blue instead of red; the idle eye looks around more visibly and breathes",
+    ]),
+    ("0.03", "2026-12-18", [
+        "Visual engine routing: the form asked for is honoured (chart, 3D, simulation); new visuals are told "
+        "apart from edits of the one on screen",
+        "Follow-ups keep their kind; several visuals in one reply; a reply that says it draws is kept to its word",
+        "Smooth globe while dragging and resizing; code in the chat or, when long, in the visual view",
+    ]),
+    ("0.02", "2026-12-17", [
+        "Visual engine checked with a 27B local model; 3D molecules, models and surfaces; draw-first answers",
+    ]),
+    ("0.01", "2026-12-17", [
+        "First pre-alpha published: local or API chat, voice, the living eye, visual answers, browser tasks, "
+        "memory store, notifications, projects, encrypted vault, opt-in web search",
+    ]),
+]
+
+PURPOSE = ("Arnold is not only a personal assistant: it is a cognitive architecture being built, a core "
+           "that persists across models and time. The language model is a replaceable part; the core keeps "
+           "the memory, the identity and the history, and is meant to perceive time, keep existing between "
+           "sessions, consult other models and learn how far to trust each, and adjust its own personality "
+           "slowly and only with review.")
+
+# (date or "next", short label, detail, state: done | open | planned)
+MILESTONES = [
+    ("2026-12-15", "Phase 1 shell", "Local and API chat, model downloads, isolated browser tasks with a "
+     "two-speed router (rules, Laya System 1, a reasoning model as System 2), the .Brain identity", "done"),
+    ("2026-12-15", "Memory store", "Roadmap step 1: an append-only event log and a SQLite memory store with "
+     "provenance and full-text search", "done"),
+    ("2026-12-15", "Interface and voice", "The living eye, speech in and out (faster-whisper, Kokoro)", "done"),
+    ("2026-12-16", "Visual engine", "Interactive charts, diagrams, globes, maps, 3D models and simulations "
+     "beside the answer, from validated data only", "done"),
+    ("2026-12-17", "0.01 pre-alpha", "Published; notifications, projects, encrypted vault, web search", "done"),
+    ("2026-12-23", "Self-knowledge", "Arnold knows its version, stage, milestones and limits", "done"),
+    ("2026-12-23", "Overview and model fit", "A live subsystem map, one hardware verdict per model, a quick "
+     "benchmark, notifications that lead to the fix", "done"),
+    ("2026-12-23", "Models and web switch", "Picks for this PC by category, More info on every model, a web "
+     "search switch that asks before guessing, a zoomable Overview", "done"),
+    ("2026-12-23", "Memories and pictures", "Facts and standing rules learned as you talk, whole-web search "
+     "with injection defences, pictures and image generation, a live browser view", "done"),
+    ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
+    ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
+     "model and reviewed by the user", "planned"),
+    ("next", "Time perception", "Step 3: the current time, time since the last talk and since memories",
+     "planned"),
+    ("next", "A core process", "Step 4: memory, recall and orchestration in their own local process; the "
+     "window becomes a client (continuous existence)", "planned"),
+    ("next", "Consult and calibrate", "Step 5: ask other models and keep a track record of how far to trust "
+     "each", "planned"),
+    ("next", "Reviewed self-adjustment", "Step 6: versioned, reversible personality changes the user "
+     "reviews", "planned"),
+    ("next", "Measure continuity", "Step 7: continuity across model swaps, consistency, calibration", "planned"),
+]
+
+CAN = [
+    "chat with a local model (llama.cpp on this computer) or an OpenAI-compatible API, switching models "
+    "without losing the conversation",
+    "listen and speak (local speech recognition and voice)",
+    "draw interactive visuals beside an answer: about 50 chart types, diagrams, timelines, globes and maps, 3D "
+    "shapes, molecules, models and surfaces, physics simulations, code listings, several at once",
+    "run browser tasks the user authorizes, in an isolated browser",
+    "search the web when the user turns on the header switch (off at every start), and say so when a "
+    "question needs it",
+    "keep an encrypted vault, projects, notifications and an event log on this computer",
+    "show its subsystems live on the Overview map and judge how well each model fits this computer's GPU "
+    "and RAM, with measured speed and a 12-question quick check of the loaded model",
+    "recommend Hub models for this computer by category, with strengths, pros and cons from their model cards",
+    "remember facts about the user and the standing rules the user gives (\"never ...\", \"always ...\"), "
+    "learned as they talk and reviewable on the Memory page",
+    "show pictures from Wikimedia Commons, and generate images when a stable-diffusion.cpp model is set up",
+]
+CANNOT = [
+    "recall what was said in earlier conversations (step 2): only the facts and rules it learned carry "
+    "over, not the conversations themselves",
+    "perceive time between sessions (step 3)",
+    "keep running when the window is closed (step 4)",
+    "consult other models or know how reliable each is (step 5)",
+    "change its own personality (step 6)",
+    "run code it writes: code is only shown as text (by design)",
+]
+# short forms for the table (a compare visual takes at most 12 rows: keep CAN_SHORT + CANNOT_SHORT <= 12)
+CAN_SHORT = ["Chat with local or API models", "Listen and speak", "Interactive visuals",
+             "Browser tasks and web search", "Memories, rules, vault",
+             "Overview map and model fit"]
+CANNOT_SHORT = [("Recall past conversations", "Roadmap step 2"), ("Perceive time", "Roadmap step 3"),
+                ("Run with the window closed", "Roadmap step 4"), ("Consult other models", "Roadmap step 5"),
+                ("Adjust its own personality", "Roadmap step 6"), ("Run the code it writes", "Never (by design)")]
+
+# the architecture, as nodes and connections (also drawn as a diagram)
+ARCHITECTURE = [
+    ("window", "Desktop window", "PySide6: Overview map, chat, the eye, visual view, models, settings; "
+     "orchestrates everything"),
+    ("chat", "Chat session", "Builds each request: identity, self-knowledge, profile, projects, vault"),
+    ("models", "Language models", "llama.cpp on this computer or an API; replaceable parts of the core; one "
+     "hardware-fit verdict per model"),
+    ("visual", "Visual engine", "Planner, fit check, composer; validated data drawn in a sandboxed page"),
+    ("voice", "Voice", "Speech recognition and synthesis in their own process"),
+    ("browser", "Browser tasks", "Rules, then Laya System 1, then a reasoning model; isolated browser"),
+    ("memory", "Memory", "Event log and SQLite memory store in .Brain; recall is the next step"),
+    ("identity", "Identity", "Name, persona and the user's profile in .Brain"),
+]
+ARCHITECTURE_LINKS = [("window", "chat"), ("chat", "models"), ("chat", "visual"), ("window", "voice"),
+                      ("window", "browser"), ("chat", "identity"), ("chat", "memory"), ("browser", "models")]
+
+
+def version_label() -> str:
+    return f"v{VERSION}"
+
+
+def brief() -> str:
+    """Always in the system prompt (short: small context windows)."""
+    return (f"About yourself: you are Arnold {VERSION} {STAGE} (released {RELEASED}). {PURPOSE} "
+            f"Current stage: the Phase 1 shell, the memory store, voice and the visual engine are done; next are "
+            f"cross-conversation recall, time perception and a persistent core process. You cannot yet "
+            f"remember earlier conversations by yourself or perceive time between sessions. When asked about "
+            f"your version, development, abilities or architecture, answer from this knowledge and never "
+            f"invent features.")
+
+
+def details() -> str:
+    """Added when the user asks about Arnold itself."""
+    lines = [f"Your development record (Arnold {VERSION} {STAGE}):", "Recent changes:"]
+    for ver, date, notes in CHANGELOG[:3]:
+        lines.append(f"- {ver} ({date}): " + "; ".join(notes))
+    lines.append("Milestones: " + "; ".join(
+        f"{label} ({'done ' + date if state == 'done' else state})" for date, label, _d, state in MILESTONES))
+    lines.append("You can: " + "; ".join(CAN) + ".")
+    lines.append("You cannot yet: " + "; ".join(CANNOT) + ".")
+    lines.append("Architecture: " + "; ".join(f"{label}: {detail}" for _i, label, detail in ARCHITECTURE) + ".")
+    return "\n".join(lines)
+
+
+_SELF = re.compile(
+    r"\b(you|your|yourself|arnold)\b.{0,60}\b(version|update[sd]?|changes?|changelog|develop\w*|stage|phase|"
+    r"milestones?|roadmap|progress|architecture|built|made|capab\w*|abilit\w*|features?|limits?|"
+    r"engines?|core|functions?)\b"
+    r"|\b(version|update[sd]?|changes?|milestones?|roadmap|architecture|capab\w*|features?|limits?|engines?|"
+    r"functions?)\b.{0,40}\b(you|your|arnold)\b"
+    r"|\b(sua|seu|suas|seus|voc[eê]|arnold)\b.{0,60}\b(vers[aã]o|atualiza\w*|mudan[cç]as|desenvolvimento|"
+    r"est[aá]gio|fase|marcos?|arquitetura|capacidades?|limites?|fun[cç](?:[aã]o|[oõ]es))\b"
+    r"|\bwhat (?:you|arnold) can\b|\bwhat can you do\b|\bwhat are you\b|\bwho are you\b|\bo que voc[eê] (?:pode|consegue|[eé])\b", re.I | re.S)
+
+
+def about_me(text: str) -> bool:
+    """Is the message about Arnold itself (its version, development, abilities, architecture)?"""
+    return bool(_SELF.search(text or ""))
+
+
+_VISUAL_UPDATES = re.compile(r"\b(updates?|changes?|changelog|versions?|releases?|vers[aã]o|vers[oõ]es|"
+                             r"atualiza\w*|mudan[cç]as)\b", re.I)
+_VISUAL_MILESTONES = re.compile(r"\b(milestones?|roadmap|timeline|history|progress|stage|phase|marcos?|"
+                                r"linha do tempo|hist[oó]ria|progresso|development|desenvolvimento|est[aá]gio|"
+                                r"fase)\b", re.I)
+_VISUAL_ARCH = re.compile(r"\b(architecture|arquitetura|structure|estrutura|built|made|feito|components?|"
+                          r"componentes|parts|partes|engines?|core|n[uú]cleo)\b", re.I)
+_VISUAL_SKILLS = re.compile(r"\b(abilit\w*|capab\w*|can and can'?t|can and cannot|what you can do|limits?|features?|"
+                            r"capacidades|limites|o que voc[eê] (?:pode|consegue))\b", re.I)
+
+
+FOLLOW_UP = re.compile(r"\b(those|these|that|them|it|its|more about|more on|the same|essas?|esses?|isso|"
+                        r"disso|nisso|mais sobre)\b", re.I)
+_LATEST = re.compile(r"\b(more about|more on|details?|those|these|what'?s new|new in|novidades|detalhes?|"
+                     r"mais sobre)\b", re.I)          # the newest version up close (the timeline: all versions)
+
+
+_STOP = {"for", "to", "the", "a", "an", "of", "and", "in", "on", "with", "o", "a", "de", "da", "do", "e"}
+
+
+def _short_label(note: str) -> str:
+    """A few words that name one changelog entry ("Overview", "Benchmark model")."""
+    head = re.split(r"[:;(]", note, maxsplit=1)[0].strip()
+    words = head.split()
+    if len(words) <= 4:
+        return head
+    words = words[:4]
+    while len(words) > 1 and words[-1].lower() in _STOP:
+        words.pop()                                   # "One hardware-fit verdict for" -> "... verdict"
+    return " ".join(words).rstrip(",.")
+
+
+def visual_spec(text: str, previous: str = "") -> Optional[dict]:
+    """A visual of Arnold itself, built from this file (no model), when the message is about it.
+    ``previous``: the user's earlier message, the subject of a follow-up that names none ("show me
+    more about those updates" after "tell me about your latest updates")."""
+    if not about_me(text):
+        if not (previous and FOLLOW_UP.search(text or "") and about_me(previous)):
+            return None
+        text = f"{previous}\n{text}"
+    if _VISUAL_UPDATES.search(text) and _LATEST.search(text):
+        ver, date, notes = CHANGELOG[0]
+        nodes = [{"id": "v", "label": f"v{ver}", "detail": f"Released {date} ({STAGE})."}]
+        nodes += [{"id": f"c{i}", "label": _short_label(n), "detail": n[:200]} for i, n in enumerate(notes)]
+        return {"version": 1, "kind": "graph", "title": f"What's new in Arnold {ver}",
+                "summary": f"The changes in {ver}, released {date}. Select one for details.",
+                "nodes": nodes, "edges": [{"source": "v", "target": f"c{i}"} for i in range(len(notes))]}
+    if _VISUAL_UPDATES.search(text):
+        events = [{"date": date, "label": f"v{ver}" + (" (now)" if ver == VERSION else ""),
+                   "detail": "; ".join(notes)[:200]} for ver, date, notes in reversed(CHANGELOG)]
+        return {"version": 2, "kind": "timeline", "title": f"Arnold's versions, up to {VERSION} {STAGE}",
+                "summary": "What changed in each version. Select one for details.", "events": events}
+    if _VISUAL_MILESTONES.search(text):
+        events = [{"date": date if date != "next" else ("Next" if state == "open" else "Planned"),
+                   "label": label, "detail": f"{detail} ({state})"[:200]} for date, label, detail, state in MILESTONES]
+        return {"version": 2, "kind": "timeline", "title": f"Arnold's milestones (now {VERSION} {STAGE})",
+                "summary": "What is done and what comes next. Select a milestone for details.", "events": events}
+    if _VISUAL_ARCH.search(text):
+        return {"version": 1, "kind": "graph", "title": f"How Arnold {VERSION} is built",
+                "summary": "The parts of Arnold and how they connect. Select a part for details.",
+                "nodes": [{"id": i, "label": label, "detail": detail} for i, label, detail in ARCHITECTURE],
+                "edges": [{"source": a, "target": b} for a, b in ARCHITECTURE_LINKS]}
+    if _VISUAL_SKILLS.search(text):
+        rows = [{"label": c, "values": ["Yes", f"Since {VERSION} or earlier"]} for c in CAN_SHORT]
+        rows += [{"label": c, "values": ["Not yet", when]} for c, when in CANNOT_SHORT]
+        return {"version": 2, "kind": "compare", "title": f"What Arnold {VERSION} can and cannot do",
+                "summary": f"Abilities and limits at {VERSION} {STAGE}.", "columns": ["Available", "When"], "rows": rows}
+    return None

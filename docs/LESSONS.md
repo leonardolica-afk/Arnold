@@ -3,6 +3,131 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-23 (g): 0.10, data files and follow-up searches
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| The owner's Arnold could not search the web for an hour | About 40 test searches in a short time from this PC made DuckDuckGo show a human check to the whole address | Probe search engines sparingly (a handful of queries, minutes apart); never in loops; Arnold itself backs off after a refusal. |
+| "try again" was searched as is and found songs | The search query was the message's words; the model's `[search: …]` too | A follow-up continues the conversation's last search; each reply records the query it searched. |
+| A table "matched" a question about wages by `bls_prod_wage_nominal` alone | Word coverage counted "prod" and "wage" in one name; "wages" never matched "comp" | Give the model a shortlist per part of the question (with synonyms); let it pick, rather than picking by words. |
+| `Path.write_text` turned an LF file into CRLF (whole-file diff) | Windows newline translation | Write source files as bytes; check `git ls-files --eol` after editing. |
+
+## 2026-12-23 (f): 0.09, image generation run for real
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| The model file's checksum "did not match" | The Hub tree JSON lists `oid` before `path`; a grep from the file name onward read the next file's checksum | Parse the tree JSON (`lfs.oid` of the entry whose `path` matches); never grep JSON across entries. |
+| The generator ran every model with 20 steps and the program's default guidance | Written for full Stable Diffusion models; distilled few-step models were not considered | Read the model card's sampling settings before wiring a model family; pick them per model, with a test. |
+| A grab of the visual host offscreen came back blank although the stage said "rendered" | Offscreen grabs of a GPU-composited web view are empty | Check stage pixels with the GPU-off render script (`setImages` + `present`), or in the real window. |
+
+## 2026-12-23 (e): 0.08, the 0.07 goal checked with real models
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| 0.07 was committed as done with every new path tested only against fakes; the real runs found six bugs | Fakes model what we expect, not Windows code pages, a 4K screen, a site's bot wall or a model's arithmetic | Before calling a feature done, run it once for real wherever it can run on this PC, and report what could not run. |
+| The voice engine found no models | `python -I` children read stdin as cp1252; the parent wrote UTF-8; the path has "Á" | Anything written to a child process is ASCII-escaped JSON (`childproc`), like what children write back. |
+| "System 1 on the CPU fixes the slowdown" was written from web sources and one run | One A/B run with a contaminated third leg (the 27B partly paged out after the GPU leg) | Measure each configuration in a fresh process; read the step log before explaining a number. |
+| "~0.75 s a decision on the CPU" in a docstring | Never measured on this PC (it is ~5 s) | Numbers in comments carry where and when they were measured, or are left out. |
+| The stutter fix changed hover picking and pixel ratio; the stutter was elsewhere | Optimised without profiling | Profile first (frame times per phase, then time each step of the slow draw). |
+
+## 2026-12-23 (d): memories, voice and System 1 models, live browser, pictures
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| Recommended for this PC never filled | The client's event filter did not list the new `showcase` event, so the result was dropped; the tests drove the page directly | Test a new worker event through `HubClient` end to end, with the fake helper emitting it. |
+| System 1 made browser tasks slower, not faster | Loaded on the GPU beside the chat model, it pushed VRAM past the limit; on Windows the driver then spills into shared system memory (WDDM sysmem fallback) instead of failing | Place a second model on the CPU unless clear headroom stays free (`decision.runtime.pick_device`, 3 GB). |
+| "gather information from the web to improve the visual" gave an essay on web scraping | The planner read "web" and "information" as the subject | A request to improve the current visual searches for the visual's own subject (`planner.web_improve`). |
+| Editing files rewrote whole files in the diff | `Path.write_text` writes CRLF on Windows; Git Bash `sed -i` writes LF | Edit through bytes and keep each file's own ending (`git ls-files --eol`). |
+| Web pictures came back empty in a real request, though the tests passed | Wikipedia now serves thumbnails from `thumb.wikimedia.org`; the fakes used the old host | After a network feature, make one real request with a harmless query before calling it done. |
+| DuckDuckGo's HTML endpoint answered 202 to every script request | It is a bot check; the Lite endpoint works | Use Lite with a POST and fall back to Wikipedia. The 0.06 rule "only official APIs" was changed because the user authorised whole-web search in 0.07; the private-address guard and injection defences stay. |
+
+## 2026-12-23 (c): Models redesign, web search switch, zoomable Overview
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| The 0.05 changelog and STATUS said replies had Regenerate and Copy full conversation (debug), but the buttons were never in `ui/chat_page.py` | The session methods and tests existed (`prepare_regenerate`, `conversation_debug`), so the feature looked done; no test clicked a button in the real bubble | A UI feature is done when a test reaches it through the widget the user clicks; read `git show --stat` against the changelog before committing. |
+| "show me some more about those latest updates" answered "No visual could be drawn for this request." | The draw-first visual pass got only the question; the subject was the previous answer, so the model drew nothing and the answer was told to apologise | A follow-up that names no subject takes the previous answer as its material; a skipped draw-first retries after the answer, silently. |
+| The new More info page showed an old speed after a quick check | It skipped `refresh()` while hidden, the same mistake as the 0.05 drawer | A hidden page marks itself stale and rebuilds in `showEvent`. |
+| `models_page.py` lost an import in the rewrite (`format_params`); only one test reached that branch | Large rewrites by hand, no linter in `.venv` | After a rewrite run a `symtable` check for undefined globals (no linter is installed) and the whole suite. |
+| Multimodal picks came back empty; agentic picked a 0.3 GB "toolkit" repo | Vision repos are compat WARN (text only), not OK; a broad "tool" search matched non-models | Rank multimodal with OK+WARN; reject files smaller than 20 % of the parameter count in bytes; pair abliterated twins only within the same category. |
+| News providers: GDELT answered HTTP 429 to every request, Wikinews is stale (2024) | Free news APIs are rate-limited or abandoned; DuckDuckGo has no official API | Keep Wikipedia (default) and SearXNG (the user's own instance); do not scrape search pages (AGENTS.md: only official APIs). |
+| Animation tests read the view after a fixed sleep and saw it mid-flight | The canvas eases toward its target; a busy machine ticks slower | Wait for the state (`wait_until(zoom == target)`), never a fixed sleep. |
+
+## 2026-12-23 (b): Overview, model fit, deep links, floating chat
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| `sed -i` in Git Bash turned a CRLF file (`chat.py`) into LF: the diff showed every line changed | Git Bash's sed rewrites the file with LF line endings | Never use `sed -i` on a CRLF file here; edit with a Python script that keeps the endings, then check `git diff --stat`. |
+| New config dictionaries keyed by model (`{"key": {...}}`) would have vanished on the next start | `ConfigStore` keeps only keys known in `DEFAULTS`; an empty dict default keeps nothing | Store per-model records as lists of `{"key": ...}` (lists are kept verbatim) and test a reload. |
+| A drawer did not refresh when its page was not the current page | It checked `isVisible()`, which is false under a hidden parent | Track a panel's own open state; do not use visibility as the model of "open". |
+| The abilities table broke after adding one ability | The compare visual takes at most 12 rows | Keep `CAN_SHORT + CANNOT_SHORT <= 12`; the long lists carry the detail. |
+
+## 2026-12-23: self-knowledge, version, eye colour
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| An edit script replaced an empty string and blew a new file up to 20 MB | `s[a:b]` with `b < a` (the end marker was found before the start) is `""`, and `str.replace("", x)` inserts `x` everywhere | Assert that every slice used as a replacement target is non-empty, and check the file size after scripted edits. |
+| A local variable named like a new module import (`about`) made the prompt builder fail | Python treats a name assigned anywhere in a function as local for the whole function | Grep a function for the name before importing a module under it. |
+
+## 2026-12-18 (b): follow-ups, globe speed, several visuals, promises, code (cloud session, no model)
+
+### Mistakes (and the rule now)
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| "Now a tetrahedron" after a cube drew nothing | Follow-up context reached the planner only when the window judged the message to be *about* the visual on screen; a bare new subject is not | Give the planner the conversation's last visual for every message, and let the planner decide what a short follow-up continues. Test follow-ups as pairs of turns, not single prompts. |
+| The globe fell to a few frames a second while dragging | "Moving" meant only auto-rotation and fly-to; a drag counted as still, so every drag frame drew the detailed outlines with a canvas glow, and a pulsing marker redrew everything | Measure interaction (frames during a drag, after it, during a resize) in the built page before and after; draw light while the user moves the view, cache what does not change between frames, and let resizes only mark the view dirty. |
+| "A bar chart and a map" got one visual; "heat map" counted as "map" | The type lookup returned the first match in table order and the fit check knew only that one | Look up every type named, by position, with longer names winning over names inside them. |
+| Blank space below the last message | A scroll area's body keeps its children's minimum size hints, and word-wrapped text reports its minimum at a narrower width | Size a scrolled column from `heightForWidth` at its current width; test by widening after narrowing, with the real message widgets (a plain QLabel did not reproduce it). |
+| A reply said "let me draw…" and nothing came | The decision to draw was taken from the question alone, before the reply existed | What the reply says it does is checked after it: a stated drawing is kept or explained. |
+
+### What worked (keep doing it)
+
+* **Probe before fixing**: a 30-line offscreen script printed the body height, the last bubble's bottom and the
+  size hints, and showed the 380 px gap and where it came from before any change.
+* **A schema exception kept narrow**: code needs indentation, `<` and URLs, which every other text field
+  refuses. Only the code panel's lines are verbatim, both validators check them, and a real-page test shows
+  markup in them stays text.
+
+### Open items carried forward
+
+* No real-model run again: batch 5 of `scripts/visual_prompts.txt`, on the Windows computer.
+* The promise detector is a word pattern tuned on sentences written here; check it against the model's replies.
+
+## 2026-12-18: visual engine routing (cloud session, no model)
+
+### Mistakes (and the rule now)
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| "Add a bar chart of ...", "split this into a timeline" over a flowchart redrew the same flowchart | "add", "split", "break down" were read as edits of the diagram on screen before anything else; a type the user named was never checked | An edit must be an edit of *this* visual: a different type named, a form asked for ("a graph of"), "a/another chart" or a subject the visual does not show is a new visual. Test every edit word with and without a new type. |
+| "Population of Brazil as a line chart" turned the sales chart on screen into a line | Local conversions looked only at the chart word, not at the subject | A conversion keeps the subject: words the visual does not show mean a new visual. |
+| "A graph of inflation", "3D visualization of X", "chart of the planets", "simulation of gravity" got globes, cycles, a 3D solar system, a network | Only exact type names were honoured; a form without a type ("graph", "3D", "simulation") was ignored, and the subject's nouns decided | Read the form first (`fit.requested_family`): it restricts the types; the subject only chooses within it. |
+| Many explicit requests ended as mind maps (which look like flowcharts) | `fits(mind_map)` let any explicit request through when nothing else fitted, and quantitative words (inflation, economy) were missing, so charts were vetoed | A fallback type must not be universal; when a family is asked for, the fallback is inside it (a 3D model, a chart). Grow the measure vocabulary with every miss. |
+| The previous visual stayed on screen while a new one was drawn, and when it failed | The stage keeps its view on failure (right for re-opening an old one), and nothing closed it for a new request; the only sign was a header line | A new explicit request closes the old visual at once; a failed render of the newest reply closes it too and says why in the transcript. |
+| "Drawing a visual..." appeared and then nothing | The busy signal fired before the model had even decided whether to draw | Show "drawing" only once something is being drawn. |
+| A chart type the user named was changed afterwards (line → bar, pie → donut) | `refine_plot` improved every chart by the data alone | What the user named is kept; the data may only fix what cannot be drawn (negative parts of a pie). |
+| "Draw an airplane" was a molecule; "agora faça um gráfico disso" was refused as live data | "-ane" matched any word; "agora" ("now") was read as "right now" | A pattern for a technical term needs its real stems; a time word is live only where it qualifies a value. Found by a held-out prompt set, not by the tests written for the bugs. |
+| My own first version broke "remove the last bar", "add markers" and turned "a chart of the steps to bake bread" into a bar chart | A guard for one case ("a subject of its own") and a strong rule ("chart" = data chart) were written for the complaints and not run against ordinary edits and loose wording | After a routing change, diff the old and new plans for every prompt on file and for a list of plain edits; read each difference. It found five regressions the new tests did not. |
+| The whole suite was killed (exit 137) or crashed in a cloud container | Many Qt windows in one process; the real WebEngine after fake-host windows; root user without `--no-sandbox` | In a Linux container: install the Qt system libraries, set `QTWEBENGINE_DISABLE_SANDBOX=1`, run test files one per process. |
+
+### What worked (keep doing it)
+
+* **A labelled routing set scored before and after**: the prompts the user complained about, plus a set
+  written before looking at results and a third set scored once and not tuned on. The fresh set (27 → 29
+  of 30) is the honest number; the tuned set (25 → 38 of 38) only shows the bugs are gone.
+* **Diffing plans, old code against new**, for 132 earlier prompts and 33 plain edits: the cheapest way to
+  see what a routing change does to everything it was not aimed at.
+* **Tracing the plan offline** (planner, fit, composer decide offer) explained every symptom the user
+  reported without a model; each fix started from a failing test.
+
+### Open items carried forward
+
+* No real-model run in this step (no GPU, the model and the user's computer were not reachable from the
+  cloud session): batch 4 of `scripts/visual_prompts.txt` is the check to run on the Windows computer.
+* The answer may still say a visual is on screen when its render fails afterwards; a notice now follows,
+  but the right fix is to wait for the page's `rendered` before the answer is told.
+
 ## 2026-12-17 (b): visual engine with a 27B model, 3D types, straight iris rays
 
 ### Mistakes (and the rule now)

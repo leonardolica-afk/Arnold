@@ -282,13 +282,180 @@ def _path_globe(p: QPainterPath) -> None:
     p.lineTo(19.5, 12)
 
 
+def _path_overview(p: QPainterPath) -> None:
+    for x, y in ((4.5, 4.5), (13.5, 4.5), (4.5, 13.5), (13.5, 13.5)):
+        p.addRoundedRect(QRectF(x, y, 6, 6), 1.6, 1.6)
+
+
+def _path_regen(p: QPainterPath) -> None:
+    p.arcMoveTo(QRectF(5, 5, 14, 14), 30)
+    p.arcTo(QRectF(5, 5, 14, 14), 30, 150)
+    p.moveTo(5.2, 8.0)
+    p.lineTo(5.6, 12.4)
+    p.lineTo(9.6, 11.0)
+    p.arcMoveTo(QRectF(5, 5, 14, 14), 210)
+    p.arcTo(QRectF(5, 5, 14, 14), 210, 150)
+    p.moveTo(18.8, 16.0)
+    p.lineTo(18.4, 11.6)
+    p.lineTo(14.4, 13.0)
+
+
+def _path_debug(p: QPainterPath) -> None:
+    p.addRoundedRect(QRectF(8, 8, 8, 11), 4, 4)
+    p.moveTo(12, 8)
+    p.lineTo(12, 19)
+    p.moveTo(9.5, 8.2)
+    p.lineTo(8, 5.5)
+    p.moveTo(14.5, 8.2)
+    p.lineTo(16, 5.5)
+    for y in (11, 14.5):
+        p.moveTo(8, y)
+        p.lineTo(4.5, y - 0.5)
+        p.moveTo(16, y)
+        p.lineTo(19.5, y - 0.5)
+    p.moveTo(8.6, 17.5)
+    p.lineTo(5.5, 19.5)
+    p.moveTo(15.4, 17.5)
+    p.lineTo(18.5, 19.5)
+
+
+def _path_filter(p: QPainterPath) -> None:
+    p.moveTo(4.5, 5.5)
+    p.lineTo(19.5, 5.5)
+    p.lineTo(13.8, 12.5)
+    p.lineTo(13.8, 18.5)
+    p.lineTo(10.2, 16.8)
+    p.lineTo(10.2, 12.5)
+    p.closeSubpath()
+
+
+def _path_search(p: QPainterPath) -> None:
+    p.addEllipse(QRectF(4.5, 4.5, 11, 11))
+    p.moveTo(13.8, 13.8)
+    p.lineTo(19.5, 19.5)
+
+
+def _path_warn(p: QPainterPath) -> None:
+    p.moveTo(12, 4)
+    p.lineTo(20.5, 19)
+    p.lineTo(3.5, 19)
+    p.closeSubpath()
+    p.moveTo(12, 9.5)
+    p.lineTo(12, 13.8)
+    p.moveTo(12, 16.4)
+    p.lineTo(12, 16.6)
+
+
+def _path_grip(p: QPainterPath) -> None:
+    for x in (9.5, 14.5):
+        for y in (6.5, 12, 17.5):
+            p.addEllipse(QPointF(x, y), 0.9, 0.9)
+
+
+def _path_wave(p: QPainterPath) -> None:
+    for x, h in ((5, 3), (8, 8), (11, 14), (14, 9), (17, 12), (20, 4)):
+        p.moveTo(x, 12 - h / 2)
+        p.lineTo(x, 12 + h / 2)
+
+
+def _path_image(p: QPainterPath) -> None:
+    p.addRoundedRect(QRectF(4, 5, 16, 14), 2.5, 2.5)
+    p.addEllipse(QRectF(8, 8, 3, 3))
+    p.moveTo(4.5, 17)
+    p.lineTo(10, 12.5)
+    p.lineTo(13.5, 15.5)
+    p.lineTo(16, 13.5)
+    p.lineTo(19.5, 16.5)
+
+
+def _path_code(p: QPainterPath) -> None:
+    p.moveTo(9, 7)
+    p.lineTo(4, 12)
+    p.lineTo(9, 17)
+    p.moveTo(15, 7)
+    p.lineTo(20, 12)
+    p.lineTo(15, 17)
+
+
+def _path_chip(p: QPainterPath) -> None:
+    p.addRoundedRect(QRectF(7, 7, 10, 10), 2, 2)
+    p.addRoundedRect(QRectF(10, 10, 4, 4), 0.8, 0.8)
+    for t in (9.5, 12, 14.5):
+        p.moveTo(t, 7)
+        p.lineTo(t, 4.5)
+        p.moveTo(t, 17)
+        p.lineTo(t, 19.5)
+        p.moveTo(7, t)
+        p.lineTo(4.5, t)
+        p.moveTo(17, t)
+        p.lineTo(19.5, t)
+
+
+def _path_cube(p: QPainterPath) -> None:
+    p.moveTo(12, 3.8)
+    p.lineTo(19.5, 8)
+    p.lineTo(19.5, 16)
+    p.lineTo(12, 20.2)
+    p.lineTo(4.5, 16)
+    p.lineTo(4.5, 8)
+    p.closeSubpath()
+    p.moveTo(4.5, 8)
+    p.lineTo(12, 12.2)
+    p.lineTo(19.5, 8)
+    p.moveTo(12, 12.2)
+    p.lineTo(12, 20.2)
+
+
+def _path_arrow(p: QPainterPath) -> None:
+    p.moveTo(5, 12)
+    p.lineTo(19, 12)
+    p.moveTo(14, 7)
+    p.lineTo(19, 12)
+    p.lineTo(14, 17)
+
+
+def _path_reset(p: QPainterPath) -> None:
+    p.arcMoveTo(QRectF(5, 5, 14, 14), 120)
+    p.arcTo(QRectF(5, 5, 14, 14), 120, 300)
+    p.moveTo(6.2, 3.8)
+    p.lineTo(7.4, 8.0)
+    p.lineTo(11.4, 7.0)
+
+
+def _path_cursor(p: QPainterPath) -> None:
+    p.moveTo(6, 4)
+    p.lineTo(18, 13)
+    p.lineTo(12.5, 13.6)
+    p.lineTo(15.5, 19.5)
+    p.lineTo(13, 20.5)
+    p.lineTo(10.2, 14.6)
+    p.lineTo(6, 18.5)
+    p.closeSubpath()
+
+
+def _path_star(p: QPainterPath) -> None:
+    p.moveTo(12.0, 4.2)
+    p.lineTo(14.12, 9.49)
+    p.lineTo(19.8, 9.87)
+    p.lineTo(15.42, 13.51)
+    p.lineTo(16.82, 19.03)
+    p.lineTo(12.0, 16.0)
+    p.lineTo(7.18, 19.03)
+    p.lineTo(8.58, 13.51)
+    p.lineTo(4.2, 9.87)
+    p.lineTo(9.88, 9.49)
+    p.closeSubpath()
+
 _PATHS = {"bell": _path_bell, "lock": _path_lock, "folder": _path_folder, "globe": _path_globe,
           "copy": _path_copy, "replay": _path_replay, "check": _path_check, "home": _path_home, "memory": _path_memory, "models": _path_models, "browser": _path_browser,
           "settings": _path_settings, "logs": _path_logs, "pulse": _path_pulse, "mic": _path_mic,
           "stop": _path_stop, "chat": _path_chat, "close": _path_close, "minimize": _path_minimize,
           "maximize": _path_maximize, "restore": _path_restore, "send": _path_send, "plus": _path_plus,
           "history": _path_history, "back": _path_back, "fit": _path_fit, "speaker": _path_speaker,
-          "muted": _path_muted}
+          "muted": _path_muted, "overview": _path_overview, "regen": _path_regen, "debug": _path_debug,
+          "filter": _path_filter, "search": _path_search, "warn": _path_warn, "grip": _path_grip,
+          "wave": _path_wave, "image": _path_image, "code": _path_code, "chip": _path_chip, "cube": _path_cube,
+          "arrow": _path_arrow, "reset": _path_reset, "cursor": _path_cursor, "star": _path_star}
 
 
 def paint(painter: QPainter, name: str, rect: QRectF, color: QColor, stroke: float = 1.5,

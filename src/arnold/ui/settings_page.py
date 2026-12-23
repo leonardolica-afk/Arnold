@@ -11,10 +11,11 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QUrl, Qt
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QUrl, Qt, Signal
+from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+                               QGraphicsDropShadowEffect, QGroupBox,
                                QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
                                QProgressBar, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -44,6 +45,8 @@ def _open_folder(path: Path) -> None:
 
 
 class SettingsPage(QWidget):
+    navigate = Signal(dict)          # a notice-style target (main window: open_target)
+
     def __init__(self, services) -> None:
         super().__init__()
         self.setObjectName("page")
@@ -51,12 +54,14 @@ class SettingsPage(QWidget):
         self.cfg = services.config
         self._nam = QNetworkAccessManager(self)
         self._watchers: dict[str, list] = {}   # config key -> reload callbacks of bound widgets
+        self._anchors: dict[str, tuple[str, QGroupBox]] = {}   # setting id -> (section, its group): deep links
+        self._attention: Optional[QGroupBox] = None
         self.cfg.subscribe(self._on_config_changed)
         outer = QHBoxLayout(self)
-        outer.setContentsMargins(20, 16, 20, 14)
-        outer.setSpacing(14)
+        outer.setContentsMargins(32, 24, 32, 20)
+        outer.setSpacing(24)
         self.nav = QListWidget()
-        self.nav.setFixedWidth(190)
+        self.nav.setFixedWidth(210)
         for name in SECTIONS:
             self.nav.addItem(QListWidgetItem(name))
         self.stack = QStackedWidget()
@@ -67,7 +72,7 @@ class SettingsPage(QWidget):
         outer.addWidget(self.stack, 1)
         for build in (self._general, self._voice, self._reasoning, self._search, self._decision, self._browser,
                       self._storage, self._identity, self._diagnostics):
-            page = ScrollColumn(spacing=12)
+            page = ScrollColumn(spacing=20)
             page.body.setMaximumWidth(1100)  # forms stay readable on wide/maximized windows
             build(page)
             self.stack.addWidget(page)
@@ -77,6 +82,50 @@ class SettingsPage(QWidget):
     def show_section(self, name: str) -> None:
         if name in SECTIONS:
             self.nav.setCurrentRow(SECTIONS.index(name))
+
+    def highlight(self, setting: str = "", section: str = "") -> bool:
+        """A deep link from a notice: open the section and outline the setting's card in amber with
+        "Needs adjustment" until the user scrolls on or 10 s pass."""
+        target = self._anchors.get(setting)
+        if target is None and not section:
+            return False
+        section = target[0] if target else section
+        self.show_section(section)
+        self._clear_attention()
+        if target is None:
+            return True
+        box = target[1]
+        box.setProperty("attention", "true")
+        box.setProperty("plainTitle", box.title())
+        box.setTitle(f"{box.title()}  ·  Needs adjustment")
+        box.style().unpolish(box)
+        box.style().polish(box)
+        glow = QGraphicsDropShadowEffect(box)          # the glowing ring around the setting to fix
+        glow.setColor(QColor(251, 191, 36, 150))
+        glow.setBlurRadius(30)
+        glow.setOffset(0, 0)
+        box.setGraphicsEffect(glow)
+        self._attention = box
+        page = self.stack.currentWidget()
+        if isinstance(page, ScrollColumn):
+            page.ensureWidgetVisible(box, 0, 24)
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(10000, lambda b=box: self._clear_attention(b))
+        return True
+
+    def _clear_attention(self, only: Optional[QGroupBox] = None) -> None:
+        box = self._attention
+        if box is None or (only is not None and only is not box):
+            return
+        self._attention = None
+        try:
+            box.setGraphicsEffect(None)
+            box.setProperty("attention", "false")
+            box.setTitle(box.property("plainTitle") or box.title())
+            box.style().unpolish(box)
+            box.style().polish(box)
+        except RuntimeError:
+            pass
 
     def _on_section(self, index: int) -> None:
         self.stack.setCurrentIndex(index)
@@ -123,7 +172,8 @@ class SettingsPage(QWidget):
         page.add(label("General", "subtitle"))
         box, form = _group("Start-up and window")
         start = self._bind_combo(QComboBox(), "general.startup_page",
-                                 [("chat", "Home (Arnold)"), ("models", "Models"), ("browser", "Browser")])
+                                 [("chat", "Home (Arnold)"), ("overview", "Overview"), ("models", "Models"),
+                                  ("browser", "Browser")])
         form.addRow("Open on start", start)
         form.addRow("", self._bind_check(QCheckBox("Remember window size and position"), "general.remember_window"))
         form.addRow("", self._bind_check(QCheckBox("Load the last local model at start-up"),
@@ -152,6 +202,7 @@ class SettingsPage(QWidget):
         page.add(label("Speech runs on this computer: Whisper (faster-whisper, small) listens and Kokoro-82M speaks, "
                        "in a separate worker process on the CPU. Nothing is sent anywhere.", "muted"))
         box, form = _group("Voice")
+        self._anchors["voice"] = ("Voice & appearance", box)
         self.voice_state = label("", "faint", selectable=True)
         form.addRow("Status", self.voice_state)
         self.s.voice.state_changed.connect(lambda _s: self._update_voice_state())
@@ -176,12 +227,18 @@ class SettingsPage(QWidget):
         form.addRow("Recognition language", self._bind_combo(
             QComboBox(), "voice.stt_language", [("", "Detect automatically"), ("en", "English"),
                                                 ("pt", "Portuguese")]))
+        self.voice_models = label("", "faint", selectable=True)
+        form.addRow("Models", self.voice_models)
+        self.s.config.subscribe(lambda key: self._update_voice_state() if key.startswith("voice.") else None)
+        self._update_voice_state()
         form.addRow("", row(button("Start voice", None, self._start_voice), button("Stop voice", None,
-                                                                                   self.s.voice.stop), None))
+                                                                                   self.s.voice.stop),
+                            button("Find voice models →", "primary", self._find_voice_models), None))
         form.addRow("", label("Install with: python scripts/setup_runtimes.py --voice (about 0.9 GB: Python "
                               "packages + Whisper small + Kokoro-82M, digests pinned).", "faint", selectable=True))
         page.add(box)
         box, form = _group("Visual answers")
+        self._anchors["visual"] = ("Voice & appearance", box)
         form.addRow("Show visuals", self._bind_combo(
             QComboBox(), "visual.mode", [("auto", "Whenever a visual helps (Arnold decides)"),
                                          ("request", "Only when I ask (\"show me\", \"plot\", \"how does … work?\")"),
@@ -193,6 +250,25 @@ class SettingsPage(QWidget):
                               "an API they are billed like any request). Figures that come from the model are "
                               "labelled approximate; charts of your own numbers use exactly the values you typed.",
                               "faint"))
+        form.addRow("", self._bind_check(QCheckBox("Show pictures from Wikimedia Commons when web search is on"),
+                                         "visual.web_images"))
+        for key, text, hint, pick in (
+                ("visual.image_runtime", "Image generator", "sd-cli.exe from stable-diffusion.cpp (optional)",
+                 "Executables (*.exe)"),
+                ("visual.image_model", "Image model", "a .gguf or .safetensors model for it",
+                 "Models (*.gguf *.safetensors *.ckpt)")):
+            field = QLineEdit()
+            field.setPlaceholderText(hint)
+            self._bind(field, key, lambda f=field, k=key: f.setText(self.cfg.get(k, "")))
+            field.editingFinished.connect(lambda f=field, k=key: self.cfg.set(k, f.text().strip()))
+            form.addRow(text, row(field, button("Browse…", None, lambda f=field, k=key, flt=pick, t=text:
+                                                self._pick_file(f, k, t, flt))))
+        self.image_state = label("", "faint", selectable=True)
+        form.addRow("", self.image_state)
+        self.cfg.subscribe(lambda key: self._update_image_state() if key.startswith("visual.image") else None)
+        self._update_image_state()
+        form.addRow("", row(button("Find image models →", None, lambda: self.navigate.emit(
+            {"page": "models", "find": "image"})), None))
         page.add(box)
         box, form = _group("Appearance and motion")
         form.addRow("Reduce motion", self._bind_combo(
@@ -206,8 +282,29 @@ class SettingsPage(QWidget):
         form.addRow("", self.tuning_note)
         page.add(box)
 
+    def _pick_file(self, field: QLineEdit, key: str, title: str, pattern: str) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, title, field.text(), pattern)
+        if path:
+            field.setText(path)
+            self.cfg.set(key, path)
+
+    def _update_image_state(self) -> None:
+        from ..visual import images
+
+        self.image_state.setText(images.generator_label(self.cfg) + ". Image generation runs the program above "
+                                 "on this computer (no network); \u201cdraw/generate an image of \u2026\u201d "
+                                 "uses it.")
+
     def _update_voice_state(self) -> None:
         self.voice_state.setText(self.s.voice.describe())
+        if hasattr(self, "voice_models"):
+            hear = self.cfg.get("voice.stt_repo", "") or "Whisper small (pinned)"
+            speak = self.cfg.get("voice.tts_repo", "") or "Kokoro-82M (pinned)"
+            self.voice_models.setText(f"Hearing: {hear} · Speech: {speak}")
+
+    def _find_voice_models(self) -> None:
+        """Models → Discover with the Voice Engine type picked: Whisper and Kokoro models to download."""
+        self.navigate.emit({"page": "models", "find": "voice"})
 
     def _start_voice(self) -> None:
         ok, message = self.s.voice.start()
@@ -227,6 +324,7 @@ class SettingsPage(QWidget):
         page.add(label("The model that chats and plans browser steps. The choice is explicit: Arnold never switches "
                        "between local and API inference on its own.", "muted"))
         box, form = _group("Backend")
+        self._anchors["reasoning"] = ("Reasoning", box)
         mode = self._bind_combo(QComboBox(), "reasoning.mode",
                                 [("disabled", "Disabled"), ("local", "Local model (llama.cpp on this computer)"),
                                  ("api", "API profile (OpenAI-compatible server)")])
@@ -317,10 +415,17 @@ class SettingsPage(QWidget):
     def _search(self, page: ScrollColumn) -> None:
         page.add(label("Web search", "subtitle"))
         box, form = _group("Let the reasoning model look things up")
+        self._anchors["search"] = ("Web search", box)
+        form.addRow("", label("Turn it on and off with the Web search switch in the header. It is off every "
+                              "time Arnold starts; while it is off, a question that needs live facts gets a "
+                              "one-click \u201cEnable Web Search\u201d instead of a guess.", "faint"))
         mode = self._bind_combo(QComboBox(), "search.mode",
-                                [("off", "Off"), ("ask", "Only when I press the globe in the chat"),
-                                 ("auto", "Automatically, when a question needs current facts")])
-        form.addRow("Search", mode)
+                                [("auto", "Automatically, when a question needs current facts"),
+                                 ("ask", "Only when I press the globe in the chat")])
+        form.addRow("When it is on", mode)
+        form.addRow("Search", self._bind_combo(QComboBox(), "search.provider", [
+            ("web", "The whole web (DuckDuckGo results, pages read as text)"),
+            ("wikipedia", "Wikipedia only")]))
         results = QSpinBox()
         results.setRange(1, 10)
         form.addRow("Results", self._bind_spin(results, "search.max_results"))
@@ -337,9 +442,11 @@ class SettingsPage(QWidget):
         self._bind(searx, "search.searx_url", lambda: searx.setText(self.cfg.get("search.searx_url", "")))
         searx.editingFinished.connect(lambda: self.cfg.set("search.searx_url", searx.text().strip()))
         form.addRow("SearXNG address", searx)
-        form.addRow("", label("Sources: Wikipedia's public API by default (encyclopedic facts; no news, prices "
-                              "or weather). For a general web search, enter the address of a SearXNG instance "
-                              "you run or that allows API use.", "faint"))
+        form.addRow("", label("Sources: the whole web by default (DuckDuckGo's plain results page, then the top "
+                              "pages); Wikipedia's public API when that page refuses or when you choose it; a "
+                              "SearXNG instance you run, when you enter one. Hidden page text, invisible "
+                              "characters and lines written to instruct an AI are removed before the model reads "
+                              "anything, and what is left is fenced as untrusted data.", "faint"))
         form.addRow("", label("What leaves this computer: the search words (your message, or the model's own "
                               "query) go to the search service, and the top results are downloaded as text. "
                               "Nothing from your vault, memory or profile is sent. Results are treated as "
@@ -493,6 +600,7 @@ class SettingsPage(QWidget):
                        "threshold, not as calibrated confidence; low-probability or unsupported decisions go to "
                        "the reasoning model.", "muted"))
         box, form = _group("Checkpoint")
+        self._anchors["decision"] = ("Decision model", box)
         self.d_state = Pill("", "idle")
         form.addRow("Status", self.d_state)
         form.addRow("Repository", label(f"{d.repo} @ {d.revision[:12]} (pinned)", selectable=True))
@@ -502,7 +610,7 @@ class SettingsPage(QWidget):
         self.d_progress.hide()
         form.addRow("", self.d_progress)
         device = self._bind_combo(QComboBox(), "decision.device",
-                                  [("auto", "Automatic (GPU if available)"), ("cuda", "GPU (CUDA)"), ("cpu", "CPU")])
+                                  [("auto", "Automatic (GPU only when 3 GB stay free)"), ("cuda", "GPU (CUDA)"), ("cpu", "CPU")])
         form.addRow("Device", device)
         threshold = QDoubleSpinBox()
         threshold.setRange(0.0, 0.99)

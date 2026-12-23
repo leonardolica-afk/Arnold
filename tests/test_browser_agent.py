@@ -97,9 +97,11 @@ class FakeDecider:
         self.decisions = list(decisions or [])
         self.error = error
         self.calls = 0
+        self.modes = []
 
-    async def decide(self, goal, obs, history):
+    async def decide(self, goal, obs, history, mode=None):
         self.calls += 1
+        self.modes.append(mode)
         if self.error:
             raise self.error
         d = self.decisions.pop(0) if self.decisions else {"operation": "BLOCKED", "operation_probability": 0.9}
@@ -279,6 +281,41 @@ def test_an_unverified_done_is_rejected_and_the_task_continues():
     assert any(h.get("summary") == "claimed done" for h in runner.history)
 
 
+SEARCH_BOX = {"id": 9, "kind": "fill", "tag": "input", "role": "searchbox", "label": "Quick search", "href": ""}
+
+
+def test_system1_never_proposes_what_the_mode_forbids():
+    # Measured on a real run (docs.python.org, read-only): Laya proposed typing into the search box, System 2
+    # was asked for the text, then the policy blocked it, twice. Now the mode is checked first.
+    reasoner = FakeReasoner([click_label("Configuration")])
+    texts = []
+
+    async def text_for(goal, obs, candidate):
+        texts.append(candidate)
+        return "port"
+    reasoner.text_for = text_for
+    decider = FakeDecider([{"operation": "TYPE_TEXT", "operation_probability": 0.97, "target_probability": 0.9,
+                            "action": {"node": 9}}])
+    result, events, runner, _ = run_task("hybrid", reasoner, decider, session=FakeSession([SEARCH_BOX]))
+    assert result["status"] == "succeeded"
+    assert texts == []                                              # no System 2 call for a forbidden action
+    assert not any("Blocked by policy" in (e.get("error") or "") for e in steps(events))
+    assert "not allowed" in reasoner.notes[0] and result["metrics"]["escalations"] == 1
+
+
+def test_system1_done_is_not_checked_again_on_a_page_that_did_not_answer():
+    # The automatic answer check found the page lacking; a System 1 DONE on that same page used to trigger a
+    # second, identical check (5-7 s with a 27B model) before System 2 was asked.
+    reasoner = FakeReasoner([click_label("Changelog"), click_label("Home"), click_label("Configuration")])
+    decider = FakeDecider([{"operation": "BLOCKED", "operation_probability": 0.9},
+                           {"operation": "DONE", "operation_probability": 0.99}])
+    result, events, runner, _ = run_task("hybrid", reasoner, decider)
+    assert result["status"] == "succeeded"
+    claims = [s for s in steps(events) if s.get("route") == "decision" and (s.get("action") or {}).get("type") == "done"]
+    assert claims == []
+    assert reasoner.verify_calls == result["metrics"]["answer_checks"]   # only the automatic checks ran
+
+
 def test_cancellation_propagates_to_the_caller():
     class SlowSession(FakeSession):
         async def observe(self):
@@ -322,3 +359,9 @@ def test_metrics_shape():
                 "step_ms_median", "step_ms_p90", "observe_ms_median", "reasoning_calls", "decision_calls"):
         assert key in m, key
     assert agent_mod._percentile([1, 2, 3, 4, 100], 90) == 100
+
+
+def test_system1_is_asked_within_the_tasks_mode():
+    decider = FakeDecider([laya_click(4)])
+    run_task(decider=decider, reasoner=FakeReasoner([click_label("API reference")]), max_steps=2)
+    assert decider.modes and set(decider.modes) == {"read_only"}

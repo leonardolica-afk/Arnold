@@ -79,12 +79,12 @@ def test_discover_shows_real_results_or_an_honest_error(qapp, app_window, monkey
     window.show_page("models")
     window.models.q.setText("qwen")
     window.models.search()
-    assert wait_until(qapp, lambda: window.models.results.count() > 0, 20)
-    assert "owner/qwen-GGUF" in window.models.results.item(0).text()
+    assert wait_until(qapp, lambda: len(window.models.tiles) > 0, 20)
+    assert window.models.tiles[0].view["model"]["id"] == "owner/qwen-GGUF"
     monkeypatch.setenv("FAKE_HUB_MODE", "garbage")
     window.models.search()
     assert wait_until(qapp, lambda: "Search failed" in window.models.search_status.text(), 20)
-    assert window.models.results.count() == 0
+    assert window.models.tiles == []
     assert "nothing is shown instead of real results" in window.models.search_status.text()
 
 
@@ -130,14 +130,16 @@ def test_closing_the_window_shuts_services_down_once(qapp, app_window):
 
 
 def test_a_repository_with_files_renders_its_download_buttons(qapp, app_window):
-    """The files table puts each Download button in a padded cell (cell_button); rendering a real
-    listing exercises it (it once crashed on a missing import while no test rendered files)."""
+    """More info lists the repository's files, each with its verdict and a Download button at its
+    natural size; rendering a real listing exercises it (it once crashed on a missing import while no
+    test rendered files)."""
     from PySide6.QtWidgets import QPushButton
 
     window, services = app_window
     window.show_page("models")
     pump(qapp, 0.05)
-    page = window.models
+    window.models.open_details({"id": "org/model-GGUF"}, "Back to Discover")
+    page = window.models.detail
     page._repo_seq = 7
     files = [{"path": f"m-{q}.gguf", "name": f"m-{q}.gguf", "size": size, "size_text": "x", "sha256": "",
               "quant": q, "bits": 4.5, "recommended": q == "Q4_K_M"}
@@ -146,9 +148,8 @@ def test_a_repository_with_files_renders_its_download_buttons(qapp, app_window):
                       "architecture": "qwen3", "has_chat_template": True, "files": files, "skipped": {},
                       "total_files": 2, "disclaimer": ""})
     pump(qapp, 0.1)
-    table = page.files_table
-    assert table.rowCount() == 2
-    buttons = [table.cellWidget(r, 4).findChild(QPushButton) for r in range(2)]
-    assert all(b is not None and b.text() for b in buttons)
-    for b in buttons:                                   # natural size with room around it, not the whole cell
-        assert b.width() < table.columnWidth(4) and b.height() < table.rowHeight(0)
+    assert window.models.stack.currentWidget() is page
+    buttons = [b for b in page.findChildren(QPushButton) if "Download" in b.text() and b.isVisible()]
+    assert len(buttons) == 2
+    for b in buttons:                                   # natural size, not stretched over the row
+        assert 0 < b.width() < 220 and b.height() < 60

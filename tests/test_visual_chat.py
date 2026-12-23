@@ -16,6 +16,7 @@ from arnold.core.config import ConfigStore
 from arnold.core.conversations import ConversationStore
 from arnold.core.credentials import CredentialStore
 from arnold.core.identity import Brain
+from arnold.visual import fit
 from helpers import FakeRuntime, pump, wait_until
 
 GRAPH = json.loads((Path(__file__).parent / "fixtures" / "visual" / "graph.json").read_text(encoding="utf-8"))
@@ -481,3 +482,153 @@ def test_a_panel_the_model_cannot_write_is_read_from_the_answer(qapp, world):
     spec = world.chat.conversation.messages[-1]["visual"]["spec"]
     # the dates and events are the answer's own (nothing invented), in order
     assert spec["kind"] == "timeline" and [e["date"] for e in spec["events"]] == ["1969", "1983", "1991", "2007"]
+
+
+def test_drawing_is_shown_only_while_a_visual_is_really_being_drawn(qapp, world):
+    # Seen by the user: "it says it is drawing and then nothing happens". An automatic visual first asks the
+    # model whether a picture helps; "drawing a visual" appears only once one is actually being drawn.
+    world.s.config.set("visual.mode", "auto")
+    long = "Love is a mix of attachment, care and commitment, described differently by many traditions. " * 5
+    world.server.script = [long + " In 1950, 1970 and 1990 researchers studied it.", '{"visual": false}']
+    assert len(turn(qapp, world, "Tell me about love")) == 2              # the model was asked, and said no
+    assert world.busy == []                                               # ... and nothing claimed to be drawing
+    long = ("Rome grew from a city state into an empire. " * 6 + "In 27 BC Augustus became emperor; in 117 AD the "
+            "empire was largest; in 476 AD the west fell.")
+    decide = {"visual": True, "title": "Rome", "panels": [{"type": "timeline", "focus": "key dates"}]}
+    timeline = {"title": "Rome", "events": [{"date": "27 BC", "label": "Augustus", "detail": "First emperor."},
+                                           {"date": "117 AD", "label": "Largest extent", "detail": "Under Trajan."},
+                                           {"date": "476 AD", "label": "Fall of the West", "detail": "Deposed."}]}
+    world.server.script = [long, json.dumps(decide), json.dumps(timeline)]
+    assert len(turn(qapp, world, "Tell me about the Roman Empire")) == 3
+    assert world.busy == [True, False]
+    assert world.chat.conversation.messages[-1]["visual"]["spec"]["kind"] == "timeline"
+
+
+def test_a_follow_up_in_3d_is_drawn_with_the_previous_subject(qapp, world):
+    # "now draw it in 3d" names no subject: the visual pass is given the previous question, so the model
+    # draws a 3D model of the water cycle instead of the gallery or the same cycle diagram again.
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["Water evaporates, condenses into clouds and falls as rain. " * 4]
+    turn(qapp, world, "How does the water cycle work?", settle=False)
+    world.chat.composer.cancel()
+    world.chat._end_visual_job()
+    scene = {"title": "The water cycle", "objects": [{"shape": "sphere", "label": "Cloud", "color": "#dddddd",
+                                                      "position": [0, 2, 0], "size": [1, 1, 1]}]}
+    world.server.script = [json.dumps(scene), "Here it is in 3D."]
+    posts = turn(qapp, world, "now draw it in 3d")
+    first = json.dumps(posts[0]["payload"]["messages"])
+    assert "water cycle" in first.lower()                                # the subject reached the visual request
+
+
+def test_a_graph_of_something_offers_the_model_only_charts(qapp, world):
+    # Seen by the user: "even when I explicitly ask for a line or a bar chart I get flowcharts". "A graph of
+    # inflation" names no exact chart: the model chooses, but only among charts (a map may accompany one).
+    world.s.config.set("visual.mode", "auto")
+    decide = {"visual": True, "title": "Inflation in Brazil", "panels": [{"type": "line", "focus": "yearly rate"}]}
+    line = {"title": "Inflation in Brazil", "summary": "Yearly rate.", "unit": "%", "source": "Approximate figures",
+            "categories": ["2019", "2020", "2021", "2022", "2023"], "series": [{"name": "Rate", "values": [4.3, 4.5, 10.1, 5.8, 4.6]}]}
+    world.server.script = [json.dumps(decide), json.dumps(line), "Inflation peaked in 2021."]
+    posts = turn(qapp, world, "graph of inflation in brazil over the last 5 years")
+    offered = posts[0]["payload"]["response_format"]["json_schema"]["schema"]["properties"]["panels"]["items"][
+        "properties"]["type"]["enum"]
+    charts = set(fit.FAMILIES["chart"]) | {"map"}
+    assert offered and set(offered) <= charts and "line" in offered
+    assert not {"flowchart", "mind_map", "globe", "cycle", "network"} & set(offered)
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    assert spec["kind"] == "plot" and spec["chart"] == "line"
+
+
+def test_now_a_tetrahedron_after_a_cube_draws_the_tetrahedron(qapp, world):
+    # Seen by the user: a 3D cube, then "now a tetrahedron" -> it seemed to try, and no new visual.
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["Here is a cube: six square faces."]
+    turn(qapp, world, "draw a 3d cube")
+    assert world.chat.conversation.messages[-1]["visual"]["spec"]["shapes"][0]["shape"] == "cube"
+    world.server.script = ["A tetrahedron has four triangular faces."]
+    turn(qapp, world, "now a tetrahedron")                                 # no on-screen context sent
+    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    assert spec["kind"] == "scene" and [s["shape"] for s in spec["shapes"]] == ["tetrahedron"]
+    assert world.ready[-1][2] is True                                      # shown at once, over the cube
+
+
+def test_an_answer_that_promises_a_visual_gets_one(qapp, world):
+    # Seen by the user: "it says it will draw something and no visual appears".
+    world.s.config.set("visual.mode", "auto")
+    answer = ("Let me draw a bar chart of the tallest mountains: Everest is 8849 m, K2 is 8611 m and "
+              "Kangchenjunga is 8586 m.")
+    decide = {"visual": True, "title": "Tallest mountains", "panels": [{"type": "bar", "focus": "heights"}]}
+    rows = {"title": "Tallest mountains", "categories": ["Everest", "K2", "Kangchenjunga"],
+            "series": [{"name": "Height (m)", "values": [8849, 8611, 8586]}]}
+    world.server.script = [answer, json.dumps(decide), json.dumps(rows)]
+    posts = turn(qapp, world, "tell me something cool")
+    assert len(posts) >= 2                                               # the promise started a visual pass
+    message = [m for m in world.chat.conversation.messages if m["role"] == "assistant"][-1]
+    assert message["visual"]["spec"]["kind"] == "plot"
+
+
+def test_a_promised_visual_that_cannot_be_drawn_is_explained(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["I'll plot that for you right away, it is a great question.", "not json", "still not json",
+                           "nope", "no"]
+    turn(qapp, world, "tell me something cool")
+    last = world.chat.conversation.messages[-1]
+    assert last["role"] == "notice" and "visual" in last["content"].lower()
+
+
+def test_no_promise_no_extra_request(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["Let me know if you want a chart of it."]
+    assert len(turn(qapp, world, "tell me something cool")) == 1
+
+
+def test_mode_off_never_keeps_a_promise(qapp, world):
+    world.s.config.set("visual.mode", "off")
+    world.server.script = ["Let me draw a bar chart of the tallest mountains."]
+    assert len(turn(qapp, world, "tell me something cool")) == 1
+
+
+def test_a_timeline_and_a_map_in_one_request_become_one_board(qapp, world):
+    # Asked by the user: "It can be able to show more than 1 visual per reply if necessary."
+    world.s.config.set("visual.mode", "auto")
+    timeline = {"title": "Rome", "events": [{"date": "27 BC", "label": "Augustus", "detail": "First emperor."},
+                                           {"date": "117 AD", "label": "Largest extent", "detail": "Under Trajan."},
+                                           {"date": "476 AD", "label": "Fall of the West", "detail": "Last emperor."}]}
+    places = {"title": "Lands of Rome", "countries": [{"name": "Italy"}, {"name": "Spain"}, {"name": "Egypt"}]}
+    world.server.script = [json.dumps(timeline), json.dumps(places), "Rome rose, ruled widely and fell in the west."]
+    posts = turn(qapp, world, "draw a timeline and a map of the roman empire")
+    assert len(posts) == 3                                               # two panels, then the answer
+    message = world.chat.conversation.messages[-1]
+    spec = message["visual"]["spec"]
+    assert spec["kind"] == "board" and [p["kind"] for p in spec["panels"]] == ["timeline", "map"]
+    assert message["content"].startswith("Rome rose")
+
+
+CODE_ANSWER = "Here is the script:\n\n```python\n" + "\n".join(
+    ["import json", "", "def load(path):", "    with open(path) as f:", "        return json.load(f)"] +
+    [f"    # step {i}" for i in range(20)]) + "\n```\n\nRun it with Python 3."
+
+
+def test_long_code_is_shown_in_the_view_with_no_extra_request(qapp, world):
+    # Asked by the user: code as a little section in the chat when short, in the view when large.
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = [CODE_ANSWER]
+    posts = turn(qapp, world, "write a python script that loads a json file")
+    assert len(posts) == 1
+    message = world.chat.conversation.messages[-1]
+    spec = message["visual"]["spec"]
+    assert spec["kind"] == "code" and spec["lines"][3] == "    with open(path) as f:"
+    assert world.ready and world.ready[-1][1] == message["id"]
+
+
+def test_short_code_stays_in_the_chat_only(qapp, world):
+    world.s.config.set("visual.mode", "auto")
+    world.server.script = ["Like this:\n\n```python\nprint('hi')\n```"]
+    turn(qapp, world, "how do I print in python?")
+    assert "visual" not in world.chat.conversation.messages[-1]
+
+
+def test_mode_off_shows_no_code_panel(qapp, world):
+    world.s.config.set("visual.mode", "off")
+    world.server.script = [CODE_ANSWER]
+    turn(qapp, world, "write a python script that loads a json file")
+    assert "visual" not in world.chat.conversation.messages[-1]

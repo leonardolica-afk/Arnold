@@ -48,7 +48,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 app = QApplication(sys.argv)
 from arnold.core.credentials import CredentialStore  # noqa: E402
 from arnold.services import Services  # noqa: E402
-from arnold.visual import planner  # noqa: E402
+from arnold.visual import intent, planner  # noqa: E402
+from arnold.visual.spec import _items as spec_items  # noqa: E402
 
 
 class SessionKeyring:
@@ -119,20 +120,44 @@ def spy(endpoint, messages, **kw):
 
 chat.client.send = spy
 specs_dir = OUT.with_name(OUT.stem + ".specs")
+
+
+def on_screen(text: str):
+    """The visual the window would be showing (the newest one drawn) and whether this message is about it,
+    as ``ui/visual_controller.py::submit`` decides: the payload sent with the message, or None."""
+    shown = next((m for m in reversed(chat.conversation.messages) if isinstance(m.get("visual"), dict)), None)
+    if shown is None:
+        return None
+    spec = shown["visual"]["spec"]
+    try:
+        labels = [label for _, label, _ in spec_items(spec)]
+    except (KeyError, TypeError, ValueError):
+        labels = []
+    if not intent.about_visual(text, spec.get("kind", ""), labels):
+        return None
+    return {"conversation_id": chat.conversation.id, "message_id": shown["id"], "visual_id": shown["visual"]["id"],
+            "rev": shown["visual"]["rev"], "selected": None, "speed": None, "gravity": None}
+
+
 shots = []
 with OUT.open("w", encoding="utf-8") as fh:
     for i, text in enumerate(PROMPTS):
         records.clear()
-        p = planner.plan(text, "auto", None, "local")
+        # One conversation, as in the window: a follow-up is sent with the visual on screen when it is about it
+        visual = on_screen(text)
+        current = chat.verified_visual(visual)
+        previous = next((m.get("content", "") for m in reversed(chat.conversation.messages)
+                         if m.get("role") == "user"), "")
+        p = planner.plan(text, "auto", current, "local", previous)
         n = len(chat.conversation.messages)
         t0 = time.monotonic()
-        chat.send(text)
+        chat.send(text, visual=visual)
         wait_until(lambda: not chat.busy, 600)
         wait_until(lambda: chat._visual_job is None, 900)
         ans = next((m for m in reversed(chat.conversation.messages) if m.get("role") == "assistant"), {})
         notices = [m["content"] for m in chat.conversation.messages[n:] if m.get("role") == "notice"]
         spec = (ans.get("visual") or {}).get("spec")
-        out = {"prompt": text, "plan": [p.action, p.kind, p.panels, p.explicit],
+        out = {"prompt": text, "plan": [p.action, p.kind, p.panels, p.explicit], "on_screen": bool(current),
                "total_s": round(time.monotonic() - t0, 1), "answer": ans.get("content", ""),
                "visual_kind": spec and spec.get("kind"),
                "visual_types": spec and ([q.get("type") or q.get("kind") for q in spec.get("panels", [])]

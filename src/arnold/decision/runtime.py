@@ -40,6 +40,39 @@ log = logging.getLogger(__name__)
 SERVER = Path(__file__).resolve().parent / "server.py"
 PATTERNS = ["rl_agent_config.json", "model.safetensors", "tokenizer/*", "encoder/*"]
 START_TIMEOUT_MS = 180_000
+GPU_HEADROOM_MB = 3072      # Laya (~1.25 GB) + its CUDA context + room for the reasoning model's buffers
+
+
+def free_vram_mb() -> Optional[int]:
+    """Free memory of the first NVIDIA GPU (nvidia-smi), or None when it cannot be read."""
+    import subprocess
+
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=5,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return int(out.stdout.strip().splitlines()[0])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def pick_device(requested: str, free_mb: Optional[int]) -> tuple[str, str]:
+    """"auto" puts Laya on the GPU only when it leaves real headroom. On Windows a full GPU does not
+    fail: the driver pages GPU memory into system RAM (sysmem fallback) and the reasoning model next
+    to Laya silently becomes 5-10x slower; browser tasks then looked frozen at the first System 2 step.
+    Measured 2026-12-23 (RTX 4070 Ti 12 GB, the same read-only task): Laya on the GPU beside a 10 GB 27B
+    model: 181 s (each reasoning step 17-45 s); on the CPU: 26 s. A decision takes ~0.12 s on the GPU and
+    ~5 s on the CPU, about one 27B step, so on the CPU System 1 keeps tasks working but hardly faster;
+    with a 4B reasoning model (room on the GPU) the hybrid task took 4.8 s against 7.4 s."""
+    if requested != "auto":
+        return requested, f"{requested} (chosen in Settings)"
+    if free_mb is None:
+        return "cpu", "cpu (free GPU memory unknown)"
+    if free_mb < GPU_HEADROOM_MB:
+        return "cpu", (f"cpu (only {free_mb} MB of GPU memory free; the GPU stays with the reasoning model. "
+                       "On the CPU a decision takes seconds, about one reasoning step: load a smaller "
+                       "reasoning model to give System 1 the GPU)")
+    return "auto", f"gpu ({free_mb} MB free)"
 
 TEST_PAGE = {
     "url": "http://127.0.0.1/docs/index.html", "title": "Docs home",
@@ -202,7 +235,8 @@ class DecisionRuntime(QObject):
             return False, self.error
         self._token = secrets.token_urlsafe(32)
         register_secret(self._token)
-        device = self.config.get("decision.device", "auto")
+        device, why = pick_device(self.config.get("decision.device", "auto"), free_vram_mb())
+        self._append_log(f"decision device: {why}")
         args = ["-I", str(SERVER), "--model-dir", str(model_dir), "--checkpoint", self.revision,
                 "--device", device, "--sha256", self.sha256]
         env = {"ARNOLD_DECISION_TOKEN": self._token, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",

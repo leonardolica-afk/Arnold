@@ -248,6 +248,41 @@ def test_idle_stage_has_no_repaint_loop(qapp):
     stage.close()
 
 
+def test_the_stage_ticks_once_a_frame_however_often_it_was_hidden_and_shown(qapp):
+    # every hide/show (each visit to another page) and every rest left one more copy of the stage's frame
+    # work registered with the frame driver: after 10 page round trips it ran 11 times a frame
+    from helpers import pump
+
+    from arnold.ui import motion
+    from arnold.ui.animated import driver
+    from arnold.ui.stage import Stage
+
+    def registered():
+        return [t for t in driver()._owners.values() if getattr(t, "__self__", None) is stage]
+
+    stage = Stage(seed=1)
+    stage.resize(800, 600)
+    stage.show()
+    stage.eye.on_usable(motion.clock())
+    counts = []
+    for _ in range(5):
+        stage.kick()
+        counts.append(len(registered()))    # moving: registered once
+        pump(qapp, 0.05)
+        stage.hide()
+        pump(qapp, 0.05)                # a frame sees the stage hidden and goes idle
+        stage.show()
+        pump(qapp, 0.05)
+        counts.append(len(registered()))    # shown again: once while it moves, not at all at rest
+    stage.kick()
+    stage.kick()
+    assert counts[0::2] == [1] * 5 and max(counts) == 1 and len(registered()) == 1
+    stage.hide()
+    pump(qapp, 0.1)
+    assert registered() == []           # hidden: nothing of it is left with the driver (nor kept alive by it)
+    stage.close()
+
+
 def test_stage_handoff_channels_never_show_two_lights(qapp):
     from arnold.ui.stage import Stage
 
@@ -376,15 +411,16 @@ def _track(eye: EyeController, start: float, until: float, hz: float = 60.0) -> 
 
 
 @pytest.mark.organic
-def test_at_rest_the_eye_is_alive_but_quiet():
+def test_at_rest_the_eye_looks_around_and_breathes():
     eye = _idle()
     poses = _track(eye, 0.0, 12.0)
     xs = [p.gx for _, p in poses]
     ys = [p.gy for _, p in poses]
     focus = [p.focus for _, p in poses]
-    assert max(math.hypot(x, y) for x, y in zip(xs, ys)) < 0.07          # near the centre ...
-    assert max(xs) - min(xs) > 0.01 and max(ys) - min(ys) > 0.005         # ... but never frozen
-    assert 0.005 < max(focus) - min(focus) < 0.05                          # the iris breathes (hippus)
+    # 0.04: the idle eye is expressive (the owner asked for it), but still calmer than thinking (0.21)
+    assert max(math.hypot(x, y) for x, y in zip(xs, ys)) < 0.17          # around the centre ...
+    assert max(xs) - min(xs) > 0.06 and max(ys) - min(ys) > 0.03          # ... with glances you can see
+    assert 0.02 < max(focus) - min(focus) < 0.1                            # the iris breathes visibly (hippus)
     assert eye.animating(12.0)
 
 

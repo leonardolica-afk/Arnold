@@ -21,6 +21,8 @@ from PySide6.QtCore import QByteArray, QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QVBoxLayout, QWidget
 
+from ..core import about
+from ..core.notices import FINDS
 from ..models.registry import display_name
 from . import tuning, winframe
 from .activity import ActivityAdapter
@@ -30,10 +32,13 @@ from .chrome import Header, NavRail, NotificationsPanel, StatusPanel
 from .layout_host import SplitHost
 from .logs_page import LogsPage
 from .memory_page import MemoryPage
+from .floating_chat import ChatBubble, FloatingChat
 from .models_page import ModelsPage
+from .overview_page import OverviewPage
 from .pages import PageStack
 from .settings_page import SettingsPage
 from .stage import Stage
+from .toast import ActionToast
 from .vault_page import VaultPage
 from .tuning import T
 from .visual_controller import VisualController
@@ -42,10 +47,11 @@ from .visual_controller import VisualController
 # it still fits a 1366 x 768 laptop screen.
 MIN_WINDOW_W, MIN_WINDOW_H = 960, 620
 
-NAV = [("home", "home", "Home"), ("memory", "memory", "Memory"), ("models", "models", "Models"),
+NAV = [("overview", "overview", "Overview"), ("home", "home", "Home"), ("memory", "memory", "Memory"),
+       ("models", "models", "Models"),
        ("browser", "browser", "Browser"), ("vault", "lock", "Vault"), ("settings", "settings", "Settings")]
-NAV_BOTTOM = [("logs", "logs", "Logs")]
-PAGES = ["home", "memory", "models", "browser", "vault", "settings", "logs"]
+NAV_BOTTOM = [("logs", "logs", "Logs", about.version_label())]    # the version, always in sight
+PAGES = ["overview", "home", "memory", "models", "browser", "vault", "settings", "logs"]
 ALIASES = {"chat": "home"}
 
 
@@ -84,13 +90,20 @@ class MainWindow(QMainWindow):
         self.vault = VaultPage(services)
         self.settings = SettingsPage(services)
         self.logs = LogsPage(services)
+        self.overview = OverviewPage(services)
         self.stack = PageStack()
-        self.pages = {"home": self.home, "memory": self.memory, "models": self.models, "browser": self.browser,
+        self.pages = {"overview": self.overview, "home": self.home, "memory": self.memory, "models": self.models, "browser": self.browser,
                       "vault": self.vault, "settings": self.settings, "logs": self.logs}
         for name in PAGES:
             self.stack.addWidget(self.pages[name])
         self.pages["chat"] = self.home            # the chat lives on Home, beside the stage
-        body.addWidget(self.stack, 1)
+        # the page area: the stack plus what floats over it (toast, chat bubble, floating chat)
+        self.content = QWidget()
+        content_box = QVBoxLayout(self.content)
+        content_box.setContentsMargins(0, 0, 0, 0)
+        content_box.addWidget(self.stack)
+        self.content.installEventFilter(self)
+        body.addWidget(self.content, 1)
         outer.addLayout(body, 1)
         self.setCentralWidget(root)
 
@@ -103,18 +116,34 @@ class MainWindow(QMainWindow):
         self.status_download: QLabel = self.status_panel.download
         self.header.status_clicked.connect(self._show_status_panel)
         self.notices_panel = NotificationsPanel(services.notices, self)
+        self.notices_panel.act.connect(self.open_target)
         self.header.bell.clicked.connect(self._show_notices)
         services.notices.added.connect(lambda _id: self._refresh_bell())
+        self.toast = ActionToast(self.content)
+        self.toast.act.connect(self.open_target)
+        services.notices.added.connect(self._maybe_toast)
         services.notices.changed.connect(self._refresh_bell)
 
         self.activity = ActivityAdapter(services, self.stage, self.header, self.chat, self)
         self.visuals = VisualController(services, self.stage, self.chat, self)
         self.chat.submit = self.visuals.submit
         self.activity.offer_visual = self.visuals.offer_reply
+        self.bubble = ChatBubble(self.content)
+        self.bubble.eye.set_source(self.stage)          # the bubble and the header show the home eye
+        self.header.mark.set_source(self.stage)
+        self.float_chat = FloatingChat(self.content, services, self.visuals.submit)
+        self.bubble.clicked.connect(self.float_chat.toggle)
+        self.float_chat.go_home.connect(self._float_to_home)
+        self.overview.navigate.connect(self.open_target)
+        self.settings.navigate.connect(self.open_target)
+        self.overview.open_model.connect(self._open_model_info)
 
         # wiring
         self.rail.selected.connect(self.show_page)
         self.header.chat.clicked.connect(self.toggle_chat)
+        self.header.web.setChecked(bool(getattr(services, "web_search", False)))
+        self.header.web.toggled.connect(services.set_web_search)
+        services.web_search_changed.connect(self._on_web_search)
         self.home.chat_visibility_changed.connect(self._on_chat_visibility)
         self.home.compact_changed.connect(self.chat.set_compact)
         self.chat.close_requested.connect(self.close_chat)
@@ -164,8 +193,67 @@ class MainWindow(QMainWindow):
         page = self.pages[name]
         self.stack.switch_to(page, animated=animated)
         self.rail.select(name, animated=animated)
+        self._place_floating()
         if open_chat:
             self.open_chat()
+
+    def _on_web_search(self, on: bool) -> None:
+        """The switch follows the session state (the chat's "Enable Web Search" turns it on too)."""
+        if self.header.web.isChecked() != on:
+            self.header.web.blockSignals(True)
+            self.header.web.setChecked(on)
+            self.header.web.blockSignals(False)
+            self.header.web.anim.go("on", 1.0 if on else 0.0, 240)
+            self.header.web._on_toggled(on)
+
+    def open_target(self, target: dict) -> bool:
+        """Follow a notice's target: open the page, then the section, with the setting highlighted."""
+        page = ALIASES.get(target.get("page", ""), target.get("page", ""))
+        if page not in self.pages:
+            return False
+        self.show_page(page)
+        if page == "settings":
+            self.settings.highlight(target.get("setting", ""), target.get("section", ""))
+        elif page == "models" and target.get("find") in FINDS:
+            query, cats = FINDS[target["find"]]
+            self.models.find(query, cats)
+        elif page == "models" and target.get("section"):
+            self.models.show_tab(target["section"])
+        return True
+
+    def _maybe_toast(self, notice_id: str) -> None:
+        notice = next((n for n in self.s.notices.items() if n.id == notice_id), None)
+        if notice is not None and notice.target and notice.level in ("warning", "error"):
+            self.toast.show_notice(notice)
+
+    def _open_model_info(self, key: str) -> None:
+        self.show_page("models")
+        self.models.open_model(key)
+
+    def _float_to_home(self) -> None:
+        self.float_chat.close_popover()
+        self.show_page("home")
+
+    def _place_floating(self) -> None:
+        """The chat bubble lives on every page but Home (Home has the chat pane)."""
+        on_home = self.stack.currentWidget() is self.home
+        r = self.content.rect()
+        self.bubble.move(r.width() - self.bubble.width() - 24, r.height() - self.bubble.height() - 24)
+        self.bubble.setVisible(not on_home)
+        self.bubble.raise_()
+        if on_home and self.float_chat.is_open:
+            self.float_chat.close_popover()
+        if self.float_chat.isVisible():
+            self.float_chat.place()
+            self.float_chat.raise_()
+        if self.toast.isVisible():
+            self.toast.place()
+            self.toast.raise_()
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if obj is self.content and event.type() == QEvent.Type.Resize:
+            self._place_floating()
+        return super().eventFilter(obj, event)
 
     def open_chat(self) -> None:
         if self.stack.currentWidget() is not self.home:
@@ -290,6 +378,10 @@ class MainWindow(QMainWindow):
         else:
             text = "Reasoning: disabled"
         self.status_reasoning.setText(text)
+        if hasattr(self, "bubble"):          # the floating chat's dot: can Arnold answer right now?
+            can = (mode == "local" and s.runtime.state == "ready") or mode == "api"
+            self.bubble.status = "#34D399" if can else "#FBBF24" if mode == "local" else "#8A949E"
+            self.bubble.update()
         self.status_decision.setText(f"Decision model: {s.decision.state.replace('_', ' ')}")
         self.status_browser.setText(f"Browser: {s.browser.session_state}")
         self.status_voice.setText(f"Voice: {s.voice.describe()}")
