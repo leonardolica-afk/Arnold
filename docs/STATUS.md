@@ -1,5 +1,34 @@
 # Status
 
+## Checkpoint 2026-12-23 (b): 0.05 pre-alpha — Overview map, one hardware verdict per model, deep-linked fixes
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`. Acceptance pending: the real window on the owner's PC
+with a loaded model (drag the map, open the drawers, run "Benchmark model" once).**
+
+Asked by the user (UI/UX overhaul brief with four concept images): an Overview tab with a biomimetic node map, a
+shared hardware-compatibility engine, a redesigned Models tab with a details drawer, chat debug export and a
+floating chat, notifications that lead to the broken setting, more spacing and one motion standard. The brief was
+written for React/Tailwind; Arnold is PySide6, so each part was built with Qt and Arnold's own tokens.
+
+| what | how | where |
+|---|---|---|
+| Compatibility engine | One verdict per model from file size (or parameters × quantization) and context against VRAM and RAM: Recommended (a Hub pick that fits) / Fully Supported / System RAM (Slower) / Resource Intensive / Beyond Hardware Reach, with the VRAM/RAM split. Speed is measured (real replies, the quick check) or a bandwidth estimate labelled as one; unknown GPUs get none | `models/fit.py` |
+| Overview | First rail item. Dot grid, breathing CORE (reasoning model, measured tok/s, verdict), six real subsystems as brain regions with live states; draggable (saved in `overview.layout`, reset button), Bézier links that follow the drag, pulses on running links, hover border in the verdict/state colour, inspector drawer with resource bars, metrics, abliterated switch and links to Models/Settings. No sample data: no image model exists, so Visual Cortex is the visual engine and says so | `ui/overview_page.py` |
+| Models | New "My models" tab: search, Filter menu (category, tier, installed), slim "Recommended for this PC" that expands (bottleneck, quantization target, picks), minimal rows, "More info →" drawer: speed gauge, Smartness (only after the quick check), VRAM/RAM bars, abliterated alternative (swaps to the installed twin, or searches the Hub), Select as Core Model / Benchmark model. Discover/Downloaded/Downloads kept, with 20 px gaps instead of the glued splitter | `ui/model_library.py`, `ui/model_drawer.py`, `ui/models_page.py` |
+| Quick check | "Benchmark model": 12 questions (math, coding, logic) on the loaded local model, user-triggered, never on an API; stores score and measured speeds per model | `models/bench.py` |
+| Chat | Reply hover row: copy, regenerate (latest reply), repeat aloud, copy full conversation (debug: JSON header with version, core and auxiliary states, hardware, recent warnings; redacted) | `ui/chat_page.py`, `chat.py::prepare_regenerate`, `core/debuglog.py` |
+| Floating chat | On every page but Home: 52 px button with the mark and a readiness dot; a 360 × 480 chat on a spring (340/24/0.9) with "Go to Home Visuals" | `ui/floating_chat.py` |
+| Deep links | Notices carry a target (`core/notices.TARGETS`); a warning/error shows a toast with "Fix in Settings →"/"Configure →", the bell shows the same action, and Settings opens the section with the card outlined "Needs adjustment" | `ui/toast.py`, `ui/chrome.py`, `ui/settings_page.py::highlight` |
+| Spacing and motion | Page margins 32/24, cards 20 px, group boxes roomier; stagger (45 ms, 320 ms, 8 px), drawers 300 ms, bars/gauges 600 ms, all on cubic-bezier(0.22, 1, 0.36, 1), shortened under reduced motion | `ui/kit.py`, `ui/theme.py` |
+
+Evidence: `tests/test_overhaul.py` (31: tiers, split, estimates, categories, pairing, quick-check scoring, Overview
+drag/links/inspector, toast and bell deep links, Models list/filters/drawer, regenerate, debug copy, floating chat,
+spring, config reload). Full suite on Windows: 1056 passed; the same 8 vault failures + 1 error as before
+(`cryptography` missing in this PC's `.venv`). Offscreen screenshots of every new screen were checked.
+
+Not verified: the real window on the owner's PC and a real quick check (needs a loaded model); the speed estimate
+against a measured run on the RTX 4070 Ti.
+
 ## Checkpoint 2026-12-23: 0.04 pre-alpha — Arnold knows itself; version on the rail; blue active eye; livelier idle
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (local commit, not pushed). Acceptance pending: asking

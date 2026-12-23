@@ -64,7 +64,7 @@ class VaultPage(QWidget):
         self._custom_rows: list[tuple[QLineEdit, QLineEdit, QWidget]] = []
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(28, 22, 28, 20)
+        outer.setContentsMargins(32, 24, 32, 20)
         outer.setSpacing(12)
         outer.addWidget(page_header("Vault", "Personal details Arnold can use to fill in forms. Encrypted on this "
                                     "computer with your password; never sent to API models."))

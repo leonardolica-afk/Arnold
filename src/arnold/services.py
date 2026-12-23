@@ -26,7 +26,7 @@ from .core.identity import Brain
 from .core.memory import MemoryStore
 from .core.projects import ProjectStore
 from .core.vault import Vault
-from .core.notices import ERROR, INFO, SUCCESS, WARNING, NoticeCenter, watch_network
+from .core.notices import ERROR, INFO, SUCCESS, TARGETS, WARNING, NoticeCenter, watch_network
 from .core.paths import data_dir_is_default
 from .core.tasks import TaskStore
 from .models.downloads import DownloadManager
@@ -73,6 +73,8 @@ class Services(QObject):
 
         self.voice = VoiceService(self.config, self)      # speech in/out (local worker process)
         self.chat = ChatSession(self, self)
+        from .models.bench import QuickBench
+        self.bench = QuickBench(self, self)               # "Benchmark model": user-triggered quick check
         from .browser.controller import BrowserController
         from .decision.runtime import DecisionRuntime
         from .voice.director import SpeechDirector
@@ -93,14 +95,21 @@ class Services(QObject):
     def _wire_notices(self) -> None:
         n = self.notices
         self.runtime.ready.connect(lambda: n.post(SUCCESS, "model", f"Model ready: {self._model_name()}"))
-        self.runtime.failed.connect(lambda msg: n.post(ERROR, "model", "The local model stopped", msg))
+        self.runtime.failed.connect(lambda msg: n.post(ERROR, "model", "The local model stopped", msg,
+                                                       target=TARGETS["model"]))
         self.downloads.job_changed.connect(self._notice_download)
-        self.speech.voice_error.connect(lambda msg: n.post(WARNING, "voice", "Voice problem", msg))
-        self.voice.request_failed.connect(lambda _rid, msg: n.post(WARNING, "voice", "A voice request failed", msg))
+        self.speech.voice_error.connect(lambda msg: n.post(WARNING, "voice", "Voice problem", msg,
+                                                           target=TARGETS["voice"]))
+        self.voice.request_failed.connect(lambda _rid, msg: n.post(WARNING, "voice", "A voice request failed", msg,
+                                                                   target=TARGETS["voice"]))
+        self.voice.state_changed.connect(
+            lambda state: n.post(ERROR, "voice", "The voice engine is off or not ready", self.voice.describe(),
+                                 target=TARGETS["voice"]) if state == "failed" else None)
         self.tasks.changed.connect(self._notice_task)
         self.chat.message_added.connect(self._notice_chat)
         self.decision.state_changed.connect(
-            lambda state: n.post(ERROR, "decision", "Decision model failed", self.decision.error)
+            lambda state: n.post(ERROR, "decision", "Decision model failed", self.decision.error,
+                                 target=TARGETS["decision"])
             if state == "failed" else None)
 
     def start_network_watch(self) -> bool:
@@ -122,7 +131,8 @@ class Services(QObject):
         if job.state == COMPLETED:
             self.notices.post(SUCCESS, "download", f"Download finished: {job.filename}", job.repo_id)
         elif job.state == FAILED:
-            self.notices.post(ERROR, "download", f"Download failed: {job.filename}", job.error or job.detail)
+            self.notices.post(ERROR, "download", f"Download failed: {job.filename}", job.error or job.detail,
+                              target=TARGETS["download"])
         else:
             self.notices.post(INFO, "download", f"Download cancelled: {job.filename}")
 
@@ -131,11 +141,13 @@ class Services(QObject):
         if task and task.get("status") == "failed" and task_id not in self._notified_jobs:
             self._notified_jobs.add(task_id)
             self.notices.post(ERROR, "browser", "Browser task failed",
-                              f"{task.get('goal', '')[:120]}\n{task.get('error', '')}".strip())
+                              f"{task.get('goal', '')[:120]}\n{task.get('error', '')}".strip(),
+                              target=TARGETS["browser"])
 
     def _notice_chat(self, message: dict) -> None:
         if message.get("role") == "notice" and message.get("status") == "error":
-            self.notices.post(WARNING, "chat", "Arnold could not answer", message.get("content", ""))
+            self.notices.post(WARNING, "chat", "Arnold could not answer", message.get("content", ""),
+                              target=TARGETS["reasoning"])
 
     # -- startup --------------------------------------------------------------
     def start(self, scan_cache: bool = True, migrate_legacy: Optional[bool] = None) -> list[str]:

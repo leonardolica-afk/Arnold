@@ -3,6 +3,15 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-23 (b): Overview, model fit, deep links, floating chat
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| `sed -i` in Git Bash turned a CRLF file (`chat.py`) into LF: the diff showed every line changed | Git Bash's sed rewrites the file with LF line endings | Never use `sed -i` on a CRLF file here; edit with a Python script that keeps the endings, then check `git diff --stat`. |
+| New config dictionaries keyed by model (`{"key": {...}}`) would have vanished on the next start | `ConfigStore` keeps only keys known in `DEFAULTS`; an empty dict default keeps nothing | Store per-model records as lists of `{"key": ...}` (lists are kept verbatim) and test a reload. |
+| A drawer did not refresh when its page was not the current page | It checked `isVisible()`, which is false under a hidden parent | Track a panel's own open state; do not use visibility as the model of "open". |
+| The abilities table broke after adding one ability | The compare visual takes at most 12 rows | Keep `CAN_SHORT + CANNOT_SHORT <= 12`; the long lists carry the detail. |
+
 ## 2026-12-23: self-knowledge, version, eye colour
 
 | What went wrong | Why | Rule |

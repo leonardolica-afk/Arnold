@@ -51,12 +51,14 @@ class SettingsPage(QWidget):
         self.cfg = services.config
         self._nam = QNetworkAccessManager(self)
         self._watchers: dict[str, list] = {}   # config key -> reload callbacks of bound widgets
+        self._anchors: dict[str, tuple[str, QGroupBox]] = {}   # setting id -> (section, its group): deep links
+        self._attention: Optional[QGroupBox] = None
         self.cfg.subscribe(self._on_config_changed)
         outer = QHBoxLayout(self)
-        outer.setContentsMargins(20, 16, 20, 14)
-        outer.setSpacing(14)
+        outer.setContentsMargins(32, 24, 32, 20)
+        outer.setSpacing(24)
         self.nav = QListWidget()
-        self.nav.setFixedWidth(190)
+        self.nav.setFixedWidth(210)
         for name in SECTIONS:
             self.nav.addItem(QListWidgetItem(name))
         self.stack = QStackedWidget()
@@ -67,7 +69,7 @@ class SettingsPage(QWidget):
         outer.addWidget(self.stack, 1)
         for build in (self._general, self._voice, self._reasoning, self._search, self._decision, self._browser,
                       self._storage, self._identity, self._diagnostics):
-            page = ScrollColumn(spacing=12)
+            page = ScrollColumn(spacing=20)
             page.body.setMaximumWidth(1100)  # forms stay readable on wide/maximized windows
             build(page)
             self.stack.addWidget(page)
@@ -77,6 +79,44 @@ class SettingsPage(QWidget):
     def show_section(self, name: str) -> None:
         if name in SECTIONS:
             self.nav.setCurrentRow(SECTIONS.index(name))
+
+    def highlight(self, setting: str = "", section: str = "") -> bool:
+        """A deep link from a notice: open the section and outline the setting's card in amber with
+        "Needs adjustment" until the user scrolls on or 10 s pass."""
+        target = self._anchors.get(setting)
+        if target is None and not section:
+            return False
+        section = target[0] if target else section
+        self.show_section(section)
+        self._clear_attention()
+        if target is None:
+            return True
+        box = target[1]
+        box.setProperty("attention", "true")
+        box.setProperty("plainTitle", box.title())
+        box.setTitle(f"{box.title()}  ·  Needs adjustment")
+        box.style().unpolish(box)
+        box.style().polish(box)
+        self._attention = box
+        page = self.stack.currentWidget()
+        if isinstance(page, ScrollColumn):
+            page.ensureWidgetVisible(box, 0, 24)
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(10000, lambda b=box: self._clear_attention(b))
+        return True
+
+    def _clear_attention(self, only: Optional[QGroupBox] = None) -> None:
+        box = self._attention
+        if box is None or (only is not None and only is not box):
+            return
+        self._attention = None
+        try:
+            box.setProperty("attention", "false")
+            box.setTitle(box.property("plainTitle") or box.title())
+            box.style().unpolish(box)
+            box.style().polish(box)
+        except RuntimeError:
+            pass
 
     def _on_section(self, index: int) -> None:
         self.stack.setCurrentIndex(index)
@@ -123,7 +163,8 @@ class SettingsPage(QWidget):
         page.add(label("General", "subtitle"))
         box, form = _group("Start-up and window")
         start = self._bind_combo(QComboBox(), "general.startup_page",
-                                 [("chat", "Home (Arnold)"), ("models", "Models"), ("browser", "Browser")])
+                                 [("chat", "Home (Arnold)"), ("overview", "Overview"), ("models", "Models"),
+                                  ("browser", "Browser")])
         form.addRow("Open on start", start)
         form.addRow("", self._bind_check(QCheckBox("Remember window size and position"), "general.remember_window"))
         form.addRow("", self._bind_check(QCheckBox("Load the last local model at start-up"),
@@ -152,6 +193,7 @@ class SettingsPage(QWidget):
         page.add(label("Speech runs on this computer: Whisper (faster-whisper, small) listens and Kokoro-82M speaks, "
                        "in a separate worker process on the CPU. Nothing is sent anywhere.", "muted"))
         box, form = _group("Voice")
+        self._anchors["voice"] = ("Voice & appearance", box)
         self.voice_state = label("", "faint", selectable=True)
         form.addRow("Status", self.voice_state)
         self.s.voice.state_changed.connect(lambda _s: self._update_voice_state())
@@ -182,6 +224,7 @@ class SettingsPage(QWidget):
                               "packages + Whisper small + Kokoro-82M, digests pinned).", "faint", selectable=True))
         page.add(box)
         box, form = _group("Visual answers")
+        self._anchors["visual"] = ("Voice & appearance", box)
         form.addRow("Show visuals", self._bind_combo(
             QComboBox(), "visual.mode", [("auto", "Whenever a visual helps (Arnold decides)"),
                                          ("request", "Only when I ask (\"show me\", \"plot\", \"how does … work?\")"),
@@ -227,6 +270,7 @@ class SettingsPage(QWidget):
         page.add(label("The model that chats and plans browser steps. The choice is explicit: Arnold never switches "
                        "between local and API inference on its own.", "muted"))
         box, form = _group("Backend")
+        self._anchors["reasoning"] = ("Reasoning", box)
         mode = self._bind_combo(QComboBox(), "reasoning.mode",
                                 [("disabled", "Disabled"), ("local", "Local model (llama.cpp on this computer)"),
                                  ("api", "API profile (OpenAI-compatible server)")])
@@ -317,6 +361,7 @@ class SettingsPage(QWidget):
     def _search(self, page: ScrollColumn) -> None:
         page.add(label("Web search", "subtitle"))
         box, form = _group("Let the reasoning model look things up")
+        self._anchors["search"] = ("Web search", box)
         mode = self._bind_combo(QComboBox(), "search.mode",
                                 [("off", "Off"), ("ask", "Only when I press the globe in the chat"),
                                  ("auto", "Automatically, when a question needs current facts")])
@@ -493,6 +538,7 @@ class SettingsPage(QWidget):
                        "threshold, not as calibrated confidence; low-probability or unsupported decisions go to "
                        "the reasoning model.", "muted"))
         box, form = _group("Checkpoint")
+        self._anchors["decision"] = ("Decision model", box)
         self.d_state = Pill("", "idle")
         form.addRow("Status", self.d_state)
         form.addRow("Repository", label(f"{d.repo} @ {d.revision[:12]} (pinned)", selectable=True))

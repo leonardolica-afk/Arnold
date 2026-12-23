@@ -41,7 +41,7 @@ class BrowserPage(QWidget):
         self.task_id = ""
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 16, 20, 14)
+        outer.setContentsMargins(32, 24, 32, 20)
         outer.setSpacing(10)
 
         # header: session control

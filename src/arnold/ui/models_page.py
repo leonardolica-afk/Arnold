@@ -1,4 +1,5 @@
-"""Model Library: Discover (Hugging Face), Downloaded (library + runtime), Downloads.
+"""Model Library: My models (list + details drawer), Discover (Hugging Face), Downloaded (library +
+runtime), Downloads.
 
 Everything shown comes from real sources: hub search results, repository
 metadata pinned to a commit, the on-disk library, and the download manager.
@@ -24,6 +25,8 @@ from ..models.downloads import ACTIVE_STATES, CANCELLED, COMPLETED, FAILED, QUEU
 from ..models.hub import format_count, format_params, format_size, recommend_file
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
+from .model_drawer import ModelDrawer
+from .model_library import LibraryView
 from .widgets import Card, Pill, ScrollColumn, button, clear_layout, format_duration, label, page_header, row
 
 SORTS = [("Most downloads", "downloads"), ("Most likes", "likes"), ("Recently updated", "lastModified"),
@@ -43,6 +46,8 @@ def _wrap_list(widget: QListWidget) -> None:
 
 def _split_two_to_three(split: QSplitter) -> None:
     split.setChildrenCollapsible(False)
+    split.setHandleWidth(20)
+    split.setObjectName("gapSplit")          # a real gap between the list and the details (no glued scrollbar)
     split.setStretchFactor(0, 2)
     split.setStretchFactor(1, 3)
     split.setSizes([400, 600])  # initial proportion; sizes are rescaled to the real width
@@ -82,15 +87,18 @@ class ModelsPage(QWidget):
         self._job_widgets: dict[str, dict] = {}
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 16, 20, 14)
-        outer.setSpacing(8)
-        outer.addWidget(page_header("Models", "Find GGUF models on Hugging Face, download them, and run them "
-                                              "locally with llama.cpp."))
+        outer.setContentsMargins(32, 24, 32, 20)
+        outer.setSpacing(12)
+        outer.addWidget(page_header("Models", "Local models for reasoning, vision, and generation: find them on "
+                                              "Hugging Face, download them, and run them with llama.cpp."))
         self.hw_label = label("Detecting hardware…", "faint")
         outer.addWidget(self.hw_label)
         self.tabs = QTabWidget()
         outer.addWidget(self.tabs, 1)
-        self.tabs.addTab(self._build_discover(), "Discover")
+        self.library_view = LibraryView(services)
+        self.tabs.addTab(self.library_view, "My models")
+        self.discover_page = self._build_discover()
+        self.tabs.addTab(self.discover_page, "Discover")
         self.tabs.addTab(self._build_downloaded(), "Downloaded")
         self.tabs.addTab(self._build_downloads(), "Downloads")
         self.tabs.currentChanged.connect(self._on_tab)
@@ -110,6 +118,43 @@ class ModelsPage(QWidget):
         self._refresh_library()
         self._refresh_jobs()
         self._refresh_runtime()
+        self.drawer = ModelDrawer(self, services)
+        self.library_view.open_model.connect(self.drawer.open_model)
+        self.drawer.open_repo.connect(self._repo_from_drawer)
+        self.drawer.find_on_hub.connect(self._search_from_drawer)
+        self.drawer.use_in_chat.connect(self.use_in_chat.emit)
+
+    # -- the details drawer -------------------------------------------------------------------------------
+    def open_model(self, key: str) -> bool:
+        """Overview's "More info →": show the drawer of a library model."""
+        entry = self.s.registry.get(key)
+        if entry is None:
+            return False
+        self.tabs.setCurrentWidget(self.library_view)
+        self.drawer.open_model(entry)
+        return True
+
+    def show_tab(self, name: str) -> None:
+        for i in range(self.tabs.count()):
+            if self.tabs.tabText(i) == name:
+                self.tabs.setCurrentIndex(i)
+
+    def _repo_from_drawer(self, repo_id: str) -> None:
+        self.drawer.close_drawer()
+        self._searched_once = True
+        self.tabs.setCurrentWidget(self.discover_page)
+        self._open_repo(repo_id)
+
+    def _search_from_drawer(self, query: str) -> None:
+        self.drawer.close_drawer()
+        self.tabs.setCurrentWidget(self.discover_page)
+        self.q.setText(query)
+        self.search()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if hasattr(self, "drawer"):
+            self.drawer.relayout()
 
     # ======================================================================
     # Discover
@@ -117,8 +162,8 @@ class ModelsPage(QWidget):
     def _build_discover(self) -> QWidget:
         page = QWidget()
         box = QVBoxLayout(page)
-        box.setContentsMargins(10, 10, 10, 10)
-        box.setSpacing(8)
+        box.setContentsMargins(4, 20, 4, 4)
+        box.setSpacing(16)
         self.q = QLineEdit()
         self.q.setPlaceholderText("Search GGUF models, e.g. \"qwen3 4b instruct\" (empty = most popular)")
         self.q.returnPressed.connect(self.search)
@@ -158,7 +203,7 @@ class ModelsPage(QWidget):
         self.results.setMinimumWidth(320)
         _wrap_list(self.results)
         split.addWidget(self.results)
-        self.details = ScrollColumn(spacing=8, margins=6)
+        self.details = ScrollColumn(spacing=12, margins=12)
         self.details.setMinimumWidth(320)
         split.addWidget(self.details)
         _split_two_to_three(split)
@@ -167,7 +212,7 @@ class ModelsPage(QWidget):
         return page
 
     def _build_recommended(self) -> QWidget:
-        card = Card(margins=14, spacing=10)
+        card = Card(margins=20, spacing=12)
         head = QHBoxLayout()
         head.setSpacing(10)
         head.addWidget(label("Recommended for this PC", "section", wrap=False))
@@ -178,7 +223,7 @@ class ModelsPage(QWidget):
         head.addWidget(self.btn_recheck)
         card.box.addLayout(head)
         self.rec_row = QHBoxLayout()
-        self.rec_row.setSpacing(10)
+        self.rec_row.setSpacing(16)
         card.box.addLayout(self.rec_row)
         self.s.recommender.changed.connect(self._render_recommended)
         self._render_recommended()
@@ -420,8 +465,8 @@ class ModelsPage(QWidget):
     def _build_downloaded(self) -> QWidget:
         page = QWidget()
         box = QVBoxLayout(page)
-        box.setContentsMargins(10, 10, 10, 10)
-        box.setSpacing(8)
+        box.setContentsMargins(4, 20, 4, 4)
+        box.setSpacing(16)
         self.rt_pill = Pill("", "idle")
         self.rt_text = label("", "muted")
         self.btn_unload = button("Unload model", None, self.s.unload_local_model)
@@ -439,7 +484,7 @@ class ModelsPage(QWidget):
                            button("Add GGUF file…", None, self._add_file), None))
         left.setMinimumWidth(300)
         split.addWidget(left)
-        self.lib_details = ScrollColumn(spacing=8, margins=6)
+        self.lib_details = ScrollColumn(spacing=12, margins=12)
         self.lib_details.setMinimumWidth(320)
         split.addWidget(self.lib_details)
         _split_two_to_three(split)
@@ -622,10 +667,11 @@ class ModelsPage(QWidget):
     def _build_downloads(self) -> QWidget:
         page = QWidget()
         box = QVBoxLayout(page)
-        box.setContentsMargins(10, 10, 10, 10)
+        box.setContentsMargins(4, 20, 4, 4)
+        box.setSpacing(16)
         self.jobs_hint = label("No downloads yet. Pick a file in Discover.", "muted")
         box.addWidget(self.jobs_hint)
-        self.jobs_col = ScrollColumn(spacing=8)
+        self.jobs_col = ScrollColumn(spacing=12)
         box.addWidget(self.jobs_col, 1)
         box.addWidget(label("One download runs at a time; others wait in the queue. Cancel removes only the partial "
                             "file of that download. A retry starts the transfer again.", "faint"))
@@ -710,10 +756,10 @@ class ModelsPage(QWidget):
         self._render_library_details()
 
     def _on_tab(self, index: int) -> None:
-        if index == 0 and not self._searched_once:
+        if self.tabs.widget(index) is self.discover_page and not self._searched_once:
             self.search()
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt API
         super().showEvent(event)
-        if self.tabs.currentIndex() == 0 and not self._searched_once:
+        if self.tabs.currentWidget() is self.discover_page and not self._searched_once:
             QTimer.singleShot(0, self.search)

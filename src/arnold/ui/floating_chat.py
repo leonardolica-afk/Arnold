@@ -1,0 +1,249 @@
+"""The floating chat: on every page but Home, a round button with Arnold's mark in the bottom-right
+corner opens a compact chat (360 × 480) anchored above it.
+
+It is the same conversation as Home's chat pane (``services.chat``): messages typed here go through
+the same ``submit`` path, replies stream in here and in the pane alike. "Go to Home Visuals" switches
+to Home, where the stage shows any visual the answer drew. The popover opens on a spring
+(stiffness 340, damping 24, mass 0.9: a small overshoot), or instantly under reduced motion.
+"""
+from __future__ import annotations
+
+from typing import Callable, Optional
+
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QVBoxLayout, QWidget)
+
+from ..visual import claims
+from . import icons, mdlite, motion, theme
+from .animated import driver, reduced_motion
+from .chrome import IconButton
+from .widgets import ScrollColumn, label
+
+STIFFNESS, DAMPING, MASS = 340.0, 24.0, 0.9
+POP_W, POP_H, BUBBLE = 360, 480, 52
+
+
+def spring_step(x: float, v: float, target: float, dt: float) -> tuple[float, float]:
+    """One semi-implicit Euler step of a damped spring (sub-stepped by the caller)."""
+    a = (-STIFFNESS * (x - target) - DAMPING * v) / MASS
+    v += a * dt
+    x += v * dt
+    return x, v
+
+
+class ChatBubble(QAbstractButton):
+    """52 px round button: Arnold's 'A' and a status dot."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setFixedSize(BUBBLE, BUBBLE)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Chat with Arnold")
+        self.setAccessibleName("Open the chat")
+        self.status = "#34D399"
+        self._hover = False
+
+    def enterEvent(self, e) -> None:  # noqa: N802
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self._hover = False
+        self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(1, 1, BUBBLE - 2, BUBBLE - 2)
+        glow = QColor("#38BDF8")
+        glow.setAlphaF(0.55 if self._hover else 0.32)
+        p.setPen(QPen(glow, 1.2))
+        p.setBrush(QColor("#111620"))
+        p.drawEllipse(r)
+        icons.paint_mark(p, QRectF(15, 14, 22, 22), QColor(theme.TEXT))
+        p.setPen(QPen(QColor("#111620"), 2))
+        p.setBrush(QColor(self.status))
+        p.drawEllipse(QPointF(BUBBLE - 11, 11), 5, 5)
+
+
+class FloatingChat(QFrame):
+    go_home = Signal()
+
+    def __init__(self, parent: QWidget, services, submit: Callable[[str], bool]) -> None:
+        super().__init__(parent)
+        self.s = services
+        self.submit = submit
+        self.setObjectName("floatChat")
+        self.setStyleSheet(f"QFrame#floatChat {{ background: #111620; border: 1px solid {theme.HAIRLINE}; "
+                           f"border-radius: 18px; }}")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(16, 14, 12, 14)
+        box.setSpacing(12)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        title = QLabel("Arnold")
+        title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 500;")
+        head.addWidget(title)
+        head.addStretch(1)
+        self.btn_home = QPushButton("Go to Home Visuals")
+        self.btn_home.setProperty("variant", "link")
+        self.btn_home.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_home.clicked.connect(self.go_home.emit)
+        head.addWidget(self.btn_home)
+        self.btn_min = IconButton("minimize", "Minimize", size=QSize(28, 28))
+        self.btn_min.clicked.connect(self.close_popover)
+        head.addWidget(self.btn_min)
+        box.addLayout(head)
+        self.list = ScrollColumn(spacing=10)
+        self.list.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.list.body.setStyleSheet("background: transparent;")
+        box.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.input = QLineEdit()
+        self.input.setPlaceholderText("Message Arnold…")
+        self.input.returnPressed.connect(self._send)
+        row.addWidget(self.input, 1)
+        self.btn_send = IconButton("send", "Send", size=QSize(34, 34))
+        self.btn_send.clicked.connect(self._send)
+        row.addWidget(self.btn_send)
+        box.addLayout(row)
+        self.opacity = QGraphicsOpacityEffect(self)
+        self.setGraphicsEffect(self.opacity)
+        self._x, self._v, self._target = 0.0, 0.0, 0.0
+        self._token: Optional[int] = None
+        self._last: Optional[float] = None
+        self.is_open = False
+        self._dirty = True
+        self._rendered: dict[str, QLabel] = {}
+        chat = services.chat
+        chat.message_added.connect(lambda _m: self._changed())
+        chat.message_updated.connect(self._updated)
+        chat.conversation_changed.connect(self._changed)
+        chat.busy_changed.connect(lambda busy: self.btn_send.setEnabled(not busy))
+        self.hide()
+
+    # -- content -------------------------------------------------------------------------------------
+    def _changed(self) -> None:
+        self._dirty = True
+        if self.isVisible():
+            self.render()
+
+    def _updated(self, message_id: str) -> None:
+        lab = self._rendered.get(message_id)
+        if lab is None or not self.isVisible():
+            self._changed()
+            return
+        msg = self.s.chat.conversation.find(message_id)
+        if msg is not None:
+            lab.setText(self._html(msg))
+            QTimer.singleShot(0, self.list.scroll_to_bottom)
+
+    def _html(self, m: dict) -> str:
+        content = m.get("content", "")
+        if m.get("role") == "assistant":
+            if m.get("status") == "streaming" and not content:
+                return f'<span style="color:{theme.MUTED}">…</span>'
+            return mdlite.render(claims.mask(content), None, theme.TEXT)
+        from html import escape
+        return escape(content).replace("\n", "<br>")
+
+    def render(self) -> None:
+        self._dirty = False
+        self.list.clear()
+        self._rendered = {}
+        messages = [m for m in self.s.chat.conversation.messages if m.get("role") in ("user", "assistant", "notice")]
+        if not messages:
+            self.list.add(label("Ask anything. Replies appear here and in Home's chat.", "faint"))
+        for m in messages[-40:]:
+            lab = QLabel(self._html(m))
+            lab.setWordWrap(True)
+            lab.setTextFormat(Qt.TextFormat.RichText)
+            lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            role = m.get("role")
+            if role == "user":
+                lab.setStyleSheet(f"background: {theme.USER_BUBBLE}; border: 1px solid {theme.HAIRLINE_SOFT}; "
+                                  f"border-radius: 12px; padding: 8px 12px; color: {theme.TEXT};")
+            elif role == "notice":
+                lab.setStyleSheet(f"color: {theme.WARN}; font-size: 12px;")
+            else:
+                lab.setStyleSheet(f"color: {theme.TEXT}; padding: 2px;")
+            self.list.add(lab)
+            self._rendered[m["id"]] = lab
+        QTimer.singleShot(0, self.list.scroll_to_bottom)
+
+    def _send(self) -> None:
+        text = self.input.text().strip()
+        if not text or self.s.chat.busy:
+            return
+        if self.submit(text):
+            self.input.clear()
+
+    # -- open / close on a spring --------------------------------------------------------------------
+    def open_popover(self) -> None:
+        self.is_open = True
+        if self._dirty:
+            self.render()
+        self.show()
+        self.raise_()
+        self._animate(1.0)
+        self.input.setFocus()
+
+    def close_popover(self) -> None:
+        self.is_open = False
+        self._animate(0.0)
+
+    def toggle(self) -> None:
+        self.close_popover() if self.is_open else self.open_popover()
+
+    def _animate(self, target: float) -> None:
+        self._target = target
+        if reduced_motion():
+            self._x, self._v = target, 0.0
+            self._apply()
+            return
+        if self._token is None:
+            self._last = None
+            self._token = driver().register(self._tick)
+        driver().wake()
+
+    def _tick(self, now: float) -> bool:
+        try:
+            dt = 0.016 if self._last is None else min(0.05, now - self._last)
+            self._last = now
+            steps = max(1, int(dt / 0.002))
+            for _ in range(steps):
+                self._x, self._v = spring_step(self._x, self._v, self._target, dt / steps)
+            done = abs(self._x - self._target) < 0.002 and abs(self._v) < 0.01
+            if done:
+                self._x, self._v = self._target, 0.0
+            self._apply()
+        except RuntimeError:
+            done = True
+        if done:
+            driver().unregister(self._token)
+            self._token = None
+        return not done
+
+    def _apply(self) -> None:
+        t = self._x
+        self.opacity.setOpacity(max(0.0, min(1.0, t)))
+        self.place(t)
+        if t <= 0.01 and not self.is_open:
+            self.hide()
+
+    def place(self, t: Optional[float] = None) -> None:
+        """Anchored above the bubble; the spring lifts it in (overshoot = a few px of travel)."""
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        t = self._x if t is None else t
+        w, h = min(POP_W, parent.width() - 40), min(POP_H, parent.height() - BUBBLE - 56)
+        x = parent.width() - w - 24
+        y = parent.height() - BUBBLE - 24 - 12 - h + int(18 * (1.0 - t))
+        self.setGeometry(x, y, w, h)
+
+
+__all__ = ["ChatBubble", "FloatingChat", "spring_step", "motion"]

@@ -475,7 +475,10 @@ def _ago(ts: float, now: float) -> str:
 
 
 class NotificationsPanel(QFrame):
-    """Popup list behind the bell: newest first, one row per notice."""
+    """Popup list behind the bell: newest first, one row per notice. A notice with a target shows
+    its action ("Configure →", "Fix in Settings →"): ``act`` carries the target to the window."""
+
+    act = Signal(dict)
 
     def __init__(self, center, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
@@ -516,12 +519,18 @@ class NotificationsPanel(QFrame):
         self.center.mark_all_read()          # seen once the list was open
         super().hideEvent(event)
 
+    def _act(self, target: dict) -> None:
+        self.hide()
+        self.act.emit(target)
+
     def _clear(self) -> None:
         self.center.clear()
         self.rebuild()
 
     def rebuild(self) -> None:
         import time as _time
+
+        from PySide6.QtWidgets import QPushButton
         while self.rows.count():
             item = self.rows.takeAt(0)
             if item.widget() is not None:
@@ -559,6 +568,12 @@ class NotificationsPanel(QFrame):
             when = QLabel(f"{n.source} · {_ago(n.ts, now)}")
             when.setStyleSheet(f"color: {theme.FAINT}; font-size: 11px;")
             text.addWidget(when)
+            if n.target:
+                go = QPushButton(f"{n.target.get('action') or 'Open'} →")
+                go.setProperty("variant", "link")
+                go.setCursor(Qt.CursorShape.PointingHandCursor)
+                go.clicked.connect(lambda _c=False, t=dict(n.target): self._act(t))
+                text.addWidget(go, 0, Qt.AlignmentFlag.AlignLeft)
             grid.addLayout(text, 1)
             self.rows.addWidget(row)
         self.rows.addStretch(1)

@@ -15,12 +15,22 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.04"
+VERSION = "0.05"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.05", "2026-12-23", [
+        "Overview: a live map of Arnold's subsystems around the reasoning CORE (visual and auditory cortex, "
+        "motor cortex, hippocampus, brainstem reflex, prefrontal execution), draggable, with an inspector",
+        "One hardware-fit verdict for every model (Recommended, Fully Supported, System RAM, Resource "
+        "Intensive, Beyond Hardware Reach); Models has a clean list, filters and a details drawer with "
+        "measured or estimated speed, VRAM/RAM bars and the abliterated alternative",
+        "Benchmark model: a 12-question quick check (math, coding, logic) on the loaded local model",
+        "Notifications link to the fix (toast, bell, highlighted setting); chat replies can be regenerated and "
+        "the whole conversation copied with a debug header; a floating chat on every page but Home",
+    ]),
     ("0.04", "2026-12-23", [
         "Arnold knows its own version, development stage, milestones, abilities and limits, in every chat and "
         "with every model, and can draw them as visuals",
@@ -59,6 +69,8 @@ MILESTONES = [
      "beside the answer, from validated data only", "done"),
     ("2026-12-17", "0.01 pre-alpha", "Published; notifications, projects, encrypted vault, web search", "done"),
     ("2026-12-23", "Self-knowledge", "Arnold knows its version, stage, milestones and limits", "done"),
+    ("2026-12-23", "Overview and model fit", "A live subsystem map, one hardware verdict per model, a quick "
+     "benchmark, notifications that lead to the fix", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -82,6 +94,8 @@ CAN = [
     "run browser tasks the user authorizes, in an isolated browser",
     "search the web when the user turns it on",
     "keep an encrypted vault, projects, notifications and an event log on this computer",
+    "show its subsystems live on the Overview map and judge how well each model fits this computer's GPU "
+    "and RAM, with measured speed and a 12-question quick check of the loaded model",
 ]
 CANNOT = [
     "recall earlier conversations by itself (step 2): each chat starts from this self-knowledge and the "
@@ -91,19 +105,23 @@ CANNOT = [
     "consult other models or know how reliable each is (step 5)",
     "change its own personality (step 6)",
     "run code it writes: code is only shown as text (by design)",
+    "generate images: there is no image-generation model yet (the visual engine draws charts, diagrams and 3D)",
 ]
-# short forms for the table
+# short forms for the table (a compare visual takes at most 12 rows: keep CAN_SHORT + CANNOT_SHORT <= 12)
 CAN_SHORT = ["Chat with local or API models", "Listen and speak", "Interactive visuals",
-             "Authorized browser tasks", "Web search (opt-in)", "Vault, projects, event log"]
+             "Browser tasks and web search", "Vault, projects, event log",
+             "Overview map and model fit"]
 CANNOT_SHORT = [("Recall past conversations", "Roadmap step 2"), ("Perceive time", "Roadmap step 3"),
                 ("Run with the window closed", "Roadmap step 4"), ("Consult other models", "Roadmap step 5"),
                 ("Adjust its own personality", "Roadmap step 6"), ("Run the code it writes", "Never (by design)")]
 
 # the architecture, as nodes and connections (also drawn as a diagram)
 ARCHITECTURE = [
-    ("window", "Desktop window", "PySide6: chat, the eye, visual view, settings; orchestrates everything"),
+    ("window", "Desktop window", "PySide6: Overview map, chat, the eye, visual view, models, settings; "
+     "orchestrates everything"),
     ("chat", "Chat session", "Builds each request: identity, self-knowledge, profile, projects, vault"),
-    ("models", "Language models", "llama.cpp on this computer or an API; replaceable parts of the core"),
+    ("models", "Language models", "llama.cpp on this computer or an API; replaceable parts of the core; one "
+     "hardware-fit verdict per model"),
     ("visual", "Visual engine", "Planner, fit check, composer; validated data drawn in a sandboxed page"),
     ("voice", "Voice", "Speech recognition and synthesis in their own process"),
     ("browser", "Browser tasks", "Rules, then Laya System 1, then a reasoning model; isolated browser"),

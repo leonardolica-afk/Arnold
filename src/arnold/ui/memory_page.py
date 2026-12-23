@@ -19,7 +19,7 @@ class MemoryPage(QWidget):
         self.s = services
         self.store = services.memory
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(28, 22, 28, 20)
+        outer.setContentsMargins(32, 24, 32, 20)
         outer.setSpacing(10)
         outer.addWidget(page_header("Memory", "Everything Arnold remembers lives in .Brain/arnold.db on this computer. "
                                     "Memories are kept only after you accept them."))

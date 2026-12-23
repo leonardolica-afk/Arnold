@@ -184,6 +184,27 @@ class ChatSession(QObject):
         if self.s.config.get("general.last_conversation", "") != self.conversation.id:
             self.s.config.set("general.last_conversation", self.conversation.id)
 
+    def prepare_regenerate(self, message_id: str) -> str:
+        """The "Regenerate" action on Arnold's latest reply: take that exchange out and return the
+        question to ask again ("" when it cannot: busy, not the latest reply, or no question before it).
+        The event log keeps the old reply (it is append-only); only the visible conversation changes."""
+        if self.busy:
+            return ""
+        msgs = self.conversation.messages
+        idx = next((i for i, m in enumerate(msgs) if m.get("id") == message_id), -1)
+        if idx < 0 or msgs[idx].get("role") != "assistant":
+            return ""
+        if any(m.get("role") in ("user", "assistant") for m in msgs[idx + 1:]):
+            return ""
+        start = next((i for i in range(idx - 1, -1, -1) if msgs[i].get("role") == "user"), -1)
+        if start < 0:
+            return ""
+        text = msgs[start].get("content", "")
+        del msgs[start:]
+        self._save()
+        self.conversation_changed.emit()
+        return text
+
     # -- sending -------------------------------------------------------------
     def _spoken(self) -> bool:
         voice = getattr(self.s, "voice", None)
@@ -691,6 +712,12 @@ class ChatSession(QObject):
             timings = result.get("timings") or {}
             if isinstance(timings, dict) and timings.get("predicted_per_second"):
                 message["tokens_per_s"] = round(float(timings["predicted_per_second"]), 1)
+                key = getattr(self.s.runtime, "model_key", "")
+                if last is not None and last[0].kind == "local" and key:
+                    from .models.fit import upsert      # the measured speed, shown in Models and Overview
+                    self.s.config.set("models.speed", upsert(self.s.config.get("models.speed", []), {
+                        "key": key, "tok_s": message["tokens_per_s"],
+                        "prompt_tok_s": round(float(timings.get("prompt_per_second") or 0), 1) or None}))
             usage = result.get("usage") or {}
             if isinstance(usage, dict) and usage.get("completion_tokens"):
                 message["completion_tokens"] = usage["completion_tokens"]

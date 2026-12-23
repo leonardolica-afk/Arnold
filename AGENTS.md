@@ -49,6 +49,12 @@ Each step must end with:
   (conversation folders), `core/vault.py` (encrypted personal details), `core/websearch.py`
   (opt-in search: Wikipedia API / SearXNG), `models/recommend.py` + `recommender.py` (3 models for
   this hardware), `visual/gallery.py` ("what can you draw"). Mistakes and lessons: `docs/LESSONS.md`.
+- Since 0.05: `models/fit.py` (one hardware-fit verdict per model: 5 tiers, VRAM/RAM split, labelled
+  speed estimate, categories, abliterated pairing; use it everywhere a model's fit is shown),
+  `models/bench.py` (the user-triggered 12-question quick check), `core/debuglog.py` (chat debug copy),
+  `ui/overview_page.py` (subsystem map), `ui/kit.py` (drawer, pills, animated bars, stagger: the motion
+  standard), `ui/model_drawer.py` + `ui/model_library.py` (Models list and drawer), `ui/toast.py` and
+  notice targets (`core/notices.TARGETS`: a problem links to the setting that fixes it), `ui/floating_chat.py`.
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:
   `docs/UI.md` (design spec: `UI Kit/ARNOLD_UI.md`, not in Git). Third-party pins: `docs/UPSTREAMS.md`.
 

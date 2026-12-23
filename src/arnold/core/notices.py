@@ -5,6 +5,11 @@ download finished or failed, the internet went down or came back, the voice repo
 a browser task failed, a new model recommendation is available. Notices live for the session
 only (they describe *this* run); nothing is sent anywhere.
 
+A notice may carry a *target*: where the user fixes it, e.g.
+``{"page": "settings", "section": "Voice & appearance", "setting": "voice", "action": "Fix in Settings"}``.
+The bell and the toast then show the action, and clicking it opens that page with the setting
+highlighted (``MainWindow.open_target``).
+
 Connectivity comes from the operating system (``QNetworkInformation``: on Windows the Network
 List Manager), so Arnold itself never probes a remote host to find out whether it is online.
 """
@@ -33,6 +38,19 @@ class Notice:
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
     read: bool = False
     count: int = 1
+    target: Optional[dict] = None      # {"page", "section"?, "setting"?, "action"?}: where to fix it
+
+
+# Where each kind of problem is fixed (see ``target``).
+TARGETS = {
+    "voice": {"page": "settings", "section": "Voice & appearance", "setting": "voice",
+              "action": "Fix in Settings"},
+    "reasoning": {"page": "settings", "section": "Reasoning", "setting": "reasoning", "action": "Configure"},
+    "decision": {"page": "settings", "section": "Decision model", "setting": "decision", "action": "Configure"},
+    "model": {"page": "models", "action": "Open Models"},
+    "download": {"page": "models", "section": "Downloads", "action": "Open Downloads"},
+    "browser": {"page": "browser", "action": "Open Browser"},
+}
 
 
 class NoticeCenter(QObject):
@@ -46,7 +64,8 @@ class NoticeCenter(QObject):
         self.online: Optional[bool] = None
 
     # -- writing ------------------------------------------------------------------------------------
-    def post(self, level: str, source: str, title: str, detail: str = "") -> Notice:
+    def post(self, level: str, source: str, title: str, detail: str = "",
+             target: Optional[dict] = None) -> Notice:
         level = level if level in LEVELS else INFO
         title = " ".join(str(title).split())[:160]
         detail = str(detail).strip()[:600]
@@ -57,9 +76,10 @@ class NoticeCenter(QObject):
             last.count += 1
             last.ts = now
             last.read = False
+            last.target = target or last.target
             self.changed.emit()
             return last
-        notice = Notice(level, source, title, detail, ts=now)
+        notice = Notice(level, source, title, detail, ts=now, target=dict(target) if target else None)
         self._items.append(notice)
         del self._items[:-MAX_NOTICES]
         self.added.emit(notice.id)

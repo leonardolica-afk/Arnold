@@ -131,8 +131,10 @@ QProgressBar::chunk {{ background: #3A7FA0; border-radius: 5px; }}
 QScrollArea {{ border: none; background: transparent; }}
 QScrollArea > QWidget > QWidget#scrollBody {{ background: transparent; }}
 QGroupBox {{ color: {TEXT}; font-weight: 500; border: 1px solid {HAIRLINE}; border-radius: 16px;
-    margin-top: 20px; padding: 22px 18px 16px 18px; background: #0B0F13; }}
+    margin-top: 22px; padding: 24px 22px 20px 22px; background: #0B0F13; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 18px; padding: 0 6px; color: {TEXT_2}; }}
+QGroupBox[attention="true"] {{ border: 1px solid #FBBF24; background: #15130C; }}
+QGroupBox[attention="true"]::title {{ color: #FBBF24; }}
 QToolTip {{ background: {INPUT}; color: {TEXT}; border: 1px solid {HAIRLINE}; padding: 6px 10px;
     border-radius: 8px; }}
 QMenu {{ background: #11161C; border: 1px solid {HAIRLINE}; border-radius: 14px; padding: 6px; }}
@@ -141,6 +143,7 @@ QMenu::item:selected {{ background: {SELECTED}; color: {TEXT}; }}
 QMenu::item:disabled {{ color: {FAINT}; }}
 QMenu::separator {{ height: 1px; background: {HAIRLINE}; margin: 5px 8px; }}
 QSplitter::handle {{ background: {HAIRLINE}; }}
+QSplitter#gapSplit::handle {{ background: transparent; }}
 QMessageBox, QDialog {{ background: #0E1216; }}
 QSlider::groove:horizontal {{ height: 4px; background: {HAIRLINE}; border-radius: 2px; }}
 QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: {TEXT_2}; }}
