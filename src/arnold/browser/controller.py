@@ -359,11 +359,11 @@ class BrowserController(QObject):
 
     def _finish_task(self, task_id: str, event: dict) -> None:
         status = {"succeeded": T.SUCCEEDED, "cancelled": T.CANCELLED}.get(event.get("status"), T.FAILED)
+        if self.running_task == task_id:      # first: whoever hears of the new status sees no task running
+            self.running_task = ""
         self.s.tasks.update(task_id, status=status, result=event.get("answer", "") or "",
                             error=event.get("error", "") or "", metrics=event.get("metrics") or {},
                             finished=time.time())
-        if self.running_task == task_id:
-            self.running_task = ""
         if self.approval and self.approval.get("task_id") == task_id:
             self.approval = None
             self.approval_changed.emit()

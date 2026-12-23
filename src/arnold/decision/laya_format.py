@@ -10,12 +10,13 @@ kept as close to the reviewed original as possible. Changes: typing, no
 network/serve code, outputs that expose the probabilities Laya produced, and a
 shortlist of the links offered (below).
 
-The shortlist: a page with more than ``SHORTLIST`` links (a documentation index has hundreds) cost one
-pass per 60 links plus a final one (4.9 s for 300 links on a Ryzen 9 5900X) and left the chosen link at a few
-per cent, under the routing threshold, so System 1 abstained after spending the time. Only the links are
-shortlisted, to the widest choice the checkpoint was trained on: those whose words match the goal, then the
-rest in page order. Fields, dropdowns and controls are always offered. Laya's README recommends this
-coarse-to-fine pattern (``laya.shortlist``); a word match needs no embedding model.
+The shortlist: a page with many links (a documentation index has hundreds) cost one pass per 60 links plus
+a final one (4.9 s for 300 links on a Ryzen 9 5900X) and left the chosen link at a few per cent, under the
+routing threshold, so System 1 abstained after spending the time. Links, and dropdown options, are offered
+``SHORTLIST`` at a time: those whose words match the goal, then the rest in page order. Fields and controls are
+always offered. Laya's README recommends this coarse-to-fine pattern (``laya.shortlist``, 20 by default); a word
+match needs no embedding model. The fewer the options, the surer Laya is of the right one: on the real
+docs.python.org page (85 links) "Tutorial" got 0.59 with 60 offered (under the 0.60 threshold), 0.74 with 30.
 
 Pure Python: no torch import; ``predict_chunked`` receives the loaded agent.
 """
@@ -23,10 +24,10 @@ from __future__ import annotations
 
 import re
 import time
-from typing import Any
+from typing import Any, Optional
 
 MAXOPT = 60
-SHORTLIST = MAXOPT        # links offered to Laya per decision: one pass
+SHORTLIST = 30            # links (and dropdown options) offered to Laya per decision: one pass, a sure pick
 PAGE_TEXT_CHARS = 1200
 LABEL_CHARS = 50
 
@@ -141,21 +142,26 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if len(w) >= 3 and w not in _STOP}
 
 
-def shortlist(actions: list[dict], goal: str, limit: int = SHORTLIST) -> list[dict]:
-    """``actions`` with at most ``limit`` links: those whose label or address shares words with the goal,
-    then the rest in page order; everything that is not a link is kept. The page order is kept."""
-    clicks = [i for i, a in enumerate(actions) if a.get("kind") == "click"]
-    if len(clicks) <= limit:
-        return actions
-    words = {i: _words(f"{actions[i].get('label', '')} {actions[i].get('href', '')}") for i in clicks}
-    scores = dict.fromkeys(clicks, 0.0)
-    for w in _words(goal):
-        hits = [i for i in clicks if w in words[i] or (len(w) >= 5 and any(x.startswith(w[:5]) for x in words[i]))]
-        if hits and len(hits) <= len(clicks) // 2:     # a word on most links ("library" in every address) says little
-            for i in hits:
-                scores[i] += 1.0 / len(hits)
-    keep = set(sorted(clicks, key=lambda i: (-scores[i], i))[:limit])
-    return [a for i, a in enumerate(actions) if a.get("kind") != "click" or i in keep]
+def shortlist(actions: list[dict], goal: str, limit: Optional[int] = None) -> list[dict]:
+    """``actions`` with at most ``limit`` (``SHORTLIST``) links and as many dropdown options: those whose label,
+    address or value shares words with the goal, then the rest in page order. Everything else is kept, and the
+    page order."""
+    limit = SHORTLIST if limit is None else limit
+    wanted = _words(goal)
+    drop: set[int] = set()
+    for kind, fields in (("click", ("label", "href")), ("select", ("label", "value"))):
+        group = [i for i, a in enumerate(actions) if a.get("kind") == kind]
+        if len(group) <= limit:
+            continue
+        words = {i: _words(" ".join(str(actions[i].get(f, "")) for f in fields)) for i in group}
+        scores = dict.fromkeys(group, 0.0)
+        for w in wanted:
+            hits = [i for i in group if w in words[i] or (len(w) >= 5 and any(x.startswith(w[:5]) for x in words[i]))]
+            if hits and len(hits) <= len(group) // 2:  # a word on most links ("library" in every address) says little
+                for i in hits:
+                    scores[i] += 1.0 / len(hits)
+        drop |= set(group) - set(sorted(group, key=lambda i: (-scores[i], i))[:limit])
+    return [a for i, a in enumerate(actions) if i not in drop] if drop else actions
 
 
 def build_request(page: dict, goal: str, history=()):

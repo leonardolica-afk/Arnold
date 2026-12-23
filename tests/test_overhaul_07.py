@@ -639,3 +639,18 @@ def test_a_failed_model_names_its_error_as_text_beside_the_models_link(qapp, win
     win.chat._update_status()
     text = win.chat.status_detail.text()
     assert "bad &lt;b&gt;file&lt;/b&gt;" in text and 'href="models"' in text
+
+
+def test_the_task_is_over_before_anyone_hears_its_new_status(qapp):
+    # the Browser page refreshes its buttons on the task's change: "Stop task" stayed lit after a task ended
+    from arnold.browser.controller import BrowserController
+
+    services = SimpleNamespace(config=ConfigStore(), tasks=T.TaskStore())
+    ctl = BrowserController(services)
+    task = services.tasks.create("Open the tutorial", "https://docs.python.org/3/")
+    ctl.running_task = task["id"]
+    seen = []
+    services.tasks.changed.connect(lambda tid: seen.append((tid, ctl.running_task)))
+    ctl._on_event({"event": "task_finished", "task_id": task["id"], "status": "succeeded", "answer": "x"})
+    assert seen and seen[-1] == (task["id"], "")
+    assert services.tasks.get(task["id"])["status"] == T.SUCCEEDED

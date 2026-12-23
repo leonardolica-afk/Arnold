@@ -15,12 +15,20 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.14"
+VERSION = "0.15"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.15", "2026-12-23", [
+        "System 1 is offered 30 links (and 30 dropdown options) at a time, not 60: on the real docs.python.org "
+        "page it was 0.59 sure of \"Tutorial\" with 60 (under its 0.60 threshold, so it abstained) and is 0.74 "
+        "sure with 30; it takes that step itself again (2 s vs 7-31 s for System 2 alone with the 4B)",
+        "Correction to 0.14: beside the 27B, three more pairs put hybrid and System 2 alone level (median 31 s "
+        "each); the 27B's own steps vary 5-20 s",
+        "The Browser page's buttons come back when a task ends (\"Stop task\" stayed lit)",
+    ]),
     ("0.14", "2026-12-23", [
         "System 1 decides a page of hundreds of links in one pass over a shortlist of 60 (the links that match "
         "the goal, then the top of the page): 4.9 s and a 7 % pick became one pass; beside the 27B a decision "

@@ -102,14 +102,34 @@ def test_the_shortlist_keeps_fields_controls_matches_and_page_order():
     kept = laya_format.shortlist(page["actions"], "what is the json module for")
     ids = [a["id"] for a in kept]
     assert ids[0] == "q" and ids[-2:] == ["scroll_down", "wait"]               # fields and controls stay
-    assert "e250" in ids and ids.index("e250") > ids.index("e59")               # the match, in page order
+    assert [a["id"] for a in kept if a["kind"] == "click"] == (                # the top of the page, then the
+        [f"e{i}" for i in range(1, laya_format.SHORTLIST)] + ["e250"])          # match, in page order
     assert [a for a in kept if a["kind"] == "click"][:3] == page["actions"][1:4]   # then the top of the page
     assert len([a for a in kept if a["kind"] == "click"]) == laya_format.SHORTLIST
-    narrow = _wide_page(n=40, target_at=5)
+    narrow = _wide_page(n=laya_format.SHORTLIST, target_at=5)
     assert laya_format.shortlist(narrow["actions"], "json") == narrow["actions"]   # nothing to cut
     href = _wide_page(label="Encoders")
     href["actions"][250]["href"] = "https://docs.python.org/3/library/json.html"
     assert "e250" in [a["id"] for a in laya_format.shortlist(href["actions"], "the json module")]
+    assert len([a for a in laya_format.shortlist(page["actions"], "json", limit=5) if a["kind"] == "click"]) == 5
+
+
+def test_a_long_dropdown_is_shortlisted_too():
+    # docs.python.org has 82 version and language options beside its 85 links: they were split into passes too
+    options = [{"id": f"s{i}", "kind": "select", "node": 900 + i // 41, "label": f"Language {i}", "value": f"l{i}"}
+               for i in range(82)]
+    options[70]["label"] = "French"
+    page = dict(_wide_page(n=10, target_at=3), actions=_wide_page(n=10, target_at=3)["actions"] + options)
+    kept = laya_format.shortlist(page["actions"], "Set the documentation language to French")
+    selects = [a["id"] for a in kept if a["kind"] == "select"]
+    assert len(selects) == laya_format.SHORTLIST and "s70" in selects
+    assert len([a for a in kept if a["kind"] == "click"]) == 10                 # few links: all kept
+
+
+def test_the_shortlist_is_small_enough_for_laya_to_be_sure():
+    # measured on the real docs.python.org request (85 links): Laya's pick "Tutorial" at 0.59 with 60 links
+    # offered (under the 0.60 threshold: it abstained), 0.68 with 40, 0.74 with 30, 0.81 with 20
+    assert laya_format.SHORTLIST <= 30
 
 
 @pytest.mark.parametrize("body, message", [

@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-23 (l): 0.15 pre-alpha — System 1 sure enough to act; checks inside the running app
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| System 1 after the 0.14 shortlist (60) | regression found: on the tutorial task it abstained where it used to click. A loopback relay recorded the real request: docs.python.org has 85 links and 82 dropdown options; with 60 links offered Laya picked "Tutorial" at 0.587, under the 0.60 threshold (40: 0.680, 30: 0.737, 20: 0.806). Now 30 links and 30 options: 0.742, 2.3 s on the CPU (was 3.6 s), 53 ms on the GPU |
+| Tutorial task, 4B + System 1 on the GPU | System 1 clicks "Tutorial" itself again: 2 s, against 7 s and 31 s for System 2 alone |
+| json task, 27B on the GPU + System 1 on the CPU, three pairs | System 2 alone 43 / 29 / 31 s, hybrid 31 / 27 / 40 s: level (median 31 s each). The 27B's steps vary 5–20 s; System 1 (2.2 s a decision) abstains on these pages. **Correction to (k):** its "34 s vs 37–39 s" was within this noise |
+| In-app browser, driven by the Browser page's own buttons (main window, 4B + System 1) | **Live view** shows the page inside Arnold; **Authorize and run** starts the task; with the user moved to the Memory page the task carried on (steps 1 → 3) and finished in 4.5 s; staying on the page: 3.9–4.0 s, System 1 made the click |
+| Bug found there | after a task "Stop task" stayed lit: the controller announced the new status before clearing the running task, and the page refreshed its buttons on that announcement. Fixed (cleared first) |
+| Visuals inside the running app (main window on screen, GPU, Stage.show_visual, pointer in the app's web view) | globe 32 fps hover / drag / after; molecule 32 fps throughout; world map 60 fps hover and after, 38 fps panning |
+| Test suite | 1183 passed (twice in a row). **Open:** two earlier full runs ended in a native crash during a fixture's setup (Python's fault handler printed only pytest frames; the C stack is not available on Windows); not reproduced in the next three runs, test not identified |
+| Overview panels | each lists its facts, quick settings and buttons, e.g. Motor Cortex: session, permission, router, allowed sites; Brainstem: model, device, confidence needed, Start System 1; Prefrontal: provider, pages read per search, Turn web search on; core: default model, VRAM, Load / Change model |
+
 ## Checkpoint 2026-12-23 (k): 0.14 pre-alpha — System 1 faster beside the 27B; the globe smooth in the real window
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** Measured on this PC (Ryzen 9 5900X, RTX 4070 Ti).
