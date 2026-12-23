@@ -126,6 +126,12 @@ def model_view(services, model: dict) -> dict:
 
 
 # -- the tile --------------------------------------------------------------------------------------
+def fits_shown(view: dict) -> bool:
+    """The hardware-fit pill, except for Voice Engine and System 1 models with nothing to judge (they are not
+    GGUF files with a size; the real window showed "Size unknown" beside a stated 74.6 MiB download)."""
+    return not (view.get("cat") in ("voice", "decision") and view.get("verdict", {}).get("tier") == "unknown")
+
+
 class ModelTile(QFrame):
     """One model in a list: emblem, name, category and verdict pills, one line of facts and
     "More info →". A click anywhere on the tile is "More info"; ``extra`` buttons act on their own."""
@@ -158,6 +164,7 @@ class ModelTile(QFrame):
         verdict = view["verdict"]
         pill = TierPill(verdict["label"], verdict["color"])
         pill.setToolTip(verdict["why"] + (f" (estimated at {view['estimated_at']})" if view["estimated_at"] else ""))
+        pill.setVisible(fits_shown(view))
         pills.addWidget(pill)
         if view["active"]:
             pills.addWidget(label("Active • Core" if view["ready"] else "Loading…", None, wrap=False))
@@ -245,6 +252,9 @@ class ModelDetailPage(QWidget):
         dec = getattr(s, "decision", None)
         if dec is not None:
             dec.state_changed.connect(lambda _s: self.refresh() if self.view_cat() == "decision" else None)
+        voice = getattr(s, "voice", None)
+        if voice is not None:              # "In use" with the engine's live state, not the one at the click
+            voice.state_changed.connect(lambda _s: self.refresh() if self.view_cat() == "voice" else None)
         s.config.subscribe(lambda key: self.refresh() if key in ("models.bench", "models.speed") else None)
 
     def view_cat(self) -> str:
@@ -377,6 +387,7 @@ class ModelDetailPage(QWidget):
         tier = TierPill(verdict["label"] if verdict["tier"] != "recommended" else "Recommended for this PC",
                         verdict["color"])
         tier.setToolTip(verdict["why"])
+        tier.setVisible(fits_shown(v))
         pills.addWidget(tier)
         if v["active"]:
             pills.addWidget(label("Active • Core" if v["ready"] else "Loading…", None, wrap=False))

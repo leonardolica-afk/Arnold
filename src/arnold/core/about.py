@@ -33,6 +33,8 @@ CHANGELOG = [
         "and are sent back when two series copy each other",
         "Pictures: Wikipedia's new thumbnail host is accepted, captions always fit, and Arnold knows the photos "
         "are on screen",
+        "Models: a voice model's page follows the engine's state after \"Use for hearing\", and Voice Engine and "
+        "System 1 models no longer show \"Size unknown\"",
     ]),
     ("0.07", "2026-12-23", [
         "Memory: facts you tell Arnold and rules you give it (\"never ...\", \"always ...\") are kept as you talk, "

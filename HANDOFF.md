@@ -16,7 +16,7 @@ rules that apply, and what to do next. The original takeover brief (2026-12-14) 
 | `main` | `7cc8dd8` = tag `v0.01-pre-alpha`. `ui-polish` is ahead of it by plain commits (a fast-forward, no merge needed) |
 | Version | 0.08 pre-alpha (source of truth: `src/arnold/core/about.py`) |
 | Platform | Windows 11, Python 3.14, PySide6 6.11.2, llama.cpp `llama-server` on an NVIDIA GPU (developed on an RTX 5060 Ti 16 GB) |
-| Tests | 1149 passed in about 4 minutes (`pytest tests`, 2026-12-23, Windows); 8 vault tests + 1 error fail only where `cryptography` is missing from `.venv` |
+| Tests | 1150 passed in about 4 minutes (`pytest tests`, 2026-12-23, Windows); 8 vault tests + 1 error fail only where `cryptography` is missing from `.venv` |
 
 ```powershell
 git clone https://github.com/leonardolica-afk/Arnold.git

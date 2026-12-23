@@ -513,3 +513,12 @@ def test_the_model_is_told_when_pictures_are_shown(qapp, fake_openai, keyring_ba
     assert wait_until(qapp, lambda: fake_openai.posts(), 10)
     last = json.dumps(fake_openai.posts()[-1])
     assert fetched and "showing photos of" in last and "never say that you cannot show pictures" in last
+
+
+def test_voice_and_system1_models_show_no_meaningless_fit_pill():
+    from arnold.ui.model_detail import fits_shown
+
+    assert not fits_shown({"cat": "voice", "verdict": {"tier": "unknown"}})
+    assert not fits_shown({"cat": "decision", "verdict": {"tier": "unknown"}})
+    assert fits_shown({"cat": "voice", "verdict": {"tier": "full"}})
+    assert fits_shown({"cat": "conversational", "verdict": {"tier": "unknown"}})
