@@ -99,6 +99,54 @@ def test_a_rule_given_in_chat_is_kept_and_reaches_the_next_prompt(qapp, mworld):
     assert "Never use emojis." in system
 
 
+# -- the memory, drawn on the stage (0.24) -----------------------------------------------------------------------
+@pytest.mark.parametrize("text", ["show me what you remember", "draw your memory", "show me what you know about me",
+                                  "display your standing rules", "mostre o que você aprendeu", "show me your skills"])
+def test_a_request_to_see_the_memory_is_recognised(text):
+    assert learn.wants_memory_visual(text)
+
+
+@pytest.mark.parametrize("text", ["what do you remember about paris?", "show me a chart of memory prices",
+                                  "I remember my first car", "show me your milestones"])
+def test_other_requests_are_not_memory_visuals(text):
+    assert not learn.wants_memory_visual(text)
+
+
+def test_the_memory_is_drawn_as_a_valid_graph(tmp_path):
+    store = MemoryStore(tmp_path / "m.db")
+    empty = checked_proposal(learn.memory_visual(store))
+    assert [n["label"] for n in empty["nodes"]] == ["Arnold's memory", "Nothing learned yet"]
+    learn.learn(store, "Never use emojis. I live in Lisbon. My favourite programming language is Rust.")
+    spec = checked_proposal(learn.memory_visual(store))
+    labels = {n["label"] for n in spec["nodes"]}
+    assert {"What I remember", "Standing rules (skills)", "Never use emojis.", "Lives in Lisbon."} <= labels
+    assert any("Lisbon" in n["detail"] for n in spec["nodes"]) and any("Rust" in n["detail"] for n in spec["nodes"])
+    for i in range(30):                                                 # more than a graph holds
+        store.add_memory(f"Always mention fact number {i} when asked.", "procedural", status="accepted", origin="auto")
+    full = checked_proposal(learn.memory_visual(store))
+    assert len(full["nodes"]) <= 20 and any("not drawn here" in n["detail"] for n in full["nodes"])
+    assert any("Lisbon" in n["detail"] for n in full["nodes"])           # facts keep their place beside many rules
+    store.close()
+
+
+def test_asking_to_see_the_memory_shows_it_on_the_stage(qapp, mworld):
+    mworld.s.config.set("visual.mode", "auto")
+    mworld.server.script = ["Understood."] * 2 + ["Here is what I remember."] * 2
+    mworld.chat.send("Always answer in short sentences. I live in Lisbon.")
+    assert wait_until(qapp, lambda: not mworld.chat.busy, 15)
+    shown = []
+    mworld.chat.visual_ready.connect(lambda conv, mid, now: shown.append(mid))
+    mworld.chat.send("show me what you remember")
+    assert wait_until(qapp, lambda: not mworld.chat.busy and shown, 15)
+    message = mworld.chat.conversation.find(shown[-1])
+    spec = message["visual"]["spec"]
+    assert spec["title"] == "Arnold's memory"
+    details = " ".join(n["detail"] for n in spec["nodes"])
+    assert "Lisbon" in details and "short sentences" in details
+    answer = json.dumps(mworld.server.posts()[-1]["payload"])            # the reply is told what is on screen
+    assert "Lisbon" in answer
+
+
 def test_learning_can_be_turned_off(qapp, mworld):
     mworld.s.config.set("memory.auto", False)
     mworld.server.script = ["Ok."]

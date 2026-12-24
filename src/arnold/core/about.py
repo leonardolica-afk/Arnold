@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.23"
+VERSION = "0.24"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
@@ -23,6 +23,11 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.24", "2026-12-23", [
+        "\u201cShow me what you remember\u201d draws Arnold's memory on the stage: what it remembers about you and "
+        "the standing rules (skills) you gave it, each selectable for its full text, straight from the memory "
+        "store with no model",
+    ]),
     ("0.23", "2026-12-23", [
         "The image-1 chart is drawn from EPI's own data again: asked for US productivity versus typical worker "
         "pay since 1948, the 4B drew EPI's indexes (1948 = 100) for every year to 2025 in four of five real "

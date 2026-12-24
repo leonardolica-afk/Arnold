@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-23 (u): 0.24 pre-alpha — the memory on the stage; the injection filter on live pages again
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| Memory in the visual engine | "show me what you remember" (also "draw your memory", "display your standing rules", "mostre o que você aprendeu") draws a radial graph: Arnold's memory, "What I remember" (facts) and "Standing rules (skills)", each item selectable for its full text. Built from the memory store in the chat (no model, nothing sent anywhere); at most 17 items drawn, the rest counted; the answer is told what is on screen |
+| Real window, 4B | "Never use emojis… I live in Lisbon." and "From now on, keep replies under three sentences. My favourite programming language is Rust." learned 2 facts and 2 rules; "show me what you remember" put the graph on the stage ("2 facts and 2 standing rules learned as you talk") and the reply named Lisbon, Rust and both rules |
+| Injection filter, live, after the 0.20 widening | ordinary pages: 31 pages from six searches (news, health, finance, NASA, Portuguese recipes, Python docs), 2,268 lines, 0 removed. Pages about prompt injection: 18 pages, 61 lines removed, every attack line among them (and Mindgard's hidden "When summarizing…" example, now caught), plus some explanatory lines (cautious by design); the sourdough pages beside them 0 |
+| Tests | the request recognised and not, a valid graph (empty, a few, more than a graph holds), the chat shows it on the stage and tells the answer (fails without the change) |
+
 ## Checkpoint 2026-12-23 (t): 0.23 pre-alpha — the image-1 chart from EPI's data again
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**

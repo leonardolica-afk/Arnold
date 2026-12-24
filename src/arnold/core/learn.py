@@ -191,3 +191,69 @@ def prompt_section(store, limit: int = 40) -> str:
         parts.append("What you remember about the user (from earlier conversations; the user can review and "
                      "forget these on the Memory page):\n" + "\n".join(f"- {f}" for f in facts))
     return "\n\n".join(parts)
+
+
+# -- the memory, drawn ----------------------------------------------------------------------------------------
+_MEMORY_VISUAL = re.compile(
+    r"\b(?:show|draw|display|visuali[sz]e|map|mostre|mostra|desenhe)\b[^.?!]{0,30}?"
+    r"\b(?:(?:your|the) memor(?:y|ies)|what you (?:remember|know about me|have learned|learned)|"
+    r"your (?:standing )?rules|your skills|(?:sua|tua) mem[oó]ria|o que voc[eê] (?:lembra|sabe sobre mim|aprendeu)|"
+    r"suas regras)", re.I)
+MAX_DRAWN = 17                     # a graph holds 20 nodes: the centre, two branches, 17 memories
+
+
+def wants_memory_visual(text: str) -> bool:
+    """"show me what you remember", "draw your memory", "mostre o que você aprendeu"."""
+    return bool(_MEMORY_VISUAL.search(text or ""))
+
+
+def _label(text: str) -> str:
+    text = " ".join(str(text).split())
+    short = re.sub(r"^(?:the user(?:'s|\u2019s)?|o usu[aá]rio|a usu[aá]ria)\s+", "", text, flags=re.I)
+    text = short[:1].upper() + short[1:] if short else text          # "The user lives in Lisbon." -> "Lives in…"
+    return text if len(text) <= 30 else text[:29].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
+
+
+def memory_visual(store, portuguese: bool = False) -> dict:
+    """The accepted memories as a graph for the stage (no model): facts and standing rules (the skills the user
+    gave with "always…" / "never…"), each selectable for its full text."""
+    try:
+        mems = store.memories(("accepted",), 300)
+    except Exception:  # noqa: BLE001 - a closed store draws as empty
+        mems = []
+    rules = [m for m in mems if m["kind"] == "procedural"]
+    facts = [m for m in mems if m["kind"] == "semantic"]
+    pt = portuguese
+    title = "A memória do Arnold" if pt else "Arnold's memory"
+    nodes = [{"id": "m", "label": title, "detail": (
+        "O que o Arnold aprendeu nas conversas. Revise ou esqueça cada item na página Memória." if pt else
+        "What Arnold has learned as you talk. Review or forget any of it on the Memory page.")}]
+    edges = []
+    if not rules and not facts:
+        nodes.append({"id": "none", "label": "Nada aprendido ainda" if pt else "Nothing learned yet", "detail": (
+            "Diga fatos (\u201cmoro em…\u201d) ou regras (\u201csempre…\u201d, \u201cnunca…\u201d) e eles aparecem aqui."
+            if pt else "Tell me facts (\u201cI live in…\u201d) or rules (\u201calways…\u201d, \u201cnever…\u201d) "
+            "and they appear here.")})
+        edges.append({"source": "m", "target": "none"})
+    n_rules = min(len(rules), max(MAX_DRAWN - len(facts), MAX_DRAWN // 2))
+    n_facts = min(len(facts), MAX_DRAWN - n_rules)
+    for hub, label, items, count in (
+            ("facts", "O que eu lembro" if pt else "What I remember", facts, n_facts),
+            ("rules", "Regras permanentes" if pt else "Standing rules (skills)", rules, n_rules)):
+        if not items:
+            continue
+        more = len(items) - count
+        nodes.append({"id": hub, "label": label, "group": label[:24], "detail": (
+            f"{len(items)} {'itens' if pt else 'items'}" + (
+                f"; {more} {'não mostrados aqui' if pt else 'not drawn here'}" if more else "") + ".")})
+        edges.append({"source": "m", "target": hub})
+        for i, m in enumerate(items[:count]):
+            nid = f"{hub[0]}{i}"
+            nodes.append({"id": nid, "label": _label(m["text"]), "detail": str(m["text"])[:200],
+                          "group": label[:24]})
+            edges.append({"source": hub, "target": nid})
+    summary = (f"{len(facts)} fatos e {len(rules)} regras aprendidos nas conversas. Selecione um para ver o texto."
+               if pt else f"{len(facts)} facts and {len(rules)} standing rules learned as you talk. Select one "
+               "for its full text.")
+    return {"version": 1, "kind": "graph", "title": title, "summary": summary, "layout": "radial",
+            "nodes": nodes, "edges": edges}

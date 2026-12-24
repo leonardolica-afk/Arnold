@@ -406,6 +406,10 @@ class ChatSession(QObject):
         picture = images.wants_picture(text) if self.visual_mode != "off" else None
         plan = planner.plan(text, self.visual_mode, current, endpoint.kind if endpoint else "none", previous,
                             self._recent_visual())
+        if self.visual_mode != "off" and self.memory is not None and learn.wants_memory_visual(text):
+            # "show me what you remember": the memory store drawn on the stage (local, no model, nothing sent)
+            spec = checked_proposal(learn.memory_visual(self.memory, looks_portuguese_text(text)))
+            plan = planner.Plan("show", spec["kind"], spec, explicit=True, note=planner.shown_note(spec))
         if picture and endpoint is not None:
             if getattr(self.s, "web_search", None) is False and not self._skip_web_check:
                 return self._ask_for_web(text, extra)  # a photo comes from the web
