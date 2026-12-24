@@ -1,5 +1,15 @@
 # Status
 
+## Checkpoint 2026-12-24 (ab): 0.31 pre-alpha — web search: the subject, and short follow-ups
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2), committed locally, not pushed.**
+
+| item | result |
+|---|---|
+| Question words in a keyword search | conversation 412ee97e3f914574 (Llama-3.2-3B): "ho is the current president of Brazil?" was sent to Wikipedia as typed; it returned Ho Chi Minh, Jair Bolsonaro, Miss Charm, Ho Chi Minh Thought, Bong Joon Ho, and the reply said "Jair Bolsonaro, not Ho Chi Minh". `websearch.subject_of` drops "who is the" / "quem é o" (and the typo "ho is"); "how tall is" stays |
+| Short follow-ups | the next message, "in 2026", searched "in 2026" alone ("Deaths in 2026", "2026 in film"). `websearch.followup_query`: a fragment ("in 2026", "and in 1990?", "e em 2010?") continues the last search; "what about Portugal?" and a question of its own do not |
+| Tests | full suite before the commit (see the commit message) |
+
 ## Checkpoint 2026-12-24 (aa): 0.30 pre-alpha — bug hunt part 3: pictures and honest notices
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2), committed locally, not pushed.**

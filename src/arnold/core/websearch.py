@@ -417,9 +417,17 @@ def without_search_words(query: str) -> str:
     return rest if len(rest) >= 2 else query
 
 
+# "who is the", "what was the", "quem é o": a keyword search matches them as words ("ho is the current president
+# of Brazil?" found "Ho Chi Minh", "Miss Charm", "Bong Joon Ho"); "how tall is" carries the question and stays
+_QUESTION_LEAD = re.compile(
+    r"^(?:(?:who|ho|what|wat|which|where|when)(?:['\u2019]s|\s+(?:is|was|are|were))|quem\s+(?:[e\u00e9]|foi|era|s[\u00e3a]o)|"
+    r"qual\s+(?:[e\u00e9]|foi|era)|o que\s+(?:[e\u00e9]|foi|era))\s+(?:(?:the|a|an|o|os|as)\s+)?", re.I)
+
+
 def subject_of(text: str) -> str:
-    """A request without "show me a chart of" (what a keyword search like Wikipedia's needs)."""
+    """A request without "show me a chart of" or "who is the" (what a keyword search like Wikipedia's needs)."""
     subject = _REQUEST_WORDS.sub("", " ".join(str(text or "").split())).strip(" .?!")
+    subject = _QUESTION_LEAD.sub("", subject).strip(" .?!")
     return subject or " ".join(str(text or "").split())
 
 
@@ -1117,6 +1125,13 @@ _FOLLOW_FILLER = set("search serch sarch seach harder again try retry please put
                      "gráfico grafico".split())
 
 
+# "in 2026", "and in 1990?", "e em 2010?" right after a search: the same search, for that time or place
+_FRAGMENT = re.compile(r"^(?:(?:and|e)\s+)?(?P<rest>(?:in|on|at|for|from|since|during|before|after|by|em|no|na|nos|"
+                       r"nas|para|desde|durante|antes|depois)\s+\S+(?:\s+\S+){0,2})\s*[?.!]*$", re.I)
+_OWN_QUESTION = re.compile(r"\b(?:which|what|when|who|whom|how|why|where|qual|quais|quando|quem|como|onde|por que)\b",
+                           re.I)
+
+
 def followup_query(text: str, previous: str) -> str:
     """The search for a follow-up: "try again", "search harder to put the productivity rates in the graph"
     and the model's "[search: try again]" continue the last search (with any new words); anything else is
@@ -1125,6 +1140,9 @@ def followup_query(text: str, previous: str) -> str:
     previous = " ".join(str(previous or "").split())
     if not previous or previous.lower() == text.lower():
         return text
+    fragment = _FRAGMENT.match(text)
+    if fragment and not _OWN_QUESTION.search(text):
+        return f"{previous.rstrip(' ?.!')} {fragment.group('rest').rstrip(' ?.!')}"[:MAX_QUERY]
     words = [w for w in re.findall(r"[^\W_][\w'\u2019-]*", text) if w.lower() not in _FOLLOW_FILLER]
     if not (_RETRY.search(text) or _ON_SCREEN.search(text) or not words):
         return text

@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.30"
+VERSION = "0.31"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-24"
 
@@ -23,6 +23,13 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.31", "2026-12-24", [
+        "Web search, from the owner's conversations: Wikipedia is searched for the subject without \u201cwho is "
+        "the\u201d (\u201cho is the current president of Brazil?\u201d found Ho Chi Minh, Miss Charm and Bong "
+        "Joon Ho, and the reply said \u201cJair Bolsonaro, not Ho Chi Minh\u201d), and a short follow-up such as "
+        "\u201cin 2026\u201d or \u201ce em 2010?\u201d continues the last search instead of searching those words "
+        "alone",
+    ]),
     ("0.30", "2026-12-24", [
         "Bug hunt, part 3: pictures and honest notices. \u201cShow me who was the president of the USSR in "
         "1960\u201d shows a photo of the person the reply names, never a one-bar chart. A misspelled name "

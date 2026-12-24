@@ -119,3 +119,31 @@ def test_a_chart_drawn_from_the_web_remembers_its_sites(qapp, world):
     globe_turn(qapp, world, "now a bar chart with the models and its scores")
     shown = next(m["visual"] for m in reversed(world.chat.conversation.messages) if m.get("visual"))
     assert shown["hosts"] == ["example.org"] and "example.org" in shown["spec"]["source"]
+
+
+# -- conversation 412ee97e3f914574: "ho is the current president of Brazil?" then "in 2026" ---------------------
+# Wikipedia's keyword search got the question as typed: "Ho Chi Minh", "Jair Bolsonaro", "Miss Charm", "Ho Chi Minh
+# Thought", "Bong Joon Ho"; the 3B answered "Jair Bolsonaro, not Ho Chi Minh". Then "in 2026" searched "in 2026"
+# alone ("Deaths in 2026", "2026 in film").
+@pytest.mark.parametrize("text, subject", [
+    ("ho is the current president of Brazil?", "current president of Brazil"),
+    ("who is the current president of Brazil?", "current president of Brazil"),
+    ("who's the CEO of Nvidia", "CEO of Nvidia"), ("what is the population of Lisbon?", "population of Lisbon"),
+    ("quem é o presidente do Brasil?", "presidente do Brasil"),
+    ("show me a chart of GDP of Brazil", "GDP of Brazil"),
+    ("how tall is the Eiffel Tower", "how tall is the Eiffel Tower"),       # "how tall" carries the question
+    ("Ho Chi Minh", "Ho Chi Minh"),
+])
+def test_a_keyword_search_gets_the_subject_without_the_question_words(text, subject):
+    assert websearch.subject_of(text) == subject
+
+
+@pytest.mark.parametrize("text, previous, query", [
+    ("in 2026", "ho is the current president of Brazil?", "ho is the current president of Brazil in 2026"),
+    ("and in 1990?", "the population of Lisbon", "the population of Lisbon in 1990"),
+    ("e em 2010?", "o PIB do Brasil", "o PIB do Brasil em 2010"),
+    ("what about Portugal?", "the population of Lisbon", "what about Portugal?"),     # a new subject
+    ("in which year did it end?", "the Cold War", "in which year did it end?"),       # a question of its own
+])
+def test_a_fragment_continues_the_last_search(text, previous, query):
+    assert websearch.followup_query(text, previous) == query
