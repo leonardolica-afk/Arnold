@@ -12,11 +12,11 @@ rules that apply, and what to do next. The original takeover brief (2026-12-14) 
 | | |
 |---|---|
 | Repository | **https://github.com/leonardolica-afk/Arnold** (public since 2026-12-17) |
-| Branch with the latest work | **`claude/sweet-mendel-ohfal2`** (0.02 to 0.20), open as PR #2 into `ui-polish`; `ui-polish` itself ends at `6b8b5fc` plus the commit that adds this handoff |
+| Branch with the latest work | **`claude/sweet-mendel-ohfal2`** (0.02 to 0.21), open as PR #2 into `ui-polish`; `ui-polish` itself ends at `6b8b5fc` plus the commit that adds this handoff |
 | `main` | `7cc8dd8` = tag `v0.01-pre-alpha`. `ui-polish` is ahead of it by plain commits (a fast-forward, no merge needed) |
-| Version | 0.20 pre-alpha (source of truth: `src/arnold/core/about.py`) |
+| Version | 0.21 pre-alpha (source of truth: `src/arnold/core/about.py`) |
 | Platform | Windows 11, Python 3.14, PySide6 6.11.2, llama.cpp `llama-server` on an NVIDIA GPU (developed on an RTX 5060 Ti 16 GB) |
-| Tests | 1215 passed in about 4.5 minutes (`pytest tests`, 2026-12-23, Windows), the vault tests included; no crash, no window left over (see `docs/STATUS.md` (n), (o), (q)) |
+| Tests | 1217 passed in about 4.5 minutes (`pytest tests`, 2026-12-23, Windows), the vault tests included; no crash, no window left over (see `docs/STATUS.md` (n), (o), (q), (r)) |
 
 ```powershell
 git clone https://github.com/leonardolica-afk/Arnold.git

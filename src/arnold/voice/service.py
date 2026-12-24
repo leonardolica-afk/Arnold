@@ -62,6 +62,7 @@ class VoiceService(QObject):
         self.player = AudioPlayer(output, self, latency_ms=60.0)
         self.recorder = recorder if recorder is not None else MicRecorder(self)
         self._restart = False
+        self._loaded: Optional[tuple[bool, bool]] = None   # (hearing, speech) asked of the running worker
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._on_timeout)
@@ -138,6 +139,10 @@ class VoiceService(QObject):
                     self.start()
                 elif not self.enabled():
                     self.stop()
+                elif self._loaded is not None and self._loaded != self._wanted():
+                    # measured (0.21): with speech running, ticking "Listen with the microphone" left the
+                    # worker without Whisper ("Voice ready (speech only)") until Arnold was restarted
+                    self.restart()
 
     def _apply_audio_settings(self) -> None:
         self.player.gain = max(0.0, min(1.5, float(self.config.get("voice.volume", 1.0))))
@@ -177,9 +182,13 @@ class VoiceService(QObject):
         proc.start()
         return True, "Starting voice…"
 
+    def _wanted(self) -> tuple[bool, bool]:
+        return bool(self.config.get("voice.input")), bool(self.config.get("voice.output"))
+
     def _send_load(self) -> None:
         if self._proc is None:
             return
+        self._loaded = self._wanted()
         self._proc.write({"cmd": "load",
                           "whisper_dir": str(self.stt_dir()) if self.config.get("voice.input") else "",
                           "kokoro_dir": str(self.tts_dir()) if self.config.get("voice.output") else "",
@@ -226,6 +235,7 @@ class VoiceService(QObject):
     def _on_exit(self, code: int, tail: str) -> None:
         self._timer.stop()
         proc, self._proc = self._proc, None
+        self._loaded = None
         if proc is not None:
             proc.deleteLater()
         self.tts = self.stt = False

@@ -1,5 +1,18 @@
 # Status
 
+## Checkpoint 2026-12-23 (r): 0.21 pre-alpha — the Voice Engine end to end, and a switch that did nothing
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| Real window, Voice Engine from Discover | Auditory Cortex "Voice off" → Settings' "Find voice models" → Discover with the Voice Engine type → "faster-whisper-tiny": 18 results → More info → "Use for hearing": `Systran/faster-whisper-tiny` (74.6 MiB, pinned commit, SHA-256 checked) downloaded and set as hearing in 15 s |
+| Bug found | with "Speak replies aloud" on, ticking "Listen with the microphone" left the running worker without Whisper: "Voice ready (speech only)" until Arnold was restarted (the worker reads both switches only when it starts). The other way round too |
+| Fix | the service remembers which models the running worker was asked for; a switch that changes that restarts the worker (`_loaded`, `_wanted`) |
+| After, same window | speech on, then listening on → "Voice ready", Auditory Cortex green, "Hearing model: Systran/faster-whisper-tiny". The 4B answered "what is a lighthouse for?"; Kokoro spoke it (12.8 s of audio; the speaker was the silent fake output, nothing played); that audio, at the microphone's 16 kHz, went to the new Whisper model: transcript identical to the reply (100% word match, 0.37 s). The microphone was never opened |
+| In-app browser, this session | Browser page → Live view → "Authorize and run" (hybrid, 4B + System 1 on the GPU), the user moved to the Memory page: the task went on (steps 1 → 3), System 1 clicked "Tutorial", answer "Whetting Your Appetite" in 4.3 s; the live view inside Arnold shows the page with its links boxed in the accent colour |
+| Tests | a voice switch turned on while the worker runs loads its model, and turned off drops it (both switches; fail without the fix) |
+
 ## Checkpoint 2026-12-23 (q): 0.20 pre-alpha — a hidden order the filter missed, found end to end and closed
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
