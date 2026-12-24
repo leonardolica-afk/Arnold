@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.17"
+VERSION = "0.18"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
@@ -23,6 +23,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.18", "2026-12-23", [
+        "Measured, nothing changed in behaviour: beside the 27B, System 1 takes the tutorial task's step "
+        "itself and the task finishes in 4-5 s instead of 9-18 s (three pairs, the same right answer)",
+        "The prompt-injection filter on 18 live pages: every attack line in them removed, nothing removed "
+        "from ordinary pages",
+    ]),
     ("0.17", "2026-12-23", [
         "The test suite's rare native crash is found and gone: a delete that Qt had queued in one test ran "
         "in a later one, on objects long gone; each test now runs its queued deletes and destroys the windows "
