@@ -23,7 +23,7 @@ from .core.vault import vault_prompt
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
-from .visual import claims, planner
+from .visual import claims, grounding, planner
 from .visual.composer import VisualComposer
 from .visual.spec import VisualError, checked_proposal, describe, item_ids
 
@@ -38,6 +38,14 @@ def normalize_source(hosts: list, pt: bool = False) -> str:
     """The source label of a chart drawn from web results: the sites, and that a model read the figures."""
     names = ", ".join([h for h in hosts if h][:3])
     return (f"Valores de {names} (web, lidos pelo modelo)" if pt else f"Figures from {names} (web, read by the model)")
+
+
+_INSTRUCTION_LINES = ("Web results for ", "For a chart:", "A data table below")
+
+
+def page_figures(material: str) -> str:
+    """The material without Arnold's own instruction lines (their example figures are not the pages')."""
+    return "\n".join(line for line in (material or "").splitlines() if not line.startswith(_INSTRUCTION_LINES))
 
 
 def looks_portuguese_text(text: str) -> bool:
@@ -732,7 +740,8 @@ class ChatSession(QObject):
         if sources and material:            # figures read from these sites: the chart says so, not "model's knowledge"
             job.source = normalize_source(sources, looks_portuguese_text(text))
         self._visual_job = {"conversation_id": self.conversation.id, "message_id": assistant["id"], "plan": plan,
-                            "current": current, "first": True, "question": text, "endpoint": endpoint}
+                            "current": current, "first": True, "question": text, "endpoint": endpoint,
+                            "web": (page_figures(material), list(sources)) if sources and material else None}
         self.visual_busy.emit(True)
         self.busy_changed.emit(True)
         self.composer.run(assistant["id"], endpoint, job)     # may finish at once (templates): see the handlers
@@ -794,6 +803,15 @@ class ChatSession(QObject):
                 self.busy_changed.emit(False)
             return
         plan, current = job["plan"], job["current"]
+        estimates = ""
+        if job.get("web") and not plan.illustrative:
+            # the source line says how many values the pages state, not "Figures from …" for all of them
+            found, total = grounding.apply(spec, job["web"][0], job["web"][1],
+                                           looks_portuguese_text(job.get("question", "")))
+            if found < total:
+                log.info("chart from the web: %d of %d values stated in the pages", found, total)
+                estimates = (f"\n[Only {found} of the {total} values on screen are stated in the web pages; the "
+                             "others are estimates. If you give figures, say which are estimates.]")
         if plan.edit_of and current is not None:
             message["visual"] = _visual_record(spec, "edit", current["visual_id"], current["rev"] + 1)
         else:
@@ -803,7 +821,7 @@ class ChatSession(QObject):
             self.message_updated.emit(message["id"])
             self.visual_ready.emit(conv.id, message["id"], plan.explicit or current is None)
             if job.get("first"):
-                self._answer_after_visual(planner.shown_note(message["visual"]["spec"]))
+                self._answer_after_visual(planner.shown_note(message["visual"]["spec"]) + estimates)
 
     def _on_visual_skipped(self, token: str) -> None:
         job = self._visual_job

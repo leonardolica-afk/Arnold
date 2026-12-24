@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-23 (s): 0.22 pre-alpha — the image-1 chart, re-checked: estimates labelled as estimates
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| Real window, 4B, web search on: "Show me a line chart of US productivity versus typical worker pay since 1948" | a line chart in 10-15 s, but only the 2024 pair (398.8, 242.9, from EPI's data page) was on a page. The 4B drew 1973, 1979 and 2014 points no page held (productivity 450 in 2014, then falling), and the source line said "Figures from epi.org, drorpoleg.com, data.epi.org (web, read by the model)" |
+| Why the figures were missing | the pages read: EPI's index page states only the latest year (its series loads in the browser, not in the page); the one data file found (comparethedata.com) has yearly percent changes of nominal pay, a different measure |
+| Fix | `visual/grounding.py`: each value is looked for in the page text the model was given (rounded to 0.6 %, an index from a stated cumulative change, a number in thousands/millions/billions; years and series bases left out; Arnold's own instruction lines with example figures left out). When some are missing the source line says "3 of 8 values from epi.org, drorpoleg.com; the rest estimated by the model" (or "The model's estimates …" when none is stated), and the answer is told which are estimates |
+| After, same request | source "3 of 8 values from epi.org, drorpoleg.com; the rest estimated by the model"; the reply ends "Data from the Economic Policy Institute and Dror Poleg, with some values estimated by the model" |
+| Limits | the check matches values, not the year they are drawn at (242.9 copied to 2014 counted as stated); a value chained from two stated changes is reported as not stated. The 4B still draws a wrong shape when the pages lack the series: the label now says so instead of vouching for it |
+| Also re-checked in the real window | Overview side panel: Core shows default model, mode, speed (118 tok/s measured), memory, context, GPU layers, switches (stream replies, load at start) and "Reasoning settings", "More info", "Unload", "Change model"; Visual Cortex shows its mode, web pictures, image generation and "Find image models", and its "Show visuals" switch changes the setting. Discover: "Chat models only" is a checkbox in Filters (49 shown, 1 hidden; unticked 50). "Recommended for this PC": 10 picks across conversational, coder, agentic and multimodal |
+| Tests | the measured page text and chart (2 of 8 stated), values recognised and not, a fully stated chart keeps its source, the chat labels the chart and tells the answer (fails without the change). Full suite: 1227 passed in two clean runs, no window left over |
+| Open: one native abort | one full run aborted in the teardown of `test_a_question_about_arnold_gets_its_full_record` (test_about.py, visuals off: it never reaches this change), while `flush_deletes` ran the event loop. Not reproduced: 40 runs of test_about.py alone and two full runs after it were clean. Suspected: a test's ChatSession and its network request freed while the request's deferred delete is still queued (the app keeps one ChatSession for its life). Watch for it |
+
 ## Checkpoint 2026-12-23 (r): 0.21 pre-alpha — the Voice Engine end to end, and a switch that did nothing
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**

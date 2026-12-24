@@ -634,6 +634,91 @@ def test_only_a_chart_of_real_figures_searches_for_data_files(qapp, fake_openai,
     assert calls[1][0] == calls[0][0] == "show me a line chart of US productivity versus pay from 1948 to 2014"
 
 
+# measured (0.22): what the 4B was given for "US productivity versus typical worker pay since 1948", and what it
+# drew. Only the 2024 pair is on a page; the other points were the model's own.
+EPI_INDEX_PAGE = ("Productivity and pay real index, base = 1948 / United States / by Outcome / 2024 / 398.8 / "
+                  "Net productivity (output per hour) / 242.9 / Total compensation per hour")
+STATISTA = ("With net productivity in the country growing by roughly 253 percent in the last seven decades, hourly "
+            "compensation has increased by just 116 percent.")
+DRAWN_BY_THE_4B = {"title": "US Productivity vs Worker Pay since 1948", "summary": "Productivity outpaced pay.",
+                   "unit": "index points", "chart": "line", "categories": ["1948", "1973", "1979", "2014", "2024"],
+                   "series": [{"name": "Productivity", "values": [100, 180, 300, 450, 398.8]},
+                              {"name": "Worker Pay", "values": [100, 130, 160, 190, 242.9]}]}
+
+
+def test_a_web_chart_says_which_values_the_pages_state():
+    from arnold.visual import grounding
+    from arnold.visual.composer import finish_panel
+
+    spec = finish_panel("line", json.dumps(DRAWN_BY_THE_4B), question="productivity vs pay",
+                        source="Figures from epi.org, data.epi.org (web, read by the model)")
+    material = f"{EPI_INDEX_PAGE}\n{STATISTA}"
+    assert grounding.count(spec, material) == (2, 8)                  # 398.8 and 242.9; the bases are not counted
+    assert grounding.apply(spec, material, ["epi.org", "data.epi.org"]) == (2, 8)
+    assert spec["source"] == "2 of 8 values from epi.org, data.epi.org; the rest estimated by the model"
+    assert len(spec["source"]) <= 96
+
+
+@pytest.mark.parametrize("value, text", [
+    (338.7, "Productivity grew 238.7% from 1948 to 2014."),          # an index from a cumulative change
+    (208.9, "Index by 2014: compensation 208.9."),
+    (339, "an index of 338.7 in 2014"),                               # rounded by the model
+    (2.3, "a population of 2,300,000 people"),                       # in millions
+    (1250.5, "revenue of $1,250.5 million"),
+])
+def test_values_the_pages_state_are_recognised(value, text):
+    from arnold.visual import grounding
+
+    assert grounding.is_stated(value, grounding.stated_numbers(text))
+
+
+@pytest.mark.parametrize("value, text", [
+    (450, "Productivity rose in 1948, 1973 and 2014."),               # years are not figures
+    (180, "Productivity grew 238.7% from 1948 to 2014."),
+])
+def test_values_no_page_states_are_not_recognised(value, text):
+    from arnold.visual import grounding
+
+    assert not grounding.is_stated(value, grounding.stated_numbers(text))
+
+
+def test_a_web_chart_whose_values_are_all_stated_keeps_its_source():
+    from arnold.chat import page_figures
+    from arnold.visual import grounding
+
+    spec = {"kind": "plot", "source": "Figures from epi.org (web, read by the model)", "categories": ["1948", "2014"],
+            "series": [{"name": "Productivity", "values": [100, 338.7]}, {"name": "Pay", "values": [100, 208.9]}]}
+    material = "For a chart: only figures stated below (e.g. +96.7% 1948-1973).\n[1] EPI: grew 238.7%; pay 208.9."
+    assert grounding.apply(spec, page_figures(material), ["epi.org"]) == (2, 2)
+    assert spec["source"] == "Figures from epi.org (web, read by the model)"
+    # Arnold's own instruction line holds example figures: they never count as the pages'
+    assert "96.7" not in page_figures(material)
+    assert grounding.label(0, 3, ["epi.org"]).startswith("The model's estimates")
+
+
+def test_the_chat_labels_a_web_chart_with_values_no_page_states(qapp, fake_openai, keyring_backend):
+    cfg = ConfigStore()
+    cfg.set("reasoning.mode", "local")
+    cfg.set("reasoning.stream", False)
+    cfg.set("visual.mode", "auto")
+    cfg.set("search.mode", "auto")
+    services = SimpleNamespace(config=cfg, credentials=CredentialStore(backend=keyring_backend), brain=Brain(),
+                               conversations=ConversationStore(), tasks=T.TaskStore(),
+                               runtime=FakeRuntime(fake_openai.url, ready=True), web_search=True)
+    chat = ChatSession(services)
+    chat.search_fn = lambda query, *a, **k: W.Search(query, [
+        W.Result("Productivity and pay indexes", "https://data.epi.org/productivity", EPI_INDEX_PAGE, EPI_INDEX_PAGE),
+        W.Result("Chart: Productivity Soars", "https://www.statista.com/chart/23410", STATISTA, STATISTA)],
+        provider="the web")
+    fake_openai.script = [json.dumps(DRAWN_BY_THE_4B)] * 3 + ["Productivity outpaced pay."] * 3
+    chat.send("Show me a line chart of US productivity versus typical worker pay since 1948")
+    assert wait_until(qapp, lambda: not chat.busy and any(m.get("visual") for m in chat.conversation.messages), 20)
+    spec = next(m for m in chat.conversation.messages if m.get("visual"))["visual"]["spec"]
+    assert spec["source"] == "2 of 8 values from data.epi.org, statista.com; the rest estimated by the model"
+    answer = json.dumps(fake_openai.posts()[-1])                     # the answer after the chart is told too
+    assert "Only 2 of the 8 values on screen are stated in the web pages" in answer
+
+
 def test_a_chart_whose_series_copy_each_other_is_sent_back():
     from arnold.visual.composer import VisualError, finish_panel
 
