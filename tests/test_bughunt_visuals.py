@@ -82,3 +82,92 @@ def test_a_diagram_edit_is_told_the_change_the_reply_announced(qapp, world):
     world.server.script = [answer, json.dumps(graph)]
     posts = turn(qapp, world, "add one more step to this diagram", visual=ctx)
     assert len(posts) == 2 and "Current diagram" in asked(posts[1]) and answer in asked(posts[1])
+
+
+@pytest.mark.parametrize("chart, name", [("bar_horizontal", "horizontal bar chart"), ("bar_grouped", "grouped bar chart"),
+                                         ("bar_stacked", "stacked bar chart"), ("area_stacked", "stacked area chart"),
+                                         ("bar_race", "bar chart race"), ("boxplot", "box plot"),
+                                         ("heatmap", "heat map"), ("sankey", "Sankey diagram"), ("bar", "bar chart")])
+def test_the_reply_is_told_the_chart_by_its_everyday_name(chart, name):
+    # both Muse runs told the owner about "the bar horizontal chart beside this"
+    from arnold.visual import planner
+    assert planner.what_is({"kind": "plot", "chart": chart}) == name
+
+
+# -- the pipeline replay with the owner's 27B (2026-12-24, real model, the search replayed) ----------------------
+# The first chart held eight models read from benchmarkalmanac.com; "show me 5 models" cut it to five; then
+# "add one more model" got Llama 4.1 at 0.241 (invented) in one run and Grok 4.20 at 0.25 (the page says 0.22)
+# in the other: the dropped figures were nowhere in what the model saw. And the five-model chart, figures from
+# the web, was labelled "Approximate figures from the model's knowledge; not verified".
+WEB = "Figures from benchmarkalmanac.com (web, read by the model)"
+EIGHT = {"version": 2, "kind": "plot", "title": "Frontier-Eng coding benchmark scores (Dec 2026)",
+         "summary": "Eight models.", "chart": "bar_horizontal", "source": WEB,
+         "categories": ["Claude Opus 4.6", "GPT-5.4", "GLM-5", "Gemini 3.1 Pro", "DeepSeek-V3.2", "Grok 4.20",
+                        "Seed2.0 Pro", "Qwen3-Coder-Next"],
+         "series": [{"name": "Score", "values": [0.533, 0.454, 0.347, 0.284, 0.269, 0.22, 0.206, 0.17]}]}
+
+
+def trimmed(spec, n, **extra):
+    return dict(spec, categories=spec["categories"][:n], series=[{"name": "Score", "values":
+                                                                  spec["series"][0]["values"][:n]}], **extra)
+
+
+def chart_history(w):
+    """Rev 1 (eight models, from the web) and rev 2 (the top five) of one chart; the UI's context for rev 2."""
+    w.chat.conversation.add("user", "now a bar chart with the models and its scores", status="ok")
+    first = _visual_record(EIGHT, "model")
+    first["hosts"] = ["benchmarkalmanac.com"]
+    w.chat.conversation.add("assistant", "Claude Opus 4.6 leads at 0.533.", status="ok", visual=first)
+    w.chat.conversation.add("user", "show me 5 models in this same graph", status="ok")
+    second = _visual_record(trimmed(EIGHT, 5), "edit", first["id"], 2)
+    second["hosts"] = ["benchmarkalmanac.com"]
+    reply = w.chat.conversation.add("assistant", "Top five.", status="ok", visual=second)
+    return {"conversation_id": w.chat.conversation.id, "message_id": reply["id"], "visual_id": first["id"], "rev": 2}
+
+
+def test_the_reply_is_told_the_figures_the_chart_showed_before(qapp, world):
+    ctx = chart_history(world)
+    world.server.script = ["Added Grok 4.20 at 0.22.", json.dumps(trimmed(EIGHT, 6))]
+    posts = turn(qapp, world, "nice Arnold, so now add one more model to this same graph.", visual=ctx)
+    told = asked(posts[0])
+    assert "Grok 4.20 0.22" in told and "Seed2.0 Pro 0.206" in told and "benchmarkalmanac.com" in told
+    assert told.count("Claude Opus 4.6") == 1                            # what is still on screen is not repeated
+
+
+def test_an_edit_that_only_brings_back_earlier_figures_keeps_their_source(qapp, world):
+    ctx = chart_history(world)
+    world.server.script = ["Added Grok 4.20 at 0.22.", json.dumps(trimmed(EIGHT, 6))]
+    turn(qapp, world, "nice Arnold, so now add one more model to this same graph.", visual=ctx)
+    shown = world.chat.conversation.messages[-1]["visual"]
+    assert shown["rev"] == 3 and shown["spec"]["source"] == WEB and shown["hosts"] == ["benchmarkalmanac.com"]
+
+
+def test_an_edit_that_adds_a_figure_from_nowhere_says_so(qapp, world):
+    ctx = chart_history(world)
+    invented = trimmed(EIGHT, 5)
+    invented = dict(invented, categories=invented["categories"] + ["Llama 4.1"],
+                    series=[{"name": "Score", "values": invented["series"][0]["values"] + [0.241]}])
+    world.server.script = ["Added Llama 4.1 at 0.241.", json.dumps(invented)]
+    turn(qapp, world, "nice Arnold, so now add one more model to this same graph.", visual=ctx)
+    assert world.chat.conversation.messages[-1]["visual"]["spec"]["source"] == \
+        "5 of 6 values from benchmarkalmanac.com; the rest estimated by the model"
+
+
+def test_an_edit_of_a_chart_from_memory_stays_labelled_as_memory(qapp, world):
+    _, ctx = on_screen(world, SCORES)
+    world.server.script = ["Added Grok 4.20 at 0.22.", json.dumps(dict(
+        SCORES, categories=SCORES["categories"] + ["Grok 4.20"],
+        series=[{"name": "Score", "values": [0.472, 0.462, 0.374, 0.22]}]))]
+    turn(qapp, world, "nice Arnold, so now add one more model to this same graph.", visual=ctx)
+    shown = world.chat.conversation.messages[-1]["visual"]
+    assert "model's knowledge" in shown["spec"]["source"] and not shown.get("hosts")
+
+
+@pytest.mark.parametrize("value, page, stated", [
+    (0.25, [0.22], False), (0.241, [0.22, 0.269], False),          # the 27B's figures against the page's
+    (0.53, [0.533], True), (72.2, [72.24], True), (1.3, [1.25], True), (400, [398.8], True), (0.22, [0.22], True),
+])
+def test_a_value_counts_as_stated_only_within_its_own_rounding(value, page, stated):
+    # a fixed 0.051 tolerance took 0.25 for the page's 0.22 on a 0-to-1 scale
+    from arnold.visual import grounding
+    assert grounding.is_stated(value, page) is stated

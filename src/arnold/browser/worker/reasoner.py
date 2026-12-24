@@ -36,15 +36,17 @@ DECISION_SCHEMA = {
 # llama.cpp compiles schemas into a grammar and does not need OpenAI's "strict" rule that
 # every property is required; forcing all fields makes small models pad them with filler
 # (measured with Qwen3-4B: ~1.0 s vs ~0.15 s per decision, and worse choices).
+# The grammar also bounds every text field, so a decision always fits in its token budget
+# (a long "thought" on a Google results page once cut the reply off at 300 tokens).
 LOCAL_DECISION_SCHEMA = {
     "type": "object",
     "properties": {
         "action": {"type": "string", "enum": ACTIONS},
         "element": {"type": "integer"},
-        "text": {"type": "string"},
-        "url": {"type": "string"},
-        "answer": {"type": "string"},
-        "thought": {"type": "string"},
+        "text": {"type": "string", "maxLength": 300},
+        "url": {"type": "string", "maxLength": 300},
+        "answer": {"type": "string", "maxLength": 500},
+        "thought": {"type": "string", "maxLength": 160},
     },
     "required": ["action"],
     "additionalProperties": False,
@@ -151,6 +153,14 @@ def build_text_messages(goal: str, obs: dict, candidate: dict) -> list[dict]:
             {"role": "user", "content": user}]
 
 
+class CutOff(RuntimeError):
+    """The model's reply ran out of tokens before its JSON was complete."""
+
+
+SHORTER = ("Your last reply was cut off before the JSON ended. Reply again with a much shorter JSON object: "
+           "the action and only the fields it needs, and a thought of at most ten words.")
+
+
 class Reasoner:
     """Async client; one instance per task. ``endpoint`` comes from the GUI."""
 
@@ -216,7 +226,7 @@ class Reasoner:
             parsed = _extract_json(content)
             if parsed is None:
                 if choice.get("finish_reason") == "length":
-                    raise RuntimeError(f"The reasoning model's reply was cut off at {max_tokens} tokens.")
+                    raise CutOff(f"The reasoning model's reply was cut off at {max_tokens} tokens.")
                 raise RuntimeError(f"The reasoning model did not return valid JSON: {content[:160]!r}")
             parsed["_latency_ms"] = round(elapsed, 1)
             parsed["_format"] = fmt
@@ -226,8 +236,13 @@ class Reasoner:
     async def decide(self, goal: str, obs: dict, history: list[dict], mode: str, allowed: list[str],
                      note: str = "") -> dict:
         schema = LOCAL_DECISION_SCHEMA if self.kind == "local" else DECISION_SCHEMA
-        raw = await self._complete(build_decision_messages(goal, obs, history, mode, allowed, note),
-                                   "browser_action", schema, 300)
+        messages = build_decision_messages(goal, obs, history, mode, allowed, note)
+        try:
+            raw = await self._complete(messages, "browser_action", schema, 300)
+        except CutOff:
+            # asked once more, shorter; a second cut-off fails the step and says so
+            raw = await self._complete(messages + [{"role": "user", "content": SHORTER}],
+                                       "browser_action", schema, 400)
         action = {"type": str(raw.get("action") or "").strip().lower()}
         if action["type"] not in ACTIONS:
             raise RuntimeError(f"The reasoning model chose an unknown action {raw.get('action')!r}.")

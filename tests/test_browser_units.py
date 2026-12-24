@@ -221,8 +221,25 @@ def test_bad_model_output_is_rejected(content, message):
 
 
 def test_truncated_reply_says_so():
+    # asked once more for a shorter reply (0.29); cut off again, the step fails and says so
     with pytest.raises(RuntimeError, match="cut off"):
-        asyncio.run(reasoner("local", [chat_reply('{"action": "cl', "length")]).decide("g", obs(), [], "x", []))
+        asyncio.run(reasoner("local", [chat_reply('{"action": "cl', "length"),
+                                       chat_reply('{"action": "cl', "length")]).decide("g", obs(), [], "x", []))
+
+
+def test_a_cut_off_decision_is_asked_again_shorter():
+    # the owner's task "find me a usb sd card reader on a budget of 300 dolars" ended on a Google results page:
+    # "The reasoning model's reply was cut off at 300 tokens."
+    r = reasoner("local", [chat_reply('{"action": "click", "thought": "The page lists many', "length"),
+                           chat_reply('{"action": "wait"}')])
+    assert asyncio.run(r.decide("g", obs(), [], "read_only", []))["type"] == "wait"
+    retry = r._client.bodies[1]["messages"]
+    assert retry[-1]["role"] == "user" and "cut off" in retry[-1]["content"]
+
+
+def test_the_local_decision_schema_bounds_every_text_field():
+    from arnold.browser.worker.reasoner import LOCAL_DECISION_SCHEMA as S
+    assert all(S["properties"][k].get("maxLength") for k in ("thought", "text", "url", "answer"))
 
 
 def test_structured_output_degrades_when_unsupported():

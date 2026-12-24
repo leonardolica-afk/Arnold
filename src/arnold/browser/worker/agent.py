@@ -32,7 +32,7 @@ import time
 from statistics import median
 from typing import Awaitable, Callable, Optional
 
-from ..policy import ALLOW, APPROVE, DENY, action_permission, validate_navigation_target
+from ..policy import ALLOW, APPROVE, DENY, action_permission, normalize_url, validate_navigation_target
 from .decider import Decider
 from .pages import summarize_action
 from .reasoner import Reasoner
@@ -43,6 +43,9 @@ Approve = Callable[[dict, str], Awaitable[bool]]
 
 LOOP_LIMIT = 3
 MAX_CONSECUTIVE_FAILURES = 3
+# "done" claims the check rejected in a row with no action in between (a task once said "done"
+# fifteen times on the same page until its step budget ran out)
+DONE_REJECTED_LIMIT = 3
 OBSERVE_TIMEOUT_S = 30.0
 REASONING_STEP_TIMEOUT_S = 150.0   # one System 2 step; normally 2-8 s with a local model
 
@@ -301,8 +304,9 @@ class TaskRunner:
         repeat: dict[tuple, int] = {}
         failures = 0
         note_missing = ""
+        rejected_done = 0
         named = goal_urls(self.goal)
-        start_url = self.task.get("start_url") or (named[0] if named else "")
+        start_url = normalize_url(self.task.get("start_url") or "") or (named[0] if named else "")
         if start_url:
             # Opening the page the user named (start page, else the first URL in the goal) is task
             # setup, identical for every router.
@@ -339,6 +343,8 @@ class TaskRunner:
                 self._step_event(n=step, route="stop", action={"type": "stop"}, ok=False, error=error, info=info)
                 return "failed", "", error
             self.metrics["routes"][route] = self.metrics["routes"].get(route, 0) + 1
+            if action["type"] == "navigate":
+                action["url"] = normalize_url(action.get("url") or "")
             by_id = {c["id"]: c for c in obs["candidates"]}
             summary = summarize_action(action, by_id)
             public_action = {k: v for k, v in action.items() if not k.startswith("_")}
@@ -355,6 +361,10 @@ class TaskRunner:
                 if finished:
                     return "succeeded", final, ""
                 note_missing = missing
+                rejected_done += 1
+                if rejected_done >= DONE_REJECTED_LIMIT:
+                    return "failed", "", (f"Stopped: the model said the task was done {rejected_done} times in a row, "
+                                          f"but the check found it was not. Still missing: {missing or 'unknown'}")
                 self.history.append({"n": step, "route": route, "action": public_action, "summary": "claimed done",
                                      "ok": False, "error": f"not done yet: {missing}", "page_changed": False,
                                      "signature": obs.get("signature")})
@@ -387,6 +397,8 @@ class TaskRunner:
             after = await self._observe()
             check = await self.session.verify(action, obs, after)
             ok = result["ok"] and check["ok"]
+            if ok:
+                rejected_done = 0
             after_url = after.get("url", "") or ""
             before_url = obs.get("url", "") or ""
             if after_url.startswith("about:blank") and not before_url.startswith("about:"):

@@ -102,8 +102,36 @@ class Worker:
         finally:
             self.approvals.pop(request_id, None)
 
+    async def _start_session(self, message: dict) -> str:
+        """Start (or start again) the browser; "" when it is ready, else what went wrong."""
+        if self.session.running:
+            await self.session.stop()
+        self.session_cfg = message
+        emit({"event": "session", "state": "starting", "headless": bool(message.get("headless", True))})
+        try:
+            info = await self.session.start(bool(message.get("headless", True)), message.get("executable_path", ""),
+                                            message.get("data_dir", ""), message.get("allowed_domains") or [],
+                                            bool(message.get("allow_loopback")))
+        except Exception as exc:  # noqa: BLE001
+            await self.session.stop()
+            detail = f"{type(exc).__name__}: {exc}"[:600]
+            emit({"event": "session", "state": "failed", "detail": detail})
+            return detail
+        emit({"event": "session", "state": "ready", "headless": self.session.headless, **info})
+        return ""
+
     async def _run_task(self, task: dict) -> None:
         self.task_id = task["id"]
+        if not await self.session.alive():
+            # its window was closed or it crashed since the last task: the task used to fail at once with
+            # browser-use's "Expected at least one handler to return a non-None result"
+            log("the browser had stopped (window closed or crashed); starting it again", "warning")
+            problem = await self._start_session(dict(self.session_cfg))
+            if problem:
+                emit({"event": "task_finished", "task_id": task["id"], "status": "failed", "answer": "", "metrics": {},
+                      "error": f"The browser had stopped and could not be started again: {problem}"[:500]})
+                self.task_id = ""
+                return
         session_allowed = (list(self.session.allowed), self.session.allow_loopback)
         self.session.set_allowed(task.get("allowed_domains") or [], bool(task.get("allow_loopback")))
         emit({"event": "task_started", "task_id": task["id"]})
@@ -123,18 +151,7 @@ class Worker:
     async def handle(self, message: dict) -> bool:
         cmd = message.get("cmd")
         if cmd == "start_session":
-            if self.session.running:
-                await self.session.stop()
-            self.session_cfg = message
-            emit({"event": "session", "state": "starting", "headless": bool(message.get("headless", True))})
-            try:
-                info = await self.session.start(bool(message.get("headless", True)), message.get("executable_path", ""),
-                                                message.get("data_dir", ""), message.get("allowed_domains") or [],
-                                                bool(message.get("allow_loopback")))
-                emit({"event": "session", "state": "ready", "headless": self.session.headless, **info})
-            except Exception as exc:  # noqa: BLE001
-                await self.session.stop()
-                emit({"event": "session", "state": "failed", "detail": f"{type(exc).__name__}: {exc}"[:600]})
+            await self._start_session(message)
         elif cmd == "stop_session":
             await self._cancel_task()
             await self.session.stop()

@@ -121,6 +121,10 @@ def _near(node, top: int, bottom: int) -> bool:
     return pos.y + pos.height >= top - NEAR_VIEW_PX and pos.y <= bottom + NEAR_VIEW_PX
 
 
+BROWSER_GONE = ("The browser stopped (its window was closed, or it crashed). Run the task again: Arnold "
+                "starts the browser again first.")
+
+
 class BrowserWorkerSession:
     def __init__(self, log) -> None:
         self.log = log
@@ -195,6 +199,16 @@ class BrowserWorkerSession:
                 self.log(f"could not fully delete the browser profile {self.profile_dir}")
             self.profile_dir = None
 
+    async def alive(self) -> bool:
+        """Whether the browser still answers. Closed (its window) or crashed, browser-use keeps the session
+        object, and its next page read raised "Expected at least one handler to return a non-None result"."""
+        if self.bs is None:
+            return False
+        try:
+            return await asyncio.wait_for(self._evaluate("1+1"), timeout=5) == 2
+        except Exception:  # noqa: BLE001 - no CDP session, a closed connection, a timeout: not alive
+            return False
+
     # -- observation -----------------------------------------------------------
     async def _cdp(self):
         return await self.bs.get_or_create_cdp_session()
@@ -260,7 +274,12 @@ class BrowserWorkerSession:
 
     async def observe(self) -> dict:
         t0 = time.perf_counter()
-        state = await self.bs.get_browser_state_summary(include_screenshot=False)
+        try:
+            state = await self.bs.get_browser_state_summary(include_screenshot=False)
+        except Exception:
+            if not await self.alive():
+                raise RuntimeError(BROWSER_GONE) from None
+            raise
         page = await self._evaluate(PAGE_JS) or {}
         url = page.get("url") or state.url
         title = page.get("title") if page.get("title") is not None else state.title

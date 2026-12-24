@@ -28,7 +28,7 @@ from typing import Optional
 
 from ..core import about, learn
 from . import catalog, choose, claims, data, fit, gallery, geo, intent, normalize
-from .spec import VisualError, checked_proposal, describe, format_number, item_label
+from .spec import VisualError, checked_proposal, describe, format_number, item_label, items
 
 MODES = ("off", "request", "auto")
 NOTE_PREFIX = "[Screen note: "
@@ -91,11 +91,19 @@ _SCENE_WHAT = {"solar_system": "3D model of the solar system", "atom": "3D model
                "surface": "3D surface plot"}
 
 
+# everyday names of the chart types (the reply repeated "the bar horizontal chart beside this")
+_CHART_NAMES = {"xy": "function plot", "bar_horizontal": "horizontal bar chart", "bar_grouped": "grouped bar chart",
+                "bar_stacked": "stacked bar chart", "area_stacked": "stacked area chart", "bar_race": "bar chart race",
+                "polar_bar": "polar bar chart", "boxplot": "box plot", "heatmap": "heat map",
+                "sankey": "Sankey diagram", "combo": "bar and line chart", "function": "function plot"}
+
+
 def what_is(spec: dict) -> str:
     """What a spec is, in a few words ("bar chart", "3D globe", "set of 3 visuals")."""
     kind = spec.get("kind")
     if kind == "plot":
-        return "function plot" if spec.get("chart") == "xy" else f"{spec.get('chart', '').replace('_', ' ')} chart"
+        chart = str(spec.get("chart", ""))
+        return _CHART_NAMES.get(chart) or f"{chart.replace('_', ' ')} chart"
     if kind == "scene":
         return _SCENE_WHAT.get(spec.get("scene", ""), "3D view")
     if kind == "board":
@@ -278,25 +286,45 @@ def _edit(text: str, it: intent.Intent, current: dict, pt: bool) -> Optional[Pla
     if change and _asks_new_visual(text, type_of(spec)):
         return None                                   # "add a bar chart of ..." asks for a new visual
     if kind == "graph" and change and not it.deictic:
-        return Plan("pass", "graph", note=note(_on_screen(current), (
+        return Plan("pass", "graph", note=note(_on_screen(current, earlier=True), (
             "The diagram will be updated after your answer; reply in one short sentence." if not pt else
             "O diagrama será atualizado depois da sua resposta; responda em uma frase curta.")),
                     edit_of=True, explicit=True)
     type_id = type_of(spec)
     if change and not it.deictic and type_id and catalog.CATALOG[type_id]["schema"]:
-        return Plan("pass", kind, note=note(_on_screen(current), (
+        return Plan("pass", kind, note=note(_on_screen(current, earlier=True), (
             "The visual will be updated after your answer; reply in one short sentence." if not pt else
             "O visual será atualizado depois da sua resposta; responda em uma frase curta.")),
                     edit_of=True, explicit=True, revise=(type_id, spec))
     if refers == "talk" and not it.deictic:
         # "what does this graph show?", "the graph data is incorrect": answered with it on screen, nothing new
         # drawn (it drew a new chart titled "Incorrect Graph Data")
-        return Plan("none", kind, note=note(_on_screen(current), TALK_NOTE_PT if pt else TALK_NOTE))
+        return Plan("none", kind, note=note(_on_screen(current, earlier=True), TALK_NOTE_PT if pt else TALK_NOTE))
     return None
 
 
-def _on_screen(current: dict) -> str:
-    return f"On screen now: {describe(current['spec'])}"
+def _on_screen(current: dict, earlier: bool = False) -> str:
+    """``earlier``: for a change or a question about the visual, also what its earlier versions showed."""
+    text = f"On screen now: {describe(current['spec'])}"
+    return f"{text} {current['earlier']}" if earlier and current.get("earlier") else text
+
+
+def earlier_note(spec: dict, older: list) -> str:
+    """What earlier versions of the visual showed that this one no longer does, with their sources (newest
+    first). Replayed with the owner's 27B: a chart of eight models from benchmarkalmanac.com was cut to five,
+    then "add one more model" got Llama 4.1 at 0.241 (invented), and Grok 4.20 at 0.25 (the page: 0.22)."""
+    seen = {label for _, label, _ in items(spec)}
+    groups: dict[str, list[str]] = {}
+    for old in older:
+        for _, label, detail in items(old):
+            if label not in seen and sum(map(len, groups.values())) < 12:
+                seen.add(label)
+                groups.setdefault(str(old.get("source") or ""), []).append(f"{label} {detail}".strip())
+    if not groups:
+        return ""
+    parts = "; ".join("; ".join(shown) + (f" (source: {source})" if source else "") for source, shown in groups.items())
+    return (f"Earlier versions of this visual also showed: {parts[:700]}. "
+            "If the change brings one of them back, use these figures.")
 
 
 def instant(sug: choose.Suggestion, text: str, pt: bool, explicit: bool,

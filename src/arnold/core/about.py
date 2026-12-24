@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.28"
+VERSION = "0.29"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-24"
 
@@ -23,6 +23,22 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.29", "2026-12-24", [
+        "Bug hunt, part 2: browser tasks and chart sources. A site named without its https prefix (\u201ca potato image in "
+        "google.com\u201d, the start page \u201cgoogle.com\u201d) is opened and allowed; it was refused, or never "
+        "allowed so the task wandered off to Wikipedia. A reply cut off at its token limit is asked again, shorter, "
+        "and every text field has a length limit the model cannot pass. Three \u201cdone\u201d claims the check "
+        "rejects in a row stop the task with what is still missing (it said \u201cdone\u201d fifteen times). "
+        "\u201cTry again\u201d in the task box repeats the last task. A browser closed or crashed between tasks is "
+        "started again (the task failed with \u201cExpected at least one handler\u201d)",
+        "A chart edit is told what the chart's earlier versions showed, so \u201cadd one more model\u201d brings "
+        "back Grok 4.20 at 0.22 from the source instead of inventing Llama 4.1. An edited chart keeps the sites "
+        "its figures came from, and says which values are new estimates; a value counts as stated in a page only "
+        "within its own rounding (0.25 is not the page's 0.22). Web searches for a visual or an edit send its "
+        "subject, not the whole sentence. \u201cFrom now on, never \u2026\u201d and \u201cwhenever \u2026, "
+        "\u2026\u201d are saved as rules, \u201cevery time I \u2026\u201d is not, and charts are called by their "
+        "everyday names (\u201chorizontal bar chart\u201d)",
+    ]),
     ("0.28", "2026-12-24", [
         "Bug hunt from the owner's conversations, part 1: a chart and its reply now agree. A chart edit is sent "
         "Arnold's reply as the change to make (the reply said \u201cAdded Grok 4.20 at 0.22\u201d and the chart drew "

@@ -140,3 +140,26 @@ def test_a_link_far_below_the_view_is_seen_without_scrolling(qapp, browser):
     acting = [s for s in task["steps"] if s["route"] != "setup"]
     assert acting and acting[0]["route"] == "deterministic" and "scroll" not in str(acting[0].get("action"))
     assert browser.c.page["url"].endswith("/notes.html")
+
+
+def _kill_chromium_under(root: Path) -> list[int]:
+    """Kill the Chromium processes whose profile lies under ``root`` (only the one this test started)."""
+    import subprocess
+
+    script = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:ARNOLD_KILL_ROOT) "
+              "-and $_.Name -match 'chrome|chromium|headless' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force "
+              "-ErrorAction SilentlyContinue; $_.ProcessId }")
+    out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
+                         text=True, timeout=60, env=dict(os.environ, ARNOLD_KILL_ROOT=str(root)))
+    return [int(x) for x in out.stdout.split() if x.isdigit()]
+
+
+def test_a_browser_closed_between_tasks_is_started_again(qapp, browser):
+    # the owner's "find me a cool potato camera image in google" failed in 2 s with browser-use's "Expected at
+    # least one handler to return a non-None result" (BrowserStateRequestEvent): the browser had gone away
+    first = run(qapp, browser, "Open the 'API reference' page.", start=f"{browser.base}/index.html")
+    assert first["status"] == T.SUCCEEDED, first
+    assert _kill_chromium_under(Path(browser.s.config.path).parent / "browser"), "no Chromium of this test found"
+    again = run(qapp, browser, "Open the 'API reference' page.", start=f"{browser.base}/index.html")
+    assert again["status"] == T.SUCCEEDED, (again, browser.c.log_text()[-1500:])
+    assert "starting it again" in browser.c.log_text()

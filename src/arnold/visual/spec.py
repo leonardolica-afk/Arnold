@@ -567,6 +567,11 @@ def _items(spec: dict) -> list[tuple[str, str, str]]:
     return []
 
 
+def items(spec: dict) -> list[tuple[str, str, str]]:
+    """(id, label, detail) of every item the visual shows, in the page's order."""
+    return _items(spec)
+
+
 def item_ids(spec: dict) -> list[str]:
     """Ids the stage reports for selections (``p<k>.<id>`` inside a board)."""
     return [i for i, _, _ in _items(spec)]

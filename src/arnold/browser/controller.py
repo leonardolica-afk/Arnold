@@ -24,7 +24,7 @@ from ..core import tasks as T
 from ..core.childproc import JsonLineProcess
 from ..core.paths import browser_data_dir, playwright_chromium, venv_python
 from ..llm.endpoints import EndpointUnavailable, resolve
-from .policy import is_private_network, validate_navigation_target
+from .policy import is_private_network, normalize_url, validate_navigation_target
 from .worker.rules import goal_urls
 
 log = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ ROUTERS_NEEDING_REASONING = ("hybrid", "reasoning")
 def task_allowed_domains(goal: str, start_url: str, configured: list[str]) -> list[str]:
     """The configured allowlist plus the public hosts the user named in this task."""
     hosts = {d.strip().lower() for d in configured if d.strip()}
-    for url in [start_url] + goal_urls(goal):
+    for url in [normalize_url(start_url)] + goal_urls(goal):
         try:
             host = (urlsplit(url).hostname or "").lower()
         except ValueError:
@@ -194,7 +194,7 @@ class BrowserController(QObject):
         goal = (goal or "").strip()
         if not goal:
             return None
-        return self.s.tasks.create(goal, origin="browser", start_url=start_url)
+        return self.s.tasks.create(goal, origin="browser", start_url=normalize_url(start_url))
 
     def build_payload(self, task: dict) -> dict:
         """Everything the worker needs for one task. Raises EndpointUnavailable."""

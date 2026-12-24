@@ -127,3 +127,23 @@ def test_the_reply_gets_the_updates_it_was_asked_about(qapp, world):
     assert world.chat.send(SINCE)
     assert wait_until(qapp, lambda: not world.chat.busy, 15)
     assert "- 0.12 (" in sent(world)[0]
+
+
+@pytest.mark.parametrize("text, rule", [
+    ("from now on, never draw a pie chart", "Never draw a pie chart."),          # was "Always never draw a pie chart."
+    ("From now on don't use emojis", "Never use emojis."),
+    ("a partir de agora, nunca use emojis", "Nunca use emojis."),
+    ("whenever I ask for a chart, use bars", "Always, whenever I ask for a chart, use bars."),   # was not learned
+    ("every time I say hi, answer in Portuguese", "Always, every time I say hi, answer in Portuguese."),
+    ("toda vez que eu pedir um gráfico, use barras", "Sempre, toda vez que eu pedir um gráfico, use barras."),
+])
+def test_standing_rules_are_read_as_given(text, rule):
+    from arnold.core import learn
+    assert [r[2] for r in learn.extract(text)["rules"]] == [rule]
+
+
+@pytest.mark.parametrize("text", ["whenever I go to Paris, I eat croissants", "every time it rains, the street floods",
+                                  "toda vez que eu viajo, eu levo um livro"])
+def test_a_habit_is_not_a_rule(text):
+    from arnold.core import learn
+    assert learn.extract(text)["rules"] == []

@@ -752,7 +752,8 @@ def test_only_a_chart_of_real_figures_searches_for_data_files(qapp, fake_openai,
     chat.send("what is the latest python version?")
     assert wait_until(qapp, lambda: len(calls) == 3 and not chat.busy, 20)
     assert [data for _q, data in calls] == [True, True, False]
-    assert calls[1][0] == calls[0][0] == "show me a line chart of US productivity versus pay from 1948 to 2014"
+    # the follow-up searches again what the first searched: its subject, without "show me a line chart of" (0.29)
+    assert calls[1][0] == calls[0][0] == "US productivity versus pay from 1948 to 2014"
 
 
 # measured (0.22): what the 4B was given for "US productivity versus typical worker pay since 1948", and what it

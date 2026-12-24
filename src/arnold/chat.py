@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 
 import logging
+import re
 from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
@@ -52,6 +53,17 @@ def looks_portuguese_text(text: str) -> bool:
     from .visual.data import looks_portuguese
 
     return looks_portuguese(text)
+
+
+# "try again" as a whole browser-task goal; a change after a comma or a stop is kept ("try again, but in bing.com")
+_RETRY = re.compile(r"^\s*(?:please\s+)?(?:try(?:\s+it)?\s+again|again|retry|one more time|tente\s+(?:de\s+)?novo|"
+                    r"tenta\s+(?:de\s+)?novo|de\s+novo|outra\s+vez|novamente)\s*(?P<rest>[,.;:!-].*)?$", re.I)
+
+
+def _hosts(found) -> list:
+    """The sites of the results, those with page data first (the order of a chart's source line)."""
+    return list(dict.fromkeys(websearch.host_of(r.url) for r in sorted(found.results, key=lambda r: not
+                                                                         (r.data and r.text)) if r.url))
 
 
 def _visual_record(spec: dict, origin: str, visual_id: str = "", rev: int = 1) -> dict:
@@ -376,12 +388,28 @@ class ChatSession(QObject):
         selected = context.get("selected")
         current = {"spec": spec, "message_id": message["id"], "visual_id": record["id"], "rev": record["rev"],
                    "selected": selected if isinstance(selected, str) and selected in item_ids(spec) else None}
+        self._history_of(current, record)
         if spec["kind"] == "orbit":
             for key, lo, hi in (("speed", 0.65, 1.35), ("gravity", 0.65, 1.5)):
                 v = context.get(key)
                 ok = isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi
                 current[key] = float(v) if ok else None
         return current
+
+    def _history_of(self, current: dict, record: dict) -> None:
+        """The sites the visual's figures came from, what its earlier versions showed (for the reply), and
+        the figures they held (for the source line of an edit)."""
+        older = []
+        for m in reversed(self.conversation.messages):
+            r = m.get("visual")
+            if isinstance(r, dict) and r.get("id") == record["id"] and isinstance(r.get("rev"), int) and \
+                    r["rev"] < record["rev"] and isinstance(r.get("spec"), dict):
+                older.append(r)
+        hosts = [h for h in record.get("hosts") or [] if isinstance(h, str)]
+        current["hosts"] = hosts
+        current["earlier"] = planner.earlier_note(current["spec"], [r["spec"] for r in older]) if older else ""
+        current["figures"] = " ".join(grounding.figures(s) for s in [current["spec"]] + [
+            r["spec"] for r in older if r.get("hosts")]) if hosts else ""
 
     def latest_visual(self) -> Optional[tuple[dict, dict]]:
         """(message, record) of the newest visual in this conversation."""
@@ -478,6 +506,11 @@ class ChatSession(QObject):
             followed = websearch.followup_query(query, self._previous_query())
             if followed != query and self._data_visual(plan) and not plan.question:
                 plan.question = f"{followed}. {text}"[:400]   # the chart keeps its subject too
+            elif followed == query and (plan.action in ("pass", "show") or plan.edit_of):
+                # a visual request searches its subject, an edit the subject of the visual on screen (the words
+                # asking for the chart found charting tutorials)
+                title = str(current["spec"].get("title", "")) if plan.edit_of and current is not None else ""
+                followed = websearch.topic_of(query, title)
             query = followed
         self.search_next = False
         memo = self._learn_first(text)               # before the prompt: the reply sees what it was just taught
@@ -692,9 +725,10 @@ class ChatSession(QObject):
         # "maybe": the model is first asked whether a picture helps at all; "drawing a visual" is shown only
         # once one is being drawn (it used to show during the question and vanish with nothing drawn).
         busy = plan.action != "maybe" or bool(promised)
+        web = (self._turn_ctx or {}).get("web") if found and plan.action in ("pass", "maybe") else None
         self._visual_job = {"conversation_id": self.conversation.id, "message_id": message["id"], "plan": plan,
                             "current": current, "busy": busy, "promised": bool(promised),
-                            "retry": self._visual_retry}
+                            "retry": self._visual_retry, "web": web}
         self._visual_retry = False
         if busy:
             self.visual_busy.emit(True)
@@ -840,11 +874,20 @@ class ChatSession(QObject):
             return
         plan, current = job["plan"], job["current"]
         estimates = ""
-        if job.get("web") and not plan.illustrative:
-            # the source line says how many values the pages state, not "Figures from …" for all of them
-            found, total = grounding.apply(spec, job["web"][0], job["web"][1],
-                                           looks_portuguese_text(job.get("question", "")))
-            if found < total:
+        web = job.get("web")
+        carried = current.get("hosts") if plan.edit_of and current is not None else None
+        hosts: list = []
+        if (web or carried) and not plan.illustrative:
+            # the source line says how many values the pages state, not "Figures from …" for all of them; an
+            # edit keeps the sites its figures came from (it said "the model's knowledge" for figures from the web)
+            pt = looks_portuguese_text(job.get("question", ""))
+            material, hosts = (web[0], list(web[1])) if web else ("", [])
+            if carried:
+                material, hosts = f"{material}\n{current.get('figures', '')}", list(dict.fromkeys(hosts + carried))
+            if not job.get("first"):
+                grounding.label_plots(spec, normalize_source(hosts, pt))
+            found, total = grounding.apply(spec, material, hosts, pt)
+            if found < total and job.get("first"):
                 log.info("chart from the web: %d of %d values stated in the pages", found, total)
                 estimates = (f"\n[Only {found} of the {total} values on screen are stated in the web pages; the "
                              "others are estimates. If you give figures, say which are estimates.]")
@@ -852,6 +895,8 @@ class ChatSession(QObject):
             message["visual"] = _visual_record(spec, "edit", current["visual_id"], current["rev"] + 1)
         else:
             message["visual"] = _visual_record(spec, "illustrative" if plan.illustrative else "model")
+        if hosts and grounding.figures(spec):
+            message["visual"]["hosts"] = hosts            # where its figures came from, for later edits
         self.store.save(conv)
         if conv is self.conversation:
             self.message_updated.emit(message["id"])
@@ -1169,13 +1214,13 @@ class ChatSession(QObject):
         endpoint = ctx["endpoint"]
         if found.results:
             ctx["found"] = _found_summary(found)        # what the visual pass after the answer may draw from
+            ctx["web"] = (page_figures(_found_summary(found, full=True)), _hosts(found))
         then_draw = ctx.pop("then_draw", None)
         if then_draw is not None:
             ctx["prompt"], ctx["query"] = f"{ctx['prompt']}\n\n{extra}", None
             plan, asked, current, assistant = then_draw
             material = _found_summary(found, full=True) if found.results else ""
-            hosts = list(dict.fromkeys(websearch.host_of(r.url) for r in sorted(found.results, key=lambda r: not
-                                                                                 (r.data and r.text)) if r.url))
+            hosts = _hosts(found)
             self._draw_first(plan, asked, current, endpoint, assistant, material=material, sources=hosts)
             return                          # the answer follows the visual, with the results in its prompt
         prompt = f"{ctx['prompt']}\n\n{extra}"
@@ -1214,12 +1259,27 @@ class ChatSession(QObject):
         self.busy_changed.emit(False)
 
     # -- browser tasks ---------------------------------------------------------
+    def _task_goal(self, goal: str) -> str:
+        """"try again" in the browser-task box is the last task of this conversation (the agent used to
+        search the web for the words "try again"); words after it ("try again, but in bing.com") are added."""
+        m = _RETRY.match(goal)
+        if not m:
+            return goal
+        previous = next((t["content"] for t in reversed(self.conversation.messages) if t.get("role") == "task"
+                         and t.get("content") and not _RETRY.match(t["content"])), "")
+        if not previous:
+            return goal
+        rest = (m.group("rest") or "").strip(" ,.;:!-")
+        return f"{previous.rstrip('. ')}. {rest[0].upper()}{rest[1:]}" if rest else previous
+
     def propose_browser_task(self, goal: str, start_url: str = "") -> Optional[dict]:
-        goal = (goal or "").strip()
+        goal = self._task_goal((goal or "").strip())
         if not goal:
             return None
         from .browser.controller import task_allowed_domains
+        from .browser.policy import normalize_url
 
+        start_url = normalize_url(start_url)
         task = self.s.tasks.create(goal, origin="chat", conversation_id=self.conversation.id,
                                    start_url=start_url)
         cfg = self.s.config

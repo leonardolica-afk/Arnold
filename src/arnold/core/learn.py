@@ -23,15 +23,26 @@ MAX_LEN = 220
 MIN_LEN = 6
 
 _RULE_PATTERNS = [
-    # (regex, polarity) - the captured group is the rule's body
-    (r"^(?:please\s+)?(?:you\s+(?:should|must)\s+)?never\s+(?:ever\s+)?(.+)$", "never"),
-    (r"^(?:please\s+)?(?:don't|do not)\s+ever\s+(.+)$", "never"),
-    (r"^(?:please\s+)?(?:you\s+(?:should|must)\s+)?always\s+(.+)$", "always"),
-    (r"^(?:from now on|going forward|in the future)[,:]?\s+(?:please\s+)?(?:always\s+)?(.+)$", "always"),
-    (r"^(?:por favor[,]?\s+)?nunca\s+(?:mais\s+)?(.+)$", "never"),
-    (r"^(?:por favor[,]?\s+)?sempre\s+(.+)$", "always"),
-    (r"^(?:a partir de agora|daqui (?:para|pra) frente)[,:]?\s+(?:sempre\s+)?(.+)$", "always"),
+    # (regex, polarity, Portuguese) - the captured group is the rule's body
+    (r"^(?:please\s+)?(?:you\s+(?:should|must)\s+)?never\s+(?:ever\s+)?(.+)$", "never", False),
+    (r"^(?:please\s+)?(?:don't|do not)\s+ever\s+(.+)$", "never", False),
+    (r"^(?:please\s+)?(?:you\s+(?:should|must)\s+)?always\s+(.+)$", "always", False),
+    # "from now on, never draw a pie chart" was stored as "Always never draw a pie chart."
+    (r"^(?:from now on|going forward|in the future)[,:]?\s+(?:please\s+)?(?:never|don't|do not)\s+(?:ever\s+)?(.+)$",
+     "never", False),
+    (r"^(?:from now on|going forward|in the future)[,:]?\s+(?:please\s+)?(?:always\s+)?(.+)$", "always", False),
+    # "whenever I ask for a chart, use bars" was not learned
+    # ... a command after the condition, not a habit ("whenever I go to Paris, I eat croissants")
+    (r"^((?:whenever|every time|each time)\s+[^,]+,(?!\s*(?:i|i'm|i've|we|my|our|it|it's|there|he|she|they|the|a|"
+     r"an|this|that)\b).+)$", "always", False),
+    (r"^(?:por favor[,]?\s+)?nunca\s+(?:mais\s+)?(.+)$", "never", True),
+    (r"^(?:por favor[,]?\s+)?sempre\s+(.+)$", "always", True),
+    (r"^(?:a partir de agora|daqui (?:para|pra) frente)[,:]?\s+(?:nunca|n[aã]o)\s+(?:mais\s+)?(.+)$", "never", True),
+    (r"^(?:a partir de agora|daqui (?:para|pra) frente)[,:]?\s+(?:sempre\s+)?(.+)$", "always", True),
+    (r"^((?:toda vez|todas as vezes|cada vez) que\s+[^,]+,(?!\s*(?:eu|n[oó]s|meu|minha|ele|ela|eles|elas|o|a|os|"
+     r"as|isso|isto)\b).+)$", "always", True),
 ]
+_CONDITION = re.compile(r"^(?:whenever|every time|each time|toda vez|todas as vezes|cada vez)\b", re.I)
 _FACT_PATTERNS = [
     (r"^(?:please\s+)?remember\s+(?:that\s+)?(.+)$", "{0}"),
     (r"^(?:lembre(?:-se)?|lembra)\s+(?:de\s+)?(?:que\s+)?(.+)$", "{0}"),
@@ -81,9 +92,10 @@ def _clean(body: str) -> str:
 
 
 def _rule_text(polarity: str, body: str, portuguese: bool) -> str:
+    sep = ", " if _CONDITION.match(body) else " "      # "Always, whenever I ask for a chart, use bars."
     if portuguese:
-        return ("Nunca " if polarity == "never" else "Sempre ") + body + "."
-    return ("Never " if polarity == "never" else "Always ") + body + "."
+        return ("Nunca" if polarity == "never" else "Sempre") + sep + body + "."
+    return ("Never" if polarity == "never" else "Always") + sep + body + "."
 
 
 def extract(text: str) -> dict:
@@ -99,12 +111,11 @@ def extract(text: str) -> dict:
                 break
         if hit:
             continue
-        for pat, polarity in _RULE_PATTERNS:
+        for pat, polarity, pt in _RULE_PATTERNS:
             m = re.match(pat, clause, flags=re.I)
             if m:
                 body = _clean(clause[m.start(1):])
                 if len(body) >= MIN_LEN:
-                    pt = pat.startswith("^(?:por") or pat.startswith("^(?:a partir")
                     body = body[0].lower() + body[1:]
                     found["rules"].append((polarity, body.lower(), _rule_text(polarity, body, pt)))
                 hit = True

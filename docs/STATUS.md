@@ -1,5 +1,31 @@
 # Status
 
+## Checkpoint 2026-12-24 (z): 0.29 pre-alpha — bug hunt part 2: browser tasks and chart sources
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2), committed locally, not pushed.** Evidence
+kinds are named per row: fixture tests (scripted replies through the real pipeline), the real browser runtime
+(Chromium + browser-use 0.13.14), and real models on llama.cpp b12977 (Qwen 27B IQ2, Qwen3-4B) where stated.
+
+| item | result |
+|---|---|
+| Real-model replay of the owner's chart turns | scratchpad `eval/pipeline_replay.py`: the owner's turns 17–24 (conversation eec524823ef24392) through the real `ChatSession` and the real 27B, the web search replayed from the page the conversation had. 2 runs. The chart and the reply agreed on every turn (0.28's fix holds); the rule was saved and recalled in a new conversation. Two new bugs: "add one more model" invented Llama 4.1 at 0.241 (run 1) or gave Grok 4.20 0.25 instead of the page's 0.22 (run 2), and the web-backed "5 models" edit was labelled "model's knowledge" |
+| Earlier chart versions (new) | the figures a trimmed chart dropped were nowhere in what the model saw. `planner.earlier_note`: an edit or a question about the visual is told what its earlier versions showed, with their sources |
+| Chart source after an edit (new) | `_visual_record` keeps `hosts` (the sites of a chart drawn from web results); an edit keeps them, and `grounding` labels the new chart ("5 of 6 values from benchmarkalmanac.com; the rest estimated by the model"). An edit with the globe button is labelled by the pages it read |
+| Grounding tolerance (new) | a fixed 0.051 counted 0.25 as the page's 0.22 on a 0-to-1 scale; now 0.6 % or the drawn value's own rounding |
+| Search query (S1) | `websearch.topic_of`: a visual request or an edit searches its subject ("asia", the chart's title plus new words), not "draw me a 3d globe with asia highlighted." |
+| Bare sites (B1, B2) | the owner's 3 failed Google tasks: "google.com" as the start page was refused ("URL missing scheme"), "in google.com" in the goal was never allowed, so the model navigated to an empty URL, went to Wikipedia and was refused www.google.com. `policy.normalize_url` (start page, the model's navigate actions, stored tasks) and `rules.goal_urls` (bare sites with common top-level domains; README.md, e.g., me@gmail.com are not sites) |
+| Cut-off decisions (B3) | "find me a usb sd card reader…" stopped with "cut off at 300 tokens". The decision schema bounds every text field (`maxLength`) and a cut-off reply is asked again once, shorter. Real model (4B, b12977): the bounded schema is accepted (6/6 valid JSON); asked for a long thought, unbounded hit 300 tokens and broke the JSON, a 20-character bound stopped at 20 and finished |
+| Repeated "done" (B7) | 15 "done" in a row the check rejected, until the step budget. Now 3 in a row stop the task with what is missing |
+| "Try again" (B5) | typed in the chat's browser-task box, it became the goal (twice). Now it repeats the conversation's last task; "try again, but in bing.com" adds the change |
+| Closed browser (B4) | "ValueError: Expected at least one handler … BrowserStateRequestEvent" 2 s into a task. Reproduced with the real browser: the browser had been closed (window or crash) while the worker still counted it as running. The worker now checks the browser answers before each task and starts it again; a browser that dies mid-task says so plainly. New integration test kills this test's Chromium between two tasks: fails without the check ("WebSocket connection closed"), passes with it |
+| Rules (M) | "from now on, never …" and "whenever …, <command>" are rules; "every time I …" (a habit) is not |
+| Chart names | the reply calls charts by their everyday names ("horizontal bar chart", not "bar horizontal") |
+| Tests | 1388 passed before the last two fixes (try again, closed browser); full suite again before the commit (see the commit) |
+
+Still open: a notice when a reply claims a change and nothing was edited (V7 part 2); "who was the president of the
+USSR in 1960" drew a bar chart; a misspelled picture search ("nikita krushev") found nothing; the globe flicker and
+the less detailed globe (handoff 3.1); model adoption (Muse Glimmer 1.5) is the owner's decision.
+
 ## Checkpoint 2026-12-24 (y): 0.28 pre-alpha — bug hunt part 1: the chart and the words agree
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** Evidence: fixture tests (scripted model

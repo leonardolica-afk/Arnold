@@ -6,7 +6,8 @@ the pages it got stated only the 2024 index (398.8 and 242.9); it drew 1973, 197
 no page held (productivity 450 in 2014, then falling). The source line now says how many values the
 pages state and that the rest are the model's estimates.
 
-A value counts as stated when a number in the pages matches it (rounded to 0.6 %), or when it is an
+A value counts as stated when a number in the pages matches it (within 0.6 %, or within the rounding of
+the value as drawn: 72.2 for a stated 72.24, never 0.25 for a stated 0.22), or when it is an
 index built from a stated cumulative change (100 + 238.7 = 338.7), or a stated number in thousands,
 millions or billions. The first point of a series may be its base (0 or 100). Year-like integers are not
 counted as figures. A value chained from two stated changes is not recognised: it is reported as not
@@ -35,8 +36,16 @@ def stated_numbers(text: str) -> list[float]:
     return out
 
 
+def _half_unit(value: float) -> float:
+    """Half a unit of the value's last decimal (72.2 -> 0.05, 0.241 -> 0.0005, 400 -> 0.5)."""
+    text = f"{value:.6f}".rstrip("0")
+    decimals = len(text.split(".")[1]) if "." in text else 0
+    return 0.5 * 10 ** -decimals
+
+
 def _close(a: float, b: float) -> bool:
-    return abs(a - b) <= max(0.051, 0.006 * abs(b))
+    # a fixed 0.051 took a drawn 0.25 for a stated 0.22 on a 0-to-1 scale (the 27B's "Grok 4.20 at 0.25")
+    return abs(a - b) <= max(_half_unit(a) * 1.02, 0.006 * abs(b))
 
 
 def is_stated(value: float, numbers: list[float]) -> bool:
@@ -69,6 +78,18 @@ def count(spec: dict, material: str) -> tuple[int, int]:
                 total += 1
                 found += is_stated(float(v), numbers)
     return found, total
+
+
+def figures(spec: dict) -> str:
+    """The values of every plot in the visual, as text: material an edit of it may draw from again."""
+    return " ".join(repr(float(v)) for plot in _plots(spec) for series in plot.get("series") or []
+                    for v in series.get("values") or [] if isinstance(v, (int, float)) and not isinstance(v, bool))
+
+
+def label_plots(spec: dict, source: str) -> None:
+    """Set the source line of every plot in the visual (at most 96 characters, visual.schema.json)."""
+    for plot in _plots(spec):
+        plot["source"] = source[:96]
 
 
 def label(found: int, total: int, hosts: list, pt: bool = False) -> str:

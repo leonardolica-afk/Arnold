@@ -423,6 +423,53 @@ def subject_of(text: str) -> str:
     return subject or " ".join(str(text or "").split())
 
 
+# What a visual request says besides its subject: greetings, politeness, "show me a bar chart of", "on a 3D
+# globe", "highlighted", "get the info from the newest source available to you". Searched as written, these words
+# found charting tutorials ("show me 5 models in this same graph": StackOverflow pages on ggplot).
+_GREETING = re.compile(r"^(?:(?:hello|hi|hey|ok(?:ay)?|nice|cool|great|thanks|so|now|and|well|then|ol[aá]|oi|"
+                       r"ent[aã]o|agora|e)\b[\s,!.]*(?:arnold\b[\s,!.]*)?)+", re.I)
+_POLITE = re.compile(r"\b(?:(?:can|could|would|will) you|please|plese|pls|por favor|(?:voc[eê] )?(?:pode|poderia))\b",
+                     re.I)
+_MAKE = re.compile(r"\b(?:show|draw|make|create|plot|give|build|put|add|display|render|visuali[sz]e|mostr[ae]|"
+                   r"desenh[ae]|fa[cç]a|crie|coloque)\b(?:\s+(?:me|us|it))?", re.I)
+_VISUAL_WORDS = re.compile(
+    r"\b(?:(?:in|on|into|onto|to|as|with|em|no|na|num|numa|como)\s+)?"
+    r"(?:(?:a|an|the|this|that|same|existing|new|nice|um|uma|o|esse|este|nesse|neste|mesmo)\s+)*"
+    r"(?:(?:3d|2d|interactive|line|bar|pie|area|donut|scatter|horizontal|stacked|grouped|flat|world)\s+)*"
+    r"(?:charts?|graphs?|plots?|diagrams?|visuals?|visuali[sz]ations?|globes?|maps?|gr[aá]ficos?|diagramas?|"
+    r"mapas?|globos?)\b(?:\s+(?:de\s+)?(?:barras?|linhas?|pizza))?(?:\s+(?:of|for|showing|with|de|do|da|dos|das|com))?",
+    re.I)
+_HIGHLIGHT = re.compile(r"\b(?:highlighted|highlighting|highlight|marked|destacad[oa]s?)\b", re.I)
+_SOURCE_ASK = re.compile(
+    r"\b(?:get|use|take|pull|fetch|gather|find)\s+(?:the\s+)?(?:info(?:rmation)?|data|figures|numbers)\s+"
+    r"(?:from|on|in)\s+(?:the\s+)?(?:newest|latest|most recent|best|newer)?\s*(?:sources?|web|internet)\b"
+    r"(?:\s+(?:availa?i?ble|you have|you can find))?(?:\s+to you)?|"
+    r"\b(?:and\s+)?cho+se\s+(?:a|an|the)\s+(?:nice\s+|good\s+)?(?:fitting\s+)?", re.I)
+_EDGE = re.compile(r"^(?:(?:and|with|of|in|on|for|to|the|a|an|its|e|de|com|o|a)\b[\s,]*)+|"
+                   r"(?:[\s,]*\b(?:and|with|of|in|on|for|to|the|a|an|e|de|com)\b)+$", re.I)
+_FILLER_WORDS = set("the a an of in on to for with and its it this that same these those me you your my more "
+                    "numbers figures data put add show".split())
+
+
+def topic_of(text: str, screen_title: str = "") -> str:
+    """What to search for a visual request: its subject without the words that ask for the visual. For an edit
+    of the visual on screen (``screen_title``), that visual's subject and the new words of the request ("put the
+    productivity rates in the graph" over a minimum-wage chart). The text itself when nothing would be left."""
+    original = " ".join(str(text or "").split())
+    t = without_search_words(original)
+    for pattern in (_GREETING, _POLITE, _SOURCE_ASK, _MAKE, _VISUAL_WORDS, _HIGHLIGHT):
+        t = pattern.sub(" ", t)
+    t = re.sub(r"\s*,(?:\s*,)+", ",", " ".join(t.split()))
+    t = _EDGE.sub("", t.strip(" ,.;:!?")).strip(" ,.;:!?")
+    if screen_title:
+        title = " ".join(screen_title.split())
+        shown = title.lower()
+        new = [w for w in re.findall(r"[^\W_][\w'\u2019-]*", t) if w.lower() not in _FILLER_WORDS
+               and not w.isdigit() and w.lower()[:5] not in shown]
+        return " ".join([title] + new)[:MAX_QUERY]
+    return t[:MAX_QUERY] if re.search(r"[^\W\d_]{2,}", t) else original
+
+
 def data_query(text: str) -> str:
     """The search for the data behind a chart request: its subject, without "show me a chart of"."""
     return subject_of(text)[:MAX_QUERY - 9] + " data csv"
