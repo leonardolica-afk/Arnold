@@ -1,5 +1,18 @@
 # Status
 
+## Checkpoint 2026-12-23 (t): 0.23 pre-alpha — the image-1 chart from EPI's data again
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| Why (s) had no series | three causes, measured live: (1) the "… data csv" search listed EPI's repository (`Economic/productivity_pay_gap`, with `epi_productivity_pay_gap.csv`) 8th and the first 3 results were kept; (2) when a one-series CSV (comparethedata.com, yearly productivity changes) had been read, the repositories were not looked in; (3) DuckDuckGo's answers vary: the repository was missing from two of three identical searches |
+| Fix | data repositories rank right after data files; "weak data" (no table, or none covering two parts of the question) lists the repositories found, then, still weak, makes one more search "… data csv github" (it listed EPI's CSV first); the table covering most of the question goes first in the chart's material |
+| The 4B drew dollars | given EPI's indexes (1948 = 100) beside the same series in dollars, it drew $21 → $87 an hour and called it an index. When every part of the question has an index column, only index columns are offered (a question in dollars or levels keeps all) |
+| Real window, 4B, web search on, "Show me a line chart of US productivity versus typical worker pay since 1948" | five runs: four drew EPI's indexes, 27 points 1948-2025, productivity 100 → 408.3, typical pay 100 → 246.0 (the shape of EPI's own chart), source "Figures from github.com, epi.org, …", every value in the table; one run found no data file (the engine's answers that time) and drew estimates, labelled "4 of 8 values from epi.org, statista.com; the rest estimated by the model" |
+| Also | a chart text cut by a schema's length mid-parenthesis ("index points (19") drops the open parenthesis |
+| Tests | the repository kept ahead of pages, a one-series file followed by the GitHub search and the two-series table given first, no second search when a repository already answers, index columns alone, the cut parenthesis (four fail without the change) |
+
 ## Checkpoint 2026-12-23 (s): 0.22 pre-alpha — the image-1 chart, re-checked: estimates labelled as estimates
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**

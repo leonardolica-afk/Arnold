@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import socket
+import urllib.parse
 from types import SimpleNamespace
 
 import pytest
@@ -403,3 +404,86 @@ def test_repository_addresses_and_the_choice_of_file():
     assert W.github_repo("https://github.com/Economic/productivity_pay_gap/issues/3") is None
     assert W.github_repo("https://github.com/topics/data") is None
     assert W.github_repo("https://gitlab.com/a/b") is None
+
+
+# -- 0.23: the data behind "productivity versus typical worker pay since 1948" ---------------------------------
+def _search_web(answers: dict, log: list, tree_status: int = 200):
+    """DuckDuckGo answering each query from ``answers`` (a list of result addresses), EPI's repository listing
+    and its CSV, a one-series CSV elsewhere, and plain pages."""
+    tree = json.dumps({"truncated": False, "tree": [
+        {"path": "data_final/epi_productivity_pay_gap.csv", "type": "blob", "size": 202112}]}).encode()
+    one_series = "year,Labor productivity (output per hour)\n" + "\n".join(f"{y},{2.1}" for y in range(1948, 2025))
+
+    def open_url(request, timeout):
+        url = request.full_url
+        log.append(url)
+        if url == W.WEB_SEARCH_URL:
+            q = urllib.parse.parse_qs(request.data.decode())["q"][0]
+            log.append("q=" + q)
+            urls = next((v for k, v in answers.items() if q.endswith(k)), [])
+            body = "".join(f'<a class="result-link" href="{u}">{u.split("/")[2]} {u.rsplit("/", 1)[-1]}</a>'
+                           f'<td class="result-snippet">Productivity and pay.</td>' for u in urls).encode()
+            return 200, "text/html", body
+        if url.startswith("https://api.github.com/"):
+            return tree_status, "application/json", tree if tree_status == 200 else b"{}"
+        if url.endswith("/epi_productivity_pay_gap.csv"):
+            return 200, "text/plain; charset=utf-8", LONG_CSV
+        if url.endswith("labor-productivity-over-time.csv"):
+            return 200, "text/csv", one_series.encode()
+        return 200, "text/html", b"<html><body><p>" + b"Productivity and pay grew apart. " * 20 + b"</p></body></html>"
+    return open_url
+
+
+PAGES = [f"https://site{i}.example.org/productivity" for i in range(7)]
+REPO = "https://github.com/Economic/productivity_pay_gap"
+
+
+def test_a_repository_in_the_data_search_is_kept_ahead_of_pages():
+    # measured: EPI's repository came 8th in "… data csv", and only the first 3 results were kept
+    log = []
+    found = W.search(ASK, 5, 1, open_url=_search_web({"2014.": PAGES[:3], "data csv": PAGES + [REPO]}, log),
+                     resolve=public, provider="web", data=True)
+    assert any("api.github.com/repos/Economic/productivity_pay_gap" in u for u in log)
+    assert any(r.data and r.text and "epi_productivity_pay_gap" in r.url for r in found.results)
+
+
+def test_a_one_series_data_file_does_not_end_the_search_for_both():
+    # measured: a CSV of yearly productivity changes was read and EPI's repository, with both series, was never
+    # looked for; the engine left that repository out of two of three "… data csv" searches
+    log = []
+    answers = {"2014.": PAGES[:3], "data csv": ["https://ctd.example.com/labor-productivity-over-time.csv"],
+               "data csv github": [REPO]}
+    found = W.search(ASK, 5, 1, open_url=_search_web(answers, log), resolve=public, provider="web", data=True)
+    asked = [u[2:] for u in log if u.startswith("q=")]
+    assert any(q.endswith("data csv github") for q in asked)
+    tables = [r for r in found.results if r.data and r.text]
+    assert [r.url.rsplit("/", 1)[-1] for r in tables] == ["labor-productivity-over-time.csv",
+                                                          "epi_productivity_pay_gap.csv"]
+    from arnold.chat import _found_summary
+    full = _found_summary(found, full=True)
+    assert "[data] Data file epi_productivity_pay_gap.csv" in full          # the table with both series is given
+    assert "labor-productivity-over-time" not in full.split("[1]")[0]
+
+
+def test_a_data_file_with_both_series_needs_no_second_search():
+    log = []
+    answers = {"2014.": PAGES[:3], "data csv": [REPO]}
+    W.search(ASK, 5, 1, open_url=_search_web(answers, log), resolve=public, provider="web", data=True)
+    assert not any(u.endswith("data csv github") for u in log if u.startswith("q="))
+
+
+def test_index_columns_alone_are_offered_when_every_part_has_one():
+    # measured: given the indexes (1948 = 100) beside the same series in dollars, the 4B drew the dollars and
+    # called them an index
+    header = W.data_table(LONG_CSV, ASK, "epi_productivity_pay_gap.csv").splitlines()[1].split(" | ")
+    assert header == ["year", "productivity_real_index_1948", "comp_private_real_index_1948"]
+    dollars = W.data_table(LONG_CSV, ASK.replace("compensation", "compensation in dollars"), "x.csv")
+    assert "comp_private_nominal" in dollars.splitlines()[1]
+
+
+def test_a_parenthesis_cut_by_a_length_limit_is_dropped():
+    from arnold.visual.normalize import clean
+
+    assert clean("index points (19", 16) == "index points"          # "(1948 = 100)" stopped at the schema's 16
+    assert clean("GDP (USD bn)", 16) == "GDP (USD bn)"
+    assert clean("x (y) (z", 16) == "x (y)"

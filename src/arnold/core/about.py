@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.22"
+VERSION = "0.23"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
@@ -23,6 +23,14 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.23", "2026-12-23", [
+        "The image-1 chart is drawn from EPI's own data again: asked for US productivity versus typical worker "
+        "pay since 1948, the 4B drew EPI's indexes (1948 = 100) for every year to 2025 in four of five real "
+        "runs (the fifth: the estimates labelled as estimates)",
+        "Data repositories rank right after data files, a data file of one series no longer ends the search, "
+        "one more search looks for the data on GitHub when needed, and index columns alone are offered when "
+        "every part of the question has one",
+    ]),
     ("0.22", "2026-12-23", [
         "A chart drawn from web results says how many of its values the pages state (\u201c3 of 8 values from "
         "epi.org; the rest estimated by the model\u201d) instead of crediting every value to the web, and the "

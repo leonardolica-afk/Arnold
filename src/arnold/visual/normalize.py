@@ -41,6 +41,10 @@ def clean(value: Any, limit: int) -> str:
     text = re.sub(r"\*\*|__|`|^#+\s*", "", text)
     text = re.sub(r"\b[a-z][a-z0-9+.-]{1,15}://\S*|\bjavascript:\S*|\bdata:[a-z]+/\S*", "", text, flags=re.I)
     text = re.sub(r"\s+", " ", text).strip()
+    if text.count("(") > text.count(")") and text.rfind("(") > 0:
+        # a parenthesis left open: the model's output stopped at a schema's length (measured: the unit
+        # "index points (19", from "index points (1948 = 100)" under maxLength 16)
+        text = text[:text.rfind("(")].rstrip(" ,;:-")
     if len(text) <= limit:
         return text
     cut = text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")

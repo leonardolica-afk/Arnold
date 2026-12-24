@@ -449,6 +449,20 @@ def _words(text: str) -> list[str]:
     return list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", str(text or "").lower()) if len(w) >= 3))
 
 
+_LEVELS = re.compile(r"\$|\b(?:dollars?|usd|levels?|reais|euros?|per hour in)\b", re.I)
+
+
+def weak_data(results: list, query: str) -> bool:
+    """No data table read yet, or none that covers two parts of the question. Measured (0.23): a CSV of
+    yearly productivity changes was read for "productivity versus typical pay", and EPI's repository with
+    both series was never listed."""
+    tables = [r for r in results if r.data and r.text]
+    if not tables:
+        return True
+    want = min(2, len(_concepts(query)))
+    return max(relevance(_file_name(r.url), query) for r in tables) < want
+
+
 def _concepts(query: str) -> list[set[str]]:
     """The parts of a question, each with its synonyms ("wages": pay, compensation, earnings…)."""
     out: list[set[str]] = []
@@ -575,6 +589,7 @@ def data_table(body: bytes, query: str = "", name: str = "") -> str:
     for concept in _concepts(query):
         hits = [(k, _hit(_words(k), concept)) for k in ranked]
         lists.append([k for k, h in sorted(hits, key=lambda kh: (-kh[1], -comparable(kh[0]))) if h])
+    leaders = [candidates[0] for candidates in lists if candidates]
     chosen = []
     while any(lists) and len(chosen) < MAX_DATA_SERIES:
         for candidates in lists:
@@ -583,6 +598,11 @@ def data_table(body: bytes, query: str = "", name: str = "") -> str:
             if candidates and len(chosen) < MAX_DATA_SERIES:
                 chosen.append(candidates.pop(0))
     chosen = chosen or ranked[:MAX_DATA_SERIES]
+    # every part of the question has an index column: offer only the indexes. Measured (0.23): given EPI's
+    # productivity and pay indexes (1948 = 100) beside the same series in dollars, the 4B drew the dollars and
+    # called them an index. Dollars or levels asked for keep every column.
+    if len(leaders) > 1 and all(comparable(k) >= 2 for k in leaders) and not _LEVELS.search(query):
+        chosen = [k for k in chosen if comparable(k) >= 2]
     asked = asked_years(query)
     years = sorted({y for k in chosen for y in series[k]})
     if asked:                                 # the years asked; "since 1970" stops at this year (no projections)
@@ -820,12 +840,17 @@ def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: st
         r.text = r.text[:PAGE_CHARS]
         if r.text:
             fetched += 1
-    if data and not any(r.data and r.text for r in found.results):
-        known = {data_url(r.url) for r in found.results}
+    if data and weak_data(found.results, query) and not found.provider.startswith("Wikipedia"):
         sizes: dict[str, int] = {}
-        if not found.provider.startswith("Wikipedia"):
-            for owner, repo in list(dict.fromkeys(filter(None, (github_repo(r.url) for r in found.results))))[:2]:
-                for link, size in _repo_data_files(owner, repo, open_url, headers):   # a dataset's repository
+        listed: set = set()
+        tried: set = {data_url(r.url) for r in found.results}
+
+        def look_in(results: list) -> None:            # a dataset's repository: its data files become links
+            for owner_repo in list(dict.fromkeys(filter(None, (github_repo(r.url) for r in results))))[:2]:
+                if owner_repo in listed:
+                    continue
+                listed.add(owner_repo)
+                for link, size in _repo_data_files(*owner_repo, open_url, headers):
                     if relevance(_file_name(link), query) > 0 and link not in links:
                         sizes[link] = size
                         links.append(link)
@@ -833,14 +858,28 @@ def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: st
         def rank(link: str) -> tuple:                  # on topic, the data (not notes beside it), read whole, complete
             name, size = _file_name(link), sizes.get(link, 0)
             return (-relevance(name, query), bool(_NOT_DATA_NAMES.search(name)), size > MAX_PAGE_BYTES, -size)
-        for link in sorted(links, key=rank)[:2]:
-            if data_url(link) in known:
-                continue
-            table = _read_data(data_url(link), query, link, open_url, resolve, headers)
-            if table:
-                name = urllib.parse.unquote(link.rsplit("/", 1)[-1])[:80]
-                found.results.append(Result(f"Data file {name}", link, "", table, 0, True))
-                break
+
+        def read_best() -> None:
+            for link in sorted(links, key=rank)[:2]:
+                if data_url(link) in tried:
+                    continue
+                tried.add(data_url(link))
+                table = _read_data(data_url(link), query, link, open_url, resolve, headers)
+                if table:
+                    name = urllib.parse.unquote(link.rsplit("/", 1)[-1])[:80]
+                    found.results.append(Result(f"Data file {name}", link, "", table, 0, True))
+                    return
+
+        look_in(found.results)
+        read_best()
+        if weak_data(found.results, query):
+            # one more search, for the data on GitHub: the engine's answers vary from one call to the next, and
+            # measured (0.23) EPI's repository was missing from two of three "… data csv" searches; "… data csv
+            # github" listed its CSV first
+            more = _data_results(query, lang, searx_url, open_url, headers, seen, limit=5, suffix=" github")
+            links += [r.url for r in more if data_url(r.url) and r.url not in links]
+            look_in(more)
+            read_best()
     if data and not any(r.data and r.text for r in found.results):
         if found.provider.startswith("Wikipedia"):       # the articles' tables (the extracts have none)
             for r in found.results[:2]:
@@ -867,9 +906,9 @@ def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: st
 
 
 def _data_results(query: str, lang: str, searx_url: str, open_url: Opener, headers: dict, seen: set,
-                  limit: int = 3) -> list[Result]:
+                  limit: int = 3, suffix: str = "") -> list[Result]:
     """Up to ``limit`` new results of the search for the data behind ``query`` (data files first)."""
-    asked = data_query(query)
+    asked = data_query(query) + suffix
     try:
         if searx_url:
             url = searx_url.rstrip("/") + "/search?" + urllib.parse.urlencode({"q": asked, "format": "json"})
@@ -880,7 +919,10 @@ def _data_results(query: str, lang: str, searx_url: str, open_url: Opener, heade
     except Exception:  # noqa: BLE001 - the first search still stands
         return []
     out = []
-    for r in sorted(results, key=lambda r: data_url(r.url) is None):
+    # data files first, then repositories that may hold them (listed later), then pages. Measured (0.23): for
+    # "productivity versus typical worker pay since 1948" EPI's repository came 8th and the top 3 were kept,
+    # so its CSV was never read and the 4B drew figures no page stated
+    for r in sorted(results, key=lambda r: (data_url(r.url) is None, github_repo(r.url) is None)):
         key = r.url.split("#")[0]
         if key in seen:
             continue

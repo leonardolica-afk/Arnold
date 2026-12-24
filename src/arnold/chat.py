@@ -70,7 +70,9 @@ def _found_summary(found, full: bool = False) -> str:
         lines.append("For a chart: only figures stated below. Changes over periods (e.g. +96.7% 1948-1973, then "
                      "+72.2% 1973-2014) are chained into one series from the first year (index 100 at the start). "
                      "A year with no stated figure is left out, never written as 0.")
-    tables = [r for r in found.results if full and r.data and r.text]
+    # the table that covers most of the question first (a data file of one series can be read beside one of both)
+    tables = sorted([r for r in found.results if full and r.data and r.text],
+                    key=lambda r: -websearch.relevance(r.title, found.query))
     if tables:
         lines.append("A data table below has a figure for every year it lists: draw from it first. Use its years "
                      "as the categories and copy its values exactly; pick the series that match the question.")
