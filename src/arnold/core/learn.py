@@ -262,6 +262,14 @@ def relevant_facts(facts: list[str], asked: str) -> list[str]:
     return [f for f in facts if _stems(f) & words]
 
 
+def standing_rules(store, limit: int = 40) -> list[str]:
+    """The accepted standing rules ("never use emojis"), for every part of Arnold that writes to the user."""
+    try:
+        return [m["text"] for m in store.memories(("accepted",), 300) if m["kind"] == "procedural"][:limit]
+    except Exception:  # noqa: BLE001 - a closed store adds nothing
+        return []
+
+
 def prompt_section(store, limit: int = 40, asked: str = "") -> str:
     """The accepted memories for the system prompt: standing rules first (all of them: they apply to every
     reply), then the facts the question needs (``relevant_facts``; all when ``asked`` is empty)."""

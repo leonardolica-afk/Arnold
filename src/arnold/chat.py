@@ -10,6 +10,7 @@ import dataclasses
 
 import logging
 import re
+import time
 from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
@@ -21,6 +22,9 @@ from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
 from .core.projects import project_prompt
 from .core.vault import vault_prompt
+from .cortex import guard as cortex_guard
+from .cortex import prompts as cortex_prompts
+from .cortex import route as cortex_route
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
@@ -121,6 +125,8 @@ class ChatSession(QObject):
         self._assistant_id = ""
         self._learned_first = ""                          # the user message learned before its reply (_learn_first)
         self._pictures: dict[str, dict] = {}              # reply id -> pictures still to find after it (_picture_followup)
+        self._opener: Optional[dict] = None              # the Conversational Cortex's line, being written
+        self._turn_t0 = 0.0                               # when the running turn was sent (time to first word)
         self._user_id = ""
         self.composer = VisualComposer(self.client, self)
         self.composer.done.connect(self._on_visual_done)
@@ -446,6 +452,8 @@ class ChatSession(QObject):
             return False
         self.composer.cancel()                       # a new turn supersedes a visual still being drawn
         self._end_visual_job()
+        self._drop_opener()
+        self._turn_t0 = time.monotonic()
         extra = {"via": via} if via else {}
         current = self.verified_visual(visual)
         try:
@@ -537,15 +545,34 @@ class ChatSession(QObject):
             note = self.conversation.add("notice", str(exc), status="error")
             self.message_added.emit(note)
             return False
+        # The bicameral mind: small talk goes to the Conversational Cortex alone; on a slow turn it says one
+        # guarded line at once while the reasoning model works (cortex/route.py).
+        cortex_ep, route, slow = self._cortex_endpoint(), None, ""
+        if cortex_ep is not None:
+            slow = ("search" if query else "visual" if self._visual_first(plan, current)
+                    else "thinking" if endpoint.kind == "local" and self._local_thinks() else "")
+            last_reply = next((m.get("content", "") for m in reversed(self.conversation.messages)
+                               if m.get("role") == "assistant"), "")
+            cfg = self.s.config
+            route = cortex_route.route(text, last_reply=last_reply, slow=slow,
+                                       planned=plan.action != "none" or bool(plan.note or picture or person or memo),
+                                       small_talk=bool(cfg.get("cortex.small_talk", True)),
+                                       openers=bool(cfg.get("cortex.openers", True)))
+        quick = route is not None and route.by == "cortex"
         user = self.conversation.add("user", text, status="pending", **extra)
         self.message_added.emit(user)
         meta = {}
+        if route is not None:
+            meta["route"] = {"by": route.by, "why": route.why, "opener_s": None, "first_word_s": None}
+        if quick:
+            meta["by"] = "cortex"
         if plan.action == "show":
             meta["visual"] = _visual_record(plan.spec, "your values" if plan.kind == "chart" else "template")
         if plan.focus and current is not None:
             meta["visual_focus"] = {"message_id": current["message_id"], "visual_id": current["visual_id"],
                                     "rev": current["rev"], "item": plan.focus}
-        assistant = self.conversation.add("assistant", "", status="streaming", backend=endpoint.label,
+        assistant = self.conversation.add("assistant", "", status="streaming",
+                                          backend=cortex_ep.label if quick else endpoint.label,
                                           endpoint_kind=endpoint.kind, dropped_context=dropped, **meta)
         self.message_added.emit(assistant)
         if picture:
@@ -557,7 +584,13 @@ class ChatSession(QObject):
         self._turn_plan = (plan, plan.question or text, current, endpoint)
         self._turn_ctx = {"endpoint": endpoint, "system": system, "prompt": prompt, "max_tokens": max_tokens,
                           "reserve": reserve, "searched": False, "query": query}
-        if self._visual_first(plan, current) and query:
+        if quick:
+            # small talk: the Cortex answers alone; if it fails, the reasoning model answers instead
+            self._turn_plan = None
+            self._turn_ctx.update(searched=True, fallback=(endpoint, messages, max_tokens))
+            self._start_request(cortex_ep, cortex_prompts.small_talk_messages(
+                self._cortex_system(), self.conversation.context_messages(), text), 120, think=False)
+        elif self._visual_first(plan, current) and query:
             # search first, so the visual and the answer are both built from what the web says
             self._turn_plan = None
             self._turn_ctx["then_draw"] = (plan, plan.question or text, current, assistant)
@@ -572,6 +605,8 @@ class ChatSession(QObject):
             self._run_search(query)
         else:
             self._start_request(endpoint, messages, max_tokens)
+        if route is not None and route.opener:
+            self._start_opener(cortex_ep, text, slow, query or "", plan, assistant)
         if "visual" in meta:                         # complete and validated: it may appear while Arnold talks
             # A new subject replaces what is on screen; a turn about the visual on screen never covers it.
             self.visual_ready.emit(self.conversation.id, assistant["id"], plan.explicit or current is None)
@@ -999,6 +1034,70 @@ class ChatSession(QObject):
         self.message_added.emit(note)
         self._save()
 
+    # -- the Conversational Cortex (the bicameral mind, stage 1) ----------------------------------------------
+    def _cortex_endpoint(self):
+        """The Cortex's local endpoint when it is on and loaded, else None (the turn goes as before)."""
+        cortex = getattr(self.s, "cortex", None)
+        if cortex is None or not self.s.config.get("cortex.enabled", True):
+            return None
+        try:
+            return cortex.endpoint()
+        except Exception:  # noqa: BLE001 - a broken Cortex never breaks the chat
+            log.exception("the Conversational Cortex has no endpoint")
+            return None
+
+    def _cortex_system(self) -> str:
+        brain = self.s.brain
+        persona, user = brain.get("persona"), brain.get("user")
+        rules = learn.standing_rules(self.memory) if self.memory is not None else []
+        return cortex_prompts.system(brain.name, int(persona.get("humor", 50) or 0), str(user.get("name") or ""),
+                                     str(user.get("preferred_language") or ""), rules)
+
+    def _first_word(self, message: dict) -> None:
+        route = message.get("route")
+        if isinstance(route, dict) and route.get("first_word_s") is None:
+            route["first_word_s"] = round(time.monotonic() - self._turn_t0, 2)
+        self._drop_opener(only=message["id"])        # the reply has begun: an opener now would interrupt it
+
+    def _start_opener(self, endpoint, text: str, slow: str, query: str, plan, message: dict) -> None:
+        """One line from the Cortex at once, while the reasoning model searches, draws or thinks. It sees only the
+        user's words and what is being done; the guard refuses numbers, links and names it was not given."""
+        portuguese = looks_portuguese_text(text)
+        action = cortex_prompts.action_line(slow, query, str(plan.kind or ""), portuguese)
+        request = self.client.send(endpoint, cortex_prompts.opener_messages(self._cortex_system(), text, action),
+                                   stream=False, temperature=0.7, max_tokens=48,
+                                   extra={"chat_template_kwargs": {"enable_thinking": False}})
+        self._opener = {"request": request, "message_id": message["id"], "conversation_id": self.conversation.id,
+                        "given": f"{text} {query} {action}", "slow": slow, "pt": portuguese, "t0": self._turn_t0}
+        request.finished.connect(lambda result, r=request: self._on_opener(r, result))
+
+    def _drop_opener(self, only: str = "") -> None:
+        op = self._opener
+        if op is None or (only and op["message_id"] != only):
+            return
+        self._opener = None
+        op["request"].cancel()                       # its finish finds no opener waiting and is ignored
+
+    def _on_opener(self, request: ChatRequest, result: dict) -> None:
+        op = self._opener
+        request.deleteLater()
+        if op is None or op["request"] is not request:
+            return                                   # dropped: the reply began, Stop, or a new turn
+        self._opener = None
+        message = self.conversation.find(op["message_id"]) if self.conversation.id == op["conversation_id"] else None
+        if message is None or message.get("content") or message.get("status") != "streaming":
+            return
+        line = cortex_guard.clean(result.get("text", ""), op["given"]) if result.get("ok") else ""
+        if not line:
+            if result.get("ok"):
+                log.info("the Cortex's opener was refused by the guard: %r", (result.get("text") or "")[:120])
+            line = cortex_guard.fallback(op["slow"], op["pt"])
+        elapsed = round(time.monotonic() - op["t0"], 2)
+        message.update(opener=line, opener_s=elapsed)
+        if isinstance(message.get("route"), dict):
+            message["route"]["opener_s"] = elapsed
+        self.message_updated.emit(message["id"])
+
     def _local_thinks(self) -> bool:
         """Does the loaded local model think before it answers (a reasoning chat template)?"""
         model = getattr(self.s.runtime, "model", None)
@@ -1109,6 +1208,7 @@ class ChatSession(QObject):
         return True
 
     def stop(self) -> None:
+        self._drop_opener()
         drawing = self.drawing_first
         if self._search_token is not None:
             self._search_token = None
@@ -1125,6 +1225,8 @@ class ChatSession(QObject):
             return
         message = self.conversation.find(self._assistant_id)
         if message is not None:
+            if not message["content"]:
+                self._first_word(message)
             if self._reasoned and not message["content"]:
                 self.phase.emit()          # the model finished thinking and starts the answer
             message["content"] += chunk
@@ -1140,6 +1242,20 @@ class ChatSession(QObject):
         request.deleteLater()
         user = self.conversation.find(self._user_id)
         message = self.conversation.find(self._assistant_id)
+        fallback = (self._turn_ctx or {}).get("fallback")
+        if message is not None and message.get("by") == "cortex" and fallback is not None \
+                and not result.get("ok") and not result.get("cancelled"):
+            log.warning("the Conversational Cortex failed (%s); the reasoning model answers", result.get("error"))
+            message.pop("by", None)
+            message.update(backend=fallback[0].label, content="")
+            if isinstance(message.get("route"), dict):
+                message["route"].update(by="model", why="the Cortex failed; the reasoning model answered")
+            self._turn_ctx["fallback"] = None
+            self._start_request(*fallback)
+            return
+        if message is not None and result.get("ok") and (result.get("text") or "").strip():
+            self._first_word(message)               # a reply that was not streamed: its words came at the end
+        self._drop_opener(only=self._assistant_id)  # a line before the reply has no use once the reply is there
         wanted = websearch.requested_query(result.get("text", "")) if result.get("ok") else None
         if wanted:                          # "[search: try again]": the conversation's subject, not those words
             wanted = websearch.followup_query(wanted, self._previous_query() or (user or {}).get("content", ""))
@@ -1167,7 +1283,7 @@ class ChatSession(QObject):
             if isinstance(timings, dict) and timings.get("predicted_per_second"):
                 message["tokens_per_s"] = round(float(timings["predicted_per_second"]), 1)
                 key = getattr(self.s.runtime, "model_key", "")
-                if last is not None and last[0].kind == "local" and key:
+                if last is not None and last[0].kind == "local" and key and message.get("by") != "cortex":
                     from .models.fit import upsert      # the measured speed, shown in Models and Overview
                     self.s.config.set("models.speed", upsert(self.s.config.get("models.speed", []), {
                         "key": key, "tok_s": message["tokens_per_s"],
@@ -1197,6 +1313,9 @@ class ChatSession(QObject):
             self.message_updated.emit(message["id"])
             self._remember(user)
             self._remember(message)
+            cortex = getattr(self.s, "cortex", None)
+            if cortex is not None and isinstance(message.get("route"), dict):
+                cortex.last_route = dict(message["route"])     # the Overview's "Now"
         self._save()
         self.busy_changed.emit(False)
         if message is not None:

@@ -125,7 +125,8 @@ def message_event(message: dict) -> Optional[tuple[str, str, dict]]:
             return "chat.browser_result", content, {"task_id": message.get("task_id", "")}
         if status in ("ok", "stopped"):
             return "chat.assistant", content, {"status": status, "backend": message.get("backend", ""),
-                                               "endpoint_kind": message.get("endpoint_kind", "")}
+                                               "endpoint_kind": message.get("endpoint_kind", ""),
+                                               "by": message.get("by", "")}
         if status == "error":
             return "chat.assistant", "", {"status": status, "error_kind": message.get("error_kind", ""),
                                           "backend": message.get("backend", "")}

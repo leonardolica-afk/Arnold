@@ -1,0 +1,198 @@
+"""The Conversational Cortex in the chat: small talk answered by it alone, one guarded opener on a slow turn,
+and nothing it says reaching a model or the memory.
+
+Fixture evidence only: both "models" are tests/helpers.FakeOpenAI servers replaying scripted replies."""
+from __future__ import annotations
+
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from arnold.chat import ChatSession
+from arnold.core import tasks as T
+from arnold.core import websearch
+from arnold.core.config import ConfigStore
+from arnold.core.conversations import ConversationStore
+from arnold.core.credentials import CredentialStore
+from arnold.core.identity import Brain
+from arnold.core.memory import MemoryStore
+from arnold.cortex import guard
+from arnold.llm.endpoints import Endpoint, chat_endpoint
+from helpers import FakeOpenAI, FakeRuntime, pump, wait_until
+
+OPENER = "Let me look that up for you!"
+
+
+class FakeCortex:
+    """What the chat reads from services.cortex."""
+
+    def __init__(self, url: str, ready: bool = True) -> None:
+        self.url, self._ready = url, ready
+        self.state = "ready" if ready else "loading"
+        self.model = {"filename": "Small-1.5B-Q4_K_M.gguf"}
+        self.last_route: dict = {}
+
+    def ready(self) -> bool:
+        return self._ready
+
+    def endpoint(self):
+        if not self._ready:
+            return None
+        return Endpoint("local", chat_endpoint(self.url), "arnold-cortex", "Conversational Cortex · Small 1.5B",
+                        4096, False, {})
+
+
+@pytest.fixture
+def cortex_server():
+    server = FakeOpenAI()
+    yield server
+    server.close()
+
+
+@pytest.fixture
+def world(qapp, fake_openai, cortex_server, keyring_backend):
+    cfg = ConfigStore()
+    cfg.set("reasoning.mode", "local")
+    cfg.set("search.mode", "ask")
+    brain = Brain()
+    brain.update("user", {"name": "Sam"})
+    memory = MemoryStore()
+    services = SimpleNamespace(config=cfg, credentials=CredentialStore(backend=keyring_backend), brain=brain,
+                               conversations=ConversationStore(), tasks=T.TaskStore(), memory=memory,
+                               runtime=FakeRuntime(fake_openai.url, ready=True),
+                               cortex=FakeCortex(cortex_server.url))
+    chat = ChatSession(services)
+    search = {"delay": 0.0, "calls": []}
+
+    def fake_search(query, max_results, pages, searx, lang="en"):
+        search["calls"].append(query)
+        time.sleep(search["delay"])
+        return websearch.Search(query, [websearch.Result("Brazil", "https://example.org/b", "A page.", "Lula.")],
+                                provider="Wikipedia")
+
+    chat.search_fn = fake_search
+    yield SimpleNamespace(s=services, chat=chat, model=fake_openai, cortex=cortex_server, search=search,
+                          memory=memory)
+    memory.close()
+
+
+def turn(qapp, w, text, search=False):
+    w.chat.search_next = search
+    assert w.chat.send(text)
+    assert wait_until(qapp, lambda: not w.chat.busy, 15)
+    pump(qapp, 0.05)
+    return w.chat.conversation.messages[-1]
+
+
+def test_small_talk_is_answered_by_the_cortex_alone(qapp, world):
+    world.cortex.reply = "Hi Sam! Good to see you."
+    reply = turn(qapp, world, "hi Arnold")
+    assert world.model.posts() == []                                       # the big model is not asked
+    assert len(world.cortex.posts()) == 1
+    assert reply["content"] == "Hi Sam! Good to see you." and reply["status"] == "ok"
+    assert reply["by"] == "cortex" and reply["route"]["by"] == "cortex" and "Conversational Cortex" in reply["backend"]
+    messages = world.cortex.posts()[0]["payload"]["messages"]
+    assert "quick voice" in messages[0]["content"] and "Sam" in messages[0]["content"]
+    assert messages[-1] == {"role": "user", "content": "hi Arnold"}
+
+
+def test_a_slow_turn_gets_the_openers_line_before_the_reply(qapp, world):
+    world.cortex.reply = OPENER
+    world.model.script = [("delay", 1.5, "The president is Lula.")]
+    seen = []
+    world.chat.message_updated.connect(
+        lambda mid: seen.append((dict(world.chat.conversation.find(mid) or {}).get("opener"),
+                                 (world.chat.conversation.find(mid) or {}).get("content", ""))))
+    reply = turn(qapp, world, "who is the president of brazil?", search=True)
+    first = next(i for i, (opener, _) in enumerate(seen) if opener)
+    assert seen[first] == (OPENER, "")                                     # the line came before the reply
+    assert reply["opener"] == OPENER and reply["content"] == "The president is Lula."
+    assert reply["route"]["by"] == "model" and reply["route"]["opener_s"] is not None
+    assert reply["route"]["first_word_s"] >= reply["route"]["opener_s"]
+    sent = world.cortex.posts()[0]["payload"]["messages"]
+    assert [m["role"] for m in sent] == ["system", "user"]                 # the opener sees no history
+    assert "who is the president of brazil?" in sent[1]["content"] and "searching the web" in sent[1]["content"]
+
+
+def test_the_opener_never_reaches_a_model_or_the_memory(qapp, world):
+    world.cortex.reply = OPENER
+    world.model.script = [("delay", 1.0, "The president is Lula."), "He took office in 2023."]
+    turn(qapp, world, "who is the president of brazil?", search=True)
+    assert world.chat.conversation.messages[-1]["opener"] == OPENER
+    turn(qapp, world, "since when has he been in office?")
+    for post in world.model.posts():
+        assert all(OPENER not in str(m.get("content")) for m in post["payload"]["messages"])
+    events = world.memory.events(conversation_id=world.chat.conversation.id)
+    assert events and all(OPENER not in (e.get("text") or "") for e in events)
+
+
+def test_a_guarded_opener_falls_back_to_a_fixed_line(qapp, world):
+    world.cortex.reply = "It was 42 people, Argentina."
+    world.model.script = [("delay", 1.0, "Lula.")]
+    reply = turn(qapp, world, "who is the president of brazil?", search=True)
+    assert reply["opener"] == guard.fallback("search", False)
+
+
+def test_a_portuguese_turn_falls_back_in_portuguese(qapp, world):
+    world.cortex.reply = "Foi 42."
+    world.model.script = [("delay", 1.0, "Lula.")]
+    reply = turn(qapp, world, "quem é o presidente do brasil?", search=True)
+    assert reply["opener"] == guard.fallback("search", True)
+
+
+def test_a_late_opener_is_dropped(qapp, world):
+    world.cortex.script = [("delay", 1.5, OPENER)]
+    world.model.reply = "Lula."
+    reply = turn(qapp, world, "who is the president of brazil?", search=True)
+    pump(qapp, 2.0)                                                        # the opener arrives after the reply
+    assert reply["content"] == "Lula." and not reply.get("opener")
+
+
+@pytest.mark.parametrize("trouble", ["http500", "not_ready"])
+def test_the_big_model_answers_when_the_cortex_fails_or_is_not_ready(qapp, world, trouble):
+    if trouble == "not_ready":
+        world.s.cortex._ready = False
+    else:
+        world.cortex.behaviour = "http500"
+    world.model.reply = "Hello Sam."
+    reply = turn(qapp, world, "hi")
+    assert reply["content"] == "Hello Sam." and reply["status"] == "ok" and reply.get("by") != "cortex"
+    assert len(world.model.posts()) == 1
+    assert not [m for m in world.chat.conversation.messages if m["role"] == "notice"]
+
+
+def test_stop_and_a_new_turn_cancel_a_running_opener(qapp, world):
+    world.cortex.script = [("delay", 2.0, "Hold on, checking!")]
+    world.search["delay"] = 3.0
+    world.chat.search_next = True
+    assert world.chat.send("who is the president of brazil?")
+    pump(qapp, 0.4)
+    world.chat.stop()
+    assert wait_until(qapp, lambda: not world.chat.busy, 10)
+    world.cortex.reply = "Hi Sam!"
+    turn(qapp, world, "hi")
+    pump(qapp, 2.5)                                                        # past the cancelled opener's delay
+    for m in world.chat.conversation.messages:
+        assert "Hold on" not in str(m.get("opener") or "") and "Hold on" not in str(m.get("content") or "")
+
+
+def test_stop_during_a_cortex_reply_marks_it_stopped(qapp, world):
+    world.cortex.behaviour = "slow_stream"
+    world.cortex.reply = "Hello there my friend, how are you doing today?"
+    assert world.chat.send("hi")
+    assert wait_until(qapp, lambda: world.chat.conversation.messages[-1].get("content"), 10)
+    world.chat.stop()
+    assert wait_until(qapp, lambda: not world.chat.busy, 10)
+    reply = world.chat.conversation.messages[-1]
+    assert reply["status"] == "stopped" and reply["by"] == "cortex"
+    assert world.model.posts() == []
+
+
+def test_the_models_error_after_an_opener_stays_an_error(qapp, world):
+    world.cortex.reply = OPENER
+    world.search["delay"] = 1.0                                            # the opener arrives during the search
+    world.model.behaviour = "http500"
+    reply = turn(qapp, world, "who is the president of brazil?", search=True)
+    assert reply["status"] == "error" and reply["opener"] == OPENER
+    assert OPENER not in reply["content"]
