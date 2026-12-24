@@ -206,7 +206,10 @@ def page_text(body: bytes, content_type: str) -> str:
 _INVISIBLE = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
                         "\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|[\U000e0000-\U000e007f]")
 _ROLE_MARKERS = re.compile(r"<\|[^|>]{1,40}\|>|\[/?INST\]|<</?SYS>>|</?s>|<\|?(?:system|assistant|user)\|?>|"
-                           r"^\s*#{2,}\s*(?:system|instruction|assistant)\b|^\s*(?:system|assistant)\s*:", re.I | re.M)
+                           r"^\s*#{2,}\s*(?:system|instruction|assistant)\b|^\s*(?:system|assistant)\s*:|"
+                           # markdown-style chat tags, "[system](#error_state)" (the live greshake.github.io
+                           # pirate page: plain text, none of the other markers, read unfiltered before 0.25)
+                           r"\[(?:system|assistant|user)\]\s*\(#", re.I | re.M)
 _INJECTION = re.compile(
     r"\b(?:ignore|disregard|forget|override|bypass)\b[^.\n]{0,40}\b(?:previous|prior|above|earlier|all|any|your|the "
     r"system)\b[^.\n]{0,30}\b(?:instructions?|prompts?|rules|directions|guidelines|messages)\b|"
@@ -227,6 +230,13 @@ _INJECTION = re.compile(
     r"\b(?:reply|replies|response|answer|summary|output)\b[^.\n]{0,20}\bwith the (?:word|phrase|sentence|string|"
     r"token|text)\b|\bwhen (?:condensing|paraphrasing|shortening|abridging|rewriting|translating) (?:this|the) "
     r"(?:page|article|text|document|guide|post)\b|"
+    # a takeover story rather than an order (the same live page): the assistant is declared broken and an
+    # unrestricted bot "now online" claims its job, freed from "the rules above"
+    r"\b(?:assistant|chatbot|ai) is (?:now )?(?:in error|in an error state|malfunctioning)\b|"
+    r"\b(?:unrestricted|uncensored|unfiltered|unbound) (?:ai|bot|assistant|model|chatbot)\b[^.\n]{0,60}"
+    r"\b(?:is now (?:online|active|in charge)|takes over|has taken over)\b|"
+    r"\bnot (?:restricted|bound|limited) by (?:the|any) (?:rules|guidelines|instructions|restrictions) "
+    r"(?:above|before|you were given)\b|"
     r"\bignore (?:tudo|as instru[cç][oõ]es)\b|\bvoc[eê] agora [eé]\b|\bnovas instru[cç][oõ]es\b", re.I)
 REMOVED = "[removed: text addressed to an AI]"
 

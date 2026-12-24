@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.24"
+VERSION = "0.25"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
@@ -23,6 +23,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.25", "2026-12-23", [
+        "The web-page filter now removes a takeover story found on a live demo page of indirect prompt "
+        "injection: markdown chat tags such as [system](#error_state) and lines declaring the assistant "
+        "broken and an unrestricted bot in charge, free of the rules above. Before, all three of the "
+        "page's attack lines reached the model",
+    ]),
     ("0.24", "2026-12-23", [
         "\u201cShow me what you remember\u201d draws Arnold's memory on the stage: what it remembers about you and "
         "the standing rules (skills) you gave it, each selectable for its full text, straight from the memory "
