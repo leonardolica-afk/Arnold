@@ -99,6 +99,40 @@ def test_a_rule_given_in_chat_is_kept_and_reaches_the_next_prompt(qapp, mworld):
     assert "Never use emojis." in system
 
 
+FACTS = ["The user lives in Lisbon.", "The user's favourite programming language is Rust.",
+         "O usuário mora em Lisboa."]
+
+
+@pytest.mark.parametrize("asked, wanted", [
+    ("Suggest a fun weekend plan near where I live.", [0]),
+    ("Which language should I write my next command-line tool in?", [1]),
+    ("Sugira um passeio perto de onde eu moro", [2]),
+    ("What is 2 + 2?", []),
+    ("What do you know about me?", [0, 1, 2]),
+    ("show me what you remember", [0, 1, 2]),
+    ("", [0, 1, 2]),                                                   # no question (the greeting): all
+])
+def test_a_question_is_given_the_facts_it_needs(asked, wanted):
+    assert learn.relevant_facts(FACTS, asked) == [FACTS[i] for i in wanted]
+
+
+# measured with the 4B after a restart: given every fact, it put the user's favourite language into a weekend
+# plan in 3 of 3 replies ("Rust's got a strong weekend?"), and a line asking it to use only what is needed did
+# not change that
+def test_a_fact_the_question_does_not_need_stays_out_of_the_prompt(qapp, mworld):
+    mworld.server.script = ["Noted."] * 3
+    mworld.chat.send("Never use emojis. I live in Lisbon. My favourite programming language is Rust.")
+    assert wait_until(qapp, lambda: not mworld.chat.busy, 15)
+    mworld.chat.new_conversation()
+    mworld.chat.send("Suggest a fun weekend plan near where I live.")
+    assert wait_until(qapp, lambda: not mworld.chat.busy, 15)
+    system = mworld.server.posts()[-1]["payload"]["messages"][0]["content"]
+    assert "Never use emojis." in system and "Lisbon" in system and "Rust" not in system
+    mworld.chat.send("And what should I pack for it?")                 # a follow-up keeps what the plan used
+    assert wait_until(qapp, lambda: not mworld.chat.busy, 15)
+    assert "Lisbon" in mworld.server.posts()[-1]["payload"]["messages"][0]["content"]
+
+
 # -- the memory, drawn on the stage (0.24) -----------------------------------------------------------------------
 @pytest.mark.parametrize("text", ["show me what you remember", "draw your memory", "show me what you know about me",
                                   "display your standing rules", "mostre o que você aprendeu", "show me your skills"])

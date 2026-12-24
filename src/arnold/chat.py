@@ -181,7 +181,11 @@ class ChatSession(QObject):
     def _system(self, local: bool = False, asked: str = "", **kwargs) -> str:
         parts = [self.s.brain.system_prompt(**kwargs), project_prompt(self.project)]
         if kwargs.get("include_private") and self.memory is not None:
-            parts.append(learn.prompt_section(self.memory))   # learned memories: the same gate as the profile
+            # learned memories, the same gate as the profile; the facts matched against this message and the two
+            # before it ("and next weekend?" keeps the facts the plan needed)
+            recent = [str(m.get("content") or "") for m in self.conversation.messages if m.get("role") == "user"]
+            context = " ".join(recent[-3:] + [asked]) if asked else ""
+            parts.append(learn.prompt_section(self.memory, asked=context))
         if about.about_me(asked):
             parts.append(about.details())            # "what version are you?": the full development record
         if self._search_mode() == "auto":

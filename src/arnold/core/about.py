@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.25"
+VERSION = "0.26"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
@@ -23,6 +23,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.26", "2026-12-23", [
+        "Learned memories are given to the model only when the question needs them (a shared word, or a "
+        "question about you); standing rules still reach every reply. Checked after a restart with the 4B: "
+        "your city in the weekend plans, your favourite language for the coding question, and no more "
+        "\u201cRust\u2019s got a strong weekend?\u201d",
+    ]),
     ("0.25", "2026-12-23", [
         "The web-page filter now removes a takeover story found on a live demo page of indirect prompt "
         "injection: markdown chat tags such as [system](#error_state) and lines declaring the assistant "

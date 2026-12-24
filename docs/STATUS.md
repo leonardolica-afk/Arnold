@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-23 (w): 0.26 pre-alpha — learned memories change later answers, after a restart
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| Question | do the memories and rules learned in chat (0.17+) change what Arnold does later, or are they only a view? Real window, local 4B: one process taught "Never use emojis in your replies. I live in Lisbon." and "From now on, keep replies under three sentences. My favourite programming language is Rust."; a second process on the same data dir (a restart) asked in new conversations; a third, with no memory, was the control |
+| After the restart (0.25) | "Suggest a fun weekend plan near where I live": Lisbon plans 2 of 2 (control: "where do you live?" 2 of 2). Replies of at most three sentences 4 of 4 (control: 4 and 6 sentences); emojis 0 (control: 3). "Forget that I live in Lisbon" removed the memory and the next plan named no city. The Memory page listed the 2 rules and 2 memories |
+| Found | the 4B pulled the favourite language into unrelated answers: "Rust developers love building things", "Rust's got a strong weekend? … compile the sandwich" (3 of 3 weekend plans). A line asking it to use a memory only when needed changed nothing (3 of 3 again) and was removed |
+| Fix | `learn.relevant_facts`: a message is given the facts sharing a word stem with it or the user's two messages before it (lives/live/living, mora/moro), all facts for a question about the user ("what do you know about me", "show me what you remember") or with no question (the greeting); standing rules still go with every message |
+| After, same three runs | weekend plans: Lisbon 2 of 2, Rust 0 of 2; the coding question: Rust 2 of 2; after "forget", a plan with no city. One slip: the reply to "Forget that I live in Lisbon" ended with an emoji although the rule was in the prompt (1 of 9 replies; 0 of 9 in the run before) |
+| Limit | matching is by words: a fact the question needs but shares no word with ("what's the weather like?" for the city) is not given; the 4B then asks |
+| Tests | the facts each question gets (7 cases), and in the chat: a new conversation gets the rule and the city but not the language, and a follow-up keeps the city (all 8 fail without the change) |
+
 ## Checkpoint 2026-12-23 (v): 0.25 pre-alpha — a live page with a hidden attack, checked end to end
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**

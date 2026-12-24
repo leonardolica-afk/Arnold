@@ -175,14 +175,54 @@ def learn(store, text: str, event_id: Optional[int] = None) -> list[dict]:
     return changes
 
 
-def prompt_section(store, limit: int = 40) -> str:
-    """The accepted memories for the system prompt: standing rules first, then facts."""
+_STOP = frozenset("""the a an and or but for with from into onto near about above after before when where
+which what who whom whose why how that this these those there here then than you your yours they them their
+our ours his her its it's are was were has have had does did can could should would will shall may might must
+just also very more most some any all each every one not now please tell give pick show let get got make need
+want like user user's usuario usuário que para com uma por dos das nos nas sobre onde quando como mais
+voce você seu sua meu minha""".split())
+_ABOUT_ME = re.compile(
+    r"\b(?:about me|who am i|what (?:do )?you (?:know|remember)|do you remember|remember (?:about )?me|my (?:name|"
+    r"details|profile)|what (?:have )?you(?:'ve)? learned|sobre mim|o que (?:voc[eê] )?(?:sabe|lembra|aprendeu))\b",
+    re.I)
+
+
+def _stems(text: str) -> set[str]:
+    """Rough word stems for matching a memory to a question ("lives"/"live"/"living", "mora"/"moro")."""
+    out = set()
+    for word in re.findall(r"[^\W\d_]{3,}", (text or "").lower()):
+        if word in _STOP:
+            continue
+        for suffix in ("ing", "ed", "s"):
+            if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+                word = word[:-len(suffix)]
+                break
+        if word[-1] in "aeo" and len(word) > 3:
+            word = word[:-1]
+        out.add(word)
+    return out
+
+
+def relevant_facts(facts: list[str], asked: str) -> list[str]:
+    """The facts a question needs: those sharing a word with it, or all of them when the question is about
+    the user (or there is no question, as for the greeting). Measured with the 4B: given every fact, it
+    brought the user's favourite language into a weekend plan in 3 of 3 replies, and told to use a memory
+    only when needed, still did; a fact it is not given cannot leak."""
+    if not asked.strip() or _ABOUT_ME.search(asked) or wants_memory_visual(asked):
+        return list(facts)
+    words = _stems(asked)
+    return [f for f in facts if _stems(f) & words]
+
+
+def prompt_section(store, limit: int = 40, asked: str = "") -> str:
+    """The accepted memories for the system prompt: standing rules first (all of them: they apply to every
+    reply), then the facts the question needs (``relevant_facts``; all when ``asked`` is empty)."""
     try:
         mems = store.memories(("accepted",), 300)
     except Exception:  # noqa: BLE001 - a closed store adds nothing
         return ""
     rules = [m["text"] for m in mems if m["kind"] == "procedural"][:limit]
-    facts = [m["text"] for m in mems if m["kind"] == "semantic"][:limit]
+    facts = relevant_facts([m["text"] for m in mems if m["kind"] == "semantic"], asked)[:limit]
     parts = []
     if rules:
         parts.append("Standing rules the user gave you (follow them in every reply unless they would break a "
