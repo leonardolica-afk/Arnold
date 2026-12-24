@@ -15,14 +15,19 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.26"
+VERSION = "0.27"
 STAGE = "pre-alpha"
-RELEASED = "2026-12-23"
+RELEASED = "2026-12-24"
 
 TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 events
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.27", "2026-12-24", [
+        "A new handoff for the next session: the goal and how far each part got, what is next (a flickering "
+        "highlight and a less detailed globe, reported by the owner), the hardest problems, the dependencies; "
+        "written by a handoff skill kept in the repository",
+    ]),
     ("0.26", "2026-12-23", [
         "Learned memories are given to the model only when the question needs them (a shared word, or a "
         "question about you); standing rules still reach every reply. Checked after a restart with the 4B: "

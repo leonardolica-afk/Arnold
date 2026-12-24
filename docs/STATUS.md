@@ -1,5 +1,17 @@
 # Status
 
+## Checkpoint 2026-12-24 (x): 0.27 pre-alpha — the owner's check; a handoff for a new session
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** No app code changed.
+
+| item | result |
+|---|---|
+| Owner's check of the stutter, real use | "Smooth performance and no stutters" |
+| Reported in the same message (open) | highlighted content flickers off and on; the 3D globe's world looks noticeably worse. Not investigated yet; hypotheses in `HANDOFF.md` §3.1 (the self-turning globe counts as "moving" and is drawn with the light outlines and no glow, `visual/web/r_geo.js` 213–230 and 158–166) |
+| Image-1 chart, more real runs | the live search alone found EPI's CSV in 4 of 4 runs (2 through the "… github" search); the chart in the window with the 4B: EPI's index 1948–2025 in 4 of 4 runs (three offscreen, one in a normal window, screenshot checked). With (t): 8 of 9 real runs, the ninth labelled estimates |
+| Offscreen screenshots | QtWebEngine offscreen lost its GPU context and grabbed a blank stage while the chart data was right; visual screenshots are taken from a normal window |
+| Handoff | `HANDOFF.md` rewritten (the 2026-12-17 one moved to `docs/history/`); written by the new project skill `.claude/skills/handoff/SKILL.md`, which fixes what a handoff contains and how it is finished |
+
 ## Checkpoint 2026-12-23 (w): 0.26 pre-alpha — learned memories change later answers, after a restart
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
