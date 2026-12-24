@@ -24,7 +24,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, Signal
 
 from . import models as M
-from .segmenter import SpeechSegmenter, looks_portuguese
+from .segmenter import Chunk, SpeechSegmenter, looks_portuguese, speakable
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +44,7 @@ class Utterance:
     started: bool = False
     finished: bool = False
     text_len: int = 0
+    opener_sent: bool = False                       # the Conversational Cortex's line was spoken (or skipped)
 
 
 class SpeechDirector(QObject):
@@ -125,6 +126,19 @@ class SpeechDirector(QObject):
             self.stop_speaking()
             return
         final = status != "streaming"
+        opener = str(message.get("opener") or "")
+        if not u.opener_sent and (opener or content.strip()):
+            # The Cortex's line goes first, as its own chunk (start = end = 0: the reply's highlight stays put);
+            # once the reply has begun, a late line is not spoken.
+            u.opener_sent = True
+            if opener and not content.strip():
+                u.voice, u.lang = self._choose_voice(opener)
+                u.segmenter.lang = u.lang
+                req = self.voice.speak(speakable(opener, u.lang), u.voice, u.lang,
+                                       float(self.config.get("voice.speed", 1.0)))
+                if req:
+                    u.pending[req] = Chunk(-1, 0, 0, opener)
+                    u.order.append(req)
         if not u.voice and (content.strip() or final):
             u.voice, u.lang = self._choose_voice(content)
             u.segmenter.lang = u.lang
