@@ -93,8 +93,14 @@ def test_small_talk_is_answered_by_the_cortex_alone(qapp, world):
     assert reply["content"] == "Hi Sam! Good to see you." and reply["status"] == "ok"
     assert reply["by"] == "cortex" and reply["route"]["by"] == "cortex" and "Conversational Cortex" in reply["backend"]
     messages = world.cortex.posts()[0]["payload"]["messages"]
-    assert "quick voice" in messages[0]["content"] and "Sam" in messages[0]["content"]
+    assert "first person" in messages[0]["content"] and "Sam" in messages[0]["content"]
     assert messages[-1] == {"role": "user", "content": "hi Arnold"}
+
+
+def test_portuguese_small_talk_asks_the_cortex_for_portuguese(qapp, world):
+    world.cortex.reply = "Valeu você!"
+    turn(qapp, world, "valeu!")
+    assert "Reply in Portuguese." in world.cortex.posts()[0]["payload"]["messages"][0]["content"]
 
 
 def test_a_slow_turn_gets_the_openers_line_before_the_reply(qapp, world):

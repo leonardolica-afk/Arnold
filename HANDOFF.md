@@ -132,7 +132,13 @@ section 2); Linux; paid APIs; merging into `main`.
 
 ## 3. What is next, in order
 
-### 3.1 Reported by the owner on 2026-12-24 (new, not investigated yet)
+### 3.0 Done since this file was written
+
+* The globe's flicker and its degraded detail (3.1 below): fixed in 0.32, STATUS (ac).
+* The bicameral mind, stage 1 (the Conversational Cortex): done in 0.33, STATUS (ad). Its next stages are the
+  owner's canon: the Overview as a live node graph that shows each turn's route, presets, a memory node, wiring.
+
+### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 
 1. **Highlighted content flickers off and on.** The owner did not say which highlight. Ask, or check all three:
    * *Globe (most likely).* Highlighted countries get their glow (`shadowBlur`) only in the detailed drawing

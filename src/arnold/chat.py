@@ -589,7 +589,8 @@ class ChatSession(QObject):
             self._turn_plan = None
             self._turn_ctx.update(searched=True, fallback=(endpoint, messages, max_tokens))
             self._start_request(cortex_ep, cortex_prompts.small_talk_messages(
-                self._cortex_system(), self.conversation.context_messages(), text), 120, think=False)
+                self._cortex_system(), self.conversation.context_messages(), text,
+                portuguese=cortex_route.portuguese(text) or looks_portuguese_text(text)), 120, think=False)
         elif self._visual_first(plan, current) and query:
             # search first, so the visual and the answer are both built from what the web says
             self._turn_plan = None

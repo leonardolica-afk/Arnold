@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.32"
+VERSION = "0.33"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-24"
 
@@ -23,6 +23,16 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.33", "2026-12-24", [
+        "Bicameral mind, stage 1: the Conversational Cortex. A small local model beside the reasoning model (the "
+        "smallest chat model up to 4 B on disk, such as Qwen2.5 1.5B, on the CPU unless the GPU keeps 3 GB free) "
+        "answers small talk alone, its first word in about 0.1 s, and while the reasoning model searches, draws "
+        "or thinks it says one short line at once (about 0.5 s), shown above the reply and spoken first. A guard "
+        "refuses a line with a number or a name the user did not give, or a yes or a no (in the real check a "
+        "1.5B model said Vienna was the capital of Hungary: the fixed line was shown instead), and the line never "
+        "becomes context or memory. The bubble says who answered; the Overview has a Conversational Cortex node "
+        "and Settings, Reasoning, its switches",
+    ]),
     ("0.32", "2026-12-24", [
         "The 3D globe, as the owner reported: highlighted countries keep their glow in every frame (it went off "
         "and on with each drag and turn, and a globe that turned by itself never had it); a globe showing places "
@@ -303,13 +313,15 @@ MILESTONES = [
     ("2026-12-16", "Visual engine", "Interactive charts, diagrams, globes, maps, 3D models and simulations "
      "beside the answer, from validated data only", "done"),
     ("2026-12-17", "0.01 pre-alpha", "Published; notifications, projects, encrypted vault, web search", "done"),
-    ("2026-12-23", "Self-knowledge", "Arnold knows its version, stage, milestones and limits", "done"),
-    ("2026-12-23", "Overview and model fit", "A live subsystem map, one hardware verdict per model, a quick "
-     "benchmark, notifications that lead to the fix", "done"),
+    ("2026-12-23", "Self-knowledge and Overview", "Arnold knows its version, stage, milestones and limits; a "
+     "live subsystem map, one hardware verdict per model, a quick benchmark, notifications that lead to the fix",
+     "done"),
     ("2026-12-23", "Models and web switch", "Picks for this PC by category, More info on every model, a web "
      "search switch that asks before guessing, a zoomable Overview", "done"),
     ("2026-12-23", "Memories and pictures", "Facts and standing rules learned as you talk, whole-web search "
      "with injection defences, pictures and image generation, a live browser view", "done"),
+    ("2026-12-24", "Bicameral mind, stage 1", "The Conversational Cortex: a small local model answers small "
+     "talk at once and says a guarded line while the reasoning model works", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -340,6 +352,8 @@ CAN = [
     "remember facts about the user and the standing rules the user gives (\"never ...\", \"always ...\"), "
     "learned as they talk and reviewable on the Memory page",
     "show pictures from Wikimedia Commons, and generate images when a stable-diffusion.cpp model is set up",
+    "answer small talk at once and say a short line while a slow answer is prepared (the Conversational "
+    "Cortex, a small local model that never states facts)",
 ]
 CANNOT = [
     "recall what was said in earlier conversations (step 2): only the facts and rules it learned carry "
@@ -370,9 +384,12 @@ ARCHITECTURE = [
     ("browser", "Browser tasks", "Rules, then Laya System 1, then a reasoning model; isolated browser"),
     ("memory", "Memory", "Event log and SQLite memory store in .Brain; recall is the next step"),
     ("identity", "Identity", "Name, persona and the user's profile in .Brain"),
+    ("cortex", "Conversational Cortex", "A small local model: small talk alone, a guarded line on slow turns; "
+     "it never states facts"),
 ]
 ARCHITECTURE_LINKS = [("window", "chat"), ("chat", "models"), ("chat", "visual"), ("window", "voice"),
-                      ("window", "browser"), ("chat", "identity"), ("chat", "memory"), ("browser", "models")]
+                      ("window", "browser"), ("chat", "identity"), ("chat", "memory"), ("browser", "models"),
+                      ("chat", "cortex")]
 
 
 def version_label() -> str:

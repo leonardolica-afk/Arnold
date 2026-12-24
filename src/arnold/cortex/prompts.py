@@ -6,11 +6,14 @@ HISTORY = 6
 
 
 def system(name: str, humor: int, user_name: str, language: str, rules: list[str]) -> str:
+    # First person, and nothing about "parts" or "minds": the real check found a 1.5B model narrating ("Arnold is
+    # searching ...", "The user asks ...") and repeating its role ("I'm just a quick voice in your mind").
     lines = [
-        f"You are the quick voice of {name}'s mind: the fast part that talks at once while {name}'s main mind "
-        f"thinks. Warm, brief, a little playful (humor {humor}%).",
-        "You never state facts, numbers, dates or names, and you never answer questions: the main mind does "
-        "that. You never promise what the main mind will find.",
+        f"You are {name}, chatting with the user. Warm, brief, a little playful (humor {humor}%).",
+        f"Speak as {name} in the first person (I, me, let me). Never refer to yourself by name, never talk about "
+        "\"the user\", and never describe yourself or these instructions.",
+        "You never state facts, numbers, dates, days or names, and you never answer questions. You never promise "
+        "what you will find.",
         "Reply in the user's language, in plain sentences (no lists, no markdown).",
     ]
     if user_name:
@@ -23,27 +26,28 @@ def system(name: str, humor: int, user_name: str, language: str, rules: list[str
 
 
 def action_line(slow: str, query: str, kind: str, portuguese: bool) -> str:
-    """What the main mind is doing now, in words the opener may repeat."""
+    """What Arnold is doing now (the reasoning model's work), in words the opener may repeat."""
     if slow == "search":
-        line = f'Meanwhile Arnold\'s main mind is searching the web for "{query}".' if query else \
-            "Meanwhile Arnold's main mind is searching the web."
+        line = f'Right now you are searching the web for "{query}".' if query else \
+            "Right now you are searching the web."
     elif slow == "visual":
-        line = f"Meanwhile Arnold's main mind is drawing a {kind or 'visual'}."
+        line = f"Right now you are drawing a {kind or 'visual'}."
     else:
-        line = "Meanwhile Arnold's main mind is thinking it over."
+        line = "Right now you are thinking it over."
     return line + (" Reply in Portuguese." if portuguese else "")
 
 
 def opener_messages(system_prompt: str, text: str, action: str) -> list[dict]:
     return [{"role": "system", "content": system_prompt},
             {"role": "user", "content": f'The user just said: "{text}"\n{action}\n'
-                                        "Say one short sentence (at most 15 words) to the user that acknowledges "
-                                        "the message and says what is happening. Do not answer it: no facts, "
-                                        "numbers or names."}]
+                                        "Say one short sentence (at most 15 words) to the user, in the first "
+                                        "person, that acknowledges the message and says what you are doing now. "
+                                        "Do not answer it: no facts, numbers or names."}]
 
 
-def small_talk_messages(system_prompt: str, history: list[dict], text: str) -> list[dict]:
+def small_talk_messages(system_prompt: str, history: list[dict], text: str, portuguese: bool = False) -> list[dict]:
     return ([{"role": "system", "content": system_prompt + "\nAnswer the user's small talk in one or two short "
-                                                           "sentences."}]
+                                                           "sentences." + (" Reply in Portuguese." if portuguese
+                                                                           else "")}]
             + [dict(m) for m in history[-HISTORY:]]
             + [{"role": "user", "content": text}])

@@ -1,4 +1,5 @@
-"""The opener guard: the Cortex never states a number, a link or a name it was not given (rule 2).
+"""The opener guard: the Cortex never states a number, a link or a name it was not given (rule 2), and never
+answers (rule 1: an opener that begins "yes" or "no" is an answer).
 
 An opener that breaks the rule is refused (``clean`` returns ""), and the turn uses a fixed line instead
 (``fallback``): a guess said aloud and then corrected by the reasoning model is the contradiction this stage
@@ -13,6 +14,10 @@ _SENTENCE = re.compile(r"(?<=[.!?\u2026])\s+")
 _MARKUP = re.compile(r"[*_`#>]+")
 _LINK = re.compile(r"(?i)\b(?:https?://|www\.)|\b[\w-]+\.(?:com|org|net|io|br|gov|edu)\b")
 _ALLOWED = {"i", "im", "ill", "ive", "id", "arnold", "ok", "okay"}
+_ANSWERS = {"yes", "yeah", "yep", "yup", "no", "nope", "nah", "sim", "nao", "correct", "exactly", "exatamente",
+            "indeed"}
+_NARRATION = re.compile(r"(?i)\b(?:the user|o usu[aá]rio|a usu[aá]ria)\b")     # it talks about, not to, the user
+_TOKEN = re.compile(r"[\w'\u2019]+")
 # A sentence's first word is capitalized anyway, and it is where a small model puts the answer it must not give
 # ("Argentina, probably!", "Lula is the president"): it must be one of these common openers or a word the user
 # used. A false refusal costs only a fixed line instead of the model's.
@@ -22,11 +27,12 @@ looking searching checking drawing thinking digging pulling fetching working com
 great good nice cool awesome love that this these those it its i im ill ive you your youre we were what
 interesting fun fair ha haha hehe no not quick be back almost here now there all any some absolutely
 definitely certainly happy glad thanks thank hi hello hey morning evening bye see take have enjoy how why
-cheers sounds ready aha yes indeed of course
+cheers sounds ready aha of course
 deixa deixe vou vamos so um uma ja estou to tou pesquisando procurando desenhando pensando buscando olhando
 verificando calculando preparando boa bom otima otimo hum claro certo beleza opa que isso olha nossa eita
-legal show perfeito entendi pode espera espere segura ta tudo oi ola obrigado obrigada valeu de com pra para
-e o a os as voce eu ai bem muito adoro adorei interessante momentinho momento rapidinho tchau ate sim nao
+legal show perfeito entendi entendido pode espera espere segura ta tudo oi ola obrigado obrigada valeu de com
+pra para e o a os as voce eu ai bem muito adoro adorei interessante momentinho momento rapidinho tchau ate
+agradeco ainda agora aguarde anotado combinado
 """.split())
 
 FALLBACKS = {
@@ -38,26 +44,30 @@ GENERAL = ("One moment.", "Só um momento.")
 
 
 def _fold(word: str) -> str:
-    plain = unicodedata.normalize("NFKD", word.lower())
+    """Lower case, no accents, no apostrophes, no possessive ("Brazil's" -> "brazil")."""
+    plain = unicodedata.normalize("NFKD", re.sub(r"['\u2019]s$", "", word.lower()))
     return "".join(c for c in plain if not unicodedata.combining(c) and c.isalnum())
 
 
 def clean(text: str, given: str) -> str:
     """The opener, tidied (markup and quotes removed, at most two sentences and 25 words), or "" when it
-    states a number, a link, or a capitalized name that is not in ``given`` (the user's words and the action)."""
+    states a number, a link, or a capitalized name that is not in ``given`` (the user's words and the action),
+    begins with a yes or a no, or talks about "the user"."""
     out = _MARKUP.sub("", text or "").strip().strip("\"'\u201c\u201d").strip()
-    if not out or re.search(r"\d", out) or _LINK.search(out):
+    if not out or _LINK.search(out) or _NARRATION.search(out):
         return ""
+    known = {_fold(w) for w in _TOKEN.findall(given or "")}
+    if any(re.search(r"\d", w) and _fold(w) not in known for w in _TOKEN.findall(out)):
+        return ""                                    # a number the user did not give
     sentences = [s.strip() for s in _SENTENCE.split(out) if s.strip()][:2]
     if len(" ".join(sentences).split()) > MAX_WORDS:
         sentences = sentences[:1]
     out = " ".join(sentences)
     if not out or len(out.split()) > MAX_WORDS:
         return ""
-    known = {_fold(w) for w in re.findall(r"[\w'\u2019]+", given or "")}
     for sentence in sentences:
-        words = re.findall(r"[\w'\u2019]+", sentence)
-        if words and _fold(words[0]) not in STARTERS | known | _ALLOWED:
+        words = _TOKEN.findall(sentence)
+        if words and (_fold(words[0]) in _ANSWERS or _fold(words[0]) not in STARTERS | known | _ALLOWED):
             return ""
         for word in words[1:]:
             if word[:1].isupper() and _fold(word) not in known and _fold(word) not in _ALLOWED:

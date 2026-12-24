@@ -9,7 +9,7 @@ from dataclasses import dataclass
 MAX_WORDS = 8
 
 # Whole phrases, matched after lowercasing, removing accents, apostrophes, emoji and punctuation.
-_PHRASES = """
+_ENGLISH = """
 hi|hello|hey|heya|hiya|yo|howdy|greetings|sup|whats up|good morning|good afternoon|good evening|morning|evening
 how are you|how are you doing|how is it going|hows it going|how you doing|how are things|you good|are you ok
 how do you do|how have you been|hows life|how is your day|hows your day
@@ -20,6 +20,8 @@ haha|hahaha|hahahaha|lol|lmao|hehe|rofl|kkk|kkkk|kkkkk|rs|rsrs
 bye|goodbye|bye bye|see you|see ya|see you later|see you soon|later|good night|goodnight|take care|talk later
 gotta go|good job|well done|nice job|great job|you are awesome|youre awesome|you rock|love it|i love it
 you are the best|youre the best|nice one|brilliant|you are great|youre great
+"""
+_PORTUGUESE = """
 oi|ola|opa|eai|e ai|eae|salve|bom dia|boa tarde|boa noite|fala|falae
 tudo bem|tudo bom|tudo certo|tudo joia|td bem|como vai|como voce esta|como vai voce|como esta|como estas
 como ta|beleza|blz|suave|de boa|tranquilo|e voce|e com voce|estou bem|to bem|tudo otimo
@@ -28,7 +30,12 @@ certo|entendi|show|massa|legal|otimo|perfeito|maravilha|top|joia|demais|bacana|c
 muito bom|que bom|incrivel|show de bola|tchau|ate mais|ate logo|falou|fui|ate amanha|abraco|flw
 bom trabalho|mandou bem|voce e demais|voce e o melhor|adorei|amei|muito bem|parabens
 """
-PHRASES = {p.strip() for line in _PHRASES.split("\n") for p in line.split("|") if p.strip()}
+def _phrases(block: str) -> set[str]:
+    return {p.strip() for line in block.split("\n") for p in line.split("|") if p.strip()}
+
+
+PHRASES = _phrases(_ENGLISH) | _phrases(_PORTUGUESE)
+PT_PHRASES = _phrases(_PORTUGUESE) - _phrases(_ENGLISH)
 FILLERS = {"hey", "so", "well", "oh", "ah", "and", "also", "really", "very", "much", "again", "then", "just", "um",
            "uh", "buddy", "man", "dude", "friend", "mate", "pal", "there", "all", "everyone", "arnold", "e",
            "entao", "bem", "ai", "cara", "mano", "amigo", "meu", "ne", "mesmo", "tambem", "muito", "de", "novo"}
@@ -66,6 +73,13 @@ def is_small_talk(text: str) -> bool:
                 return False
             i += 1
     return social
+
+
+def portuguese(text: str) -> bool:
+    """Does the small talk use a phrase only Portuguese has ("valeu", "tchau", "e ai")? The Cortex is then told to
+    reply in Portuguese (the real check: a 1.5B model answered "valeu!" in English)."""
+    words = _words(text)
+    return any(" ".join(words[i:i + n]) in PT_PHRASES for i in range(len(words)) for n in range(1, _LONGEST + 1))
 
 
 def asked(reply: str) -> bool:

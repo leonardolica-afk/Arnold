@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from arnold.cortex import guard, prompts
-from arnold.cortex.route import Route, is_small_talk, route
+from arnold.cortex.route import Route, is_small_talk, portuguese, route
 
 
 @pytest.mark.parametrize("text", ["hi", "Hello Arnold!", "thanks!", "how are you?", "ok cool 👍", "bom dia",
@@ -51,6 +51,53 @@ def test_the_guard_refuses_numbers_new_names_and_links():
     cut = guard.clean("Hold on a second. " + long, "hi")
     assert cut == "Hold on a second."
     assert guard.clean(long, "hi") == ""
+
+
+# Found in the real check (scripts/cortex_check.py, Qwen2.5-1.5B on the CPU): 8 of 10 openers were refused, most
+# for numbers and names the user had given, and the kept ones narrated ("The user asks about ...").
+def test_the_guard_keeps_numbers_and_names_the_user_gave():
+    assert guard.clean("I'm looking up who was the president of the USSR in 1960.",
+                       "show me who was the president of the USSR in 1960") != ""
+    assert guard.clean("Your 3D globe with Asia highlighted is coming up.",
+                       "draw me a 3d globe with asia highlighted.") != ""
+    assert guard.clean("Okay, drawing wages versus productivity since the 60s.",
+                       "can you show me wages vs the productivity since the 60s") != ""
+    assert guard.clean("I'm drawing a graph of Brazil's population.",
+                       "show me a graph of the population of Brazil") != ""
+    assert guard.clean("You asked about the Eiffel Tower's height, let me think.", "how tall is the Eiffel Tower") != ""
+    assert guard.clean("It was 1961, I think.", "who was the president in 1960") == ""      # a number not given
+    assert guard.clean("About 330 metres, I believe.", "how tall is the Eiffel Tower") == ""
+
+
+def test_the_guard_refuses_answers_and_narration():
+    assert guard.clean("Yes, Lula is!", "is Lula the president?") == ""
+    assert guard.clean("Sim, é o Lula.", "o Lula é o presidente?") == ""
+    assert guard.clean("Nope, not Lula.", "is Lula the president?") == ""
+    assert guard.clean("The user asks about the war in Sudan.", "tell me about the war in Sudan") == ""
+    assert guard.clean("O usuário quer saber do Brasil.", "quem é o presidente do Brasil?") == ""
+    assert guard.clean("Entendido, já estou pesquisando.", "quem é o presidente do Brasil?") != ""
+    assert guard.clean("Agradeço a pergunta! Ainda estou procurando.", "qual é a capital da Hungria?") != ""
+
+
+def test_the_prompts_speak_as_arnold_in_the_first_person():
+    system = prompts.system("Arnold", 50, "", "", [])
+    assert "first person" in system and "quick voice" not in system and "mind" not in system
+    for slow, query, kind in (("search", "president of brazil", ""), ("visual", "", "globe"), ("thinking", "", "")):
+        action = prompts.action_line(slow, query, kind, False)
+        assert "Arnold" not in action and "mind" not in action and "you are" in action.lower(), action
+    msgs = prompts.opener_messages(system, "who is the president of brazil?",
+                                   prompts.action_line("search", "president of brazil", "", False))
+    assert "first person" in msgs[1]["content"]
+
+
+def test_portuguese_small_talk_is_answered_in_portuguese():
+    # the real check: "valeu!" and "obrigado" got English replies from the 1.5B model
+    for text in ("valeu!", "obrigado", "tchau", "beleza", "e ai", "boa noite Arnold", "oi, tudo bem?"):
+        assert portuguese(text), text
+    for text in ("thanks!", "hi", "ok perfect", "Hello Arnold", "good night"):
+        assert not portuguese(text), text
+    assert "Reply in Portuguese." in prompts.small_talk_messages("sys", [], "valeu!", portuguese=True)[0]["content"]
+    assert "Portuguese" not in prompts.small_talk_messages("sys", [], "thanks!")[0]["content"]
 
 
 def test_fallbacks_speak_the_users_language():

@@ -1,5 +1,18 @@
 # Status
 
+## Checkpoint 2026-12-24 (ad): 0.33 pre-alpha — bicameral mind, stage 1: the Conversational Cortex
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2), committed locally, not pushed.**
+
+| item | result |
+|---|---|
+| Design and plan | `docs/superpowers/specs/2026-12-24-conversational-cortex-design.md`, `docs/superpowers/plans/2026-12-24-conversational-cortex.md` (six tasks, one commit each) |
+| What it does | a second `llama-server` (`cortex/runtime.py`, alias `arnold-cortex`, context 4096) runs the smallest chat model up to 4 B on disk, on the CPU unless the GPU keeps 3 GB free, started after the reasoning model and moved off the GPU while one loads. Small talk (`cortex/route.py`, English and Portuguese, at most 8 words) is answered by it alone; on slow turns (a search, a visual drawn first, a thinking model) it says one line at once, kept in `message["opener"]` (never in the content, the history, the event log or learning), shown above the reply and spoken first |
+| The guard (`cortex/guard.py`) | refuses a line with a link, a number or a capitalized name the user did not give, a first word that is not a common opener, a yes or a no, or talk about "the user"; then a fixed line in the user's language |
+| Real check (`scripts/cortex_check.py`, Qwen2.5-1.5B Q4_K_M on the CPU, the owner's lines, nothing downloaded) | loads in 1.2 s; small talk first word 0.09 s median (0.15 max); openers 0.46 s median (0.67 max). The first run kept 2 of 10 openers, both narrating ("The user asks about ..."): the prompts now speak as Arnold in the first person, and the guard keeps numbers and names the user gave ("1960", "3D", "Brazil's"); after that 8-10 of 10 kept, and the refusals were right (one was "the capital of Hungary is Vienna"). Portuguese small talk now gets Portuguese replies. Qwen3-4B-Instruct-2507, for comparison: better lines, 1.36 s openers, 0.26 s first word |
+| Visible | the bubble: the opener as a muted italic line, the footer "quick reply · Conversational Cortex" or "opener by the Conversational Cortex · 0.5 s"; the floating chat shows the opener too; the Overview: a Conversational Cortex node (state, model, device, last turn, opener and first-word times, switches, Load or Unload); Settings, Reasoning: a Conversational Cortex group (enable, model, device, small talk, openers) |
+| Tests | `tests/test_cortex_units.py`, `test_cortex_runtime.py`, `test_cortex_chat.py`, `test_cortex_voice.py`, `test_cortex_ui.py`; full suite before the commit (see the commit message) |
+
 ## Checkpoint 2026-12-24 (ac): 0.32 pre-alpha — the globe: steady highlights, detail, labels
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2), committed locally, not pushed.**
