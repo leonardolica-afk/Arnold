@@ -147,3 +147,13 @@ def test_standing_rules_are_read_as_given(text, rule):
 def test_a_habit_is_not_a_rule(text):
     from arnold.core import learn
     assert learn.extract(text)["rules"] == []
+
+
+def test_the_updates_since_a_version_stay_within_budget_as_versions_come(monkeypatch):
+    # 0.30 took "the updates since 0.10" past 9000 characters: every release adds a line
+    long_note = "A long release note that goes on about many fixes. " * 30
+    more = [(f"0.{n}", "2027-01-01", [long_note, long_note]) for n in range(60, 30, -1)]
+    monkeypatch.setattr(about, "CHANGELOG", more + list(about.CHANGELOG))
+    text = about.details(SINCE)
+    assert len(text) <= about.DETAILS_BUDGET and all(f"- {v} (" in text for v, _d, _n in more)
+    assert "- 0.10 (" in text

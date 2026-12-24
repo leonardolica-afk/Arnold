@@ -120,6 +120,7 @@ class ChatSession(QObject):
         self._last_send: Optional[tuple] = None          # (endpoint, messages, max_tokens, think) of the request
         self._assistant_id = ""
         self._learned_first = ""                          # the user message learned before its reply (_learn_first)
+        self._pictures: dict[str, dict] = {}              # reply id -> pictures still to find after it (_picture_followup)
         self._user_id = ""
         self.composer = VisualComposer(self.client, self)
         self.composer.done.connect(self._on_visual_done)
@@ -459,22 +460,28 @@ class ChatSession(QObject):
         if drawing:
             return self._generate_image(text, drawing, extra)     # local, no model request
         picture = images.wants_picture(text) if self.visual_mode != "off" else None
+        person = not picture and self.visual_mode != "off" and images.wants_person(text)
         plan = planner.plan(text, self.visual_mode, current, endpoint.kind if endpoint else "none", previous,
                             self._recent_visual())
         if self.visual_mode != "off" and self.memory is not None and learn.wants_memory_visual(text):
             # "show me what you remember": the memory store drawn on the stage (local, no model, nothing sent)
             spec = checked_proposal(learn.memory_visual(self.memory, looks_portuguese_text(text)))
             plan = planner.Plan("show", spec["kind"], spec, explicit=True, note=planner.shown_note(spec))
-        if picture and endpoint is not None:
+        if (picture or person) and endpoint is not None:
             if getattr(self.s, "web_search", None) is False and not self._skip_web_check:
                 return self._ask_for_web(text, extra)  # a photo comes from the web
             if self.s.config.get("visual.web_images", True) and self._search_mode() != "off":
                 plan = planner.Plan()                 # pictures of it, not a drawing
                 # the model is told: a real 4B model answered "I can't show pictures" beside the photos
                 plan.note = (f"[Arnold is showing photos of {picture} from Wikimedia Commons beside this reply. "
-                             f"Say a few words about {picture}; never say that you cannot show pictures.]")
+                             f"Say a few words about {picture}; never say that you cannot show pictures.]"
+                             if picture else
+                             # "show me who was the president of the USSR in 1960" drew a one-bar chart
+                             "[Arnold will show a photo of the person your answer names, from Wikimedia Commons, "
+                             "beside this reply. Start with the person's full name; never say that you cannot "
+                             "show pictures.]")
             else:
-                picture = None
+                picture = person = None
         if plan.action in ("edit", "reject"):
             return self._local_turn(text, plan, current, extra)
         if endpoint is None:
@@ -543,6 +550,8 @@ class ChatSession(QObject):
         self.message_added.emit(assistant)
         if picture:
             self._fetch_pictures(picture, assistant["id"])
+        elif person:
+            self._pictures[assistant["id"]] = {"person": True}   # whom: the name the reply gives
         self._user_id, self._assistant_id = user["id"], assistant["id"]
         # "now in 3D", "make it a line chart": the visual pass reads the request with the subject it borrowed
         self._turn_plan = (plan, plan.question or text, current, endpoint)
@@ -592,7 +601,30 @@ class ChatSession(QObject):
         else:
             self.store.save(conv)
 
-    def _fetch_pictures(self, subject: str, message_id: str) -> None:
+    def _no_pictures(self, conv_id: str, message_id: str, subject: str) -> None:
+        """Nothing found for the subject as typed ("nikita krushev"): once the reply is written, search again
+        with its spelling ("Nikita Khrushchev")."""
+        self._pictures.setdefault(message_id, {})["subject"] = subject
+        message = self.conversation.find(message_id) if conv_id == self.conversation.id else None
+        if message is not None and message.get("status") == "ok" and message.get("content"):
+            self._picture_followup(message)               # the reply finished first
+
+    def _picture_followup(self, message: dict) -> None:
+        """After the reply: pictures of the person it names, or of the subject as the reply spells it."""
+        from .visual import images
+
+        entry = self._pictures.get(message["id"])
+        if entry is None or (not entry.get("person") and not entry.get("subject")):
+            return                                         # nothing waiting, or the first search still running
+        self._pictures.pop(message["id"], None)
+        if message.get("status") != "ok":
+            return
+        content = message.get("content", "")
+        better = images.person_in(content) if entry.get("person") else images.respell(entry["subject"], content)
+        if better:
+            self._fetch_pictures(better, message["id"], retried=True)
+
+    def _fetch_pictures(self, subject: str, message_id: str, retried: bool = False) -> None:
         from .visual import images
 
         conv_id = self.conversation.id
@@ -611,8 +643,13 @@ class ChatSession(QObject):
                                      "Commons, the free media library behind Wikipedia.", stored,
                                      "Wikimedia Commons (via Wikipedia)")
 
-        run_in_background(work, lambda spec: spec and self._attach_picture(conv_id, message_id, spec),
-                          lambda err: log.warning("pictures failed: %s", err))
+        def done(spec: Optional[dict]) -> None:
+            if spec:
+                self._attach_picture(conv_id, message_id, spec)
+            elif not retried:
+                self._no_pictures(conv_id, message_id, subject)
+
+        run_in_background(work, done, lambda err: log.warning("pictures failed: %s", err))
 
     def _generate_image(self, text: str, subject: str, extra: dict) -> bool:
         """"Generate an image of …": stable-diffusion.cpp on this computer, or a clear "not set up"."""
@@ -693,6 +730,7 @@ class ChatSession(QObject):
     def _after_answer(self, message: dict) -> None:
         """The answer finished: start the structured visual pass when the plan calls for one."""
         turn, self._turn_plan = self._turn_plan, None
+        self._picture_followup(message)
         if message.get("status") != "ok":
             return
         if self._show_code(message):
@@ -719,6 +757,11 @@ class ChatSession(QObject):
                 return
             job = self._job_for(plan, question, answer, current)
         elif plan.action != "pass":
+            if plan.action == "none" and plan.kind and current is not None and claims.changed(answer):
+                # "the graph data is incorrect" draws nothing; "I've corrected the graph" would not be true
+                self._notice(f"The {planner.what_is(current['spec'])} on screen was not changed this turn: it "
+                             "still shows what it showed before. Ask for the change (for example \u201cput the "
+                             "right scores in this graph\u201d) and it will be redrawn.")
             return
         else:
             job = self._job_for(plan, question, answer, current)
@@ -943,10 +986,18 @@ class ChatSession(QObject):
         # the answer was told a diagram would follow ("pass"), so its absence is always explained
         if (job["plan"].explicit or job["plan"].action == "pass" or job.get("promised")) and \
                 job["conversation_id"] == self.conversation.id:
-            note = self.conversation.add("notice", f"I couldn't draw that one ({reason.rstrip('.')}). "
-                                                   "The answer above still stands.", status="error")
-            self.message_added.emit(note)
-            self._save()
+            current = job.get("current")
+            if job["plan"].edit_of and current is not None:
+                # the reply already said what changed ("Added Grok 4.20 at 0.22"): the chart did not
+                self._notice(f"The {planner.what_is(current['spec'])} was not updated ({reason.rstrip('.')}): it "
+                             "still shows the previous version, so the change described above is not on screen.")
+            else:
+                self._notice(f"I couldn't draw that one ({reason.rstrip('.')}). The answer above still stands.")
+
+    def _notice(self, text: str) -> None:
+        note = self.conversation.add("notice", text, status="error")
+        self.message_added.emit(note)
+        self._save()
 
     def _local_thinks(self) -> bool:
         """Does the loaded local model think before it answers (a reasoning chat template)?"""

@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.29"
+VERSION = "0.30"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-24"
 
@@ -23,6 +23,15 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.30", "2026-12-24", [
+        "Bug hunt, part 3: pictures and honest notices. \u201cShow me who was the president of the USSR in "
+        "1960\u201d shows a photo of the person the reply names, never a one-bar chart. A misspelled name "
+        "(\u201cnikita krushev\u201d) that finds no picture is searched again as the reply spells it "
+        "(\u201cNikita Khrushchev\u201d), and a busy Wikipedia is asked once more and reported as busy, not as "
+        "\u201cno picture\u201d. A reply that says the chart changed when nothing was redrawn gets a notice that "
+        "it did not, and a chart edit that fails says the chart still shows the previous version (it said "
+        "\u201cThe answer above still stands\u201d under \u201cAdded Grok 4.20\u201d)",
+    ]),
     ("0.29", "2026-12-24", [
         "Bug hunt, part 2: browser tasks and chart sources. A site named without its https prefix (\u201ca potato image in "
         "google.com\u201d, the start page \u201cgoogle.com\u201d) is opened and allowed; it was refused, or never "
@@ -383,13 +392,28 @@ def _compact(note: str, limit: int) -> str:
     return first if len(first) <= limit else first[:limit - 1].rstrip() + "\u2026"
 
 
+# characters of the development record: "the updates since 0.10" with an 8k-token context still leaves the
+# reply room (0.30 took it past 9000: every release adds a line, so the lines get shorter instead)
+DETAILS_BUDGET = 8500
+
+
 def details(asked: str = "") -> str:
     """Added when the user asks about Arnold itself. A question about its history ("the updates since 0.10")
     gets every version from the one named, or a line for each earlier version; other questions only the
-    recent changes (small context windows)."""
+    recent changes (small context windows). Never longer than ``DETAILS_BUDGET``: the lines shrink."""
+    text = ""
+    for older, recent in ((160, 0), (120, 0), (90, 0), (90, 600), (70, 300), (50, 160), (30, 90)):
+        text = _details(asked, older, recent)
+        if len(text) <= DETAILS_BUDGET:
+            break
+    return text[:DETAILS_BUDGET]
+
+
+def _details(asked: str, older_limit: int, recent_limit: int) -> str:
     lines = [f"Your development record (Arnold {VERSION} {STAGE}):", "Recent changes:"]
     for ver, date, notes in CHANGELOG[:3]:
-        lines.append(f"- {ver} ({date}): " + "; ".join(notes))
+        lines.append(f"- {ver} ({date}): " + ("; ".join(notes) if not recent_limit else
+                                             _compact("; ".join(notes), recent_limit)))
     if _HISTORY.search(asked or ""):
         named = _VERSION_NAMED.search(asked or "")
         since = (int(named.group(1)), int(named.group(2))) if named else None
@@ -399,7 +423,7 @@ def details(asked: str = "") -> str:
             lines.append("Earlier versions (newest first):" if since is None else
                          f"Earlier versions since {named.group(1)}.{named.group(2)} (newest first):")
             for ver, date, notes in older:
-                lines.append(f"- {ver} ({date}): {_compact(notes[0], 160 if since else 110)}")
+                lines.append(f"- {ver} ({date}): {_compact(notes[0], older_limit if since else min(110, older_limit))}")
     lines.append("Milestones: " + "; ".join(
         f"{label} ({'done ' + date if state == 'done' else state})" for date, label, _d, state in MILESTONES))
     lines.append("You can: " + "; ".join(CAN) + ".")

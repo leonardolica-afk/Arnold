@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-24 (aa): 0.30 pre-alpha — bug hunt part 3: pictures and honest notices
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2), committed locally, not pushed.**
+
+| item | result |
+|---|---|
+| Real-model check of 0.29 | the pipeline replay again on the 27B (2 runs, search replayed): "add one more model" got Grok 4.20 at 0.22, the source's figure, in both runs (0.28: Llama 4.1 at 0.241 invented, and Grok 4.20 at 0.25); every chart revision kept "Figures from benchmarkalmanac.com"; the rule saved and recalled in a new conversation. Timings are not comparable with the 0.28 runs (tests ran alongside) |
+| "Show me who …" | "show me a ho was the president of URSS in 1960" drew a one-bar chart. `images.wants_person` (who is / was, quem é / foi; not "who won", not "who I am") makes it a reply and then a photo of the person the reply names (`images.person_in`, the first full name of its first sentence) |
+| Misspelled picture subject | "show me a image of nikita krushev", twice: no picture. Once the reply is written, a subject with no picture is searched again as the reply spells it (`images.respell`, "Nikita Khrushchev") |
+| Busy Wikipedia | one live check (2026-12-24) got "cirrussearch-too-busy-error", which Arnold reported as "no picture". Now asked once more after 1.5 s, then reported as busy |
+| Claimed change with nothing redrawn (V7 part 2) | `claims.changed`: a reply about the visual on screen that says it changed it ("I've corrected the graph", "the graph now shows", "atualizei o gráfico") when no edit ran gets a notice; a failed chart edit says the chart still shows the previous version (it said "The answer above still stands") |
+| Tests | full suite before the commit (see the commit message) |
+
+Still open: the globe flicker and the less detailed globe (handoff 3.1, needs the window); model adoption (Muse
+Glimmer 1.5) is the owner's decision.
+
 ## Checkpoint 2026-12-24 (z): 0.29 pre-alpha — bug hunt part 2: browser tasks and chart sources
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2), committed locally, not pushed.** Evidence

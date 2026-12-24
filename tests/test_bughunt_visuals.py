@@ -171,3 +171,49 @@ def test_a_value_counts_as_stated_only_within_its_own_rounding(value, page, stat
     # a fixed 0.051 tolerance took 0.25 for the page's 0.22 on a 0-to-1 scale
     from arnold.visual import grounding
     assert grounding.is_stated(value, page) is stated
+
+
+# -- V7 part 2: a reply that says the visual changed when it did not ---------------------------------------------
+def notices(w):
+    return [m["content"] for m in w.chat.conversation.messages if m.get("role") == "notice"]
+
+
+def test_a_reply_that_claims_a_change_nobody_made_gets_a_notice(qapp, world):
+    # "the graph data is incorrect" draws nothing (0.28); a reply that says it corrected the graph is not true
+    _, ctx = on_screen(world, SCORES)
+    world.server.script = ["I've corrected the graph with the right scores."]
+    posts = turn(qapp, world, "the graph data is incorrect", visual=ctx)
+    assert len(posts) == 1 and world.chat.conversation.messages[-2]["role"] == "assistant"
+    assert notices(world) and "not changed" in notices(world)[-1]
+
+
+@pytest.mark.parametrize("reply", ["What looks wrong to you? I can correct the scores if you tell me which.",
+                                   "The graph shows three models; Claude Fable 5.2 leads at 0.472.",
+                                   "I can update the graph if you give me the right numbers."])
+def test_a_reply_about_the_visual_that_claims_nothing_gets_no_notice(qapp, world, reply):
+    _, ctx = on_screen(world, SCORES)
+    world.server.script = [reply]
+    turn(qapp, world, "the graph data is incorrect", visual=ctx)
+    assert notices(world) == []
+
+
+@pytest.mark.parametrize("reply, claims", [
+    ("I've corrected the graph with the right scores.", True), ("Done. The graph now shows GDP every 10 years.", True),
+    ("Added Grok 4.20 at 0.22 to the existing bar chart.", True), ("The chart has been updated.", True),
+    ("Atualizei o gráfico com os valores certos.", True), ("O gráfico agora mostra o PIB a cada 10 anos.", True),
+    ("I can update the graph if you give me the numbers.", False), ("The graph shows three models.", False),
+    ("Want me to add Grok 4.20 to the chart?", False), ("Let me know what to change in the chart.", False),
+])
+def test_what_counts_as_saying_the_visual_was_changed(reply, claims):
+    from arnold.visual import claims as C
+    assert bool(C.changed(reply)) is claims
+
+
+def test_a_chart_edit_that_fails_says_the_chart_was_not_updated(qapp, world):
+    _, ctx = on_screen(world, SCORES)
+    world.server.script = ["Added Grok 4.20 at 0.22 to the existing bar chart.", "not a chart", "still not a chart",
+                           "nope"]
+    turn(qapp, world, "nice Arnold, so now add one more model to this same graph.", visual=ctx)
+    assert world.chat.conversation.messages[-1]["role"] == "notice"
+    text = notices(world)[-1]
+    assert "not updated" in text and "previous version" in text and "still stands" not in text

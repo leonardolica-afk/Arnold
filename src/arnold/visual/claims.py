@@ -83,6 +83,34 @@ _PROMISE = re.compile(rf"\b{_WILL}\s+(?:\S+\s+){{0,3}}?{_DRAW}\b[^.!?\n]{{0,120}
                       rf"|\b{_HERE}\s+(?:a|an|the|um|uma|o)\s+(?:\S+\s+){{0,3}}?{_NOUN}\b", re.I)
 
 
+# A reply that says the visual already changed ("I've corrected the graph", "the graph now shows…",
+# "Added Grok 4.20 … to the chart", "atualizei o gráfico"): true only when an edit was made this turn.
+_IN = r"(?:[^.!?\n]|(?<=\d)\.(?=\d))"     # a sentence's characters: "4.20" does not end it
+_DID = r"(?:updated|added|changed|replaced|removed|corrected|fixed|redrew|redrawn|adjusted|swapped|switched|trimmed|cut)"
+_DID_PT = r"(?:atualizei|adicionei|mudei|troquei|corrigi|removi|ajustei|refiz|redesenhei|coloquei|inclu[ií])"
+_CHANGED = re.compile(
+    rf"\b(?:i[’']ve|i have|i)\s+(?:just\s+|now\s+)?{_DID}\b{_IN}{{0,120}}?\b{_NOUN}\b"
+    rf"|(?:^|[.!?]\s+|\n)(?:done[,.!]?\s+)?{_DID}\b{_IN}{{0,120}}?\b(?:to|in|on|from|into)\s+(?:the|this|that|your)\s+"
+    rf"(?:\S+\s+){{0,2}}?{_NOUN}\b"
+    rf"|\b(?:the|this|that|o|este|esse)\s+(?:\S+\s+){{0,2}}?{_NOUN}\s+(?:now|agora)\s+(?:shows|has|holds|includes|lists|"
+    rf"covers|mostra|tem|inclui|traz)\b"
+    rf"|\b{_NOUN}\b{_IN}{{0,40}}?\b(?:has been|have been|was|is now|foi)\s+(?:updated|changed|corrected|fixed|"
+    rf"redrawn|atualizado|corrigido|alterado)\b"
+    rf"|\b{_DID_PT}\b{_IN}{{0,60}}?\b{_NOUN}\b", re.I)
+
+
+def changed(text: str) -> str:
+    """The sentence in which a reply says the visual has been changed, or ''."""
+    clean = mask(text or "")
+    m = _CHANGED.search(clean)
+    if m is None:
+        return ""
+    start = max(clean.rfind(".", 0, m.start()), clean.rfind("\n", 0, m.start()),
+                clean.rfind("!", 0, m.start()), clean.rfind("?", 0, m.start())) + 1
+    ends = [i for i in (clean.find(c, m.end()) for c in ".!?\n") if i >= 0]
+    return clean[start:min(ends) + 1 if ends else len(clean)].strip()[:240]
+
+
 def promise(text: str) -> str:
     """The sentence in which a reply says it is drawing or showing a visual, or ''."""
     clean = mask(text or "")

@@ -23,7 +23,9 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import urllib.parse
+from difflib import SequenceMatcher
 import urllib.request
 from pathlib import Path
 from typing import Callable, Optional
@@ -62,6 +64,69 @@ def wants_picture(text: str) -> Optional[str]:
         return None
     subject = next((g for g in m.groups() if g), "").strip(" \"'“”")
     return subject or None
+
+
+# "show me who was the president of the USSR in 1960" (typed "show me a ho was ..."): a person, never a chart
+# (who is / was only: "show me who won the world cup" is teams and years; "who I am" is the memory view)
+_WHO = re.compile(r"\b(?:show|find|mostre|mostra)\b(?:\s+me)?(?:\s+a)?\s+(?:(?:who|ho)(?:'s|\s+(?:is|was))|"
+                  r"quem\s+(?:[e\u00e9]|foi|era))\b(?!\s+(?:i|you|eu|voc[e\u00ea])\b)", re.I)
+
+
+def wants_person(text: str) -> bool:
+    return bool(_WHO.search(text or ""))
+
+
+_PARTICLES = {"da", "de", "do", "dos", "das", "di", "van", "von", "der", "den", "del", "la", "le", "bin", "ibn", "al"}
+_LEADING = {"The", "A", "An", "In", "On", "At", "As", "It", "He", "She", "They", "This", "That", "His", "Her", "Its",
+            "During", "From", "By", "After", "Before", "Since", "Yes", "No", "Well", "So", "Em", "Na", "O", "Os", "Ele",
+            "Ela", "Durante", "Desde", "Sim", "N\u00e3o", "Strictly", "Technically", "Officially"}
+_INSTITUTION = {"Union", "States", "Republic", "Kingdom", "Party", "Committee", "Council", "Soviet", "Empire",
+                "Federation", "Secretary", "Premier", "President", "Minister", "Chairman", "General", "Presidium",
+                "Supreme", "Central", "Communist", "Uni\u00e3o", "Rep\u00fablica", "Partido"}
+
+
+def person_in(answer: str) -> str:
+    """The first full name (two or more capitalised words) in the reply's first sentence: whom a "show me who
+    ..." question is about ("Nikita Khrushchev held the top power in the USSR in 1960" -> "Nikita Khrushchev")."""
+    first = re.split(r"(?<=[.!?])\s+", (answer or "").strip(), maxsplit=1)[0]
+    runs, run = [], []
+    for token in re.findall(r"[^\W\d_][\w'\u2019-]*|[^\w\s]", first) + ["."]:
+        if token[:1].isupper() or (run and token in _PARTICLES):
+            run.append(token)
+            continue
+        while run and run[-1] in _PARTICLES:
+            run.pop()
+        if run:
+            runs.append(run)
+        run = []
+    for run in runs:
+        while run and run[0] in _LEADING:
+            run = run[1:]
+        if len(run) >= 2 and not any(w in _INSTITUTION for w in run):
+            return " ".join(run)
+    return ""
+
+
+def respell(subject: str, answer: str) -> str:
+    """The subject with each word spelled as the reply spelled the closest name ("nikita krushev" and a reply
+    about "Nikita Khrushchev" -> "Nikita Khrushchev"); "" when no word needs a new spelling."""
+    names: dict[str, str] = {}
+    for word in re.findall(r"[^\W\d_][\w'\u2019-]*", answer or ""):
+        if word[:1].isupper():
+            names.setdefault(word.lower(), word)
+    out, changed = [], False
+    for word in (subject or "").split():
+        low = word.lower()
+        if low in names:
+            out.append(names[low])
+            continue
+        best = max(names, key=lambda n: SequenceMatcher(None, low, n).ratio(), default="")
+        if len(low) >= 4 and best and SequenceMatcher(None, low, best).ratio() >= 0.75:
+            out.append(names[best])
+            changed = True
+        else:
+            out.append(word)
+    return " ".join(out) if changed else ""
 
 
 def wants_generation(text: str) -> Optional[str]:
@@ -181,7 +246,7 @@ def _image_url_ok(url: str) -> bool:
 
 
 def wikimedia(subject: str, lang: str = "en", limit: int = 3, open_url: Opener = websearch._default_open,
-              resolve: Callable = websearch.socket.getaddrinfo) -> tuple[list[dict], str]:
+              resolve: Callable = websearch.socket.getaddrinfo, pause: float = 1.5) -> tuple[list[dict], str]:
     """Lead images of the Wikipedia pages that match ``subject``: ([{"bytes", "caption", "credit"}], error)."""
     subject = " ".join(str(subject or "").split())[:160]
     if not subject:
@@ -192,12 +257,21 @@ def wikimedia(subject: str, lang: str = "en", limit: int = 3, open_url: Opener =
         "prop": "pageimages|description", "piprop": "thumbnail|name", "pithumbsize": THUMB, "format": "json",
         "formatversion": 2})
     headers = {"User-Agent": websearch.USER_AGENT}
-    try:
-        status, _ctype, body = open_url(urllib.request.Request(url, headers=headers), websearch.TIMEOUT_S)
-        pages = json.loads(body.decode("utf-8", errors="replace")).get("query", {}).get("pages", []) \
-            if status == 200 else []
-    except Exception as exc:  # noqa: BLE001
-        return [], f"Wikipedia could not be reached: {websearch._reason(exc)}"
+    for attempt in range(2):
+        try:
+            status, _ctype, body = open_url(urllib.request.Request(url, headers=headers), websearch.TIMEOUT_S)
+            data = json.loads(body.decode("utf-8", errors="replace")) if status == 200 else {}
+        except Exception as exc:  # noqa: BLE001
+            return [], f"Wikipedia could not be reached: {websearch._reason(exc)}"
+        error = str(((data.get("error") or {}) if isinstance(data, dict) else {}).get("code", ""))
+        if "busy" not in error and status not in (429, 503):
+            break
+        # "cirrussearch-too-busy-error" (seen live, 2026-12-24) was reported as "no picture"
+        if attempt == 0:
+            time.sleep(pause)
+            continue
+        return [], "Wikipedia's search is busy right now; ask again in a moment."
+    pages = (data.get("query") or {}).get("pages", []) if isinstance(data, dict) else []
     pages = sorted([p for p in pages if isinstance(p, dict)], key=lambda p: p.get("index", 99))
     out = []
     for page in pages:
