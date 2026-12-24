@@ -105,6 +105,8 @@ def _short_href(href: str, page_url: str) -> str:
 def describe_candidates(candidates: list[dict], limit: int = MAX_SYSTEM2_CANDIDATES, page_url: str = "") -> str:
     """One line per element: ``[id] what "label" details`` (the id is what actions refer to)."""
     lines = []
+    # what is on screen first: the observation reaches far below the view (the page's order otherwise)
+    candidates = [c for c in candidates if c.get("near", True)] + [c for c in candidates if not c.get("near", True)]
     for c in candidates[:limit]:
         if c.get("disabled"):
             continue

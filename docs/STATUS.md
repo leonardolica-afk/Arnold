@@ -1,5 +1,17 @@
 # Status
 
+## Checkpoint 2026-12-23 (p): 0.19 pre-alpha — System 1 takes the json task's second step too
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| Why System 1 left the second step (o) | browser-use lists only elements within 1000 px of the view: on the library index the agent saw 71 of 329 elements, and "json — JSON encoder and decoder" is far down the page. Not that the page lacked it, as (n) concluded |
+| Fix | the worker observes 20 screens (`OBSERVE_BEYOND_VIEW_PX`, browser-use's DOM service subclassed, its code untouched); observing took the same ~250 ms. Each element is marked near the view or not; System 2's capped list (80) and the live view's link boxes take the near ones first, so a scrolled page still shows what is on screen |
+| json task, 27B + System 1 on the CPU, three pairs | System 2 alone 24 / 21 / 19 s, hybrid 11 / 10 / 10 s; System 1 clicked "Library reference" and then "json — JSON encoder and decoder" in every hybrid run; all answers the same and right |
+| Injection filter, broader live sample | 33 more pages from about 25 domains (news, health, finance, science, Portuguese recipes, Python docs), 2,482 lines, 0 removed. With (o): 51 pages, every attack line caught, nothing removed from ordinary pages. Sites that refuse automated fetches were skipped, not worked around |
+| Tests | a long fixture page whose link lies 6000 px down is opened in one deterministic click (failed before); System 2's list puts near elements first. Full suite: 1197 passed, no crash, no window left over |
+
 ## Checkpoint 2026-12-23 (o): 0.18 pre-alpha — measurements only
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** No behaviour changed.

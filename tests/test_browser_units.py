@@ -84,6 +84,18 @@ def test_candidate_kinds():
     assert pages.candidate_kind("div", "", "", contenteditable=True) == "fill"
 
 
+def test_system2_sees_the_elements_near_the_view_first():
+    # the observation reaches far beyond the view (System 1 finds a far link by its words); System 2's
+    # list is capped, so what is on screen must come first or a scrolled page would show only its top
+    far = [dict(LINKS[0], id=i, label=f"Top {i}", near=False) for i in range(5)]
+    near = [dict(LINKS[0], id=10 + i, label=f"Here {i}", near=True) for i in range(3)]
+    text = pages.describe_candidates(far + near, limit=4)
+    assert "Here 0" in text and "Here 2" in text and "Top 0" in text and "Top 1" not in text
+    assert text.index("Here 0") < text.index("Top 0")
+    old_style = [dict(LINKS[0], id=i, label=f"L{i}") for i in range(3)]     # no "near": page order as before
+    assert pages.describe_candidates(old_style).index("L0") < pages.describe_candidates(old_style).index("L2")
+
+
 def test_descriptions_are_compact_and_safe():
     text = pages.describe_candidates(LINKS, page_url="http://h/index.html")
     assert '[4] link "API reference" -> /api.html' in text

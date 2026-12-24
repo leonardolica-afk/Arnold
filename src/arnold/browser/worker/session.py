@@ -33,9 +33,37 @@ EXCLUDED_TOOLS = ["evaluate", "upload_file", "write_file", "read_file", "replace
                   "screenshot", "save_as_pdf", "find_elements", "search_page", "find_text", "dropdown_options",
                   "switch", "close", "done"]
 
+# browser-use lists only the elements within 1000 px of the view. On docs.python.org's library index that
+# was 71 of 329 elements and no "json" link: neither system could pick the module from the page. The worker
+# observes 20 screens instead (observing took the same ~250 ms) and marks what is near the view, which
+# System 2's capped list and the live view take first.
+OBSERVE_BEYOND_VIEW_PX = 20000
+NEAR_VIEW_PX = 1000
+
+
+def _widen_observation() -> None:
+    """Make browser-use's DOM service (created lazily by its DOM watchdog) observe beyond the view."""
+    try:
+        from browser_use.browser.watchdogs import dom_watchdog
+        from browser_use.dom.service import DomService
+    except ImportError:          # another browser-use layout: its default (1000 px) stays
+        return
+    if getattr(dom_watchdog.DomService, "_arnold_wide", False):
+        return
+
+    class WideDomService(DomService):
+        _arnold_wide = True
+
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault("viewport_threshold", OBSERVE_BEYOND_VIEW_PX)
+            super().__init__(*args, **kwargs)
+
+    dom_watchdog.DomService = WideDomService
+
+
 PAGE_JS = """(() => ({
   url: location.href, title: document.title, ready: document.readyState,
-  scroll_y: Math.round(window.scrollY || 0),
+  scroll_y: Math.round(window.scrollY || 0), view_h: Math.round(window.innerHeight || 0),
   scroll_max: Math.max(0, Math.round((document.documentElement ? document.documentElement.scrollHeight : 0)
                                      - window.innerHeight)),
   text: (document.body ? document.body.innerText : '').slice(0, 20000)
@@ -85,6 +113,14 @@ def domain_patterns(domains: list[str], allow_loopback: bool) -> list[str]:
     return patterns or [NO_NAVIGATION_SENTINEL]
 
 
+def _near(node, top: int, bottom: int) -> bool:
+    """Within NEAR_VIEW_PX of the visible part of the page (True when the position is unknown)."""
+    pos = getattr(node, "absolute_position", None)
+    if pos is None or bottom <= top:
+        return True
+    return pos.y + pos.height >= top - NEAR_VIEW_PX and pos.y <= bottom + NEAR_VIEW_PX
+
+
 class BrowserWorkerSession:
     def __init__(self, log) -> None:
         self.log = log
@@ -107,6 +143,7 @@ class BrowserWorkerSession:
                     allow_loopback: bool) -> dict:
         from browser_use import BrowserProfile, BrowserSession, Tools
 
+        _widen_observation()
         if not executable_path or not Path(executable_path).is_file():
             raise RuntimeError("Chromium for automation was not found. Run scripts/setup_runtimes.py "
                                "(it installs Playwright's Chromium).")
@@ -196,8 +233,9 @@ class BrowserWorkerSession:
         focus = dict(self.focus or {})
         boxes = []
         cands = list(self._last_cands or [])
-        wanted = [c for c in cands if c.get("id") == focus.get("id")] + \
-            [c for c in cands if c.get("href") and c.get("id") != focus.get("id")][:max_links]
+        links = [c for c in cands if c.get("href") and c.get("id") != focus.get("id")]
+        links = [c for c in links if c.get("near", True)] + [c for c in links if not c.get("near", True)]
+        wanted = [c for c in cands if c.get("id") == focus.get("id")] + links[:max_links]
         for cand in wanted:
             node = (self._last_selector or {}).get(cand["id"])
             if node is None:
@@ -227,6 +265,8 @@ class BrowserWorkerSession:
         url = page.get("url") or state.url
         title = page.get("title") if page.get("title") is not None else state.title
         candidates = []
+        top = int(page.get("scroll_y") or 0)
+        bottom = top + int(page.get("view_h") or 0)
         selector = state.dom_state.selector_map if state.dom_state else {}
         self._last_selector = dict(selector)
         for index, node in selector.items():
@@ -258,7 +298,8 @@ class BrowserWorkerSession:
                     "input_type": input_type, "name": attrs.get("name", ""),
                     "placeholder": attrs.get("placeholder", ""), "in_form": in_form, "form_method": method,
                     "disabled": "disabled" in attrs or attrs.get("aria-disabled") == "true",
-                    "download": "download" in attrs and tag == "a", "checked": None}
+                    "download": "download" in attrs and tag == "a", "checked": None,
+                    "near": _near(node, top, bottom)}
             href = attrs.get("href")
             if href and not href.lower().startswith(("javascript:", "#")):
                 cand["href"] = urljoin(url, href)

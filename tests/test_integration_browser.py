@@ -130,3 +130,13 @@ def test_links_outside_the_allowlist_are_blocked(qapp, browser):
     errors = " ".join(s.get("error") or "" for s in task["steps"]).lower()
     assert "allowed domains" in errors or "blocked" in errors
     assert "evil.example.com" not in (browser.c.page.get("url") or "")
+
+
+def test_a_link_far_below_the_view_is_seen_without_scrolling(qapp, browser):
+    # browser-use lists only what lies within 1000 px of the view: on docs.python.org's library index the
+    # agent saw 71 of 329 elements and no "json" link, so neither system could pick it from there
+    task = run(qapp, browser, "Open the 'Deep page' page.", start=f"{browser.base}/long.html")
+    assert task["status"] == T.SUCCEEDED, task
+    acting = [s for s in task["steps"] if s["route"] != "setup"]
+    assert acting and acting[0]["route"] == "deterministic" and "scroll" not in str(acting[0].get("action"))
+    assert browser.c.page["url"].endswith("/notes.html")

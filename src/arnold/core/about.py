@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.18"
+VERSION = "0.19"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
@@ -23,6 +23,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.19", "2026-12-23", [
+        "The browser sees a page 20 screens deep, not 1000 px past the view: on docs.python.org's library "
+        "index that is 329 elements instead of 71, the json module's link among them. System 1 now takes both "
+        "steps of the json task itself and it finishes in 10-11 s instead of 19-24 s (three pairs, the 27B)",
+        "What is on screen comes first in System 2's list and in the live view's link boxes",
+    ]),
     ("0.18", "2026-12-23", [
         "Measured, nothing changed in behaviour: beside the 27B, System 1 takes the tutorial task's step "
         "itself and the task finishes in 4-5 s instead of 9-18 s (three pairs, the same right answer)",
