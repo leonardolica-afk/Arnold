@@ -551,8 +551,10 @@ class ChatSession(QObject):
         if cortex_ep is not None:
             slow = ("search" if query else "visual" if self._visual_first(plan, current)
                     else "thinking" if endpoint.kind == "local" and self._local_thinks() else "")
-            last_reply = next((m.get("content", "") for m in reversed(self.conversation.messages)
-                               if m.get("role") == "assistant"), "")
+            # "ok" after the model's "Want me to draw it?" is a yes the model must hear; thanks after the Cortex's
+            # own "What brings you by?" is still small talk
+            last_reply = next((m.get("content", "") if m.get("by") != "cortex" else ""
+                               for m in reversed(self.conversation.messages) if m.get("role") == "assistant"), "")
             cfg = self.s.config
             route = cortex_route.route(text, last_reply=last_reply, slow=slow,
                                        planned=plan.action != "none" or bool(plan.note or picture or person or memo),
@@ -590,7 +592,8 @@ class ChatSession(QObject):
             self._turn_ctx.update(searched=True, fallback=(endpoint, messages, max_tokens))
             self._start_request(cortex_ep, cortex_prompts.small_talk_messages(
                 self._cortex_system(), self.conversation.context_messages(), text,
-                portuguese=cortex_route.portuguese(text) or looks_portuguese_text(text)), 120, think=False)
+                portuguese=cortex_route.portuguese(text) or looks_portuguese_text(text), own=self.s.brain.name),
+                120, think=False)
         elif self._visual_first(plan, current) and query:
             # search first, so the visual and the answer are both built from what the web says
             self._turn_plan = None
@@ -1088,7 +1091,8 @@ class ChatSession(QObject):
         message = self.conversation.find(op["message_id"]) if self.conversation.id == op["conversation_id"] else None
         if message is None or message.get("content") or message.get("status") != "streaming":
             return
-        line = cortex_guard.clean(result.get("text", ""), op["given"]) if result.get("ok") else ""
+        line = cortex_guard.clean(result.get("text", ""), op["given"], own=self.s.brain.name) if result.get("ok") \
+            else ""
         if not line:
             if result.get("ok"):
                 log.info("the Cortex's opener was refused by the guard: %r", (result.get("text") or "")[:120])

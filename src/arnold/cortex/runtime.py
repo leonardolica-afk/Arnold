@@ -118,7 +118,8 @@ class CortexRuntime(QObject):
         self.model = dict(entry)
         exe = resolve_server(str(self.config.get("reasoning.local.runtime_path", "") or ""))
         ok = self.server.start(entry, exe, ctx_size=int(self.config.get("cortex.ctx_size", 4096)),
-                               gpu_layers=layers, threads=int(self.config.get("cortex.threads", 6)), alias=ALIAS)
+                               gpu_layers=layers, threads=int(self.config.get("cortex.threads", 6)), alias=ALIAS,
+                               cpu_only=layers == 0)
         log.info("Conversational Cortex: %s on %s", display_name(entry), self.device_note)
         return ok, ("Loading…" if ok else self.server.error)
 

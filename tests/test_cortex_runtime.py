@@ -156,3 +156,24 @@ def test_a_new_device_loads_the_cortex_again(qapp, fake_server, library):
     finally:
         cortex.shutdown()
         pump(qapp, 0.2)
+
+
+@pytest.mark.parametrize("free_mb,cpu", [(1500, True), (20000, False)])
+def test_on_the_cpu_the_cortex_never_touches_the_gpu(qapp, fake_server, library, free_mb, cpu):
+    # Real window, 0.34: with only "--n-gpu-layers 0", llama.cpp still sent the Cortex's prompt to the GPU, where
+    # it waited behind the 27B's reply: an opener's prompt took 2.3 s instead of 0.1 s.
+    cfg, registry = library
+    cortex = CortexRuntime(cfg, registry, free_vram=lambda: free_mb)
+    try:
+        assert cortex.start()[0]
+        assert wait_until(qapp, lambda: cortex.state in ("ready", "failed"), 30) and cortex.state == "ready"
+        argv = json.loads(Path(fake_server).read_text(encoding="utf-8"))["argv"]
+        if cpu:
+            assert argv[argv.index("--device") + 1] == "none"
+        else:
+            assert "--device" not in argv
+    finally:
+        cortex.shutdown()
+        pump(qapp, 0.2)
+    # a reasoning model on the CPU keeps llama.cpp's default (the GPU speeds up its prompt)
+    assert "--device" not in rt.build_server_args("m.gguf", 1, "a", 2048, gpu_layers=0, threads=6)

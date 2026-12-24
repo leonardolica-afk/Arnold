@@ -9,7 +9,8 @@ from arnold.cortex.route import Route, is_small_talk, portuguese, route
 
 @pytest.mark.parametrize("text", ["hi", "Hello Arnold!", "thanks!", "how are you?", "ok cool 👍", "bom dia",
                                   "tudo bem?", "valeu Arnold", "good morning, Arnold", "haha nice",
-                                  "obrigado, você é demais", "see you later!"])
+                                  "obrigado, você é demais", "see you later!", "thanks, that helps",
+                                  "very helpful, thank you", "valeu, ajudou muito"])
 def test_small_talk_in_both_languages_goes_to_the_cortex(text):
     assert is_small_talk(text), text
     r = route(text)
@@ -125,3 +126,46 @@ def test_the_opener_prompt_gives_only_the_message_and_the_action():
     assert len(talk) == 1 + 6 + 1                                    # the last six messages only
     assert "Portuguese" in prompts.action_line("visual", "", "line chart", True)
     assert "line chart" in prompts.action_line("visual", "", "line chart", False)
+
+
+def test_small_talk_goes_to_the_cortex_beside_a_thinking_model():
+    # Real window, 0.34: with a thinking 27B every turn was "slow", so no small talk ever reached the Cortex.
+    for text in ("hi Arnold", "valeu!", "boa noite Arnold"):
+        r = route(text, slow="thinking")
+        assert r.by == "cortex" and not r.opener, (text, r)
+    assert route("hi", slow="search").by == "model"          # a search was asked for: the model's job
+    assert route("hi", slow="visual").by == "model"
+    assert route("what is the capital of France?", slow="thinking").opener
+
+
+def test_an_opener_never_says_its_own_name():
+    # Real window, 0.34: "Agradeço sua boa noite, Arnold." passed because the user had written "Arnold".
+    given = "boa noite Arnold Right now you are thinking it over."
+    assert guard.clean("Agradeço sua boa noite, Arnold. Até amanhã.", given, own="Arnold") == ""
+    assert guard.clean("Let me look that up, Arnold's way.", "Arnold look it up", own="Arnold") == ""
+    assert guard.clean("Let me think about that, Sam.", "hi I am Sam", own="Arnold") == \
+        "Let me think about that, Sam."
+
+
+def test_small_talk_reaches_the_cortex_without_its_own_name_and_with_the_language_last():
+    # Real window and real 1.5B, 0.34: "boa noite Arnold" got "Goodnight, Arnold!" (the user called by its own
+    # name), and Portuguese thanks after an English history got English replies 10 times in 30. Without the name
+    # and with the language asked again in the line itself: 0 and 1 in 30 (the one was Portuguese too).
+    msgs = prompts.small_talk_messages("sys", [{"role": "user", "content": "hi Arnold"}], "boa noite Arnold",
+                                       portuguese=True, own="Arnold")
+    assert msgs[-1] == {"role": "user", "content": "boa noite\n\n(Reply in Portuguese.)"}
+    assert msgs[1] == {"role": "user", "content": "hi Arnold"}               # the history is left as it was
+    assert "Reply in Portuguese." in msgs[0]["content"]
+    for text, sent in (("hi Arnold!", "hi!"), ("thanks, Arnold, you rock", "thanks, you rock"),
+                       ("Arnold, bom dia", "bom dia"), ("good morning", "good morning")):
+        assert prompts.small_talk_messages("sys", [], text, own="Arnold")[-1]["content"] == sent, text
+    assert prompts.small_talk_messages("sys", [], "hi Arnold")[-1]["content"] == "hi Arnold"   # no name given
+
+
+def test_an_opener_loses_a_quote_left_open():
+    # Real window, 0.34: 'I am searching for "who is the current president of Brazil.' (the model copied the
+    # action line's quotes and ended without closing them)
+    given = 'who is the current president of Brazil? Right now you are searching the web for "current president".'
+    assert guard.clean('I am searching for "who is the current president of Brazil.', given) == \
+        "I am searching for who is the current president of Brazil."
+    assert guard.clean('Let me search for "current president".', given) == 'Let me search for "current president".'

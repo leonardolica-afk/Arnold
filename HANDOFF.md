@@ -137,6 +137,8 @@ section 2); Linux; paid APIs; merging into `main`.
 * The globe's flicker and its degraded detail (3.1 below): fixed in 0.32, STATUS (ac).
 * The bicameral mind, stage 1 (the Conversational Cortex): done in 0.33, STATUS (ad). Its next stages are the
   owner's canon: the Overview as a live node graph that shows each turn's route, presets, a memory node, wiring.
+* The Cortex checked in a real window beside the 27B (`scripts/cortex_window.py`), five bugs fixed in 0.34,
+  STATUS (ae). 0.28-0.33 were pushed to PR #2 on 2026-12-24 (the owner's approval).
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

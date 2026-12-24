@@ -165,12 +165,18 @@ def template_thinks(path) -> bool:
     """Does the model's chat template let it think before answering (``<think>`` / ``enable_thinking``)?
 
     Reads only the metadata. A file that cannot be read counts as "no" (the caller then gives no
-    extra token room, which is the behaviour before this check existed)."""
+    extra token room, which is the behaviour before this check existed). A ``<think>`` that only re-shows an
+    earlier reply's reasoning (Qwen3-4B-Instruct-2507) does not count: the generation prompt must open one."""
     try:
         template = read_header(Path(path), with_tensors=False)["metadata"].get("tokenizer.chat_template")
     except (OSError, GGUFError, struct.error, UnicodeDecodeError):
         return False
-    return isinstance(template, str) and ("enable_thinking" in template or "<think>" in template)
+    if not isinstance(template, str):
+        return False
+    if "enable_thinking" in template:
+        return True
+    at = template.rfind("add_generation_prompt")
+    return at >= 0 and "<think>" in template[at:]
 
 
 def looks_like_gguf(path: Path) -> bool:

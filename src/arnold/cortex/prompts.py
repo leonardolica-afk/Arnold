@@ -2,6 +2,8 @@
 given nothing it could turn into a fact (an opener sees only the user's words and what Arnold is doing)."""
 from __future__ import annotations
 
+import re
+
 HISTORY = 6
 
 
@@ -45,9 +47,23 @@ def opener_messages(system_prompt: str, text: str, action: str) -> list[dict]:
                                         "Do not answer it: no facts, numbers or names."}]
 
 
-def small_talk_messages(system_prompt: str, history: list[dict], text: str, portuguese: bool = False) -> list[dict]:
+def without_name(text: str, name: str) -> str:
+    """The small talk without the name it is said to ("hi Arnold!" -> "hi!"): a 1.5B model took it for the user's
+    name ("Goodnight, Arnold!"). Small talk only, where the name is a filler (route.FILLERS)."""
+    if not name:
+        return text
+    out = re.sub(rf"(?i)\b{re.escape(name)}\b,?\s*", "", text)
+    out = re.sub(r"\s+([!?.,])", r"\1", re.sub(r"\s{2,}", " ", out)).strip(" ,")
+    return out or text
+
+
+def small_talk_messages(system_prompt: str, history: list[dict], text: str, portuguese: bool = False,
+                        own: str = "") -> list[dict]:
+    # The language is asked for again in the line itself: in the system prompt alone, a 1.5B model answered
+    # Portuguese thanks in English after an English history (10 in 30; asked in the line, 0 in 30).
+    line = without_name(text, own) + ("\n\n(Reply in Portuguese.)" if portuguese else "")
     return ([{"role": "system", "content": system_prompt + "\nAnswer the user's small talk in one or two short "
                                                            "sentences." + (" Reply in Portuguese." if portuguese
                                                                            else "")}]
             + [dict(m) for m in history[-HISTORY:]]
-            + [{"role": "user", "content": text}])
+            + [{"role": "user", "content": line}])

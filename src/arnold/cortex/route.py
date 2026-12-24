@@ -13,7 +13,7 @@ _ENGLISH = """
 hi|hello|hey|heya|hiya|yo|howdy|greetings|sup|whats up|good morning|good afternoon|good evening|morning|evening
 how are you|how are you doing|how is it going|hows it going|how you doing|how are things|you good|are you ok
 how do you do|how have you been|hows life|how is your day|hows your day
-thanks|thank you|thx|ty|cheers|much appreciated|appreciate it|many thanks|thanks a lot
+thanks|thank you|thx|ty|cheers|much appreciated|appreciate it|many thanks|thanks a lot|that helps|that helped|helpful
 ok|okay|cool|nice|great|awesome|perfect|got it|i see|alright|all right|fine|good|excellent|amazing|wow|neat
 sweet|lovely|interesting|makes sense|fair enough|noted|understood|good to know|im good|im fine|not bad
 haha|hahaha|hahahaha|lol|lmao|hehe|rofl|kkk|kkkk|kkkkk|rs|rsrs
@@ -25,7 +25,7 @@ _PORTUGUESE = """
 oi|ola|opa|eai|e ai|eae|salve|bom dia|boa tarde|boa noite|fala|falae
 tudo bem|tudo bom|tudo certo|tudo joia|td bem|como vai|como voce esta|como vai voce|como esta|como estas
 como ta|beleza|blz|suave|de boa|tranquilo|e voce|e com voce|estou bem|to bem|tudo otimo
-obrigado|obrigada|obg|brigado|brigada|valeu|vlw|muito obrigado|muito obrigada|agradeco|grato|grata
+obrigado|obrigada|obg|brigado|brigada|valeu|vlw|muito obrigado|muito obrigada|agradeco|grato|grata|ajudou
 certo|entendi|show|massa|legal|otimo|perfeito|maravilha|top|joia|demais|bacana|combinado|firmeza|boa
 muito bom|que bom|incrivel|show de bola|tchau|ate mais|ate logo|falou|fui|ate amanha|abraco|flw
 bom trabalho|mandou bem|voce e demais|voce e o melhor|adorei|amei|muito bem|parabens
@@ -93,8 +93,9 @@ SLOW_WHY = {"search": "searching the web", "visual": "drawing first", "thinking"
 def route(text: str, *, last_reply: str = "", planned: bool = False, slow: str = "", small_talk: bool = True,
           openers: bool = True) -> Route:
     """``planned``: the turn has more to do than talk (a visual, a search, a picture, a rule to learn, a task).
-    ``slow``: why the reasoning model will take a while ("search" | "visual" | "thinking" | "")."""
-    if small_talk and not planned and not slow and not asked(last_reply) and is_small_talk(text):
+    ``slow``: why the reasoning model will take a while ("search" | "visual" | "thinking" | ""). A thinking model
+    is no reason to keep small talk from the Cortex: it is the reason the Cortex answers it."""
+    if small_talk and not planned and slow in ("", "thinking") and not asked(last_reply) and is_small_talk(text):
         return Route("cortex", "small talk")
     if slow and openers:
         return Route("model", f"a slow turn ({SLOW_WHY.get(slow, slow)}): the Cortex opens", True)

@@ -94,13 +94,15 @@ def test_small_talk_is_answered_by_the_cortex_alone(qapp, world):
     assert reply["by"] == "cortex" and reply["route"]["by"] == "cortex" and "Conversational Cortex" in reply["backend"]
     messages = world.cortex.posts()[0]["payload"]["messages"]
     assert "first person" in messages[0]["content"] and "Sam" in messages[0]["content"]
-    assert messages[-1] == {"role": "user", "content": "hi Arnold"}
+    assert messages[-1] == {"role": "user", "content": "hi"}        # its own name is not the user's (0.34)
 
 
 def test_portuguese_small_talk_asks_the_cortex_for_portuguese(qapp, world):
     world.cortex.reply = "Valeu você!"
     turn(qapp, world, "valeu!")
-    assert "Reply in Portuguese." in world.cortex.posts()[0]["payload"]["messages"][0]["content"]
+    sent = world.cortex.posts()[0]["payload"]["messages"]
+    assert "Reply in Portuguese." in sent[0]["content"]
+    assert sent[-1]["content"] == "valeu!\n\n(Reply in Portuguese.)"     # asked again last: the real 1.5B (0.34)
 
 
 def test_a_slow_turn_gets_the_openers_line_before_the_reply(qapp, world):
@@ -202,3 +204,36 @@ def test_the_models_error_after_an_opener_stays_an_error(qapp, world):
     reply = turn(qapp, world, "who is the president of brazil?", search=True)
     assert reply["status"] == "error" and reply["opener"] == OPENER
     assert OPENER not in reply["content"]
+
+
+def test_small_talk_reaches_the_cortex_beside_a_thinking_model(qapp, world, monkeypatch):
+    # Real window, 0.34: the 27B thinks, so every turn counted as slow and small talk went to it with an opener.
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
+    world.cortex.reply = "Hi Sam!"
+    reply = turn(qapp, world, "hi Arnold")
+    assert world.model.posts() == []
+    assert reply["by"] == "cortex" and reply["content"] == "Hi Sam!" and not reply.get("opener")
+
+
+def test_an_opener_that_says_arnolds_own_name_falls_back(qapp, world):
+    world.cortex.reply = "Let me look that up, Arnold."
+    world.model.script = [("delay", 1.0, "Lula.")]
+    reply = turn(qapp, world, "Arnold, who is the president of brazil?", search=True)
+    assert reply["opener"] == guard.fallback("search", False)
+
+
+def test_thanks_after_the_cortexs_own_question_stays_small_talk(qapp, world):
+    # Real window, 0.34: the Cortex said "What brings you by?", so "valeu!" counted as an answer for the 27B.
+    world.cortex.reply = "Hi Sam! What brings you by?"
+    turn(qapp, world, "hi")
+    world.cortex.reply = "De nada!"
+    reply = turn(qapp, world, "valeu!")
+    assert world.model.posts() == [] and reply["by"] == "cortex"
+
+
+def test_ok_after_the_models_question_goes_to_the_model(qapp, world):
+    world.model.reply = "Want me to draw it as a bar chart?"
+    turn(qapp, world, "compare the sizes of the planets in words")
+    world.model.reply = "Here it is."
+    reply = turn(qapp, world, "ok")
+    assert reply.get("by") != "cortex" and len(world.model.posts()) == 2

@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.33"
+VERSION = "0.34"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-24"
 
@@ -23,6 +23,18 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.34", "2026-12-24", [
+        "The Conversational Cortex checked in a real window beside the 27B: small talk now reaches it while a "
+        "thinking model is loaded (every turn counted as slow, so the 27B answered \"hi\" itself, an opener on "
+        "top); its replies now take 0.6-0.8 s. On the CPU it no longer touches the GPU at all: llama.cpp still sent "
+        "its prompts there, where they waited behind the 27B (an opener took 1.7 s, now 0.8 s; the 27B keeps its 40 "
+        "tokens a second)",
+        "The Cortex's lines and replies: they never say Arnold's own name (\"Goodnight, Arnold!\" to the user), "
+        "Portuguese small talk is answered in Portuguese (English replies 10 times in 30 before, none now), its "
+        "short Portuguese replies are voiced in Portuguese, thanks after its own question stays small talk, and a "
+        "quote left open is dropped. Qwen3-4B-Instruct-2507 no longer counts as a model that thinks, so its quick "
+        "turns get no opener",
+    ]),
     ("0.33", "2026-12-24", [
         "Bicameral mind, stage 1: the Conversational Cortex. A small local model beside the reasoning model (the "
         "smallest chat model up to 4 B on disk, such as Qwen2.5 1.5B, on the CPU unless the GPU keeps 3 GB free) "

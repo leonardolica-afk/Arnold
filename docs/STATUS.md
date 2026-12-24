@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-24 (ae): 0.34 pre-alpha — the Conversational Cortex in a real window beside the 27B
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2), committed locally. 0.28-0.33 were pushed to PR #2 the same day with the owner's approval.**
+
+| item | result |
+|---|---|
+| The check (`scripts/cortex_window.py`, user-triggered) | Arnold's own window (widget grabs only), a temporary data dir, the Huihui Qwen3.8 27B IQ2 loaded from the chat selector (65/65 layers on the RTX 4070 Ti), the Cortex left on automatic; small talk, a thinking turn, a visual, one live search, and an A/B of three questions with openers on and off (6 + 6 turns). Nothing downloaded |
+| First run: 17 of 21 | the Cortex started by itself 0.9 s after the 27B, chose Qwen2.5-1.5B and the CPU (2.5 GB of VRAM free); but no small talk reached it (with a thinking model every turn counted as slow, `cortex/route.py`), so "hi Arnold" got the 27B plus an opener; one opener said "Agradeço sua boa noite, Arnold" (the user called by Arnold's own name) |
+| Opener 2-4x slower than alone | an experiment with two raw servers: while the 27B generated, the 1.5B's prompt of 69 tokens took 2.3 s instead of 0.1 s, at 4, 6, 8 or 12 threads, while its per-token time stayed 25 ms. Cause: with `--n-gpu-layers 0` llama.cpp still sends prompt batches to the GPU (op offload), where they wait behind the 27B. With `--device none`: 0.57 s busy, 0.56 s idle (`build_server_args(cpu_only=)`, the Cortex on the CPU only; a reasoning model on the CPU keeps the default) |
+| Fixed (test first) | small talk goes to the Cortex beside a thinking model; the guard refuses Arnold's own name and no longer allows "arnold"; thanks after the Cortex's own question stays small talk ("ok" after the model's question still goes to the model); "that helps", "helpful", "ajudou" count as thanks; a quote left open is dropped; `template_thinks` asks the generation prompt (Qwen3-4B-Instruct-2507 only re-shows old thinking, so its quick turns got openers) |
+| Small talk prompt (real 1.5B, 30 replies per variant) | Portuguese after an English history: wrong language 10/30 with the instruction in the system prompt only, 2/30 with a second system line (refused by Gemma's template), 0/30 with "(Reply in Portuguese.)" in the line itself, now used; the name it is called by is taken out of the line ("boa noite Arnold" -> "boa noite"): "Arnold" in replies 1/30 -> 0/30 |
+| Language of short replies | "De nada! Se precisar de algo, fique à vontade." and "Noite boa! Oi, como vai?" counted as English (the voice picks its language from it): the hints know the Cortex's short replies now, and "à" |
+| Final run: 22 of 23 | small talk by the Cortex in 0.6-0.8 s (first word 0.33-0.75 s), "valeu!" -> "De nada! Como vai você hoje?"; openers 0.85 s thinking, 1.41 s visual, 1.12 s search, all before the 27B's first word (4.43 / 2.24 / 6.94 s); A/B: opener median 0.84 s, the 27B 40.05 tok/s with openers and 39.85 without; nothing the Cortex said in the context, the event log or the memory; every child process gone on close. The one failure was the language check reading "Noite boa! Oi, como vai?" as English, fixed after the run |
+| Tests | `tests/test_bughunt_cortex.py`, more in `test_cortex_units.py`, `test_cortex_chat.py`, `test_cortex_runtime.py`; full suite before the commit (see the commit message) |
+
 ## Checkpoint 2026-12-24 (ad): 0.33 pre-alpha — bicameral mind, stage 1: the Conversational Cortex
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2), committed locally, not pushed.**

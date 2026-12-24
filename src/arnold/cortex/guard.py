@@ -13,7 +13,7 @@ MAX_WORDS = 25
 _SENTENCE = re.compile(r"(?<=[.!?\u2026])\s+")
 _MARKUP = re.compile(r"[*_`#>]+")
 _LINK = re.compile(r"(?i)\b(?:https?://|www\.)|\b[\w-]+\.(?:com|org|net|io|br|gov|edu)\b")
-_ALLOWED = {"i", "im", "ill", "ive", "id", "arnold", "ok", "okay"}
+_ALLOWED = {"i", "im", "ill", "ive", "id", "ok", "okay"}
 _ANSWERS = {"yes", "yeah", "yep", "yup", "no", "nope", "nah", "sim", "nao", "correct", "exactly", "exatamente",
             "indeed"}
 _NARRATION = re.compile(r"(?i)\b(?:the user|o usu[aá]rio|a usu[aá]ria)\b")     # it talks about, not to, the user
@@ -49,12 +49,16 @@ def _fold(word: str) -> str:
     return "".join(c for c in plain if not unicodedata.combining(c) and c.isalnum())
 
 
-def clean(text: str, given: str) -> str:
+def clean(text: str, given: str, own: str = "") -> str:
     """The opener, tidied (markup and quotes removed, at most two sentences and 25 words), or "" when it
     states a number, a link, or a capitalized name that is not in ``given`` (the user's words and the action),
-    begins with a yes or a no, or talks about "the user"."""
+    begins with a yes or a no, talks about "the user", or says ``own`` (the assistant's own name: it either
+    talks about itself by name or calls the user by it)."""
     out = _MARKUP.sub("", text or "").strip().strip("\"'\u201c\u201d").strip()
     if not out or _LINK.search(out) or _NARRATION.search(out):
+        return ""
+    names = {_fold(w) for w in _TOKEN.findall(own or "") if w[:1].isupper()} - STARTERS
+    if names & {_fold(w) for w in _TOKEN.findall(out)}:
         return ""
     known = {_fold(w) for w in _TOKEN.findall(given or "")}
     if any(re.search(r"\d", w) and _fold(w) not in known for w in _TOKEN.findall(out)):
@@ -63,6 +67,8 @@ def clean(text: str, given: str) -> str:
     if len(" ".join(sentences).split()) > MAX_WORDS:
         sentences = sentences[:1]
     out = " ".join(sentences)
+    if (out.count('"') + out.count("\u201c") + out.count("\u201d")) % 2:
+        out = re.sub(r'\s*["\u201c\u201d]\s*', " ", out).replace(" .", ".").strip()   # a quote left open
     if not out or len(out.split()) > MAX_WORDS:
         return ""
     for sentence in sentences:

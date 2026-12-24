@@ -80,7 +80,9 @@ def resolve_server(configured: str = "") -> Optional[Path]:
 
 
 def build_server_args(model_path: str, port: int, alias: str, ctx_size: int, gpu_layers: int = -1,
-                      threads: int = 0) -> list[str]:
+                      threads: int = 0, cpu_only: bool = False) -> list[str]:
+    """``cpu_only``: no GPU at all, not even for reading a prompt (llama.cpp sends a CPU model's prompt batches to
+    the GPU by default, where they wait behind another model's work; the Conversational Cortex must not)."""
     args = [
         "--model", model_path,
         "--host", LOOPBACK_HOST,
@@ -102,6 +104,8 @@ def build_server_args(model_path: str, port: int, alias: str, ctx_size: int, gpu
         args += ["--n-gpu-layers", str(gpu_layers)]
     if threads and threads > 0:
         args += ["--threads", str(threads)]
+    if cpu_only:
+        args += ["--device", "none"]
     return args
 
 
@@ -215,7 +219,7 @@ class LlamaServer(QObject):
 
     # -- commands ------------------------------------------------------------
     def start(self, model: dict, exe: Optional[Path], ctx_size: int = 8192, gpu_layers: int = -1,
-              threads: int = 0, alias: str = "arnold-local") -> bool:
+              threads: int = 0, alias: str = "arnold-local", cpu_only: bool = False) -> bool:
         """Load ``model`` (a registry entry). Returns False if refused immediately."""
         if self._proc is not None:
             # Refuse without touching the running server (it used to be killed by _fail here).
@@ -245,7 +249,7 @@ class LlamaServer(QObject):
         self.api_key = secrets.token_urlsafe(24)
         register_secret(self.api_key)
         self.exe = str(exe)
-        self.args = build_server_args(str(path), self.port, self.alias, ctx_size, gpu_layers, threads)
+        self.args = build_server_args(str(path), self.port, self.alias, ctx_size, gpu_layers, threads, cpu_only)
         proc = QProcess(self)
         proc.setProcessEnvironment(sanitized_environment({"LLAMA_API_KEY": self.api_key}))
         program, arguments = launch_command(self.exe, self.args)
