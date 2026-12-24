@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-24 (ac): 0.32 pre-alpha — the globe: steady highlights, detail, labels
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2), committed locally, not pushed.**
+
+| item | result |
+|---|---|
+| Cause (handoff 3.1, both items) | since 0.07 the highlighted countries glowed only in the detailed drawing, and a globe turned by itself from the moment it appeared (`lastUser` starts at -1e9), which drew it light: Asia was never drawn with its glow or detailed coast (0 of 189 frames, offscreen), and each drag or turn switched the glow off and on. Labels were placed afresh each frame: 71 blinks in one 1.3 s turn in a real window |
+| Fix (`visual/web/r_geo.js`) | the glow is drawn in every frame (one fill per country: 37 ms detailed, 20 ms light in a real window; all countries as one shape took 150-170 ms, tried and dropped); a globe with places to show stays on them and settles in detail, only a plain globe turns by itself; labels stick (a shown label keeps priority and its spot, a hidden one appears after its spot is free for 0.3 s, a margin at the rim) |
+| Real window (GPU, widget grabs only) | drag 42 fps (43-46 before, within run-to-run noise); the detailed redraw once still 200-234 ms (233 before); label blinks 0 in every phase (71 / 51 / 83 before); the grab shows Asia centred, glowing, with the detailed coast |
+| Tests | `tests/test_bughunt_globe.py`: the glow in every frame that draws the globe, a globe stays on its places in detail, a plain globe still turns, no label blinks (three failed before the fix); full suite before the commit (see the commit message) |
+
 ## Checkpoint 2026-12-24 (ab): 0.31 pre-alpha — web search: the subject, and short follow-ups
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2), committed locally, not pushed.**

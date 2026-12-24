@@ -76,24 +76,42 @@
 
   /* Labels in priority order (places first, then countries). One that would overlap an earlier label or
      a marker dot tries a few spots below or above its point and is left out if none is free; the
-     selected one always shows. dots: [[x, y], ...] of the markers drawn. */
-  function placeLabels(ctx, list, dots) {
+     selected one always shows. dots: [[x, y], ...] of the markers drawn. memo ({}), kept by the renderer
+     from frame to frame, makes the choice stick while the view moves: a label already shown goes before
+     the others (the longest shown first) and keeps its spot while that is free, and a hidden one needs a
+     little more room and appears only once its spot has stayed free for 0.3 s (memo.pending asks the
+     renderer for frames until then). Without it labels blinked off and on as the globe turned past their
+     neighbours (26 of Asia's labels in one 1.3 s turn, measured). */
+  function placeLabels(ctx, list, dots, memo) {
     var placed = (dots || []).map(function (p) { return [p[0] - 6, p[1] - 6, 12, 12]; });
-    function clash(b) {
-      return placed.some(function (q) { return b[0] < q[0] + q[2] && q[0] < b[0] + b[2] && b[1] < q[1] + q[3] && q[1] < b[1] + b[3]; });
+    var was = (memo && memo.shown) || {}, free = (memo && memo.free) || {}, now = {}, waiting = {}, t = performance.now();
+    function clash(b, pad) {
+      return placed.some(function (q) {
+        return b[0] - pad < q[0] + q[2] && q[0] < b[0] + b[2] + pad && b[1] - pad < q[1] + q[3] && q[1] < b[1] + b[3] + pad;
+      });
     }
-    list.forEach(function (l) {
+    var order = list.map(function (l, i) { return {l: l, i: i, age: was[l.text] ? was[l.text].age : 0}; });
+    order.sort(function (a, b) { return ((b.l.strong ? 1 : 0) - (a.l.strong ? 1 : 0)) || (b.age - a.age) || (a.i - b.i); });
+    order.forEach(function (o) {
+      var l = o.l, prev = was[l.text];
       ctx.font = (l.strong ? "600 " : "") + "12px Segoe UI, sans-serif";
-      var w = ctx.measureText(l.text).width + 6, offsets = [0].concat(l.alts || []);
-      for (var i = 0; i < offsets.length; i++) {
-        var y = l.y + offsets[i], box = [l.x - w / 2, y - 12, w, 16];
-        if (!clash(box) || (l.strong && i === offsets.length - 1)) {
-          placed.push(box);
+      var w = ctx.measureText(l.text).width + 6, offsets = [0].concat(l.alts || []), tries = offsets.map(function (_, i) { return i; });
+      if (prev && prev.off < offsets.length) tries = [prev.off].concat(tries.filter(function (i) { return i !== prev.off; }));
+      for (var k = 0; k < tries.length; k++) {
+        var y = l.y + offsets[tries[k]], box = [l.x - w / 2, y - 12, w, 16];
+        if (!clash(box, prev ? 0 : 3) || (l.strong && k === tries.length - 1)) {
+          placed.push(box);                           // a label waiting to appear keeps its spot meanwhile
+          if (memo && !prev && !l.strong) {
+            var since = free[l.text] != null ? free[l.text] : t;
+            if (t - since < 300) { waiting[l.text] = since; return; }
+          }
           label(ctx, l.text, l.x, y, l.strong);
+          now[l.text] = {age: o.age + 1, off: tries[k]};
           return;
         }
       }
     });
+    if (memo) { memo.shown = now; memo.free = waiting; memo.pending = Object.keys(waiting).length > 0; }
   }
 
   function interaction(canvas, onDrag, onZoom, onClick) {
@@ -117,7 +135,7 @@
   function globe(body, spec, ctx) {
     var c = common(spec), canvas = AV.canvas(body), g2 = canvas.getContext("2d");
     var proj = d3.geoOrthographic().clipAngle(90).precision(0.6), path = d3.geoPath(proj, g2);
-    var rot = [10, -20], target = null, zoom = 1, sel = null, t0 = performance.now(), lastUser = -1e9, still = 0;
+    var rot = [10, -20], target = null, zoom = 1, sel = null, t0 = performance.now(), lastUser = -1e9, still = 0, memo = {};
     var tgt = c.focusTarget();
     if (tgt) {
       var ctr = d3.geoCentroid(tgt), b = d3.geoBounds(tgt), spread = Math.max(0.12,
@@ -131,7 +149,7 @@
     /* The globe itself (sea, land, borders, highlighted countries) is drawn into an offscreen layer and reused
        while only the pulse of a marker or the dash of an arc moves: redrawing the detailed outlines (and their
        glow) every frame brought a drag down to a few frames a second. While the view moves (drag, zoom,
-       resize, turning) the light outlines are drawn without glow; the detailed ones once it settles. */
+       resize, turning) the light outlines are drawn; the detailed ones once it settles. The glow is in both. */
     var base = document.createElement("canvas"), b2 = base.getContext("2d"), bpath = d3.geoPath(proj, b2), baseKey = "";
     function drawBase(W, H, dpr, r, cx, cy, hiRes) {
       var key = [rot[0].toFixed(3), rot[1].toFixed(3), zoom.toFixed(4), W, H, dpr, sel, hiRes].join("|");
@@ -154,19 +172,34 @@
       b2.fillStyle = "#1c2c3a"; b2.beginPath(); bpath(c.g.lo.land()); b2.fill();
       if (hiRes) { b2.strokeStyle = "#1c2c3a"; b2.lineWidth = 1.2; b2.beginPath(); bpath(set.coast); b2.stroke(); }
       b2.strokeStyle = "#344a5d"; b2.lineWidth = 0.5; b2.beginPath(); bpath(set.borders); b2.stroke();
+      /* Highlighted countries glow in every drawing, moving or still: when only the detailed drawing had the
+         glow, it went off and on with each drag and turn, and a globe turning by itself never had it. One
+         fill per country, glow included, is the cheap way (real window: Asia's 48 countries 37 ms detailed,
+         20 ms light; all of them as one shape took 150-170 ms with or without the glow). Valued countries
+         (a choropleth) have no glow, as before; the selected one always does, drawn last, over its neighbours. */
+      var selected = null;
       (spec.countries || []).forEach(function (cc) {
         var f = c.feature(cc.id, hiRes);
         if (!f) return;
-        var isSel = sel === "country-" + cc.id;
+        var isSel = sel === "country-" + cc.id, fill = c.scale && typeof cc.value === "number" ? c.scale(cc.value) : (isSel ? "#9fe0ff" : "#58b4ec");
+        if (isSel) { selected = {f: f, fill: fill}; return; }
         b2.save();
-        b2.fillStyle = c.scale && typeof cc.value === "number" ? c.scale(cc.value) : (isSel ? "#9fe0ff" : "#58b4ec");
-        if (hiRes) { b2.shadowColor = AV.ACCENT; b2.shadowBlur = isSel ? 22 : (c.scale ? 0 : 12); }
+        b2.fillStyle = fill;
+        if (!c.scale) { b2.shadowColor = AV.ACCENT; b2.shadowBlur = 12; }
         b2.beginPath(); bpath(f); b2.fill();
         b2.restore();
-        if (isSel) { b2.strokeStyle = "#ffffff"; b2.lineWidth = 1.4; b2.beginPath(); bpath(f); b2.stroke(); }
       });
+      if (selected) {
+        b2.save();
+        b2.fillStyle = selected.fill; b2.shadowColor = AV.ACCENT; b2.shadowBlur = 22;
+        b2.beginPath(); bpath(selected.f); b2.fill();
+        b2.restore();
+        b2.strokeStyle = "#ffffff"; b2.lineWidth = 1.4; b2.stroke();
+      }
     }
+    var drawnHi = false;
     function draw(hiRes) {
+      drawnHi = !!hiRes;
       canvas.fit();
       var dpr = canvas.dpr, W = canvas.cssW, H = canvas.cssH, r = Math.min(W, H) * 0.42 * zoom;
       proj.translate([W / 2, H / 2]).scale(r).rotate(rot);
@@ -199,11 +232,12 @@
         var f = c.feature(cc.id, false);
         if (!f) return;
         var ctr2 = d3.geoCentroid(f);
-        if (d3.geoDistance(ctr2, center) > Math.PI / 2 - 0.15) return;
+        // near the rim: a label already shown stays a little longer than a new one may appear (no flash)
+        if (d3.geoDistance(ctr2, center) > Math.PI / 2 - (memo.shown && memo.shown[cc.label] ? 0.15 : 0.3)) return;
         var p = proj(ctr2);
         tags.push({text: cc.label, x: p[0], y: p[1] + 4, strong: sel === "country-" + cc.id, alts: [20, -18, 36, -34]});
       });
-      placeLabels(g2, tags, dots);
+      placeLabels(g2, tags, dots, memo);
       var shade = g2.createRadialGradient(cx - r * 0.45, cy - r * 0.5, r * 0.2, cx, cy, r * 1.02);
       shade.addColorStop(0, "#ffffff10"); shade.addColorStop(0.7, "#00000000"); shade.addColorStop(1, "#00000070");
       g2.fillStyle = shade; g2.beginPath(); path({type: "Sphere"}); g2.fill();
@@ -218,7 +252,9 @@
         var e = d3.easeCubicInOut(anim);
         rot = [from[0] + (target[0] - from[0]) * e, from[1] + (target[1] - from[1]) * e];
         moving = true;
-      } else if (!AV.quiet() && now - lastUser > 8000 && !sel) {
+      } else if (!AV.quiet() && !tgt && now - lastUser > 8000 && !sel) {
+        /* Only a globe with nothing to show turns by itself: one showing places stays on them (turning it
+           drew it light for as long as it was on screen, and turned what was asked for out of view). */
         rot = [rot[0] + dt * 4, rot[1]];
         moving = true;
       }
@@ -227,6 +263,8 @@
       if (dirty || animated || (still > 0.25 && still - dt <= 0.25)) {
         draw(!moving);
         dirty = false;
+      } else if (memo.pending) {
+        draw(drawnHi);                                // only a label waiting to appear: the globe is cached
       }
     });
     interaction(canvas, function (dx, dy) {
@@ -270,7 +308,7 @@
 
   function flatMap(body, spec, ctx) {
     var c = common(spec), canvas = AV.canvas(body), g2 = canvas.getContext("2d");
-    var proj = d3.geoNaturalEarth1(), path = d3.geoPath(proj, g2), sel = null, view = {k: 1, x: 0, y: 0};
+    var proj = d3.geoNaturalEarth1(), path = d3.geoPath(proj, g2), sel = null, view = {k: 1, x: 0, y: 0}, memo = {};
     var tgt = c.focusTarget(), born = performance.now();
     function fitProjection(W, H) {
       proj.fitExtent([[12, 12], [W - 12, H - 30]], {type: "Sphere"});
@@ -332,13 +370,13 @@
           tags.push({text: cc.label, x: p[0], y: p[1] + 4, strong: sel === "country-" + cc.id, alts: [20, -18, 36, -34]});
         }
       });
-      placeLabels(g2, tags, dots);
+      placeLabels(g2, tags, dots, memo);
       g2.globalAlpha = 1;
       drawLegend(g2, c, spec, 14, H - 26, Math.min(180, W * 0.35));
     }
     var animating = true, dirty = false;
     var loop = AV.loop(function () {                  // one draw per frame, however many pointer events came
-      if (animating || dirty) { draw(); dirty = false; if (performance.now() - born > 800) animating = false; }
+      if (animating || dirty || memo.pending) { draw(); dirty = false; if (performance.now() - born > 800) animating = false; }
     });
     interaction(canvas, function (dx, dy) { view.x += dx; view.y += dy; dirty = true; }, function (f) {
       var W = canvas.cssW, H = canvas.cssH, k = Math.max(0.8, Math.min(12, view.k * f)), r = k / view.k;

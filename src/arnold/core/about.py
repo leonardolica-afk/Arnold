@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.31"
+VERSION = "0.32"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-24"
 
@@ -23,6 +23,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.32", "2026-12-24", [
+        "The 3D globe, as the owner reported: highlighted countries keep their glow in every frame (it went off "
+        "and on with each drag and turn, and a globe that turned by itself never had it); a globe showing places "
+        "stays on them, drawn in detail, and only a plain globe turns by itself; labels keep their place while the "
+        "globe moves instead of blinking (Asia: 0 blinks in a real window, 71 before in one turn)",
+    ]),
     ("0.31", "2026-12-24", [
         "Web search, from the owner's conversations: Wikipedia is searched for the subject without \u201cwho is "
         "the\u201d (\u201cho is the current president of Brazil?\u201d found Ho Chi Minh, Miss Charm and Bong "
