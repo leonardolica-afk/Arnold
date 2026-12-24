@@ -26,17 +26,22 @@ MAX_PARAMS = 4e9
 OVERHEAD_MB = 300                   # context and compute buffers of a small model at 4k
 
 
-def choose_model(entries: list[dict], configured: str = "") -> Optional[dict]:
-    """The configured model if its file is there, else the smallest chat model of at most 4 B parameters."""
-    usable = [e for e in entries if not e.get("missing")]
-    for e in usable:
-        if configured and e.get("key") == configured:
-            return e
-    small = [e for e in usable
-             if e.get("parameters") and e["parameters"] <= MAX_PARAMS
+def candidates(entries: list[dict]) -> list[dict]:
+    """The downloaded chat models of at most 4 B parameters that llama.cpp runs, smallest first."""
+    small = [e for e in entries
+             if not e.get("missing") and e.get("parameters") and e["parameters"] <= MAX_PARAMS
              and compat.assess(str(e.get("architecture") or ""), e.get("has_chat_template"))[0] == compat.OK
              and fit.category(e) == "conversational"]
-    return min(small, key=lambda e: e["parameters"]) if small else None
+    return sorted(small, key=lambda e: e["parameters"])
+
+
+def choose_model(entries: list[dict], configured: str = "") -> Optional[dict]:
+    """The configured model if its file is there, else the smallest chat model of at most 4 B parameters."""
+    for e in entries:
+        if configured and e.get("key") == configured and not e.get("missing"):
+            return e
+    small = candidates(entries)
+    return small[0] if small else None
 
 
 def choose_device(requested: str, free_mb: Optional[int], need_mb: int) -> tuple[int, str]:

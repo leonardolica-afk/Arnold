@@ -203,6 +203,12 @@ class MessageBubble(QFrame):
         box = QVBoxLayout(self.surface)
         box.setSpacing(4)
         self.header = label("", "faint", wrap=False)
+        # the Conversational Cortex's line on a slow turn: plain text (model output), apart from the reply
+        self.opener = QLabel("")
+        self.opener.setWordWrap(True)
+        self.opener.setTextFormat(Qt.TextFormat.PlainText)
+        self.opener.setStyleSheet(f"color: {theme.MUTED}; font-style: italic;")
+        self.opener.hide()
         self.body = QLabel("")
         self.body.setWordWrap(True)
         self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
@@ -222,6 +228,7 @@ class MessageBubble(QFrame):
         self.sources.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
         self.sources.hide()
         box.addWidget(self.header)
+        box.addWidget(self.opener)
         box.addWidget(self.body)
         box.addWidget(self.sources)
         box.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignLeft)
@@ -309,6 +316,9 @@ class MessageBubble(QFrame):
                                                     code_note="the whole code is in the view"))
             has_visual = isinstance(message.get("visual"), dict) or bool(mdlite.extract_diagrams(content))
             self._set_sources(message.get("sources") or [])
+            opener = str(message.get("opener") or "")
+            self.opener.setText(opener)
+            self.opener.setVisible(bool(opener))
         elif role == "task":
             self.header.setText(f"{SENDER_NAMES['task']}  ·  {when}")
             self.body.setText(f"**Goal:** {content}" + (f"\n\n{message['plan']}" if message.get("plan") else ""))
@@ -334,6 +344,11 @@ class MessageBubble(QFrame):
                 footer.append("stopped by you (partial answer, not used as context)")
             elif status == "error":
                 footer.append(f"request failed ({message.get('error_kind') or 'error'})")
+            if message.get("by") == "cortex":
+                footer.append("quick reply · Conversational Cortex")
+            elif message.get("opener"):
+                took = message.get("opener_s")
+                footer.append("opener by the Conversational Cortex" + (f" · {took:.1f} s" if took is not None else ""))
             if message.get("first_token_s") is not None and status != "error":
                 footer.append(f"first token {message['first_token_s']:.2f}s")
             if message.get("elapsed_s") is not None and status != "error":

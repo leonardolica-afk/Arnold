@@ -366,6 +366,7 @@ class SettingsPage(QWidget):
         self.s.hardware_changed.connect(self._update_hardware)
         self._update_hardware()
         page.add(box)
+        self._cortex(page)
 
         box = QGroupBox("API profiles")
         v = QVBoxLayout(box)
@@ -410,6 +411,58 @@ class SettingsPage(QWidget):
         v.addWidget(self.p_test_result)
         page.add(box)
         self._refresh_profiles()
+
+    def _cortex(self, page: ScrollColumn) -> None:
+        """The Conversational Cortex: a small local model for small talk and openers on slow turns."""
+        box, form = _group("Conversational Cortex")
+        self._anchors["cortex"] = ("Reasoning", box)
+        form.addRow("", label("A small, quick model beside the reasoning model. It answers greetings and thanks "
+                              "alone, and says one short line at once while a slow answer is prepared. It never "
+                              "states facts, numbers or names, and its words are never kept as context or memory. "
+                              "It runs on this computer only.", "faint"))
+        form.addRow("", self._bind_check(QCheckBox("Enable the Conversational Cortex"), "cortex.enabled"))
+        model = QComboBox()
+
+        def fill() -> None:
+            from ..cortex.runtime import candidates
+
+            model.blockSignals(True)
+            try:
+                model.clear()
+                model.addItem("Automatic (the smallest chat model up to 4 B)", "")
+                for e in candidates(self.s.registry.entries()):
+                    model.addItem(display_name(e), e.get("key", ""))
+                model.setCurrentIndex(max(0, model.findData(self.cfg.get("cortex.model", ""))))
+            finally:
+                model.blockSignals(False)
+
+        fill()
+        self._watchers.setdefault("cortex.model", []).append(fill)
+        self.s.registry.changed.connect(fill)
+        model.currentIndexChanged.connect(lambda _i: self.cfg.set("cortex.model", model.currentData() or ""))
+        form.addRow("Model", model)
+        form.addRow("Device", self._bind_combo(QComboBox(), "cortex.device",
+                                               [("auto", "Automatic (GPU only when 3 GB stay free)"), ("cpu", "CPU"),
+                                                ("gpu", "GPU")]))
+        form.addRow("", self._bind_check(QCheckBox("Answer small talk alone"), "cortex.small_talk"))
+        form.addRow("", self._bind_check(QCheckBox("Say a short opener while a slow answer is prepared"),
+                                         "cortex.openers"))
+        self.cx_state = label("", "faint", selectable=True)
+        form.addRow("Status", self.cx_state)
+        self.s.cortex.state_changed.connect(lambda _s: self._cortex_refresh())
+        self._cortex_refresh()
+        page.add(box)
+
+    def _cortex_refresh(self) -> None:
+        cx = self.s.cortex
+        words = {"ready": "Ready", "starting": "Loading…", "loading": "Loading…", "stopping": "Stopping…",
+                 "failed": "Failed", "no_model": "No small chat model downloaded: find one in Models"}
+        text = words.get(cx.state, "Not loaded")
+        if cx.state == "ready" and cx.model:
+            text += f" · {display_name(cx.model)} on {cx.device_note}"
+        elif cx.state == "failed" and cx.error:
+            text += f": {cx.error}"
+        self.cx_state.setText(text)
 
     # -- Web search ----------------------------------------------------------------------------
     def _search(self, page: ScrollColumn) -> None:

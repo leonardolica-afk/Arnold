@@ -7,6 +7,7 @@ Every node is a real part of Arnold, named after the brain region it plays, with
 * Motor Cortex: the browser (Playwright automation);
 * Hippocampus: memory (the event log and reviewed memories in ``.Brain/arnold.db``);
 * Brainstem Reflex: the fast decision model (Laya);
+* Conversational Cortex: the small quick model beside the CORE (small talk alone, an opener on slow turns);
 * Prefrontal Execution: web search and typed tools (a coder/agent model is on the roadmap);
 * CORE: the reasoning model, with its measured speed and its hardware verdict (``models.fit``).
 
@@ -49,7 +50,8 @@ NARROW_W = 860                  # ... and in a canvas narrower than this
 ZOOM_MIN, ZOOM_MAX = 0.5, 2.2
 
 DEFAULT_POS = {"visual": (0.19, 0.27), "auditory": (0.56, 0.13), "motor": (0.81, 0.40),
-               "hippocampus": (0.16, 0.60), "brainstem": (0.30, 0.86), "prefrontal": (0.74, 0.82)}
+               "hippocampus": (0.16, 0.60), "brainstem": (0.30, 0.86), "prefrontal": (0.74, 0.82),
+               "cortex": (0.83, 0.61)}
 
 
 @dataclass
@@ -196,6 +198,7 @@ def subsystems(services) -> list[Node]:
                                ("Stop System 1", services.decision.stop) if dstate in ("ready", "starting") else
                                ("Download System 1", services.decision.download) if dstate == "not_downloaded" else
                                ("Find System 1 models", {"page": "models", "find": "decision"})]))
+    nodes.append(_cortex_node(services))
     on = bool(getattr(services, "web_search", False))
     smode = cfg.get("search.mode", "auto") if on else "off"
     nodes.append(Node("prefrontal", "Prefrontal Execution", "Web search · typed tools",
@@ -221,6 +224,54 @@ def subsystems(services) -> list[Node]:
         brain.color = laya["color"]
         brain.details.append(f"Hardware: {laya['label']} (≈{laya['need_gb']:.1f} GB with its runtime).")
     return nodes
+
+
+CORTEX_STATUS = {"ready": ("Ready", "ok"), "starting": ("Loading", "warn"), "loading": ("Loading", "warn"),
+                 "no_model": ("No model", "warn"), "failed": ("Failed", "bad")}
+
+
+def _cortex_node(services) -> Node:
+    """The Conversational Cortex: its state, model and device, the last turn's route and its switches."""
+    cfg = services.config
+    cx = services.cortex
+    status, state = CORTEX_STATUS.get(cx.state, ("Off", "off"))
+    name = display_name(cx.model) if cx.model else "Small chat model"
+    where = {"auto": "CPU unless the GPU keeps 3 GB free", "cpu": "CPU", "gpu": "GPU"}.get(
+        cfg.get("cortex.device", "auto"), "")
+    last = cx.last_route or {}
+    turn = ("none yet" if not last else "Conversational Cortex" if last.get("by") == "cortex" else "Reasoning model")
+    facts = [("Model", name if cx.model else "none chosen yet"), ("Device", cx.device_note or where),
+             ("Last turn", turn)]
+    if last.get("why"):
+        facts.append(("Why", str(last["why"])))
+    if last.get("opener_s") is not None:
+        facts.append(("Opener", f"{last['opener_s']:.1f} s"))
+    if last.get("first_word_s") is not None:
+        facts.append(("First word", f"{last['first_word_s']:.2f} s"))
+    if cx.state == "failed" and cx.error:
+        facts.append(("Error", cx.error))
+
+    def load():
+        cfg.set("cortex.enabled", True)
+        return cx.start()
+
+    def unload():
+        cfg.set("cortex.enabled", False)            # stays unloaded, also after the reasoning model reloads
+        cx.stop()
+
+    running = cx.state in ("starting", "loading", "ready")
+    return Node("cortex", "Conversational Cortex",
+                f"{name} · {cx.device_note.split(' (')[0] if cx.device_note else where}", status, state, "chat", "",
+                ["A small, quick model beside the CORE: it answers greetings and thanks alone, and says one short "
+                 "line at once while a slow answer (a web search, a drawing, a thinking model) is prepared.",
+                 "It never states facts, numbers or names, and its words never become context or memory. "
+                 "It runs on this computer only."],
+                {"page": "settings", "section": "Reasoning", "setting": "cortex", "action": "Change model"},
+                facts=facts,
+                toggles=[("Answer small talk alone", "cortex.small_talk", True, False),
+                         ("Say an opener on slow turns", "cortex.openers", True, False)],
+                actions=[("Unload", unload) if running else ("Load", load),
+                         ("Find small models", {"page": "models", "find": "cortex"})])
 
 
 def _system1_placement(decision) -> str:

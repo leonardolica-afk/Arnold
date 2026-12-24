@@ -147,12 +147,15 @@ class FloatingChat(QFrame):
             QTimer.singleShot(0, self.list.scroll_to_bottom)
 
     def _html(self, m: dict) -> str:
+        from html import escape
+
         content = m.get("content", "")
         if m.get("role") == "assistant":
+            opener = str(m.get("opener") or "")     # the Conversational Cortex's line: model output, escaped
+            head = f'<i style="color:{theme.MUTED}">{escape(opener)}</i><br>' if opener else ""
             if m.get("status") == "streaming" and not content:
-                return f'<span style="color:{theme.MUTED}">…</span>'
-            return mdlite.render(claims.mask(content), None, theme.TEXT)
-        from html import escape
+                return head or f'<span style="color:{theme.MUTED}">…</span>'
+            return head + mdlite.render(claims.mask(content), None, theme.TEXT)
         return escape(content).replace("\n", "<br>")
 
     def render(self) -> None:
