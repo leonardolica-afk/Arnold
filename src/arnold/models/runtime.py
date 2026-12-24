@@ -215,7 +215,7 @@ class LlamaServer(QObject):
 
     # -- commands ------------------------------------------------------------
     def start(self, model: dict, exe: Optional[Path], ctx_size: int = 8192, gpu_layers: int = -1,
-              threads: int = 0) -> bool:
+              threads: int = 0, alias: str = "arnold-local") -> bool:
         """Load ``model`` (a registry entry). Returns False if refused immediately."""
         if self._proc is not None:
             # Refuse without touching the running server (it used to be killed by _fail here).
@@ -239,7 +239,7 @@ class LlamaServer(QObject):
         self._lines = []
         self._buf = bytearray()
         self.port = find_free_port()
-        self.alias = "arnold-local"
+        self.alias = alias
         if self.api_key:
             unregister_secret(self.api_key)
         self.api_key = secrets.token_urlsafe(24)

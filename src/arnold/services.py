@@ -8,6 +8,7 @@ Ownership:
     runtime                           local llama-server (System 2, local)
     browser                           browser worker (automation)
     decision                          Laya decision server (System 1)
+    cortex                            Conversational Cortex: a small fast chat model beside the runtime
     voice / speech                    voice worker (Whisper + Kokoro), speaker, mic; speech director
 """
 from __future__ import annotations
@@ -73,6 +74,10 @@ class Services(QObject):
         self._pending_load: Optional[str] = None
         self._shut_down = False
         self.runtime.stopped.connect(self._on_runtime_stopped)
+        from .cortex.runtime import CortexRuntime
+
+        self.cortex = CortexRuntime(self.config, self.registry, parent=self)   # before the chat: it routes turns
+        self.cortex.follow(self.runtime)          # after the reasoning model loads; off the GPU while one loads
         self.config.subscribe(self._on_config_changed)
         from .chat import ChatSession  # after the stores exist
 
@@ -187,6 +192,8 @@ class Services(QObject):
             if entry is not None and not entry.get("missing"):
                 ok, message = self.load_local_model(key)
                 notes.append(f"Loading the last local model: {message}" if ok else f"Model not loaded: {message}")
+        if self.config.get("cortex.enabled", True) and self.runtime.state not in ("starting", "loading"):
+            self.cortex.start()           # else once the reasoning model is loaded (CortexRuntime.follow)
         return notes
 
     # -- greeting ----------------------------------------------------------------------
@@ -246,6 +253,13 @@ class Services(QObject):
         self.library_scan_finished.emit(added)
 
     def _on_config_changed(self, key: str) -> None:
+        if key == "cortex.enabled":
+            if self.config.get("cortex.enabled", True):
+                self.cortex.start()
+            else:
+                self.cortex.stop()
+        elif key in ("cortex.model", "cortex.device", "cortex.threads", "cortex.ctx_size"):
+            self.cortex.restart()
         if key.startswith("downloads."):
             self.downloads.cache_dir = self.config.get("downloads.cache_dir", "")
             self.downloads.verify_sha256 = bool(self.config.get("downloads.verify_sha256", True))
@@ -309,6 +323,7 @@ class Services(QObject):
         self.voice.shutdown()
         self.browser.shutdown()
         self.decision.shutdown()
+        self.cortex.shutdown()
         self.downloads.shutdown()
         self.hub.shutdown()
         self._pending_load = None

@@ -86,6 +86,15 @@ DEFAULTS: dict[str, Any] = {
         "api_profiles": [],               # [{id, name, base_url, model, remember_key}]
         "active_api_profile": "",
     },
+    "cortex": {                           # the Conversational Cortex: a small fast model beside the reasoning one
+        "enabled": True,
+        "model": "",                      # a registry key; empty = the smallest chat model on disk (<= 4 B)
+        "device": "auto",                 # auto (GPU only with 3 GB left over) | cpu | gpu
+        "small_talk": True,               # it answers small talk alone
+        "openers": True,                  # it says one line at once on a slow turn
+        "ctx_size": 4096,
+        "threads": 6,
+    },
     "decision": {
         "enabled": False,
         "checkpoint_repo": "cklxx/laya-browser",
