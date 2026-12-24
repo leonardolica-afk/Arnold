@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from ..core import about
+from ..core import about, learn
 from . import catalog, choose, claims, data, fit, gallery, geo, intent, normalize
 from .spec import VisualError, checked_proposal, describe, format_number, item_label
 
@@ -211,10 +211,20 @@ def _asks_new_visual(text: str, type_id: Optional[str]) -> bool:
     return bool(named or family) and bool(_NEW_ONE.search(text))          # "add a bar chart of ..." over a bar chart
 
 
+TALK_NOTE = ("The user is talking about this visual; it stays as it is this turn (nothing is redrawn). Answer about "
+             "it. If they say it is wrong, ask what is wrong or offer to correct it; never say it was changed.")
+TALK_NOTE_PT = ("O usuário está falando deste visual; ele fica como está neste turno (nada é redesenhado). Responda "
+                "sobre ele. Se disser que está errado, pergunte o que está errado ou ofereça corrigir; nunca diga que "
+                "ele foi alterado.")
+
+
 def _edit(text: str, it: intent.Intent, current: dict, pt: bool) -> Optional[Plan]:
     spec = current["spec"]
     kind = spec["kind"]
-    if kind in ("chart", "plot", "globe", "map") and _own_subject(text, spec):
+    # "show me 5 models in this same graph", "put the productivity rates in the graph": the visual on screen,
+    # whatever else the message names (the owner's standing rule: the same graph keeps its type and its data)
+    refers = intent.on_screen_reference(text)
+    if kind in ("chart", "plot", "globe", "map") and not refers and _own_subject(text, spec):
         return None                                   # a subject of its own: a new visual, not a redraw of this one
     if kind == "chart" and it.style and it.style != spec["style"] and data.series(text) is None:
         new = dict(spec, style=it.style)
@@ -264,19 +274,24 @@ def _edit(text: str, it: intent.Intent, current: dict, pt: bool) -> Optional[Pla
             parts = ", ".join(f"{k} {format_number(v)}" for k, v in params.items() if k in changes)
             return Plan("edit", kind, dict(spec, params=params), reply=(parts or "Ok").capitalize() + ".",
                         edit_of=True)
-    if it.graph_edit and _asks_new_visual(text, type_of(spec)):
+    change = it.graph_edit or refers == "change"
+    if change and _asks_new_visual(text, type_of(spec)):
         return None                                   # "add a bar chart of ..." asks for a new visual
-    if kind == "graph" and it.graph_edit and not it.deictic:
+    if kind == "graph" and change and not it.deictic:
         return Plan("pass", "graph", note=note(_on_screen(current), (
             "The diagram will be updated after your answer; reply in one short sentence." if not pt else
             "O diagrama será atualizado depois da sua resposta; responda em uma frase curta.")),
                     edit_of=True, explicit=True)
     type_id = type_of(spec)
-    if it.graph_edit and not it.deictic and type_id and catalog.CATALOG[type_id]["schema"]:
+    if change and not it.deictic and type_id and catalog.CATALOG[type_id]["schema"]:
         return Plan("pass", kind, note=note(_on_screen(current), (
             "The visual will be updated after your answer; reply in one short sentence." if not pt else
             "O visual será atualizado depois da sua resposta; responda em uma frase curta.")),
                     edit_of=True, explicit=True, revise=(type_id, spec))
+    if refers == "talk" and not it.deictic:
+        # "what does this graph show?", "the graph data is incorrect": answered with it on screen, nothing new
+        # drawn (it drew a new chart titled "Incorrect Graph Data")
+        return Plan("none", kind, note=note(_on_screen(current), TALK_NOTE_PT if pt else TALK_NOTE))
     return None
 
 
@@ -313,15 +328,22 @@ def instant(sug: choose.Suggestion, text: str, pt: bool, explicit: bool,
     # the fit signals have it (close spellings, regions and their countries). Not when the cue words
     # ranked something else first: "the GDP of Brazil, Argentina and Chile" is a chart of the figures
     # (with a map of them), never four highlighted countries without a number.
-    place_first = not sug.types or sug.best in ("globe", "map")
+    # A globe or map the user named is one, "3d" or not ("draw me a 3d globe with asia highlighted" ranked a 3D
+    # model first and went to the model, which drew Australia).
+    named_place = sig is not None and sig.named in ("globe", "map")
+    place_first = not sug.types or sug.best in ("globe", "map") or named_place
     # ... nor when a measure of the place is asked ("the economy of Japan" is not Japan highlighted on a globe)
     if sig is not None and sig.geographic and (sig.location or explicit) and not sig.process and place_first \
-            and family is None and not (sig.quantities and not sig.location):
-        ids = list(sig.places) or [c for r in sig.regions for c in fit.REGIONS.get(r, [])]
+            and (family is None or (family == "3d" and sig.named == "globe")) \
+            and not (sig.quantities and not sig.location):
+        regions = [] if sig.places else [r for r in sig.regions if fit.region_members(r)]
+        ids = list(sig.places) or list(dict.fromkeys(c for r in regions for c in fit.region_members(r)))
         if ids:
             flat = sig.named == "map" or (sig.named != "globe" and len(ids) >= 3)   # "on a flat map": a map
+            title = (" e " if pt else " and ").join(fit.region_title(r, pt) for r in regions)
             try:
-                return ("map" if flat else "globe"), checked_proposal(templates.globe_for(ids, pt, flat=flat))
+                return ("map" if flat else "globe"), checked_proposal(
+                    templates.globe_for(ids, pt, title=title, flat=flat, region=bool(regions)))
             except VisualError:
                 return None
     return None
@@ -437,7 +459,8 @@ _SHOW_SELF = re.compile(r"^\s*(?:please\s+|can you\s+|could you\s+)?(?:show|draw
 # "gather information from the web to improve the visual", "use real data from the internet for this chart":
 # a request about the visual on screen (or the last one), not a question about web scraping.
 _WEB_IMPROVE = re.compile(
-    r"\b(?:gather\w*|get|find|search|use|pull|fetch|look\s+up|research|check|verify|fix|improve|update|correct)\b"
+    r"\b(?:gather\w*|get|find|search|use|pull|fetch|look\s+up|research|check|verify|fix|improve|update|correct|"
+    r"redraw|redo|remake|rebuild|refresh)\b"
     r"[^.?!]{0,60}\b(?:web|internet|online|real (?:data|figures|numbers)|sources?|actual (?:data|figures|numbers))\b"
     r"|\b(?:busque|pesquise|procure|use|pegue|colete|melhore|corrija|atualize)\b[^.?!]{0,60}"
     r"\b(?:web|internet|online|dados reais|fontes?)\b", re.I)
@@ -449,6 +472,8 @@ def web_improve(text: str, spec: Optional[dict]) -> Optional[str]:
     """The search query when the user asks to improve the visual with web data: its subject (title)."""
     if spec is None or not _WEB_IMPROVE.search(text or "") or not _ABOUT_VISUAL.search(text or ""):
         return None
+    if _NEW_ONE.search(text or ""):
+        return None                 # "now a bar chart of …, from the newest source": a new chart, its own subject
     title = " ".join(str(spec.get("title", "")).split())
     return title[:160] or None
 
@@ -459,6 +484,12 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
     ``recent``: the conversation's last visual (its spec), whether or not the window sent it as on screen."""
     if mode not in MODES or mode == "off":
         return Plan()
+    rest = learn.without_rules(text)
+    if rest != text:
+        # a standing rule ("always when I tell you … do not draw a different graph type") is for the memory, not a
+        # request to draw: what is left of the message is planned, and drawn only if it asks for a visual
+        p = plan(rest, mode, current, endpoint_kind, previous, recent) if rest else Plan()
+        return p if p.explicit or p.action == "edit" else Plan()
     text = intent.fix_typos(text)                   # "a bar chat" is a bar chart (analysis only)
     it = intent.read(text)
     pt = data.looks_portuguese(text)
@@ -581,6 +612,12 @@ def _plan(text: str, mode: str, current: Optional[dict], endpoint_kind: str, it:
             # gets a labelled example chart; anything else the gallery of what the engine draws.
             if wants_chart:
                 return Plan("pass", "chart", illustrative=True, explicit=True, types=sug.types, note=EXAMPLE_NOTE)
+            if fit.named_type(text) == "globe":
+                # "show me the 3d globe": the globe itself (it showed the gallery of examples)
+                spec = checked_proposal({"version": 2, "kind": "globe", "title": "A Terra" if pt else "The Earth",
+                                         "summary": "Arraste para girar o globo." if pt else "Drag to turn the globe."})
+                return Plan("show", "globe", spec, explicit=True, note=note(
+                    SHOWN_NOTE.format(what="globe", desc=describe(spec)[:400])))
             spec = checked_proposal(gallery.board(pt))
             return Plan("show", "board", spec, explicit=True, note=note(gallery.note(pt)))
         sig = fit.signals(text)

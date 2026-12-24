@@ -107,6 +107,7 @@ class ChatSession(QObject):
         self._reasoned = False
         self._last_send: Optional[tuple] = None          # (endpoint, messages, max_tokens, think) of the request
         self._assistant_id = ""
+        self._learned_first = ""                          # the user message learned before its reply (_learn_first)
         self._user_id = ""
         self.composer = VisualComposer(self.client, self)
         self.composer.done.connect(self._on_visual_done)
@@ -187,7 +188,7 @@ class ChatSession(QObject):
             context = " ".join(recent[-3:] + [asked]) if asked else ""
             parts.append(learn.prompt_section(self.memory, asked=context))
         if about.about_me(asked):
-            parts.append(about.details())            # "what version are you?": the full development record
+            parts.append(about.details(asked))       # "what version are you?": the full development record
         if self._search_mode() == "auto":
             parts.append(websearch.MODEL_HINT)
         if local:
@@ -235,13 +236,35 @@ class ChatSession(QObject):
             log.exception("could not record a chat event")
             return
         if message.get("role") == "user" and self.s.config.get("memory.auto", True):
+            text = str(message.get("content") or "")
+            first = bool(self._learned_first) and self._learned_first == text
+            if first:
+                self._learned_first = ""             # learned before its reply: now only linked to its event
             try:
-                changes = learn.learn(self.memory, str(message.get("content") or ""), event_id)
+                changes = learn.learn(self.memory, text, event_id, link_only=first)
             except Exception:  # noqa: BLE001 - learning never breaks the chat
                 log.exception("could not learn from a message")
                 changes = []
             if changes:
                 self.memory_learned.emit(changes)
+
+    def _learn_first(self, text: str) -> str:
+        """Learn from the user's message before its reply is written, so the reply already follows a rule it was
+        just given and knows it was saved (it said "I can't carry that across sessions" about a rule it had
+        saved: learning ran after the reply). ``_remember`` links the message once recorded. Returns the note
+        for the model, or ""."""
+        self._learned_first = ""
+        if self.memory is None or not self.s.config.get("memory.auto", True):
+            return ""
+        try:
+            changes = learn.learn(self.memory, text, None)
+        except Exception:  # noqa: BLE001 - learning never breaks the chat
+            log.exception("could not learn from a message")
+            return ""
+        self._learned_first = text
+        if changes:
+            self.memory_learned.emit(changes)
+        return learn.saved_note(changes)
 
     def _save(self) -> None:
         self.store.save(self.conversation)
@@ -457,6 +480,7 @@ class ChatSession(QObject):
                 plan.question = f"{followed}. {text}"[:400]   # the chart keeps its subject too
             query = followed
         self.search_next = False
+        memo = self._learn_first(text)               # before the prompt: the reply sees what it was just taught
         include_private = endpoint.kind == "local" or bool(self.s.config.get("privacy.share_profile_with_api"))
         system = self._system(local=endpoint.kind == "local", asked=text, include_private=include_private,
                               spoken=self._spoken(), diagrams=self.visual_mode != "off")
@@ -464,6 +488,8 @@ class ChatSession(QObject):
         reserve = min(max_tokens, max(256, endpoint.context_tokens // 4))
         # The note reaches the model only. A visual drawn first gets its note (what is on screen) once drawn.
         prompt = f"{text}\n\n{plan.note}" if plan.note and not self._visual_first(plan, current) else text
+        if memo:
+            prompt = f"{prompt}\n\n{memo}"
         try:
             messages, dropped = fit_messages(system, self.conversation.context_messages(), prompt,
                                              endpoint.context_tokens, reserve)

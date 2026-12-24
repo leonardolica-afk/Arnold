@@ -1,5 +1,25 @@
 # Status
 
+## Checkpoint 2026-12-24 (y): 0.28 pre-alpha — bug hunt part 1: the chart and the words agree
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** Evidence: fixture tests (scripted model
+replies through the real pipeline) and the planner on the owner's own phrasings. Not yet checked with a real model
+in the window: the candidate-model harness (scratchpad `eval/model_eval.py`, `with_answer` variant) measures the
+chart edit on the 27B and the 4B next.
+
+| item | result |
+|---|---|
+| Source | the owner's 14 conversations (241 messages, Dec 17–24) and 12 browser tasks, replayed through today's planner |
+| Chart edit vs reply (V1) | the edit was sent only the request ("add one more model"), never the reply, so it picked its own model (reply: Grok 4.20 at 0.22; chart: Llama 4.1 at 0.251). Muse 1.5 Q4, real runs: as today it added Claude Sonnet 4.5, then Qwen3-Max; given the conversation, Grok 4.20 at 0.22 both times. Fix: `composer.announced` puts the reply into the chart and diagram edit requests |
+| "This same graph" (V2, V7) | 1 of 7 owner phrasings edited the chart on screen; "show me 5 models in this same graph" drew a donut of other data. Fix: `intent.on_screen_reference` (this/same/existing graph, "in the graph", "nesse gráfico", "update the … graph"): a change edits the visual on screen and keeps its type; a question or remark ("what does this graph show?", "the graph data is incorrect") draws nothing and the reply is told the visual stays as it is |
+| Web data over a new chart (V3) | "now a bar chart …, get the info from the newest source" searched the old chart's title. A request for a new chart is no longer "improve the visual with the web"; "redraw me the graph with the web data" now is |
+| Standing rules (V4, M1) | the owner's rule drew a bar chart, and the reply said it could not keep it, though it was saved (learning ran after the reply; the self-description said it could not remember). Now: rule sentences are not visual requests; the message is learned before the reply, which gets the rule and a "saved to your memory" note; the event is linked afterwards (link only: a "forget" run twice rejected a second memory, test included); a rule given in two conversations survives deleting one; the self-description says rules and facts carry over, conversations do not |
+| Updates since a version (M3) | "tell me about the updates since 0.10" was not recognised and only 3 versions were given. Now recognised (and "the newest updates", "what changed since 0.20?", Portuguese), with every version since the one named (about 6.6k characters) |
+| Continents (V5) | "draw me a 3d globe with asia highlighted" drew Australia: continents had no countries, and "3d" sent it to the model. Now `fit.CONTINENTS` (UN M49, every country in exactly one continent but four remote specks) for a continent asked to be seen, titled by name, up to 60 countries, no capitals; a named globe stays a globe with "3d"; "show me the 3d globe" is a plain globe, not the gallery |
+| Portuguese | "mostre o Brasil no mapa", "onde fica a Hungria?" were read as English (titles in English; the voice picks its language with the same check). Common Portuguese words added, accents matched in capitals |
+| Also found, open | "from now on, never draw a pie chart" is stored as "Always never draw a pie chart."; "whenever I ask for a chart, use bars" is not learned; the shown note calls a chart "bar horizontal" |
+| Tests | `tests/test_bughunt_visuals.py`, `test_bughunt_routing.py`, `test_bughunt_memory.py`: each test failed before its change |
+
 ## Checkpoint 2026-12-24 (x): 0.27 pre-alpha — the owner's check; a handoff for a new session
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2).** No app code changed.

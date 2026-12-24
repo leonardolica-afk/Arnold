@@ -59,6 +59,84 @@ REGIONS = {
     "leste europeu": [], "europa central": [], "the mediterranean": [], "mediterraneo": [],
     "the caribbean": [], "caribe": [], "antarctica": ["010"], "antartida": ["010"],
 }
+# The countries of a continent or a wider region (UN M49 regions, ISO numeric ids as in countries.json), shown when
+# the region itself is asked to be seen ("draw me a 3D globe with Asia highlighted" drew Australia). Only for that:
+# in ``REGIONS`` a continent stays context, so "the history of Europe" is not read as a place to locate. Left out:
+# specks far from any continent (British Indian Ocean Territory, French Southern Lands, Heard Island, Saint Helena).
+_M49 = {
+    "northern africa": "012 818 434 504 729 788 732",
+    "eastern africa": "108 174 262 232 231 404 450 454 480 508 646 690 706 728 800 834 894 716",
+    "middle africa": "024 120 140 148 178 180 226 266 678",
+    "southern africa": "072 748 426 516 710",
+    "western africa": "204 854 132 384 270 288 324 624 430 466 478 562 566 686 694 768",
+    "central asia": "398 417 762 795 860",
+    "eastern asia": "156 344 446 392 408 410 496 158",
+    "south-eastern asia": "096 116 360 418 458 104 608 702 764 626 704",
+    "southern asia": "004 050 064 356 364 462 524 586 144",
+    "western asia": "051 031 048 196 268 368 376 400 414 422 512 634 682 275 760 792 784 887",
+    "eastern europe": "112 100 203 348 616 498 642 643 703 804",
+    "northern europe": "248 208 233 234 246 831 352 372 833 832 428 440 578 752 826",
+    "southern europe": "008 020 070 191 300 336 380 470 499 807 620 674 688 705 724",
+    "western europe": "040 056 250 276 438 442 492 528 756",
+    "caribbean": "660 028 533 044 052 092 136 192 531 212 214 308 332 388 500 630 652 659 662 663 670 534 780 796 850",
+    "central america": "084 188 222 320 340 484 558 591",
+    "south america": "032 068 076 152 170 218 238 239 328 600 604 740 858 862",
+    "northern america": "060 124 304 666 840",
+    "australia and new zealand": "036 554 574",
+    "melanesia": "242 540 598 090 548",
+    "micronesia": "316 296 584 583 520 580 585",
+    "polynesia": "016 184 258 570 612 882 776 876",
+    "antarctica": "010",
+}
+_M49 = {k: v.split() for k, v in _M49.items()}
+
+
+def _union(*names: str) -> list[str]:
+    return [c for n in names for c in _M49[n]]
+
+
+_AFRICA = ("northern africa", "eastern africa", "middle africa", "southern africa", "western africa")
+_ASIA = ("central asia", "eastern asia", "south-eastern asia", "southern asia", "western asia")
+_EUROPE = ("eastern europe", "northern europe", "southern europe", "western europe")
+_OCEANIA = ("australia and new zealand", "melanesia", "micronesia", "polynesia")
+CONTINENTS = {
+    "africa": _union(*_AFRICA), "asia": _union(*_ASIA), "europe": _union(*_EUROPE),
+    "north america": _union("northern america", "central america", "caribbean"),
+    "south america": _M49["south america"], "oceania": _union(*_OCEANIA), "antarctica": _M49["antarctica"],
+    "latin america": _union("central america", "caribbean", "south america"),
+    "eastern europe": _M49["eastern europe"], "western europe": _M49["western europe"],
+    "southern europe": _M49["southern europe"], "northern europe": _M49["northern europe"],
+    "central europe": "276 616 203 703 040 348 756 438 705".split(),
+    "the caribbean": _M49["caribbean"],
+    "the mediterranean": "724 250 492 380 470 705 191 070 499 008 300 792 196 760 422 376 275 818 434 788 012 504".split(),
+}
+for _pt, _en in (("europa", "europe"), ("america do norte", "north america"), ("america do sul", "south america"),
+                 ("america latina", "latin america"), ("europa oriental", "eastern europe"),
+                 ("leste europeu", "eastern europe"), ("europa ocidental", "western europe"),
+                 ("europa central", "central europe"), ("caribe", "the caribbean"),
+                 ("mediterraneo", "the mediterranean"), ("antartida", "antarctica")):
+    CONTINENTS[_pt] = CONTINENTS[_en]
+# how a region is titled when it is shown (keys as matched: folded, lower case)
+REGION_TITLES = {"europa": "Europa", "asia": "Asia", "africa": "Africa", "oceania": "Oceania",
+                 "america do norte": "América do Norte", "america do sul": "América do Sul",
+                 "america latina": "América Latina", "europa oriental": "Europa Oriental",
+                 "leste europeu": "Leste Europeu", "europa ocidental": "Europa Ocidental",
+                 "europa central": "Europa Central", "caribe": "Caribe", "mediterraneo": "Mediterrâneo",
+                 "antartida": "Antártida", "the caribbean": "The Caribbean", "the mediterranean": "The Mediterranean"}
+
+
+def region_members(region: str) -> list[str]:
+    """The countries to highlight for a region asked to be seen: the named group, else its continent."""
+    return REGIONS.get(region) or CONTINENTS.get(region, [])
+
+
+def region_title(region: str, pt: bool = False) -> str:
+    title = REGION_TITLES.get(region) or region.title()
+    if pt:
+        title = {"Asia": "Ásia", "Africa": "África", "Oceania": "Oceania"}.get(title, title)
+    return title
+
+
 _REGION_RE = re.compile(r"\b(" + "|".join(sorted((re.escape(k) for k in REGIONS), key=len, reverse=True)) + r")\b")
 
 PROCEDURE = re.compile(

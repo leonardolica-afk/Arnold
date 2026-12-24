@@ -89,6 +89,16 @@ def context_text(job_question: str, answer: str, limit: int, screen: str = "") -
             "about the question; round figures you only know approximately.)")
 
 
+def announced(answer: str, limit: int = 2500) -> str:
+    """Arnold's reply to an edit request, for the edit itself: the change it describes is the change to make.
+    The owner's reply said "Added Grok 4.20 at 0.22" and the chart drew Llama 4.1 at 0.251, because the edit was
+    sent the request alone ("add one more model") and picked a model of its own."""
+    if not answer.strip():
+        return ""
+    return ("\n\nArnold's reply to this request (it says what the change is: make exactly that change, with the "
+            f"names and values it gives):\n{answer[:limit]}")
+
+
 def _chart_example_schema() -> dict:
     schema = json.loads(json.dumps(model_schema("chart")))
     for key in ("source", "illustrative"):
@@ -224,12 +234,14 @@ def local_panel(type_id: str, question: str, answer: str, pt: bool) -> Optional[
         ids = geo.mentioned(question) or geo.fuzzy_mentioned(question)
         if not ids and fit.LOCATION.search(question or ""):
             ids = geo.mentioned(answer[:1500])[:6]     # "where is the Eiffel Tower?": the answer names France
+        regions = []
         if not ids:
-            regions = fit.signals(question).regions
-            ids = [c for r in regions for c in fit.REGIONS.get(r, [])]
+            regions = [r for r in fit.signals(question).regions if fit.region_members(r)]
+            ids = list(dict.fromkeys(c for r in regions for c in fit.region_members(r)))
         if type_id == "map" and (len(ids) < 2 or not fit.LOCATION.search(question or "")):
             return None                                # a map of values by country needs the model's figures
-        return templates.globe_for(ids, pt, flat=type_id == "map") if ids else None
+        title = (" e " if pt else " and ").join(fit.region_title(r, pt) for r in regions)
+        return templates.globe_for(ids, pt, title=title, flat=type_id == "map", region=bool(regions)) if ids else None
     return None
 
 
@@ -307,13 +319,15 @@ class VisualComposer(QObject):
                                    "Return the JSON object now.", _chart_example_schema(), "example")
         elif job.base is not None:
             self._ask(EDIT_RULES, f"Current diagram:\n{json.dumps(job.base, ensure_ascii=False)}\n\nRequested change: "
-                                  f"{job.question}\n\nReturn the updated JSON object now.", model_schema("graph"), "edit")
+                                  f"{job.question}{announced(job.answer)}\n\nReturn the updated JSON object now.",
+                      model_schema("graph"), "edit")
         elif job.revise is not None:
             type_id, current = job.revise
             schema = catalog.CATALOG[type_id]["schema"]
             self._ask(REVISE_RULES + "\n" + catalog.compose_prompt(type_id),
                       f"Current panel:\n{json.dumps(current, ensure_ascii=False)[:6000]}\n\nRequested change: "
-                      f"{job.question}\n\nReturn the updated JSON object now.", schema, "revise")
+                      f"{job.question}{announced(job.answer)}\n\nReturn the updated JSON object now.", schema,
+                      "revise")
         elif job.panels is None:
             # Only the types that fit this question and answer are offered (a location never gets a
             # flowchart, a story without figures never gets a chart); none fit: no request at all.

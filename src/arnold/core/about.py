@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.27"
+VERSION = "0.28"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-24"
 
@@ -23,6 +23,18 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.28", "2026-12-24", [
+        "Bug hunt from the owner's conversations, part 1: a chart and its reply now agree. A chart edit is sent "
+        "Arnold's reply as the change to make (the reply said \u201cAdded Grok 4.20 at 0.22\u201d and the chart drew "
+        "Llama 4.1 at 0.251). \u201cThis same graph\u201d, \u201cin the graph\u201d or \u201cnesse gr\u00e1fico\u201d "
+        "edits the visual on screen and keeps its type, and \u201cupdate the GDP graph\u201d edits it too. A question "
+        "or remark about it (\u201cwhat does this graph show?\u201d, \u201cthe graph data is incorrect\u201d) draws "
+        "nothing new: it had drawn a chart titled \u201cIncorrect Graph Data\u201d. A standing rule is saved before "
+        "the reply, which is told so, and draws nothing; Arnold now says that rules and facts carry over to every "
+        "conversation. \u201cThe updates since 0.10\u201d gets every version since 0.10. A continent on a globe or "
+        "map highlights its countries (\u201ca 3D globe with Asia highlighted\u201d drew Australia), \u201cshow me "
+        "the 3D globe\u201d is a globe and not the gallery, and short Portuguese messages are read as Portuguese",
+    ]),
     ("0.27", "2026-12-24", [
         "A new handoff for the next session: the goal and how far each part got, what is next (a flickering "
         "highlight and a less detailed globe, reported by the owner), the hardest problems, the dependencies; "
@@ -333,17 +345,45 @@ def brief() -> str:
     """Always in the system prompt (short: small context windows)."""
     return (f"About yourself: you are Arnold {VERSION} {STAGE} (released {RELEASED}). {PURPOSE} "
             f"Current stage: the Phase 1 shell, the memory store, voice and the visual engine are done; next are "
-            f"cross-conversation recall, time perception and a persistent core process. You cannot yet "
-            f"remember earlier conversations by yourself or perceive time between sessions. When asked about "
+            f"cross-conversation recall, time perception and a persistent core process. The standing rules and "
+            f"the facts the user tells you are saved to your memory as you talk and apply in every conversation "
+            f"(the user reviews them on the Memory page); what was said in earlier conversations is not recalled "
+            f"yet, and you do not perceive time between sessions. When asked about "
             f"your version, development, abilities or architecture, answer from this knowledge and never "
             f"invent features.")
 
 
-def details() -> str:
-    """Added when the user asks about Arnold itself."""
+# "the updates since 0.10", "what changed in 0.20", "quais as novidades desde a 0.10"
+_VERSION_NAMED = re.compile(r"\b(?:since|from|after|in|desde|depois d[aeo]|na|no)\s+(?:the\s+|a\s+|o\s+)?"
+                            r"(?:v(?:ersion|ers[aã]o)?\s*)?(\d+)\.(\d{1,2})\b", re.I)
+_HISTORY = re.compile(r"\b(?:updates?|changes?|changed|changelog|versions?|releases?|history|develop\w*|progress|"
+                      r"new|novidades?|atualiza\w*|mudan[cç]as|vers[aã]o|vers[oõ]es|hist[oó]ri\w+|desenvolvimento)\b",
+                      re.I)
+
+
+def _compact(note: str, limit: int) -> str:
+    """The first sentence of a changelog note, at most ``limit`` characters."""
+    first = re.split(r"(?<=\.)\s", " ".join(note.split()), maxsplit=1)[0].rstrip(".")
+    return first if len(first) <= limit else first[:limit - 1].rstrip() + "\u2026"
+
+
+def details(asked: str = "") -> str:
+    """Added when the user asks about Arnold itself. A question about its history ("the updates since 0.10")
+    gets every version from the one named, or a line for each earlier version; other questions only the
+    recent changes (small context windows)."""
     lines = [f"Your development record (Arnold {VERSION} {STAGE}):", "Recent changes:"]
     for ver, date, notes in CHANGELOG[:3]:
         lines.append(f"- {ver} ({date}): " + "; ".join(notes))
+    if _HISTORY.search(asked or ""):
+        named = _VERSION_NAMED.search(asked or "")
+        since = (int(named.group(1)), int(named.group(2))) if named else None
+        older = [(v, d, n) for v, d, n in CHANGELOG[3:]
+                 if since is None or tuple(int(x) for x in v.split(".")) >= since]
+        if older:
+            lines.append("Earlier versions (newest first):" if since is None else
+                         f"Earlier versions since {named.group(1)}.{named.group(2)} (newest first):")
+            for ver, date, notes in older:
+                lines.append(f"- {ver} ({date}): {_compact(notes[0], 160 if since else 110)}")
     lines.append("Milestones: " + "; ".join(
         f"{label} ({'done ' + date if state == 'done' else state})" for date, label, _d, state in MILESTONES))
     lines.append("You can: " + "; ".join(CAN) + ".")
@@ -360,7 +400,13 @@ _SELF = re.compile(
     r"functions?)\b.{0,40}\b(you|your|arnold)\b"
     r"|\b(sua|seu|suas|seus|voc[eê]|arnold)\b.{0,60}\b(vers[aã]o|atualiza\w*|mudan[cç]as|desenvolvimento|"
     r"est[aá]gio|fase|marcos?|arquitetura|capacidades?|limites?|fun[cç](?:[aã]o|[oõ]es))\b"
-    r"|\bwhat (?:you|arnold) can\b|\bwhat can you do\b|\bwhat are you\b|\bwho are you\b|\bo que voc[eê] (?:pode|consegue|[eé])\b", re.I | re.S)
+    r"|\bwhat (?:you|arnold) can\b|\bwhat can you do\b|\bwhat are you\b|\bwho are you\b|\bo que voc[eê] (?:pode|consegue|[eé])\b"
+    # "tell me about the newest updates" (not "the newest updates on the war"), "what changed since 0.20?"
+    r"|\b(?:latest|newest|recent|last)\s+(?:updates?|changes|versions?|releases?)\b"
+    r"(?!\s+(?:on|about|of|to|in|for|from|at)\s+(?!(?:you|your|yourself|arnold)\b))"
+    r"|\b(?:updates?|changes|changed|new|novidades?|atualiza\w*|mudan[cç]as|mudou)\b[^.?!]{0,30}?"
+    r"\b(?:since|from|after|in|desde|depois d[aeo])\s+(?:the\s+|a\s+|o\s+)?(?:v(?:ersion|ers[aã]o)?\s*)?\d+\.\d{1,2}\b"
+    r"|\b(?:[uú]ltimas|novas|recentes)\s+(?:atualiza[cç][oõ]es|mudan[cç]as|vers[oõ]es|novidades)\b", re.I | re.S)
 
 
 def about_me(text: str) -> bool:

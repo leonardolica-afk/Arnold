@@ -180,6 +180,50 @@ PRONOUN_EDIT = re.compile(
     r"renomeie|simplifique|expanda)\b.{0,24}\b(?:it|this|that|them|isso|isto|ele|ela|eles|elas)\b", _F)
 
 
+# The visual on screen, named ("this same graph", "in the graph", "nesse mesmo gráfico"). "the graph of X" is a
+# graph of something else.
+_SCREEN_NOUN = (r"(?:graph|chart|plot|diagram|flow ?chart|visual|visuali[sz]ation|map|globe|timeline|table|figure|"
+                r"picture)")
+SAME_VISUAL = re.compile(
+    r"\b(?:this|that|same|existing|current)\s+(?:same\s+)?" + _SCREEN_NOUN + r"\b|"
+    r"\bthe\s+(?:same\s+|existing\s+|current\s+)?" + _SCREEN_NOUN +
+    r"\b(?!\s+(?:of|about|for|showing|comparing|on how|that shows|de|do|da|dos|das|sobre)\b)|"
+    r"\b(?:n?ess[ea]|n?est[ea]|n?aquel[ea]|(?:n?o|n?a)\s+mesm[oa])\s+(?:mesm[oa]\s+)?(?:gr[aá]fico|diagrama|mapa|"
+    r"globo|visual|tabela|linha do tempo|figura|imagem)\b|\b(?:o|a)\s+(?:gr[aá]fico|diagrama|mapa|globo|tabela)\b"
+    r"(?!\s+(?:de|do|da|dos|das|sobre)\b)", _F)
+# A change asked of a visual: what an edit does ("put 5 models in this graph", "show the top 5 in this chart")
+CHANGE_VERB = re.compile(
+    r"\b(?:add|remove|delete|drop|rename|simplify|expand|split|merge|put|show|include|insert|use|plot|draw|redraw|"
+    r"redo|make|update|fix|correct|change|replace|swap|sort|order|highlight|give|list|extend|increase|decrease|set|"
+    r"move|keep|limit|reduce|cut|fill|complete|label|refresh|adjust|edit|modify|improve|bring|place|"
+    r"adicion\w+|remov\w+|apag\w+|coloque|ponha|mostr\w+|inclu\w+|insir\w+|us[ea]|atualiz\w+|corrij\w+|corrig\w+|"
+    r"mud\w+|troqu\w+|substitu\w+|orden\w+|destaqu\w+|aument\w+|diminu\w+|redesenh\w+|refa[cç]\w+|complet\w+|"
+    r"melhor\w+|ajust\w+|edit\w+|modifiqu\w+|bot[ae]\w*)\b", _F)
+# Verbs that only apply to something that exists ("update the GDP graph each 10 years"): with a visual noun and a
+# visual on screen, it is that visual even when the message names it by its subject.
+REDO_VERB = re.compile(r"^\s*(?:(?:ok(?:ay)?|now|please|so|then|and|agora|por favor|ent[aã]o)[,!.]?\s+)*"
+                       r"(?:(?:can|could|would) you\s+|pode\s+|voc[eê] pode\s+)?(?:update|redo|redraw|refresh|fix|"
+                       r"correct|adjust|edit|modify|improve|atualiz\w+|refa[cç]\w+|redesenh\w+|corrij\w+|ajust\w+|"
+                       r"edit\w+|modifiqu\w+|melhor\w+)\b", _F)
+# A question about something, not a request to change it ("what does this graph show?")
+QUESTION = re.compile(r"^\s*(?:(?:ok(?:ay)?|so|and|but|hmm|e|mas|ent[aã]o)[,!.]?\s+)*(?:what(?!\s+about)|why|"
+                      r"how(?!\s+about)|which|who|whom|whose|when|where|is|are|was|were|does|do|did|has|have|o que|"
+                      r"por ?qu[eê]|como|qual|quais|quem|quando|onde|quant[oa]s?)\b", _F)
+
+
+def on_screen_reference(text: str) -> str:
+    """How a message refers to the visual on screen: "change" (an edit of it), "talk" (a question or a remark
+    about it, nothing to redraw) or "" (it does not name it)."""
+    t = text or ""
+    if REDO_VERB.search(t) and VISUAL_NOUN.search(t):
+        return "change"
+    if not SAME_VISUAL.search(t):
+        return ""
+    if QUESTION.search(t) or not CHANGE_VERB.search(t):
+        return "talk"
+    return "change"
+
+
 def about_visual(text: str, kind: str = "", labels=()) -> bool:
     """Does this message talk about (or change) the visual on screen, rather than ask something new?
 

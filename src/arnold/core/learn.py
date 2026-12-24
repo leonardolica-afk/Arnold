@@ -123,6 +123,14 @@ def extract(text: str) -> dict:
     return found
 
 
+def without_rules(text: str) -> str:
+    """The message without its sentences that state a standing rule or ask to forget something ("always when I
+    tell you … the same graph, do not draw …" is not a request to draw). Unchanged when it states none."""
+    sentences = _SENTENCE.split(text or "")
+    kept = [s for s in sentences if not (lambda f: f["rules"] or f["forget"])(extract(s))]
+    return text if len(kept) == len(sentences) else " ".join(s.strip() for s in kept).strip()
+
+
 def _norm(text: str) -> str:
     return re.sub(r"[^\w ]+", "", " ".join((text or "").lower().split()))
 
@@ -135,9 +143,13 @@ def _rule_body(text: str) -> tuple[str, str]:
     return "", low
 
 
-def learn(store, text: str, event_id: Optional[int] = None) -> list[dict]:
+def learn(store, text: str, event_id: Optional[int] = None, *, link_only: bool = False) -> list[dict]:
     """Write what one user message teaches into the store. Returns the changes:
-    [{"action": "added"|"replaced"|"forgot", "id", "kind", "text"}]."""
+    [{"action": "added"|"replaced"|"forgot", "id", "kind", "text"}].
+
+    ``link_only``: the message was learned already (before its reply): only link it, now recorded as
+    ``event_id``, to what it taught. Nothing is added or forgotten a second time ("forget that ..." run twice
+    could reject a second, different memory)."""
     found = extract(text)
     if not any(found.values()):
         return []
@@ -145,14 +157,22 @@ def learn(store, text: str, event_id: Optional[int] = None) -> list[dict]:
     current = store.memories(("accepted", "proposed"), 1000)
     known = {_norm(m["text"]): m for m in current}
     changes: list[dict] = []
-    for phrase in found["forget"]:
+    for phrase in ([] if link_only else found["forget"]):
         for m in store.search_memories(phrase, ("accepted", "proposed"), 3):
             if _norm(phrase) in _norm(m["text"]) or len(_norm(phrase)) > 12:
                 store.set_memory_status(int(m["id"]), "rejected")
                 changes.append({"action": "forgot", "id": m["id"], "kind": m["kind"], "text": m["text"]})
                 break
+    def again(statement: str) -> bool:
+        """Known already: the message is linked to it as one more source (learned before the reply, then
+        recorded; or the same rule given in another conversation, so deleting one keeps it)."""
+        old = known.get(_norm(statement))
+        if old is not None and sources and old.get("id") is not None:
+            store.add_sources(int(old["id"]), sources)
+        return old is not None
+
     for polarity, body, statement in found["rules"]:
-        if _norm(statement) in known:
+        if again(statement) or link_only:
             continue
         opposite = None
         for m in current:
@@ -167,12 +187,29 @@ def learn(store, text: str, event_id: Optional[int] = None) -> list[dict]:
                         "text": statement})
         known[_norm(statement)] = {"text": statement}
     for statement in found["facts"]:
-        if _norm(statement) in known:
+        if again(statement) or link_only:
             continue
         mid = store.add_memory(statement, "semantic", sources=sources, status="accepted", origin="auto")
         changes.append({"action": "added", "id": mid, "kind": "semantic", "text": statement})
         known[_norm(statement)] = {"text": statement}
     return changes
+
+
+def saved_note(changes: list[dict]) -> str:
+    """For the reply to the message that taught these changes: what was just saved or removed, so it neither
+    says it cannot keep a rule it keeps nor promises to remember what was not saved."""
+    saved = [c["text"] for c in changes if c.get("action") in ("added", "replaced")]
+    gone = [c["text"] for c in changes if c.get("action") == "forgot"]
+    parts = []
+    if saved:
+        parts.append("Saved to your memory just now; it applies in every conversation from now on (the user can "
+                     "review it on the Memory page): " + "; ".join(f"\u201c{t}\u201d" for t in saved) + ".")
+    if gone:
+        parts.append("Removed from your memory just now: " + "; ".join(f"\u201c{t}\u201d" for t in gone) + ".")
+    if not parts:
+        return ""
+    end = " Confirm it in a few words; never say that you cannot keep it." if saved else " Confirm it in a few words."
+    return "[" + " ".join(parts) + end + "]"
 
 
 _STOP = frozenset("""the a an and or but for with from into onto near about above after before when where

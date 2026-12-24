@@ -313,13 +313,17 @@ class SpeechSegmenter:
         return None
 
 
+# Short requests count too ("mostre o Brasil no mapa", "onde fica a Hungria?" were read as English): common verbs,
+# question words and contractions that English does not use.
 _PT_HINTS = re.compile(r"\b(você|não|está|são|também|então|porque|obrigad[oa]|olá|bom dia|boa noite|eu|isso|"
-                       r"para|com|uma|mas|tudo|aqui|agora|ainda)\b", re.I)
+                       r"para|com|uma|mas|tudo|aqui|agora|ainda|mostre|mostra|desenhe|fa[cç]a|coloque|onde|fica|"
+                       r"qual|quais|quando|quem|nesse|neste|nessa|nesta|esse|essa|meu|minha|seu|sua|dos|das|nos|"
+                       r"nas|pelo|pela|sobre|muito|mais|menos|globo|mapa(?! mundi)|gr[aá]fico)\b", re.I)
 _EN_HINTS = re.compile(r"\b(the|you|and|is|are|it|that|this|with|for|what|have|not|of)\b", re.I)
 
 
 def looks_portuguese(text: str) -> bool:
     sample = text[:400]
-    pt = len(_PT_HINTS.findall(sample)) + 2 * len(re.findall(r"[ãõçáéíóúâêô]", sample))
+    pt = len(_PT_HINTS.findall(sample)) + 2 * len(re.findall(r"[ãõçáéíóúâêô]", sample, re.I))
     en = len(_EN_HINTS.findall(sample))
     return pt > en

@@ -267,6 +267,12 @@ class MemoryStore:
                                  (stamp, supersedes))
         return memory_id
 
+    def add_sources(self, memory_id: int, sources: Iterable[int]) -> None:
+        """Link more events to a memory (the same rule given again in another conversation)."""
+        with self._db:
+            self._db.executemany("INSERT OR IGNORE INTO memory_sources(memory_id, event_id) VALUES (?, ?)",
+                                 [(int(memory_id), int(e)) for e in sources])
+
     def set_memory_status(self, memory_id: int, status: str) -> None:
         if status not in MEMORY_STATUSES:
             raise ValueError(f"invalid status {status!r}")
