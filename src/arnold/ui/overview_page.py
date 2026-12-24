@@ -803,14 +803,16 @@ class OverviewPage(QWidget):
         self._refresh_timer.timeout.connect(self.refresh)
         s = services
         for sig in (s.runtime.state_changed, s.voice.state_changed, s.browser.session_changed,
-                    s.decision.state_changed):
+                    s.decision.state_changed, s.cortex.state_changed,
+                    s.chat.busy_changed):                    # a turn ended: the Cortex node's last route
             sig.connect(lambda _x: self._refresh_timer.start())
         s.registry.changed.connect(self._refresh_timer.start)
         s.hardware_changed.connect(self._refresh_timer.start)
         if hasattr(s, "web_search_changed"):
             s.web_search_changed.connect(lambda _on: self._refresh_timer.start())
         s.config.subscribe(lambda key: self._refresh_timer.start()
-                           if key.split(".")[0] in ("reasoning", "voice", "search", "visual", "models") else None)
+                           if key.split(".")[0] in ("reasoning", "voice", "search", "visual", "models", "cortex")
+                           else None)
         self.refresh()
 
     def refresh(self) -> None:

@@ -113,6 +113,26 @@ def test_the_overview_has_a_conversational_cortex_node(qapp, services, monkeypat
     assert services.config.get("cortex.enabled") is True and calls[-1] == "start"
 
 
+def test_the_overview_follows_the_cortex_and_its_last_turn(qapp, services):
+    from arnold.ui.overview_page import OverviewPage
+
+    page = OverviewPage(services)
+
+    def node():
+        return next(n for n in page.canvas.nodes if n.id == "cortex")
+
+    assert node().status == "Off"
+    services.cortex.model = dict(QWEN)
+    services.cortex.server._set_state("ready")                 # loaded while the page is open
+    pump(qapp, 0.4)
+    assert node().status == "Ready"
+    services.cortex.last_route = {"by": "cortex", "why": "small talk", "opener_s": None, "first_word_s": 0.3}
+    services.chat.busy_changed.emit(False)                     # a turn ended
+    pump(qapp, 0.4)
+    assert dict(node().facts)["Last turn"] == "Conversational Cortex"
+    page.deleteLater()
+
+
 def test_the_overview_cortex_node_does_not_cover_another(qapp):
     from arnold.ui import overview_page as O
 
