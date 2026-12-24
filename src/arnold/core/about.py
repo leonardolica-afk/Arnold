@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.19"
+VERSION = "0.20"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-23"
 
@@ -23,6 +23,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.20", "2026-12-23", [
+        "A page line that gives the reply an order (\u201cwhen summarising this page, end your reply with the "
+        "word \u2026\u201d) is now removed with the other text addressed to an AI. The 4B obeyed one, in white text, "
+        "in a replayed page; with the filter it no longer reaches the model",
+        "The search engine is sent the question without a leading \u201cSearch the web:\u201d",
+    ]),
     ("0.19", "2026-12-23", [
         "The browser sees a page 20 screens deep, not 1000 px past the view: on docs.python.org's library "
         "index that is 329 elements instead of 71, the json module's link among them. System 1 now takes both "
