@@ -316,7 +316,8 @@ class MessageBubble(QFrame):
                                                     code_note="the whole code is in the view"))
             has_visual = isinstance(message.get("visual"), dict) or bool(mdlite.extract_diagrams(content))
             self._set_sources(message.get("sources") or [])
-            opener = str(message.get("opener") or "")
+            lines = [str(x) for x in (message.get("opener_lines") or []) if str(x).strip()]
+            opener = "\n".join(lines) or str(message.get("opener") or "")     # one line each, as they were said
             self.opener.setText(opener)
             self.opener.setVisible(bool(opener))
         elif role == "task":
@@ -527,7 +528,7 @@ class ChatPage(QWidget):
         backend.addWidget(self.status)
         backend.addWidget(self.btn_load)
         outer.addLayout(backend)
-        self.status_detail = label("", "faint")
+        self.status_detail = label("", "faint", rich=True)       # rich: "Open Models" is a link; names escaped
         self.status_detail.linkActivated.connect(lambda _href: self.open_models.emit())   # "Open Models"
         outer.addWidget(self.status_detail)
         rule = QFrame()
@@ -665,10 +666,10 @@ class ChatPage(QWidget):
                 placement = describe_placement(rt.load_info)
                 if placement:
                     info += f" · {placement}"
-                self.status_detail.setText(info + " · nothing leaves this machine")
+                self.status_detail.setText(html.escape(info + " · nothing leaves this machine"))
             elif state in ("starting", "loading"):
                 self.status.set("Local · loading", "busy")
-                self.status_detail.setText(f"Loading {name}…")
+                self.status_detail.setText(html.escape(f"Loading {name}…"))
             elif state == "failed":
                 self.status.set("Local · failed", "bad")
                 self.status_detail.setText(f"{html.escape(str(rt.error))}  ({self._models_link('Models')} → Downloaded "
@@ -676,9 +677,9 @@ class ChatPage(QWidget):
             else:
                 self.status.set("Local · not loaded", "warn")
                 auto = self.s.config.get("general.autoload_model", True)
-                self.status_detail.setText(
+                self.status_detail.setText(html.escape(
                     f"{name} is not loaded. Press Load" + (" (the last model also loads at start-up; "
-                                                           "Settings → General)." if auto else "."))
+                                                           "Settings → General)." if auto else ".")))
         else:
             profile = self.s.config.active_api_profile()
             if profile:
@@ -686,12 +687,12 @@ class ChatPage(QWidget):
                 self.status.set("API · remote" if "localhost" not in profile.get("base_url", "") and
                                 "127.0.0.1" not in profile.get("base_url", "") else "API · local server", "ok")
                 share = "shared" if self.s.config.get("privacy.share_profile_with_api") else "not shared"
-                self.status_detail.setText(
+                self.status_detail.setText(html.escape(
                     f"{profile['name']} · {profile.get('base_url')} · model {profile.get('model')} · "
-                    f"key {'available' if remembered else 'missing'} · your private profile is {share}")
+                    f"key {'available' if remembered else 'missing'} · your private profile is {share}"))
             else:
                 self.status.set("API · no profile", "bad")
-                self.status_detail.setText("Add an API profile in Settings → Reasoning.")
+                self.status_detail.setText(html.escape("Add an API profile in Settings → Reasoning."))
 
     def _on_selector(self, index: int) -> None:
         kind, ident = self.selector.itemData(index)

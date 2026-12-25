@@ -23,6 +23,13 @@
   function unitOf(spec) { return spec.unit ? " " + spec.unit : ""; }
   function vf(spec) { return function (v) { return typeof v === "number" ? AV.fmt(v) + unitOf(spec) : v; }; }
 
+  /* Padded bounds of a value axis ({min, max} of the data) rounded to a "nice" step, so the axis ends on
+     readable ticks a little past the data; give ECharts the same step as the interval. */
+  function niceStep(v) { var s = ((v.max - v.min) || Math.abs(v.max) || 1) / 5, m = Math.pow(10, Math.floor(Math.log10(s))), f = s / m;
+                         return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * m; }
+  function niceLo(v) { var st = niceStep(v), x = Math.floor((v.min - st * 0.4) / st) * st; return v.min >= 0 ? Math.max(0, x) : x; }
+  function niceHi(v) { var st = niceStep(v); return Math.ceil((v.max + st * 0.4) / st) * st; }
+
   function base(spec, compact, legend) {
     return {
       backgroundColor: "transparent", color: AV.PALETTE,
@@ -122,7 +129,8 @@
           ser.areaStyle = {color: areaGrad(color), opacity: kind === "line" ? 0.6 : 1};
         }
         if (kind === "area_stacked") ser.stack = "total";
-        if (multi && !compact) ser.endLabel = {show: true, formatter: s.name, color: color, fontSize: 11};
+        // a combo's line is named by the legend and its own axis: an end label would sit on the last bar
+        if (multi && !compact && kind !== "combo") ser.endLabel = {show: true, formatter: s.name, color: color, fontSize: 11};
         if (kind === "combo" && needsSecondAxis(d)) ser.yAxisIndex = 1;
       } else {
         // A histogram's bins touch (a thin gap, no width cap): its shape is the message, not each bar.
@@ -209,7 +217,10 @@
     o.tooltip.trigger = "axis";
     o.tooltip.axisPointer = {type: "shadow"};
     o.yAxis = axis({type: "category", data: d.cats, inverse: true});
-    o.xAxis = axis({type: "value", scale: true, axisLabel: {color: "#9fadbb", formatter: function (v) { return AV.short(v); }}});
+    var every = a.values.concat(b.values), span = {min: Math.min.apply(null, every), max: Math.max.apply(null, every)};
+    // padded ends on whole steps: a dot on the first or last value sat on the axis line, against its label
+    o.xAxis = axis({type: "value", scale: true, min: niceLo(span), max: niceHi(span), interval: niceStep(span),
+                    axisLabel: {color: "#9fadbb", formatter: function (v) { return AV.short(v); }}});
     var lo = d.cats.map(function (_, i) { return Math.min(a.values[i], b.values[i]); });
     var gap = d.cats.map(function (_, i) { return Math.abs(a.values[i] - b.values[i]); });
     var minAll = Math.min.apply(null, lo);
@@ -331,11 +342,7 @@
       return (pt.label ? "<b>" + pt.label + "</b><br>" : "") + (spec.x_label || "x") + ": " + AV.fmt(pt.x) + "<br>" +
              (spec.y_label || "y") + ": " + AV.fmt(pt.y) + (pt.size != null ? "<br>size: " + AV.fmt(pt.size) : "");
     };
-    // Padded bounds rounded to a "nice" step so the axis ends on readable ticks.
-    function step(v) { var s = ((v.max - v.min) || Math.abs(v.max) || 1) / 5, m = Math.pow(10, Math.floor(Math.log10(s))), f = s / m;
-                       return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * m; }
-    function lo(v) { var st = step(v), x = Math.floor((v.min - st * 0.4) / st) * st; return v.min >= 0 ? Math.max(0, x) : x; }
-    function hi(v) { var st = step(v); return Math.ceil((v.max + st * 0.4) / st) * st; }
+    var step = niceStep, lo = niceLo, hi = niceHi;
     var all = [];
     spec.groups.forEach(function (g) { all = all.concat(g.points); });
     /* Positive values spread over two orders of magnitude or more (GDP per person: 400 to 80 000) crowd
@@ -348,11 +355,15 @@
       return {type: "log", logBase: 10, name: /\blog/i.test(name || "") ? name : (name ? name + " (log scale)" : "log scale")};
     }
     var lx = logAxis("x", spec.x_label), ly = logAxis("y", spec.y_label);
+    // The ticks use the same step as the rounded ends, so an axis never ends half a step past its last tick.
+    function extent(key) { var v = all.map(function (p) { return p[key]; }); return {min: Math.min.apply(null, v), max: Math.max.apply(null, v)}; }
+    var ex = extent("x"), ey = extent("y");
     o.xAxis = axis({type: lx ? "log" : "value", logBase: 10, scale: true, name: lx ? lx.name : spec.x_label || "",
-                    nameLocation: "middle", nameGap: 26, min: lx ? undefined : lo, max: lx ? undefined : hi,
-                    axisLabel: {color: "#9fadbb", formatter: function (v) { return AV.short(v); }}});
+                    nameLocation: "middle", nameGap: 26, min: lx ? undefined : lo(ex), max: lx ? undefined : hi(ex),
+                    interval: lx ? undefined : step(ex),
+                    axisLabel: {color: "#9fadbb", hideOverlap: true, formatter: function (v) { return AV.short(v); }}});
     o.yAxis = axis({type: ly ? "log" : "value", logBase: 10, scale: true, name: ly ? ly.name : spec.y_label || "",
-                    min: ly ? undefined : lo, max: ly ? undefined : hi,
+                    min: ly ? undefined : lo(ey), max: ly ? undefined : hi(ey), interval: ly ? undefined : step(ey),
                     axisLabel: {color: "#9fadbb", formatter: function (v) { return AV.short(v); }}});
     o.grid.bottom = spec.x_label ? 22 : 6;
     o.series = spec.groups.map(function (g, gi) {
@@ -376,7 +387,7 @@
       o.tooltip.trigger = "axis";
       o.tooltip.formatter = undefined;
       o.xAxis.scale = false;
-      delete o.xAxis.min; delete o.xAxis.max;
+      delete o.xAxis.min; delete o.xAxis.max; delete o.xAxis.interval;
     }
     return o;
   }

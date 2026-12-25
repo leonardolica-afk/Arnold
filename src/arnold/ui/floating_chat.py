@@ -151,8 +151,10 @@ class FloatingChat(QFrame):
 
         content = m.get("content", "")
         if m.get("role") == "assistant":
-            opener = str(m.get("opener") or "")     # the Conversational Cortex's line: model output, escaped
-            head = f'<i style="color:{theme.MUTED}">{escape(opener)}</i><br>' if opener else ""
+            # the Conversational Cortex's lines: model output, escaped; one line each, as they were said
+            lines = [str(x) for x in (m.get("opener_lines") or []) if str(x).strip()] or \
+                    ([str(m["opener"])] if m.get("opener") else [])
+            head = f'<i style="color:{theme.MUTED}">{"<br>".join(escape(x) for x in lines)}</i><br>' if lines else ""
             if m.get("status") == "streaming" and not content:
                 return head or f'<span style="color:{theme.MUTED}">…</span>'
             return head + mdlite.render(claims.mask(content), None, theme.TEXT)

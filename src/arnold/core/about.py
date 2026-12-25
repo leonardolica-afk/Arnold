@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.35"
+VERSION = "0.36"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-25"
 
@@ -23,6 +23,32 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.36", "2026-12-25", [
+        "Diagrams: a step with one way in and one way out now sits in line with the step before it, so the arrow "
+        "between them is straight (Answer to Voice drew a small jog when the boxes beside them had other sizes), "
+        "both left to right and top to bottom; in a tree each parent sits over the middle of its children; a link "
+        "that skips steps (Plan straight to Ship beside Plan, Build, Test, Ship) gets a lane of its own and goes "
+        "around them instead of through them",
+        "Charts: a scatter or bubble chart's axes end on their own ticks, evenly spaced (heights and weights read "
+        "50, 60, 70, 80 and then 85 half a step above); a dumbbell chart leaves room past its first and last dot "
+        "(they sat on the axis line and the edge); a bar-and-line chart no longer prints the line's name over "
+        "its last bar (the legend and the second axis already name it)",
+        "Chat: the status line under the model picker shows its Open Models link as a link (it showed the raw "
+        "markup), with names from profiles shown as written; the Conversational Cortex's lines are shown one per "
+        "line, as they were said, in the chat and in the floating chat",
+        "Copy full conversation (debug) now shows the Conversational Cortex: its switches, model and state in the "
+        "header, and per reply the route it took, the time of the first word, and each line the Cortex said with "
+        "the second it was said",
+        "Browser tasks: a link to a site outside the allowed domains is refused before the click, by its own "
+        "address, like a typed one (it was stopped only afterwards by the browser, on a blank page or on Chrome's "
+        "error page depending on timing, which was then reported as an unsupported 'chrome-error' address); a page "
+        "that ends on Chrome's error page is undone like a blocked one",
+        "Memory: a question now gets the remembered facts its topic needs even without a shared word: the weather, "
+        "the time or something near me bring where you live, a meal or a restaurant your diet and allergies "
+        "(\"what's the weather like?\" was not given the city); other facts are still left out",
+        "The Conversational Cortex answers small talk to a renamed assistant too (\"hi Jarvis\" went to the "
+        "reasoning model: only \"Arnold\" counted as a name)",
+    ]),
     ("0.35", "2026-12-25", [
         "The Conversational Cortex keeps talking until the answer begins: after its opener, up to three more "
         "lines about what is really happening (what the reasoning model is working through, from its thinking so "

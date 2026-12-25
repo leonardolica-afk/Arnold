@@ -415,3 +415,152 @@ def test_a_code_panel_is_shown_as_text_never_as_markup(qapp, env):
     texts = json.loads(js(qapp, host, "JSON.stringify(Array.from(document.querySelectorAll('.av-code-text'))"
                           ".map(function (e) { return e.textContent; }))"))
     assert texts[0] == lines[0] and texts[4] == lines[4]                  # verbatim, indentation kept
+
+
+GRAPH_POS = ("JSON.stringify(document.querySelector('.av-body .av-fill')._cyreg.cy.nodes()"
+             ".map(function (n) { return [n.id(), n.position('x'), n.position('y')]; }))")
+
+
+def test_a_step_with_one_way_in_and_one_way_out_sits_in_line_with_its_neighbour(qapp, env):
+    """Answer -> Voice and Visual specification -> Validation: nodes of different sizes in one lane are
+    lined up on each other, so a chain link is a straight arrow, never a small jog, both when the flow
+    runs left to right (a wide panel) and top to bottom (a tall one)."""
+    from arnold.visual.spec import checked_proposal
+
+    host, log = env
+    spec = checked_proposal(fixture("graph"))
+    outs, ins = {}, {}
+    for e in spec["edges"]:
+        outs[e["source"]] = outs.get(e["source"], 0) + 1
+        ins[e["target"]] = ins.get(e["target"], 0) + 1
+    chain = [(e["source"], e["target"]) for e in spec["edges"] if outs[e["source"]] == 1 and ins[e["target"]] == 1]
+    assert len(chain) >= 3
+
+    def misaligned():
+        pos = {i: (x, y) for i, x, y in json.loads(js(qapp, host, GRAPH_POS))}
+        return [(a, b, round(min(abs(pos[a][0] - pos[b][0]), abs(pos[a][1] - pos[b][1])), 1))
+                for a, b in chain if min(abs(pos[a][0] - pos[b][0]), abs(pos[a][1] - pos[b][1])) > 0.5]
+
+    show(qapp, host, log, spec)
+    pump(qapp, 0.3)
+    assert misaligned() == []                                           # wide: left to right
+    host.view.resize(380, 900)
+    pump(qapp, 0.8)
+    xs = sorted(x for _, x, _ in json.loads(js(qapp, host, GRAPH_POS)))
+    ys = sorted(y for _, _, y in json.loads(js(qapp, host, GRAPH_POS)))
+    assert ys[-1] - ys[0] > xs[-1] - xs[0]                              # it did turn to run top to bottom
+    assert misaligned() == []
+
+
+def test_a_scatter_axis_ends_on_its_own_ticks(qapp, env):
+    """Heights 160 to 180 and weights 55 to 80 (0.35 drew 50, 60, 70, 80 and then 85 half a step above):
+    the padded ends of a scatter or bubble axis are ticks of that axis, evenly spaced."""
+    from arnold.visual.spec import checked_proposal
+
+    host, log = env
+    for name in ("plot_scatter", "plot_bubble"):
+        show(qapp, host, log, checked_proposal(fixture(name)))
+        for ax in ("xAxis", "yAxis"):
+            got = json.loads(js(qapp, host, f"(function () {{ var a = {CHART}.getModel().getComponent('{ax}', 0).axis;"
+                                            " return JSON.stringify([a.scale.getExtent(), a.scale.getTicks().map("
+                                            "function (t) { return typeof t === 'object' ? t.value : t; })]); })()"))
+            (lo, hi), ticks = got
+            gaps = [round(b - a, 9) for a, b in zip(ticks, ticks[1:])]
+            assert abs(ticks[0] - lo) < 1e-9 and abs(ticks[-1] - hi) < 1e-9, (name, ax, got)
+            assert len(set(gaps)) == 1, (name, ax, ticks)
+
+
+def test_a_combo_chart_names_its_line_once(qapp, env):
+    """Revenue bars and a margin line: the legend and the second axis already name the line, so no end
+    label repeats it on top of the last bar (0.35 drew "Margin %" over Q5). A plain multi-line chart keeps
+    its end labels."""
+    from arnold.visual.spec import checked_proposal
+
+    host, log = env
+    labels = ("JSON.stringify(%s.getOption().series.map(function (s) { return !!(s.endLabel && s.endLabel.show); }))"
+              % CHART)
+    show(qapp, host, log, checked_proposal(fixture("plot_combo")))
+    assert json.loads(js(qapp, host, labels)) == [False, False]
+    show(qapp, host, log, checked_proposal(fixture("plot_line")))
+    assert json.loads(js(qapp, host, labels)) == [True, True]
+
+
+def test_a_tree_centres_each_parent_over_its_children(qapp, env):
+    """A taxonomy (one root, three groups of two): each group sits over the middle of its children, as a
+    tidy tree does (0.36's first cut left Mammals 86 px right of its children's middle)."""
+    from arnold.visual.spec import checked_proposal
+
+    host, log = env
+    names = {"r": "Animals", "a": "Mammals", "b": "Birds", "c": "Reptiles and amphibians", "a1": "Dogs", "a2": "Whales",
+             "b1": "Eagles", "b2": "Penguins", "c1": "Lizards", "c2": "Frogs"}
+    kids = {"r": ["a", "b", "c"], "a": ["a1", "a2"], "b": ["b1", "b2"], "c": ["c1", "c2"]}
+    spec = checked_proposal({"version": 1, "kind": "graph", "title": "Animals", "summary": "A tree.",
+                             "nodes": [{"id": k, "label": v, "detail": v + "."} for k, v in names.items()],
+                             "edges": [{"source": p, "target": c} for p, cs in kids.items() for c in cs]})
+    show(qapp, host, log, spec)
+    pump(qapp, 0.3)
+    pos = {i: (x, y) for i, x, y in json.loads(js(qapp, host, GRAPH_POS))}
+    assert pos["a"][1] > pos["r"][1]                                    # top to bottom, as a tree reads
+    for parent, children in kids.items():
+        middle = sum(pos[c][0] for c in children) / len(children)
+        assert abs(pos[parent][0] - middle) < 0.5, (parent, pos[parent][0], middle)
+
+
+EDGE_PATHS = ("JSON.stringify((function (cy) { return {boxes: cy.nodes().map(function (n) { var b = n.boundingBox();"
+              " return [n.id(), b.x1, b.y1, b.x2, b.y2]; }), edges: cy.edges().map(function (e) { var s = e.sourceEndpoint(),"
+              " t = e.targetEndpoint(), mid = e.segmentPoints() || []; return [e.source().id(), e.target().id(),"
+              " [[s.x, s.y]].concat(mid.map(function (p) { return [p.x, p.y]; })).concat([[t.x, t.y]])]; })}; })"
+              "(document.querySelector('.av-body .av-fill')._cyreg.cy))")
+
+
+def _crossings(data: dict) -> list:
+    """(edge, node) pairs where an arrow's drawn path runs through a box that is not one of its ends."""
+    boxes = {i: (x1 + 2, y1 + 2, x2 - 2, y2 - 2) for i, x1, y1, x2, y2 in data["boxes"]}
+    out = []
+    for a, b, path in data["edges"]:
+        for (x0, y0), (x1, y1) in zip(path, path[1:]):
+            for node, (bx1, by1, bx2, by2) in boxes.items():
+                if node in (a, b):
+                    continue
+                if any(bx1 < x0 + (x1 - x0) * k / 60 < bx2 and by1 < y0 + (y1 - y0) * k / 60 < by2 for k in range(61)):
+                    out.append((a, b, node))
+    return sorted(set(out))
+
+
+def test_a_link_that_skips_steps_goes_around_them(qapp, env):
+    """Plan -> Build -> Test -> Ship, and Plan -> Ship directly: the skip link gets a lane of its own beside the
+    steps it skips (it ran straight through Build and Test, all four boxes on one line), and a hotfix branch
+    that joins at the end does not cross Test either; wide (left to right) and tall (top to bottom)."""
+    from arnold.visual.spec import checked_proposal
+
+    host, log = env
+
+    def graph(nodes, edges):
+        return checked_proposal({"version": 1, "kind": "graph", "title": "Release", "summary": "Steps.",
+                                 "nodes": [{"id": n, "label": n.title(), "detail": n + "."} for n in nodes],
+                                 "edges": [{"source": a, "target": b} for a, b in edges]})
+
+    chain = [("plan", "build"), ("build", "test"), ("test", "ship")]
+    for spec in (graph(["plan", "build", "test", "ship"], chain + [("plan", "ship")]),
+                 graph(["plan", "build", "test", "ship", "hotfix"], chain + [("plan", "hotfix"), ("hotfix", "ship")])):
+        if host.view is not None:
+            host.view.resize(900, 600)                                  # wide again for the next graph
+        show(qapp, host, log, spec)
+        pump(qapp, 0.3)
+        assert _crossings(json.loads(js(qapp, host, EDGE_PATHS))) == []
+        host.view.resize(380, 900)
+        pump(qapp, 0.8)
+        assert _crossings(json.loads(js(qapp, host, EDGE_PATHS))) == []
+
+
+def test_a_dumbbell_leaves_room_past_its_first_and_last_dot(qapp, env):
+    """Values 10 to 40: the axis ran from exactly 10 to exactly 40, so A's dot sat on the axis line against its
+    label and C's last dot on the edge. Now it runs a step past both, on ticks of its own."""
+    from arnold.visual.spec import checked_proposal
+
+    host, log = env
+    show(qapp, host, log, checked_proposal(fixture("plot_dumbbell")))
+    (lo, hi), ticks = json.loads(js(qapp, host, f"(function () {{ var a = {CHART}.getModel().getComponent('xAxis', 0).axis;"
+                                                " return JSON.stringify([a.scale.getExtent(), a.scale.getTicks().map("
+                                                "function (t) { return typeof t === 'object' ? t.value : t; })]); })()"))
+    assert lo < 10 and hi > 40 and ticks[0] == lo and ticks[-1] == hi

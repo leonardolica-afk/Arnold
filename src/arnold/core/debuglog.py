@@ -35,9 +35,21 @@ def header(services) -> dict:
             "exported": _dt.datetime.now().replace(microsecond=0).isoformat(), "core": core,
             "auxiliary": {"decision": services.decision.state or "stopped", "voice": services.voice.describe(),
                           "browser": services.browser.session_state, "search": cfg.get("search.mode"),
-                          "visuals": cfg.get("visual.mode")},
+                          "visuals": cfg.get("visual.mode"), "cortex": _cortex(services)},
             "hardware": hw.summary() if hw is not None else "not detected",
             "recent_warnings": notices}
+
+
+def _cortex(services) -> dict:
+    """The Conversational Cortex: its switches, and its model and state when it runs."""
+    cfg, cortex = services.config, getattr(services, "cortex", None)
+    out = {"enabled": cfg.get("cortex.enabled"), "small_talk": cfg.get("cortex.small_talk"),
+           "openers": cfg.get("cortex.openers"), "narrate": cfg.get("cortex.narrate")}
+    if cortex is not None:
+        from ..models.registry import display_name
+        out.update(state=cortex.state, model=display_name(cortex.model) if cortex.model else "",
+                   device=cortex.device_note)
+    return out
 
 
 def conversation_debug(services, conversation) -> str:
@@ -52,7 +64,19 @@ def conversation_debug(services, conversation) -> str:
                 meta.append(fmt.format(m[key]))
         if isinstance(m.get("visual"), dict):
             meta.append(f"visual {(m['visual'].get('spec') or {}).get('kind', '?')}")
+        route = m.get("route") if isinstance(m.get("route"), dict) else {}
+        if m.get("by") == "cortex":
+            meta.append(f"answered by the Conversational Cortex ({route.get('why') or 'small talk'})")
+        elif route:
+            meta.append(f"route {route.get('by')}: {route.get('why')}")
+        if route.get("first_word_s") is not None:
+            meta.append(f"first word {route['first_word_s']} s")
         lines.append(f"[{m.get('ts', '')}] {m.get('role', '?')} ({', '.join(meta)})")
+        said, times = m.get("opener_lines") or ([m["opener"]] if m.get("opener") else []), m.get("opener_times") or []
+        for i, line in enumerate(said):                 # what the Cortex said before the reply, and when
+            at = f" {times[i]:.1f} s" if i < len(times) else (f" {m['opener_s']:.1f} s" if i == 0 and
+                                                                m.get("opener_s") is not None else "")
+            lines.append(f"  Cortex{at}: {line}")
         lines.append(m.get("content", "") or "(empty)")
         lines.append("")
     return redact("\n".join(lines))

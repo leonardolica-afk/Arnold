@@ -49,7 +49,7 @@ def test_the_bubble_counts_the_cortexs_lines(qapp):
     msg = {"id": "a1", "role": "assistant", "content": "Ice is less dense.", "status": "ok", "ts": TS,
            "opener": " ".join(lines), "opener_lines": lines, "opener_s": 0.7}
     bubble = MessageBubble(msg, "Arnold")
-    assert bubble.opener.text() == " ".join(lines)
+    assert bubble.opener.text() == "\n".join(lines)                # one line each, as they were said
     assert "3 lines by the Conversational Cortex · first 0.7 s" in bubble.footer.text()
 
 

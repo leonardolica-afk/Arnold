@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from urllib.parse import urlparse
 from statistics import median
 from typing import Awaitable, Callable, Optional
 
@@ -255,6 +256,13 @@ class TaskRunner:
                 wanted = (action.get("text") or "").strip().lower()
                 if wanted not in {o.strip().lower() for o in candidate["options"]}:
                     return DENY, f"'{action.get('text') or ''}' is not an option; options: {candidate['options'][:15]}"
+            # a link's own address is checked before the click, like a typed address (the browser's watchdog
+            # stopped it only afterwards, on about:blank or on Chrome's error page, whichever came first)
+            href = str((candidate or {}).get("href") or "")
+            if kind == "click" and href.lower().startswith(("http://", "https://")):
+                ok, reason = validate_navigation_target(href, self.allowed, self.allow_loopback)
+                if not ok:
+                    return DENY, f"the link goes to {urlparse(href).hostname or href[:80]}: {reason}"
             return action_permission(action, candidate, self.mode)
         return action_permission(action, None, self.mode)
 
@@ -401,12 +409,17 @@ class TaskRunner:
                 rejected_done = 0
             after_url = after.get("url", "") or ""
             before_url = obs.get("url", "") or ""
-            if after_url.startswith("about:blank") and not before_url.startswith("about:"):
-                # browser-use's domain watchdog replaced a disallowed page with about:blank
+            stopped = after_url.startswith(("about:blank", "chrome-error:")) and \
+                not before_url.startswith(("about:", "chrome-error:"))
+            if stopped:
+                # browser-use's domain watchdog replaced a disallowed page with about:blank, or stopped its
+                # request so Chrome shows its error page (which also follows a page that could not load)
                 self.metrics["policy_blocks"] += 1
                 self._failed.add(key)
                 failures += 1
-                error = "The action led outside the allowed domains; the browser blocked it."
+                error = ("The action led outside the allowed domains; the browser blocked it."
+                         if after_url.startswith("about:") else
+                         "The page the action opened was blocked or could not be loaded; the browser went back.")
                 self.history.append({"n": step, "route": route, "action": public_action, "summary": summary,
                                      "ok": False, "error": error, "page_changed": False})
                 self._step_event(n=step, route=route, action=public_action, summary=summary, ok=False, error=error,
@@ -416,7 +429,7 @@ class TaskRunner:
                 await self.session.execute({"type": "navigate", "url": before_url}, self.action_timeout)
                 obs = await self._observe()
                 continue
-            nav_ok, nav_why = (True, "") if after_url.startswith("about:blank") else \
+            nav_ok, nav_why = (True, "") if after_url.startswith(("about:blank", "chrome-error:")) else \
                 validate_navigation_target(after_url, self.allowed, self.allow_loopback)
             if not nav_ok:
                 self.metrics["policy_blocks"] += 1

@@ -143,6 +143,10 @@ section 2); Linux; paid APIs; merging into `main`.
   27B's thinking and the search results), the voice starts at the first clause, Muse Glimmer 1.5 30B IQ2_XS
   adopted, real-model checks (`scripts/model_check.py`, `src/arnold/models/checks.py`) and the "Tested with
   Arnold" roster (`src/arnold/models/tested.py`), thinking effort Medium by default.
+* 0.35 pushed. 0.36, STATUS (ag): the visual engine and the chat refined: straight chain links in diagrams,
+  scatter axes on their own ticks, the combo's line named once, the chat status link, the Cortex's lines one per
+  line; tidy trees and lanes for links that skip steps; the Cortex in the debug copy; a link outside the allowed
+  domains refused before the click (0.35's browser flake).
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 
@@ -177,8 +181,9 @@ smoothness the owner just confirmed: measure frame times before and after, in a 
 4. **One native abort in the test suite**, once, in the teardown of
    `test_about.py::test_a_question_about_arnold_gets_its_full_record` while deferred deletes ran (STATUS (s)).
    Not reproduced in 40 runs of that file or in any later full run. Watch for it.
-5. **Memory relevance is by shared words** (0.26): a fact a question needs but shares no word with ("what's
-   the weather like?" for the city) is not given to the model.
+5. **Memory relevance is by shared words** (0.26), with two topic bridges since 0.36 (the weather, the time and
+   "near me" get where the user lives; meals and restaurants get diet and allergies). Any other fact a question
+   needs but shares no word with is still not given to the model.
 6. **The injection filter is a pattern list.** It caught every attack line on 18 live attack pages and the
    live demo page after 0.25, but new wordings will get through. The fence held with the 4B on the demo page;
    it did not hold in (q) (the 4B obeyed a hidden "end your reply with the word…").

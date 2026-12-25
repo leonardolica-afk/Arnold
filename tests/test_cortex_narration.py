@@ -46,6 +46,8 @@ def test_the_cortex_talks_from_the_models_thinking_until_its_first_word(qapp, wo
     assert lines[0] == OPENER and len(lines) >= 2
     assert "hydrogen bonds" in lines[1]
     assert reply["opener"] == " ".join(lines)
+    times = reply["opener_times"]                                         # when each was said (debug copy)
+    assert len(times) == len(lines) and times == sorted(times) and times[0] == reply["opener_s"]
     first_seen = {}
     for said, content in seen:
         first_seen.setdefault(len(said), content)

@@ -224,3 +224,12 @@ def test_the_stock_im_considering_becomes_an_active_line(said, heard):
     # 1.5B began 6 of 24 openers with "I'm considering" or "I'm pondering"
     given = "why does ice float on water? how tall is the Eiffel Tower? sky color sunsets onions Porto"
     assert guard.clean(said, given) == heard
+
+
+def test_small_talk_to_a_renamed_assistant_is_still_small_talk():
+    # the brain can be renamed (Settings): "hi Jarvis" counted "jarvis" as a word with meaning, so the
+    # reasoning model got it instead of the Cortex; only "arnold" was a filler
+    assert is_small_talk("hi Jarvis!", name="Jarvis") and is_small_talk("valeu, Jarvis", name="Jarvis")
+    assert route("thanks Jarvis", name="Jarvis").by == "cortex"
+    assert not is_small_talk("hi Jarvis!")                           # a stranger's name is not a filler
+    assert not is_small_talk("Jarvis, open the browser", name="Jarvis")

@@ -570,7 +570,7 @@ class ChatSession(QObject):
             route = cortex_route.route(text, last_reply=last_reply, slow=slow,
                                        planned=plan.action != "none" or bool(plan.note or picture or person or memo),
                                        small_talk=bool(cfg.get("cortex.small_talk", True)),
-                                       openers=bool(cfg.get("cortex.openers", True)))
+                                       openers=bool(cfg.get("cortex.openers", True)), name=self.s.brain.name)
         quick = route is not None and route.by == "cortex"
         user = self.conversation.add("user", text, status="pending", **extra)
         self.message_added.emit(user)
@@ -1145,9 +1145,10 @@ class ChatSession(QObject):
     def _say_line(self, op: dict, message: dict, line: str, first: bool) -> None:
         op["lines"].append(line)
         op["free_at"], op["due"] = narration.pace(time.monotonic(), op["free_at"], line)
-        message.update(opener=" ".join(op["lines"]), opener_lines=list(op["lines"]))
+        elapsed = round(time.monotonic() - op["t0"], 2)
+        op.setdefault("times", []).append(elapsed)            # when each line was said (the debug copy shows it)
+        message.update(opener=" ".join(op["lines"]), opener_lines=list(op["lines"]), opener_times=list(op["times"]))
         if first:
-            elapsed = round(time.monotonic() - op["t0"], 2)
             message["opener_s"] = elapsed
             if isinstance(message.get("route"), dict):
                 message["route"]["opener_s"] = elapsed

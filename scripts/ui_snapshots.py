@@ -161,6 +161,15 @@ win.show_page("chat", animated=False)
 win.home.spring.jump(win.home.target_width(), motion.clock())
 win.home._apply()
 save("5_chat")
+conv.add("user", "Why does ice float on water?")
+cortex_lines = ["Ice floating, good question.", "Let me work out how the molecules line up.", "Now the open lattice."]
+slow = conv.add("assistant", "Ice is less dense than liquid water: as it freezes, hydrogen bonds hold the",
+                status="streaming", backend="Local \u00b7 demo", opener=" ".join(cortex_lines),
+                opener_lines=cortex_lines, opener_s=0.9)
+services.chat.conversation_changed.emit()
+save("5b_chat_cortex")                             # a slow turn: the Cortex's lines, then the reply arriving
+slow.update(content=slow["content"] + " molecules in an open lattice.", status="ok", first_token_s=5.2, elapsed_s=7.9)
+services.chat.conversation_changed.emit()
 show(fixture("graph"), "graph")
 at(5.0)
 save("6a_visual_graph_chat")

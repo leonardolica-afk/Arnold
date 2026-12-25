@@ -57,13 +57,13 @@
     }
     var rows = [];
     spec.nodes.forEach(function (n) { (rows[layer[n.id]] = rows[layer[n.id]] || []).push(n.id); });
-    rows = rows.filter(Boolean);
-    // barycenter ordering, a few sweeps
-    var pos = {};
-    function index() { rows.forEach(function (r) { r.forEach(function (id, i) { pos[id] = i; }); }); }
-    index();
-    var preds = {}, succs = {};
-    spec.nodes.forEach(function (n) { preds[n.id] = []; succs[n.id] = []; });
+    return order(rows.filter(Boolean), dag);
+  }
+  /* Barycenter ordering, a few sweeps: each node moves to the mean place of its neighbours in the layer
+     before (then after), which uncrosses most links. Sorts the rows in place. */
+  function order(rows, dag) {
+    var pos = {}, preds = {}, succs = {};
+    rows.forEach(function (r) { r.forEach(function (id, i) { pos[id] = i; preds[id] = []; succs[id] = []; }); });
     dag.forEach(function (e) { succs[e[0]].push(e[1]); preds[e[1]].push(e[0]); });
     function sweep(list, nb) {
       list.forEach(function (r) {
@@ -80,28 +80,115 @@
     return rows;
   }
 
-  function layeredPositions(spec, sizes, rows, dir) {
-    var pos = {}, gapMain = 70, gapCross = 26, main = 0;
+  /* Least squares under order: the nondecreasing sequence closest to ys (pool adjacent violators). */
+  function nondecreasing(ys) {
+    var blocks = [];
+    ys.forEach(function (v) {
+      blocks.push({s: v, n: 1});
+      while (blocks.length > 1) {
+        var a = blocks[blocks.length - 2], b = blocks[blocks.length - 1];
+        if (a.s / a.n <= b.s / b.n) break;
+        a.s += b.s; a.n += b.n; blocks.pop();
+      }
+    });
+    var out = [];
+    blocks.forEach(function (b) { for (var i = 0; i < b.n; i++) out.push(b.s / b.n); });
+    return out;
+  }
+  /* Across the flow each node is pulled to the middle of its neighbours in the layer before (then in
+     the layer after), as far as its layer's order and spacing allow; a few sweeps settle it. A chain of
+     single links becomes one straight line, whatever the sizes of the nodes beside it; the last sweep
+     goes up, so a parent ends over the middle of its children, as in a tidy tree. */
+  function alignAcross(rows, across, extent, gap, dag) {
+    var preds = {}, succs = {};
+    rows.forEach(function (r) { r.forEach(function (id) { preds[id] = []; succs[id] = []; }); });
+    dag.forEach(function (e) { succs[e[0]].push(e[1]); preds[e[1]].push(e[0]); });
+    for (var sweep = 0; sweep < 8; sweep++) {
+      var down = sweep % 2 === 0;
+      for (var k = 0; k < rows.length; k++) {
+        var r = rows[down ? k : rows.length - 1 - k], off = [], ys = [], acc = 0;
+        r.forEach(function (id, i) {
+          if (i) acc += extent[r[i - 1]] / 2 + gap + extent[id] / 2;
+          var ns = (down ? preds : succs)[id];
+          var want = ns.length ? ns.reduce(function (a, x) { return a + across[x]; }, 0) / ns.length : across[id];
+          off.push(acc);
+          ys.push(want - acc);
+        });
+        nondecreasing(ys).forEach(function (z, i) { across[r[i]] = z + off[i]; });
+      }
+    }
+  }
+  /* A link that skips layers gets a placeholder (a lane) in each layer it crosses, so the nodes there leave
+     it room: Plan -> Ship beside Plan -> Build -> Test -> Ship ran straight through Build and Test. chains[i]
+     lists the lanes of dag[i], in order. */
+  var LANE = 8;
+  function withLanes(rows, dag) {
+    var layer = {}, count = 0, links = [], chains = [], grown = rows.map(function (r) { return r.slice(); });
+    rows.forEach(function (r, i) { r.forEach(function (id) { layer[id] = i; }); });
+    dag.forEach(function (e) {
+      var prev = e[0], chain = [];
+      for (var l = layer[e[0]] + 1; l < layer[e[1]]; l++) {
+        var lane = "\u0001" + (count++);
+        grown[l].push(lane);
+        chain.push(lane);
+        links.push([prev, lane]);
+        prev = lane;
+      }
+      links.push([prev, e[1]]);
+      chains.push(chain);
+    });
+    return count ? {rows: order(grown, links), dag: links, chains: chains} : {rows: rows, dag: dag, chains: chains};
+  }
+  /* Positions of the nodes, and for each link that skips layers the points it is drawn through (via[i], for
+     spec.edges[i], from its source to its target): left to right its lane points; top to bottom right-angle
+     bends that go down its lanes and turn in the gaps between layers, as the other links do. */
+  function layeredPositions(spec, sizes, rows, dir, dag) {
+    var laned = withLanes(rows, dag);
+    rows = laned.rows;
+    var pos = {}, gapMain = 70, gapCross = 26, main = 0, across = {}, extent = {}, at = {}, starts = [], layerOf = {};
     var dims = rows.map(function (r) {
       var cross = 0, thick = 0;
       r.forEach(function (id) {
         var s = sizes[id];
-        cross += (dir === "LR" ? s.h : s.w) + gapCross;
-        thick = Math.max(thick, dir === "LR" ? s.w : s.h);
+        extent[id] = !s ? LANE : dir === "LR" ? s.h : s.w;
+        cross += extent[id] + gapCross;
+        if (s) thick = Math.max(thick, dir === "LR" ? s.w : s.h);
       });
       return {cross: cross - gapCross, thick: thick};
     });
     var maxCross = Math.max.apply(null, dims.map(function (d) { return d.cross; }));
     rows.forEach(function (r, li) {
-      var d = dims[li], c = (maxCross - d.cross) / 2;
-      r.forEach(function (id) {
-        var s = sizes[id], along = main + d.thick / 2, across = c + (dir === "LR" ? s.h : s.w) / 2;
-        pos[id] = dir === "LR" ? {x: along, y: across} : {x: across, y: along};
-        c += (dir === "LR" ? s.h : s.w) + gapCross;
-      });
-      main += d.thick + gapMain;
+      var c = (maxCross - dims[li].cross) / 2;
+      r.forEach(function (id) { across[id] = c + extent[id] / 2; c += extent[id] + gapCross; });
     });
-    return pos;
+    alignAcross(rows, across, extent, gapCross, laned.dag);
+    rows.forEach(function (r, li) {
+      var along = main + dims[li].thick / 2;
+      starts.push(main);
+      r.forEach(function (id) {
+        at[id] = dir === "LR" ? {x: along, y: across[id]} : {x: across[id], y: along};
+        layerOf[id] = li;
+        if (sizes[id]) pos[id] = at[id];
+      });
+      main += dims[li].thick + gapMain;
+    });
+    function gap(li) { return starts[li] + dims[li].thick + gapMain / 2; }      // the middle of the gap below
+    var via = laned.chains.map(function (chain, i) {
+      if (!chain.length) return [];
+      var pts = [];
+      if (dir === "LR") pts = chain.map(function (lane) { return at[lane]; });
+      else {
+        var li = layerOf[dag[i][0]], x = at[dag[i][0]].x;
+        chain.concat([dag[i][1]]).forEach(function (next) {
+          var y = gap(li++);
+          pts.push({x: x, y: y}, {x: at[next].x, y: y});
+          x = at[next].x;
+        });
+      }
+      pts = pts.filter(function (q, k) { return !k || Math.abs(q.x - pts[k - 1].x) + Math.abs(q.y - pts[k - 1].y) > 0.5; });
+      return dag[i][0] === spec.edges[i].source ? pts : pts.reverse();   // a link turned round to break a cycle
+    });
+    return {pos: pos, via: via};
   }
   /* Long, thin flows read better wrapped into rows that snake (left to right, then right to
      left), so every step stays next to the one before it. */
@@ -286,12 +373,13 @@
     }
     var rows = layers(spec, acyc.edges);
     var options = [];
-    var lr = layeredPositions(spec, sizes, rows, "LR"), tb = layeredPositions(spec, sizes, rows, "TB");
+    var lrPlan = layeredPositions(spec, sizes, rows, "LR", acyc.edges), tbPlan = layeredPositions(spec, sizes, rows, "TB", acyc.edges);
+    var lr = lrPlan.pos, tb = tbPlan.pos;
     var preferTB = kind === "flow_down" || kind === "tree";
     // Readability: a scale of 1 is full size; above that nothing is gained (the view caps zoom).
     function readable(pos) { return Math.min(1, fitScale(bbox(pos, sizes), W, H)); }
-    options.push({pos: lr, score: readable(lr) * (preferTB ? 0.85 : 1.1), dir: "LR"});
-    options.push({pos: tb, score: readable(tb) * (preferTB ? 1.1 : 0.9), dir: "TB"});
+    options.push({pos: lr, via: lrPlan.via, score: readable(lr) * (preferTB ? 0.85 : 1.1), dir: "LR"});
+    options.push({pos: tb, via: tbPlan.via, score: readable(tb) * (preferTB ? 1.1 : 0.9), dir: "TB"});
     var widest = Math.max.apply(null, rows.map(function (r) { return r.length; }));
     if (rows.length >= 5 && widest <= 2) {
       for (var per = 3; per < rows.length; per++) {
@@ -301,7 +389,7 @@
     }
     options.sort(function (a, b) { return b.score - a.score; });
     var best = options[0];
-    return {pos: best.pos, kind: kind, dir: best.dir, curve: best.dir === "TB" ? "taxi" : "bezier"};
+    return {pos: best.pos, via: best.via || null, kind: kind, dir: best.dir, curve: best.dir === "TB" ? "taxi" : "bezier"};
   }
 
   function style(spec) {
@@ -353,6 +441,26 @@
     var cy = cytoscape({container: holder, elements: elements, style: style(spec), minZoom: 0.25, maxZoom: 2.2,
                         boxSelectionEnabled: false, autoungrabify: false, layout: {name: "preset"}});
     function fit() { cy.resize(); cy.fit(undefined, 28); if (cy.zoom() > 1.35) { cy.zoom(1.35); cy.center(); } }
+    /* A link that skips layers keeps to its lanes: drawn as straight segments through its points (plan.via). */
+    function route() {
+      cy.batch(function () {
+        cy.edges().forEach(function (e) {
+          var pts = plan.via && plan.via[+e.id().slice(1)];
+          e.removeStyle("curve-style edge-distances segment-weights segment-distances");
+          if (!pts || !pts.length) return;
+          var s = plan.pos[e.source().id()], t = plan.pos[e.target().id()], vx = t.x - s.x, vy = t.y - s.y;
+          var l2 = vx * vx + vy * vy || 1, ws = [], ds = [];
+          pts.forEach(function (p) {
+            var px = p.x - s.x, py = p.y - s.y;
+            ws.push(((px * vx + py * vy) / l2).toFixed(4));
+            ds.push(((vx * py - vy * px) / Math.sqrt(l2)).toFixed(2));
+          });
+          e.style({"curve-style": "segments", "edge-distances": "node-position", "segment-weights": ws.join(" "),
+                   "segment-distances": ds.join(" ")});
+        });
+      });
+    }
+    route();
     fit();
     if (!AV.quiet()) {
       var order = spec.nodes.map(function (n) { return n.id; });
@@ -391,6 +499,7 @@
             cy.nodes().forEach(function (n) { n.position(plan.pos[n.id()]); });
             cy.edges().forEach(function (e) { e.data("curve", plan.curve); });
           });
+          route();
         }
         fit();
       },

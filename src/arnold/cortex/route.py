@@ -56,10 +56,12 @@ def _words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", plain)
 
 
-def is_small_talk(text: str) -> bool:
+def is_small_talk(text: str, name: str = "") -> bool:
     """The whole message is greetings, thanks, how-are-you, acknowledgements, laughs, farewells or praise
-    (English and Portuguese), with "Arnold" and fillers, in at most eight words."""
+    (English and Portuguese), with "Arnold" (or ``name``, the brain's name when renamed) and fillers, in at most
+    eight words."""
     words = _words(text)
+    fillers = FILLERS | set(_words(name))
     if not words or len(words) > MAX_WORDS or any(w.isdigit() or w in NEVER for w in words):
         return False
     i, social = 0, False
@@ -69,7 +71,7 @@ def is_small_talk(text: str) -> bool:
                 i, social = i + n, True
                 break
         else:
-            if words[i] not in FILLERS:
+            if words[i] not in fillers:
                 return False
             i += 1
     return social
@@ -91,11 +93,11 @@ SLOW_WHY = {"search": "searching the web", "visual": "drawing first", "thinking"
 
 
 def route(text: str, *, last_reply: str = "", planned: bool = False, slow: str = "", small_talk: bool = True,
-          openers: bool = True) -> Route:
+          openers: bool = True, name: str = "") -> Route:
     """``planned``: the turn has more to do than talk (a visual, a search, a picture, a rule to learn, a task).
     ``slow``: why the reasoning model will take a while ("search" | "visual" | "thinking" | ""). A thinking model
     is no reason to keep small talk from the Cortex: it is the reason the Cortex answers it."""
-    if small_talk and not planned and slow in ("", "thinking") and not asked(last_reply) and is_small_talk(text):
+    if small_talk and not planned and slow in ("", "thinking") and not asked(last_reply) and is_small_talk(text, name):
         return Route("cortex", "small talk")
     if slow and openers:
         return Route("model", f"a slow turn ({SLOW_WHY.get(slow, slow)}): the Cortex opens", True)

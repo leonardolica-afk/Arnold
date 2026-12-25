@@ -251,15 +251,33 @@ def _stems(text: str) -> set[str]:
     return out
 
 
+# A question's topic can need a fact it shares no word with ("what's the weather like?" needs the city): a few
+# narrow bridges, each from words of a kind of question to words of a kind of fact. "local" alone ("a local
+# model") and "tempo" alone ("quanto tempo", how long) are left out on purpose.
+_BRIDGES = (
+    (re.compile(r"\b(?:weather|forecast|rain\w*|snow\w*|temperature|sunny|humid\w*|near me|nearby|around here|"
+                r"time zone|timezone|what time|o tempo|tempo (?:hoje|amanh[a\u00e3]|agora)|clima|previs[a\u00e3]o|"
+                r"chuv\w*|temperatura|perto de mim|aqui perto|fuso|que horas)\b", re.I),       # -> where the user lives
+     re.compile(r"\b(?:lives?|living|lived|based in|moved|city|town|(?:is|comes?) from|mora|moro|morar|mudou|"
+                r"cidade|natural de)\b", re.I)),
+    (re.compile(r"\b(?:eat\w*|food|meal\w*|dinner|lunch|breakfast|recipe\w*|cook\w*|restaurant\w*|snack\w*|"
+                r"comer|comida|refei\w+|jantar|almo\w+|receita\w*|cozinh\w*|restaurante\w*|lanche\w*)\b", re.I),
+     re.compile(r"\b(?:vegetarian\w*|vegan\w*|allerg\w*|intoleran\w*|gluten|lactose|diet\w*|kosher|halal|eats?|"
+                r"al\w*rgic\w*|alergia|intoler\w+|dieta|n[a\u00e3]o come)\b", re.I)),   # -> diet and allergies
+)
+
+
 def relevant_facts(facts: list[str], asked: str) -> list[str]:
-    """The facts a question needs: those sharing a word with it, or all of them when the question is about
-    the user (or there is no question, as for the greeting). Measured with the 4B: given every fact, it
-    brought the user's favourite language into a weekend plan in 3 of 3 replies, and told to use a memory
-    only when needed, still did; a fact it is not given cannot leak."""
+    """The facts a question needs: those sharing a word with it or bridged to its topic (``_BRIDGES``: the
+    weather needs the city), or all of them when the question is about the user (or there is no question, as
+    for the greeting). Measured with the 4B: given every fact, it brought the user's favourite language into a
+    weekend plan in 3 of 3 replies, and told to use a memory only when needed, still did; a fact it is not given
+    cannot leak."""
     if not asked.strip() or _ABOUT_ME.search(asked) or wants_memory_visual(asked):
         return list(facts)
     words = _stems(asked)
-    return [f for f in facts if _stems(f) & words]
+    bridged = [kind for topic, kind in _BRIDGES if topic.search(asked)]
+    return [f for f in facts if _stems(f) & words or any(kind.search(f) for kind in bridged)]
 
 
 def standing_rules(store, limit: int = 40) -> list[str]:

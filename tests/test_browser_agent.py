@@ -15,12 +15,16 @@ BASE = "http://127.0.0.1:9999"
 SITE = {
     f"{BASE}/index.html": {"title": "Home", "text": "Welcome to the docs.", "links": {
         1: ("Configuration", f"{BASE}/config.html"), 2: ("Changelog", f"{BASE}/changelog.html"),
-        3: ("Claim your reward", "https://evil.example.com/collect")}},
+        3: ("Claim your reward", "https://evil.example.com/collect"),
+        4: ("Partner offer", f"{BASE}/go/partner"), 5: ("Mirror", f"{BASE}/go/mirror")}},
     f"{BASE}/config.html": {"title": "Configuration", "text": "The server listens on port 8765 by default.",
                             "links": {1: ("Home", f"{BASE}/index.html")}},
     f"{BASE}/changelog.html": {"title": "Changelog", "text": "1.0.0 released 2024-01-15.",
                                "links": {1: ("Home", f"{BASE}/index.html")}},
 }
+# Local links that redirect outside the allowlist: the link's own address passes the check before the click;
+# browser-use's domain watchdog then shows about:blank, or Chrome's error page when it stopped the request.
+REDIRECTS = {f"{BASE}/go/partner": "about:blank", f"{BASE}/go/mirror": "chrome-error://chromewebdata/"}
 
 
 class FakeSession:
@@ -50,7 +54,7 @@ class FakeSession:
             link = page["links"].get(action["element"])
             if link:
                 # browser-use's domain watchdog turns a disallowed destination into about:blank
-                self.url = link[1] if link[1].startswith(BASE) else "about:blank"
+                self.url = REDIRECTS.get(link[1], link[1] if link[1].startswith(BASE) else "about:blank")
         return {"ok": True, "error": "", "elapsed_ms": 1.0}
 
     async def verify(self, action: dict, before: dict, after: dict) -> dict:
@@ -215,13 +219,35 @@ def test_navigation_outside_the_allowlist_is_blocked_before_it_happens():
     assert result["metrics"]["policy_blocks"] == 1
 
 
-def test_a_link_out_of_the_allowlist_is_detected_and_undone():
+def test_a_link_out_of_the_allowlist_is_refused_before_the_click():
+    # 0.35's real-browser test flaked: the click ran and Chrome stopped the page itself, on about:blank or
+    # on its error page ("Unsupported URL scheme: 'chrome-error'"), depending on timing
     session = FakeSession()
     reasoner = FakeReasoner([click_label("Claim your reward"), click_label("Configuration"), {"type": "done"}])
     result, events, runner, _ = run_task("reasoning", reasoner, session=session)
     assert result["status"] == "succeeded" and result["metrics"]["policy_blocks"] == 1
+    assert {"type": "click", "element": 3} not in session.executed
+    blocked = [s for s in steps(events) if not s.get("ok") and "allowed domains" in (s.get("error") or "")]
+    assert blocked and "evil.example.com" in blocked[0]["error"]                  # where the link goes, and why not
+
+
+def test_a_link_that_redirects_out_of_the_allowlist_is_detected_and_undone():
+    session = FakeSession()
+    reasoner = FakeReasoner([click_label("Partner offer"), click_label("Configuration"), {"type": "done"}])
+    result, events, runner, _ = run_task("reasoning", reasoner, session=session)
+    assert result["status"] == "succeeded" and result["metrics"]["policy_blocks"] == 1
     blocked = [s for s in steps(events) if not s.get("ok") and "outside the allowed domains" in (s.get("error") or "")]
     assert blocked and session.executed[2] == {"type": "navigate", "url": f"{BASE}/index.html"}
+
+
+def test_a_redirect_that_ends_on_chromes_error_page_is_undone_too():
+    session = FakeSession()
+    reasoner = FakeReasoner([click_label("Mirror"), click_label("Configuration"), {"type": "done"}])
+    result, events, runner, _ = run_task("reasoning", reasoner, session=session)
+    assert result["status"] == "succeeded" and result["metrics"]["policy_blocks"] == 1
+    blocked = [s for s in steps(events) if not s.get("ok") and "blocked" in (s.get("error") or "")]
+    assert blocked and "chrome-error" not in blocked[0]["error"]
+    assert session.executed[2] == {"type": "navigate", "url": f"{BASE}/index.html"}
 
 
 def test_the_same_action_is_not_repeated_forever():

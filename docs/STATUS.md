@@ -1,5 +1,26 @@
 # Status
 
+## Checkpoint 2026-12-25 (ag): 0.36 pre-alpha — the visual engine and the chat, refined
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.35 was pushed on 2026-12-25 (the owner's "commit, push and continue"); the owner's goal: refine the visual engine and the chat section, then keep developing.**
+
+| item | result |
+|---|---|
+| How the defects were found | offscreen snapshots of the window (`scripts/ui_snapshots.py`, now with a slow Cortex turn, `5b_chat_cortex`) and every visual fixture (`scripts/visual_smoke.py --shots`, 51 of 51 clean), read as contact sheets |
+| Diagrams (`visual/web/r_graph.js`) | each layer was centred on its own, so boxes of different sizes in neighbouring layers sat 7-9 px off each other and a chain link (Answer to Voice) drew a jog. Now every node is pulled across the flow to the middle of its neighbours in the layer before, then after, as far as its layer's order and spacing allow (least squares under order, a few sweeps, the last one upward): chain links are straight, left to right and top to bottom, and a tree's parents sit over their children's middle |
+| Links that skip layers | Plan -> Ship beside Plan -> Build -> Test -> Ship ran straight through Build and Test (all four on one line), and a hotfix branch joining at Ship crossed Test once Test was lined up. Each skipping link now has a placeholder (a lane) in every layer it crosses, ordered and aligned with the nodes, and is drawn through it: straight segments left to right, right-angle bends that turn in the gaps between layers top to bottom. A test checks that no drawn arrow passes through a box that is not one of its ends, both ways |
+| Copy full conversation (debug) (`core/debuglog.py`) | the owner's bug-report tool left the Cortex out. Now the header has `auxiliary.cortex` (enabled, small talk, openers, narrate, state, model, device) and each reply its route, first word time and every Cortex line with its second (`opener_times`, recorded by the chat) |
+| Memory relevance (HANDOFF 3.2 #5, `core/learn.py`) | facts were given to the model only when they shared a word with the question, so "what's the weather like?" never got the city. Two narrow bridges now: weather, time and "near me" questions get where the user lives; meal and restaurant questions get diet and allergies. "local" alone and "quanto tempo" (how long) are not bridges (`test_memory_bridges.py`, 10 cases) |
+| Small talk to a renamed assistant (`cortex/route.py`) | only "arnold" was a filler, so "hi Jarvis" (the brain renamed in Settings) went to the reasoning model; `route(name=)` now takes the brain's name |
+| Browser flake (0.35's one failure) | the click on a link to evil.example.com ran and the browser stopped the page itself, on about:blank or on Chrome's error page depending on timing; the error page was then reported as "Unsupported URL scheme: 'chrome-error'". A link's own address is now checked before the click (`TaskRunner._validate`), and a page that ends on Chrome's error page is undone like a blocked one; the real-browser test passed 3 of 3, the browser integration tests 8 of 8 |
+| Scatter and bubble axes (`r_chart.js`) | the ends were rounded to one step but ECharts chose another spacing: 50, 60, 70, 80, then 85; 0.8, 0.9, 1.2 ... 2.1, 2.2. The ticks now use the step that rounded the ends (x labels hide on overlap) |
+| Dumbbell charts | the axis ran from exactly the smallest value to exactly the largest, so the first dot sat on the axis line against its label and the last on the edge; it now ends a step past both, on its own ticks (the step helpers are shared with the scatter) |
+| Bar-and-line charts | the line's end label sat on the last bar and repeated the legend and the second axis's name; a combo has none now (a multi-line chart keeps its end labels) |
+| Chat status line (`ui/chat_page.py`) | the hint showed its link as raw markup (`<a href="models" ...>Open Models</a>`): it is rich text now, with every name from a profile or a model escaped |
+| The Cortex's lines | joined into one italic paragraph; now one per line, as they were said, in the chat and the floating chat (escaped) |
+| Not changed | the line chart's "missing" last dot was the draw animation (all four symbols drawn, checked in the page); the surface's 2D fallback draws its extremes on its axis names (only without WebGL) |
+| Tests | `test_chat_polish.py` (5), `test_visual_host.py` (+5: straight chain links in both directions, a tidy tree, no arrow through a box, axes ending on ticks, the combo's line named once), `test_browser_agent.py` (a link refused before the click; redirects that end on about:blank or Chrome's error page undone), `test_cortex_narration.py` (each line's time), `test_cortex_ui.py` updated to one line each, `test_memory_bridges.py` (10), `test_cortex_units.py` (a renamed assistant); full suite 1666 passed, 0 failed |
+
 ## Checkpoint 2026-12-25 (af): 0.35 pre-alpha — the Cortex keeps talking; the voice starts at once; Muse and the model checks
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.34 was pushed on 2026-12-24; the owner asked to commit, push and continue (2026-12-25).**
