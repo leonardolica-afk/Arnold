@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-25 (ap): 0.45 pre-alpha — the model checks cover today's fixes
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.44 was pushed on 2026-12-25.**
+
+| item | result |
+|---|---|
+| New cases (`models/checks.py`, run by `scripts/model_check.py`, user-triggered) | `bicameral-stage` (the reply names the Cortex, never "no such stage"), `newest-version` (names the current version), `weekday` (today's day, from `clock`, fixed when the checks start). 24 cases now; the recorded results in `models/tested.py` stay 0.35's (of 21) |
+| Clock | "what day of the week is it?" / "que dia da semana" count as clock questions (the "of" that keeps "the date of the election" out had kept them out too) |
+| Not run | no real model was run: the next owner-triggered run checks the self-knowledge (0.41), the date (0.43) and the greeting (0.44, read by eye) |
+| Tests | `test_model_checks.py` (+7), `test_clock.py` (+3); full suite 1827 passed, 0 failed |
+
 ## Checkpoint 2026-12-25 (ao): 0.44 pre-alpha — an honest greeting, tidy notes in Settings
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.43 was pushed on 2026-12-25.**

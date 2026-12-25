@@ -164,6 +164,8 @@ section 2); Linux; paid APIs; merging into `main`.
   the date); the rest of roadmap step 3 waits.
 * 0.43 pushed. 0.44, STATUS (ao): the greeting never claims Arnold thought between talks; wrapped
   labels take the height their text needs (Settings' notes); "1 event".
+* 0.44 pushed. 0.45, STATUS (ap): three model-check cases for today's fixes (the bicameral stage, the
+  newest version, the weekday): the next real run has 24.
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

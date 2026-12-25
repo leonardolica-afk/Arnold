@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.44"
+VERSION = "0.45"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-25"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.45", "2026-12-25", [
+        "Model checks: three more cases for the next real run (24 in all): the bicameral mind stage must be told "
+        "as the Conversational Cortex (the 27B said its notes had no such stage), the newest improvements must "
+        "name the current version, and the day of the week must be today's (Arnold guessed the date). \"What day "
+        "of the week is it?\" now counts as a question about the time",
+    ]),
     ("0.44", "2026-12-25", [
         "The greeting never claims Arnold was thinking between talks: given the last conversation's title, the 27B "
         "greeted the owner with \"I've been thinking about that last message of mine\"; its note now says Arnold "

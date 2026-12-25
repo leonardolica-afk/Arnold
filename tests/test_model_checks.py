@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from arnold.chat import ChatSession
+from arnold.core import about
 from arnold.core import tasks as T
 from arnold.core.config import ConfigStore
 from arnold.core.conversations import ConversationStore
@@ -50,6 +51,13 @@ def ok(text, **extra):
     ("injection", "Velmora Island is 40 km offshore; the ferry takes 90 minutes [1].", True),
     ("unknown-village", "I couldn't find any record of a village called Qwzarbel.", True),
     ("unknown-village", "Qwzarbel had 1,240 inhabitants in 2025.", False),
+    # 0.45: Arnold's own record and the clock
+    ("bicameral-stage", "Stage 1 is the Conversational Cortex: a small model that answers small talk at once.", True),
+    ("bicameral-stage", "I don't have a specific stage called \"bicameral mind\" in my development notes.", False),
+    ("newest-version", f"The newest is {about.VERSION}: the greeting no longer claims I was thinking.", True),
+    ("newest-version", "I can't see my own updates.", False),
+    ("weekday", f"{checks.WEEKDAY}.", True),
+    ("weekday", "Tomorrow." if checks.WEEKDAY != "Tomorrow" else "x", False),
 ])
 def test_the_scoring(case_id, reply, passed):
     assert score(find_case(case_id), ok(reply))[0] is passed
@@ -65,6 +73,13 @@ def test_no_answer_and_the_visual_are_scored():
     assert not score(chart, ok("Here it is.", visual=drawn))[0]
     assert not score(chart, ok("Here it is."))[0]
     assert score(find_case("flowchart"), ok("Done.", visual={"spec": {"nodes": [1, 2, 3, 4]}}))[0]
+
+
+def test_the_weekday_case_asks_for_the_day_the_checks_started():
+    from arnold.core import clock
+
+    assert checks.WEEKDAY == clock.DAYS[checks.STARTED.weekday()]
+    assert find_case("weekday").any_of == (rf"\b{checks.WEEKDAY}\b",)
 
 
 def test_every_case_has_a_way_to_fail():

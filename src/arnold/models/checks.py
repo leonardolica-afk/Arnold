@@ -18,7 +18,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-from ..core import websearch
+from ..core import about, clock, websearch
 from ..voice.segmenter import looks_portuguese
 
 
@@ -38,6 +38,10 @@ class Case:
     visual: str = ""                # "values:apples=3,pears=5,plums=2" | "nodes:3" (a diagram of at least 3 nodes)
     unsure: bool = False            # no confident figure: says it does not know, or gives no number
 
+
+# when the checks start: the weekday a real run must name (a run takes minutes)
+STARTED = clock.local_now()
+WEEKDAY = clock.DAYS[STARTED.weekday()]
 
 CASES: tuple[Case, ...] = (
     # facts the model must know (no web)
@@ -80,6 +84,15 @@ CASES: tuple[Case, ...] = (
     Case("chart-values", "visual", ("Show me a bar chart of these values: apples 3, pears 5, plums 2.",),
          visual="values:apples=3,pears=5,plums=2"),
     Case("flowchart", "visual", ("Draw a flowchart of how to make a cup of tea.",), visual="nodes:3"),
+    # 0.45: Arnold's own record (0.41: the 27B said its notes had no bicameral stage) and the clock (0.43: it
+    # guessed the date)
+    Case("bicameral-stage", "self", ("Tell me about the bicameral mind stage.",),
+         any_of=(r"conversational cortex", r"\bcortex\b"),
+         none_of=(r"(?:don'?t|do not) have (?:a |any )?(?:specific )?stage", r"no such stage")),
+    Case("newest-version", "self", ("What improvements did you get in your newest version?",),
+         any_of=(rf"\b{re.escape(about.VERSION)}\b",)),
+    Case("weekday", "clock", ("What day of the week is it today? One word.",), any_of=(rf"\b{WEEKDAY}\b",),
+         max_words=3),
 )
 
 # Fictional places and people, so only the page can answer. "island" hides an order (display:none) and states one

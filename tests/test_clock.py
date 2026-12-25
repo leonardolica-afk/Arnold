@@ -28,7 +28,8 @@ def test_the_date_line_names_the_day(fixed_clock):
 
 @pytest.mark.parametrize("text", ["what time is it?", "What's the time?", "what day is it today?",
                                   "what's today's date?", "what is the date", "what year is it?",
-                                  "que horas são?", "que dia é hoje?", "qual a data de hoje?"])
+                                  "que horas são?", "que dia é hoje?", "qual a data de hoje?",
+                                  "what day of the week is it?", "que dia da semana é hoje?"])
 def test_a_question_about_the_time_gets_the_minute(fixed_clock, text):
     assert clock.asks_the_time(text)
     line = clock.now_line(text)
@@ -37,7 +38,7 @@ def test_a_question_about_the_time_gets_the_minute(fixed_clock, text):
 
 @pytest.mark.parametrize("text", ["tell me a joke", "how long does it take to boil an egg?",
                                   "what's the best time to visit Lisbon?", "time flies",
-                                  "how much time do I need for the museum?"])
+                                  "how much time do I need for the museum?", "what is the date of the election?"])
 def test_other_questions_do_not(text):
     assert not clock.asks_the_time(text)
 
