@@ -162,6 +162,8 @@ section 2); Linux; paid APIs; merging into `main`.
   forgetting the least needed and least used first and never what is crucial; use is counted.
 * 0.42 pushed. 0.43, STATUS (an): today's date in every prompt and the time when asked (Arnold guessed
   the date); the rest of roadmap step 3 waits.
+* 0.43 pushed. 0.44, STATUS (ao): the greeting never claims Arnold thought between talks; wrapped
+  labels take the height their text needs (Settings' notes); "1 event".
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

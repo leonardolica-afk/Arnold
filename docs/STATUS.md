@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-25 (ao): 0.44 pre-alpha — an honest greeting, tidy notes in Settings
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.43 was pushed on 2026-12-25.**
+
+| item | result |
+|---|---|
+| The greeting | the owner's greeting of 2026-12-25 (27B, given the last conversation's title): "I've been thinking about that last message of mine - turns out I was a bit ahead of myself". `chat.greet`'s note now adds "Between talks you were not running: never say that you were thinking about anything since then." Not checked with a real model (user-triggered) |
+| Wrapped labels | measured offscreen: Settings' notes 78 px and 65 px tall for 13 px and 26 px of text (a word-wrapped QLabel reports a narrow guess; in a scrolling column nothing asks again). `widgets.label` makes a `_WrapLabel` that reports `heightForWidth` of its real width and updates on a new width. Snapshots of Settings, chat, Overview, Models, Memory and Vault checked: no other change |
+| Memory page | "1 rule · 0 memories · 1 event" (it said "1 events") |
+| Tests | new `test_wrapped_labels.py` (3), `test_persona_greeting.py` (+1), `test_brain_budget.py` (+1); full suite 1817 passed, 0 failed |
+
 ## Checkpoint 2026-12-25 (an): 0.43 pre-alpha — Arnold knows today's date, and the time when asked
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.42 was pushed on 2026-12-25.**

@@ -10,9 +10,31 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QPushButton
 from . import theme
 
 
+class _WrapLabel(QLabel):
+    """A word-wrapped label that reports the height its text needs at the width it has (0.44). A plain QLabel
+    reports the height of a narrow guess, and inside a scrolling column nothing asks again at the real width:
+    Settings' notes sat in rows four to six times taller than their text."""
+
+    def _fit(self, hint: QSize) -> QSize:
+        if self.wordWrap() and self.width() > 0:
+            hint.setHeight(self.heightForWidth(self.width()))
+        return hint
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self._fit(super().sizeHint())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self._fit(super().minimumSizeHint())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.wordWrap() and event.size().width() != event.oldSize().width():
+            self.updateGeometry()                    # a new width: a new height (the width never depends on it)
+
+
 def label(text: str = "", role: Optional[str] = None, wrap: bool = True, selectable: bool = False,
           rich: bool = False) -> QLabel:
-    widget = QLabel(text)
+    widget = _WrapLabel(text) if wrap else QLabel(text)
     if role:
         widget.setProperty("role", role)
     widget.setWordWrap(wrap)

@@ -239,6 +239,21 @@ def test_the_memory_page_says_how_full_the_brain_is(qapp, tmp_path):
     store.close()
 
 
+def test_the_memory_page_counts_in_words_that_agree(qapp, tmp_path):
+    from types import SimpleNamespace
+
+    from arnold.core.config import ConfigStore
+    from arnold.ui.memory_page import MemoryPage
+
+    store = MemoryStore(tmp_path / "arnold.db")
+    store.note_version("0.44")                                           # one event ("1 events" before 0.44)
+    store.add_memory("Never use emojis.", kind="procedural", status="accepted")
+    page = MemoryPage(SimpleNamespace(memory=store, config=ConfigStore()))
+    page.refresh()
+    assert page.summary.text().startswith("1 rule · 0 memories · 1 event · since ")
+    store.close()
+
+
 @pytest.mark.parametrize("n, text", [(0, "0 B"), (900, "900 B"), (316 * KB, "316 KB"), (5 * 1024 ** 2, "5.0 MB"),
                                      (10 * 1024 ** 3, "10 GB"), (int(1.5 * 1024 ** 3), "1.5 GB")])
 def test_sizes_read_plainly(n, text):

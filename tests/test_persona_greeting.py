@@ -76,6 +76,23 @@ def test_a_local_model_writes_the_greeting_and_it_is_not_context(qapp, world):
     assert all("Coffee first" not in m["content"] for m in sent)          # the greeting is not context
 
 
+def test_the_greeting_never_claims_arnold_thought_between_talks(qapp, world):
+    # the owner's greeting of 2026-12-25, given the last conversation's title: "I've been thinking about that last
+    # message of mine - turns out I was a bit ahead of myself" (Arnold was not running in between)
+    old = world.chat.conversation
+    old.add("user", "Hello Arnold, tell me about the latests updates")
+    old.updated = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=20)).isoformat()
+    world.s.conversations.save(old)
+    world.chat.new_conversation()
+    world.s.config.set("reasoning.mode", "local")
+    world.server.reply = "Morning."
+    assert world.chat.greet(now_text="Friday 25 December 2026, 09:12 (morning)")
+    assert wait_until(qapp, lambda: not world.chat.busy, 15)
+    note = world.server.posts()[-1]["payload"]["messages"][-1]["content"]
+    assert "You last talked 20 hours ago" in note
+    assert "you were not running" in note and "never say that you were thinking" in note
+
+
 @pytest.mark.parametrize("mode", ["disabled", "api"])
 def test_no_model_or_a_paid_api_gets_a_scripted_line_and_no_request(qapp, world, mode):
     if mode == "api":

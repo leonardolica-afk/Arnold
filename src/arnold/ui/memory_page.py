@@ -15,6 +15,11 @@ from ..core.memory import human_bytes
 from .widgets import button, label, page_header
 
 
+def _count(n: int, one: str, many: str = "") -> str:
+    """"1 event", "3 events", "0 memories"."""
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
 class MemoryPage(QWidget):
     def __init__(self, services) -> None:
         super().__init__()
@@ -117,7 +122,8 @@ class MemoryPage(QWidget):
                                     "replies and browser tasks appear here as they happen.")
             empty.setFlags(Qt.ItemFlag.NoItemFlags)
             self.events.addItem(empty)
-        text = (f"{len(rules)} rules · {len(facts)} memories · {stats['events']} events"
+        text = (f"{_count(len(rules), 'rule')} · {_count(len(facts), 'memory', 'memories')} · "
+                f"{_count(stats['events'], 'event')}"
                 + (f" · since {stats['first_event'][:10]}" if stats.get("first_event") else ""))
         if stats.get("max_bytes"):
             text += f" · {human_bytes(stats['bytes'])} of {human_bytes(stats['max_bytes'])}"

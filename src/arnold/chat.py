@@ -1295,7 +1295,9 @@ class ChatSession(QObject):
                 ago = (f"{int(gap.total_seconds() // 60)} minutes" if hours < 1 else
                        f"{hours:.0f} hours" if hours < 48 else f"{hours / 24:.0f} days")
                 title = previous[0]["title"] if previous and not self.conversation.messages else self.conversation.title
-                history = f"You last talked {ago} ago (conversation: \"{title[:60]}\")."
+                # 0.44: given the title, a 27B greeted "I've been thinking about that last message of mine"
+                history = (f"You last talked {ago} ago (conversation: \"{title[:60]}\"). Between talks you were not "
+                           "running: never say that you were thinking about anything since then.")
             except ValueError:
                 history = ""
         else:

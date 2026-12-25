@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.43"
+VERSION = "0.44"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-25"
 
@@ -25,6 +25,14 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.44", "2026-12-25", [
+        "The greeting never claims Arnold was thinking between talks: given the last conversation's title, the 27B "
+        "greeted the owner with \"I've been thinking about that last message of mine\"; its note now says Arnold "
+        "was not running in between",
+        "Settings: the grey notes under a field sit right under it (they took rows four to six times taller than "
+        "their text, measured 78 px for 13: a wrapped label now reports the height it needs at its real width, "
+        "everywhere); the Memory page counts in words that agree (\"1 event\", not \"1 events\")",
+    ]),
     ("0.43", "2026-12-25", [
         "Arnold knows today's date, and the time when asked: only the greeting carried the clock, so \"what time is "
         "it?\" reached a model with no clock, and in the owner's conversation Arnold called 0.40, released that "
