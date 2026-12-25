@@ -1,5 +1,14 @@
 # Status
 
+## Checkpoint 2026-12-25 (ak): 0.40 pre-alpha — two more memory bridges
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.39 was pushed on 2026-12-25.**
+
+| item | result |
+|---|---|
+| Memory relevance (HANDOFF 3.2 #5, `core/learn.py`) | facts reach the model when they share a word with the question or are bridged to its topic. Two more bridges: what to wear, an umbrella or a coat get where the user lives (like the weather); a gift, an anniversary or a birthday get the people close to the user (partner, children, parents, in English and Portuguese). "Wear and tear" and "present tense" are not bridges; an unrelated fact (the user's job) is still left out |
+| Tests | `test_memory_bridges.py` (+8); full suite 1729 passed, 0 failed |
+
 ## Checkpoint 2026-12-25 (aj): 0.39 pre-alpha — deferred minors closed; steady globe labels; more injection wordings
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.38 was pushed on 2026-12-25.**

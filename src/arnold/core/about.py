@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.39"
+VERSION = "0.40"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-25"
 
@@ -23,6 +23,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.40", "2026-12-25", [
+        "Memory: two more topics get the facts they need without sharing a word with them: what to wear (or an "
+        "umbrella, a coat) gets where the user lives, as the weather does; a gift, an anniversary or a birthday "
+        "gets the people close to the user (partner, children, parents). \"Wear and tear\" and \"present tense\" "
+        "are not bridges",
+    ]),
     ("0.39", "2026-12-25", [
         "Conversational Cortex: its Portuguese greetings agree in gender (the real 1.5B answered \"boa noite\" "
         "with \"Bom noite\"): small talk, openers and progress lines say Boa noite, Boa tarde and Bom dia, fixed "

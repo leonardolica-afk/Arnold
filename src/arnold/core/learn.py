@@ -257,13 +257,21 @@ def _stems(text: str) -> set[str]:
 _BRIDGES = (
     (re.compile(r"\b(?:weather|forecast|rain\w*|snow\w*|temperature|sunny|humid\w*|near me|nearby|around here|"
                 r"time zone|timezone|what time|o tempo|tempo (?:hoje|amanh[a\u00e3]|agora)|clima|previs[a\u00e3]o|"
-                r"chuv\w*|temperatura|perto de mim|aqui perto|fuso|que horas)\b", re.I),       # -> where the user lives
+                r"chuv\w*|temperatura|perto de mim|aqui perto|fuso|que horas|"
+                # what to wear depends on the weather there (0.40); "wear and tear" is not about clothes
+                r"what (?:should|do|can) i wear|wear today|to wear|umbrella|jacket|coat|o que (?:eu )?(?:visto|vestir)|"
+                r"guarda-chuva|casaco)\b", re.I),                                              # -> where the user lives
      re.compile(r"\b(?:lives?|living|lived|based in|moved|city|town|(?:is|comes?) from|mora|moro|morar|mudou|"
                 r"cidade|natural de)\b", re.I)),
     (re.compile(r"\b(?:eat\w*|food|meal\w*|dinner|lunch|breakfast|recipe\w*|cook\w*|restaurant\w*|snack\w*|"
                 r"comer|comida|refei\w+|jantar|almo\w+|receita\w*|cozinh\w*|restaurante\w*|lanche\w*)\b", re.I),
      re.compile(r"\b(?:vegetarian\w*|vegan\w*|allerg\w*|intoleran\w*|gluten|lactose|diet\w*|kosher|halal|eats?|"
                 r"al\w*rgic\w*|alergia|intoler\w+|dieta|n[a\u00e3]o come)\b", re.I)),   # -> diet and allergies
+    (re.compile(r"\b(?:gifts?|presents? for|anniversary|birthday|presente\w*|anivers[a\u00e1]rio\w*|lembrancinha)\b",
+                re.I),                                                    # "present tense" is not a gift
+     re.compile(r"\b(?:wife|husband|partner|sons?|daughters?|kids?|child|children|girlfriend|boyfriend|fianc\w*|"
+                r"mother|father|mom|mum|dad|parents?|brothers?|sisters?|esposa|marido|filh[oa]s?|namorad[oa]|"
+                r"noiv[oa]|m[a\u00e3]e|pai|irm[a\u00e3]o?s?|companheir[oa])\b", re.I)),   # -> the people close to them
 )
 
 

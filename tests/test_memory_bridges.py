@@ -30,3 +30,24 @@ FACTS = ["The user lives in Lisbon.",                          # 0
 ])
 def test_a_question_gets_the_facts_its_topic_needs(asked, wanted):
     assert learn.relevant_facts(FACTS, asked) == [FACTS[i] for i in wanted]
+
+
+FAMILY = ["The user lives in Porto.",                          # 0
+          "The user's wife is called Ana.",                    # 1
+          "The user has two daughters.",                       # 2
+          "A namorada do usuário gosta de jazz.",              # 3
+          "The user works as a nurse."]                        # 4
+
+
+@pytest.mark.parametrize("asked, wanted", [
+    ("What should I wear today?", [0]),                     # 0.40: what to wear depends on the weather there
+    ("Do I need an umbrella?", [0]),
+    ("O que eu visto hoje?", [0]),
+    ("Gift ideas for our anniversary?", [1, 2, 3]),         # a gift or an anniversary: the people close to them
+    ("Me dá uma ideia de presente de aniversário", [1, 2, 3]),
+    ("Plan a birthday party", [1, 2, 3]),
+    ("Wear and tear on car tyres", []),                     # "wear" alone is not about clothes
+    ("What is a good present tense exercise?", []),         # nor "present" alone
+])
+def test_clothes_and_gifts_get_the_facts_they_need(asked, wanted):
+    assert learn.relevant_facts(FAMILY, asked) == [FAMILY[i] for i in wanted]
