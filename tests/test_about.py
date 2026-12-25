@@ -44,6 +44,8 @@ def test_other_questions_are_not(text):
     ("show me your milestones", "timeline"), ("show your roadmap", "timeline"),
     ("show me what the latest updates about your visual engines are capable of", "timeline"),
     ("draw your architecture", "graph"), ("show what you can and cannot do", "compare"),
+    ("show me your latest improvements", "timeline"), ("show me your recent upgrades", "timeline"),
+    ("mostre suas melhorias", "timeline"),
 ])
 def test_arnold_draws_itself_from_its_own_record_with_no_model(text, kind):
     plan = planner.plan(text, "auto")

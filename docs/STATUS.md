@@ -1,5 +1,15 @@
 # Status
 
+## Checkpoint 2026-12-25 (aq): 0.46 pre-alpha — "show me your latest improvements" draws the record
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.45 was pushed on 2026-12-25.**
+
+| item | result |
+|---|---|
+| Visual of its own record | "improvements / upgrades / fixes / melhorias / aprimoramentos" draw the timeline of Arnold's versions, as "updates" and "changes" did; before, "show me your latest improvements" counted as a question about Arnold but drew nothing |
+| Self questions | "how have you changed?", "how has Arnold improved…", "como você mudou?" get the record; "how have you changed the config file?" does not |
+| Tests | `test_about.py` (+3), `test_self_knowledge.py` (+5); full suite 1835 passed, 0 failed |
+
 ## Checkpoint 2026-12-25 (ap): 0.45 pre-alpha — the model checks cover today's fixes
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.44 was pushed on 2026-12-25.**

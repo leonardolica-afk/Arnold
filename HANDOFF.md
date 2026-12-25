@@ -166,6 +166,8 @@ section 2); Linux; paid APIs; merging into `main`.
   labels take the height their text needs (Settings' notes); "1 event".
 * 0.44 pushed. 0.45, STATUS (ap): three model-check cases for today's fixes (the bicameral stage, the
   newest version, the weekday): the next real run has 24.
+* 0.45 pushed. 0.46, STATUS (aq): "show me your latest improvements" draws Arnold's version timeline;
+  "how have you changed?" counts as a question about Arnold.
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

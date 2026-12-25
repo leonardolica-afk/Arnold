@@ -60,6 +60,9 @@ def test_the_summary_stays_short_for_small_context_windows():
     "o que mudou em você?",
     "você foi atualizado?",
     "me fale do estágio da mente bicameral",
+    "how have you changed?",
+    "how has Arnold improved since last week?",
+    "como você mudou?",
 ])
 def test_questions_about_its_improvements_and_parts_get_the_record(text):
     assert about.about_me(text), text
@@ -75,6 +78,8 @@ def test_questions_about_its_improvements_and_parts_get_the_record(text):
     "tell me about the latest updates on the war",
     "what's new in the news today?",
     "what is Julian Jaynes' bicameral mind theory?",
+    "how have you changed the config file?",
+    "how has the weather changed this week?",
 ])
 def test_ordinary_questions_still_do_not(text):
     assert not about.about_me(text), text

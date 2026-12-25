@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.45"
+VERSION = "0.46"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-25"
 
@@ -25,6 +25,11 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.46", "2026-12-25", [
+        "Arnold draws its own record for \"show me your latest improvements\" (and upgrades, fixes, melhorias): "
+        "the timeline of its versions, where it had drawn nothing; \"how have you changed?\" and \"como você "
+        "mudou?\" count as questions about Arnold, while \"how have you changed the config file?\" does not",
+    ]),
     ("0.45", "2026-12-25", [
         "Model checks: three more cases for the next real run (24 in all): the bicameral mind stage must be told "
         "as the Conversational Cortex (the 27B said its notes had no such stage), the newest improvements must "
@@ -776,6 +781,9 @@ _SELF = re.compile(
 _SELF_MORE = re.compile(
     r"\b(?:your|arnold'?s|suas?|seus?)\s+(?:\w+\s+){0,2}?(?:improvements?|upgrades?|fixes|evolution|melhorias|"
     r"aprimoramentos|corre[cç][oõ]es|evolu[cç][aã]o)\b"
+    r"|\bhow\s+(?:have|has)\s+(?:you|arnold)\s+(?:changed|improved|evolved|grown)\b(?!\s+(?:the|my|this|that|these|"
+    r"those|it|its|a|an|our|his|her|their)\b)"         # "how have you changed?", not "...changed the config file"
+    r"|\bcomo\s+(?:voc[eê]|o\s+arnold)\s+(?:mudou|melhorou|evoluiu)\b(?!\s+(?:o|a|os|as|meu|minha|isso|este|esta)\b)"
     r"|\b(?:improvements?|upgrades?|fixes|melhorias|aprimoramentos)\b[^.?!]{0,40}\b(?:you|your|yourself|arnold|"
     r"voc[eê])\b"
     r"|\b(?:have|has)\s+(?:you|arnold)\s+(?:\w+\s+)?been\s+(?:improv|upgrad|updat|chang|fix|test|develop|retrain|"
@@ -808,7 +816,8 @@ def about_me(text: str) -> bool:
 
 
 _VISUAL_UPDATES = re.compile(r"\b(updates?|changes?|changelog|versions?|releases?|vers[aã]o|vers[oõ]es|"
-                             r"atualiza\w*|mudan[cç]as)\b", re.I)
+                             r"atualiza\w*|mudan[cç]as|improvements?|upgrades?|fixes|melhorias|"
+                             r"aprimoramentos)\b", re.I)
 _VISUAL_MILESTONES = re.compile(r"\b(milestones?|roadmap|timeline|history|progress|stage|phase|marcos?|"
                                 r"linha do tempo|hist[oó]ria|progresso|development|desenvolvimento|est[aá]gio|"
                                 r"fase)\b", re.I)
