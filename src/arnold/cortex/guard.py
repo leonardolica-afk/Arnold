@@ -33,6 +33,11 @@ verificando calculando preparando boa bom otima otimo hum claro certo beleza opa
 legal show perfeito entendi entendido pode espera espere segura ta tudo oi ola obrigado obrigada valeu de com
 pra para e o a os as voce eu ai bem muito adoro adorei interessante momentinho momento rapidinho tchau ate
 agradeco ainda agora aguarde anotado combinado
+starting first next then also still after before reading comparing weighing sorting figuring exploring analyzing
+considering pondering focusing writing drafting refining crafting putting going trying making building breaking
+laying picking reviewing lining wrapping narrowing almost
+comecando primeiro depois tambem lendo comparando analisando escrevendo montando organizando separando
+conferindo juntando revisando quase encontrei achei descobri the
 """.split())
 
 FALLBACKS = {
@@ -78,7 +83,21 @@ def clean(text: str, given: str, own: str = "") -> str:
         for word in words[1:]:
             if word[:1].isupper() and _fold(word) not in known and _fold(word) not in _ALLOWED:
                 return ""
-    return out
+    return _active(out)
+
+
+# The owner, 0.34: the small model "is most of the time just saying 'ok i will think about this'". The real 1.5B
+# began 6 of 24 openers with "I'm considering" or "I'm pondering"; told not to, it answered the question instead.
+_MULLING = r"(?:I'm|I\u2019m|I am|Im)\s+(?:considering|pondering|contemplating|thinking about)\s+"
+_MULL_WH = re.compile(_MULLING + r"(?=(?:why|how|what|which|who|where|when|whether)\b)", re.I)
+_MULL_THE = re.compile(_MULLING + r"(?=(?:the|a|an|your)\b)", re.I)
+
+
+def _active(line: str) -> str:
+    """ "I'm considering why ice floats" -> "Let me work out why ice floats"; "... the physics" -> "Let me look at
+    the physics". Anything else is left as it was."""
+    line = _MULL_WH.sub("Let me work out ", line)
+    return _MULL_THE.sub("Let me look at ", line)
 
 
 def fallback(action: str, portuguese: bool) -> str:

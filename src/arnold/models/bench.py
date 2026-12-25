@@ -14,6 +14,8 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
 
+from ..llm.thinking import no_thinking
+
 QUESTIONS: list[tuple[str, str, str]] = [         # (area, question, answer pattern on the reply)
     ("math", "What is 17 * 23?", r"\b391\b"),
     ("math", "A shirt costs 40 dollars and is discounted by 15 percent. What is the new price in dollars?",
@@ -113,7 +115,7 @@ class QuickBench(QObject):
         _area, question, _pattern = QUESTIONS[self._i]
         messages = [{"role": "system", "content": INSTRUCTION}, {"role": "user", "content": question}]
         self._request = self._client.send(self._endpoint, messages, stream=False, temperature=0.0, max_tokens=64,
-                                          extra={"chat_template_kwargs": {"enable_thinking": False}})
+                                          extra=no_thinking())
         self._request.finished.connect(self._on_answer)
 
     def _on_answer(self, result: dict) -> None:

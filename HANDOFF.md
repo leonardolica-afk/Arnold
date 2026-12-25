@@ -139,6 +139,10 @@ section 2); Linux; paid APIs; merging into `main`.
   owner's canon: the Overview as a live node graph that shows each turn's route, presets, a memory node, wiring.
 * The Cortex checked in a real window beside the 27B (`scripts/cortex_window.py`), five bugs fixed in 0.34,
   STATUS (ae). 0.28-0.33 were pushed to PR #2 on 2026-12-24 (the owner's approval).
+* 0.34 pushed. 0.35, STATUS (af): the Cortex keeps talking until the answer begins (progress lines from the
+  27B's thinking and the search results), the voice starts at the first clause, Muse Glimmer 1.5 30B IQ2_XS
+  adopted, real-model checks (`scripts/model_check.py`, `src/arnold/models/checks.py`) and the "Tested with
+  Arnold" roster (`src/arnold/models/tested.py`), thinking effort Medium by default.
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

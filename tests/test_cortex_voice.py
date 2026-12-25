@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from helpers import FakeRuntime, wait_until
+from helpers import FakeRuntime, pump, wait_until
 from test_voice import fake_worker  # noqa: F401  (the fake voice worker, shared with test_voice)
 
 
@@ -64,3 +64,62 @@ def test_an_opener_after_the_reply_began_is_not_spoken(qapp, talk):
     update(s, message, opener="Let me look that up for you.")
     update(s, message, content="The president is Lula. He took office in January.", status="ok")
     assert all("look that up" not in t for t in talk.spoken)
+
+
+def watch_player(s, monkeypatch):
+    """The texts the player was given, in order (the voice requests mapped back to their text)."""
+    texts, enqueued = {}, []
+    speak, enqueue = s.voice.speak, s.voice.player.enqueue
+
+    def spy_speak(text, *a, **k):
+        req = speak(text, *a, **k)
+        texts[req] = text
+        return req
+
+    def spy_enqueue(key, *a, **k):
+        enqueued.append(texts.get(key, key))
+        return enqueue(key, *a, **k)
+
+    monkeypatch.setattr(s.voice, "speak", spy_speak)
+    monkeypatch.setattr(s.voice.player, "enqueue", spy_enqueue)
+    return enqueued
+
+
+FIRST = "Ice floating on water, that is a good one, let me work through it."
+SECOND = "I'm on the hydrogen bonds now."
+
+
+def test_each_new_cortex_line_is_spoken_before_the_reply(qapp, talk):
+    s = talk.s
+    message = reply(s)
+    update(s, message, opener=FIRST, opener_lines=[FIRST])
+    update(s, message, opener=f"{FIRST} {SECOND}", opener_lines=[FIRST, SECOND])
+    update(s, message, content="Ice floats because it is less dense.", status="ok")
+    assert talk.spoken[:2] == [FIRST, SECOND]
+    assert any("less dense" in t for t in talk.spoken[2:])
+
+
+def test_a_cortex_line_waits_for_the_one_being_said(qapp, talk, monkeypatch):
+    s = talk.s
+    enqueued = watch_player(s, monkeypatch)
+    message = reply(s)
+    update(s, message, opener=FIRST, opener_lines=[FIRST])
+    assert wait_until(qapp, lambda: enqueued, 5)
+    update(s, message, opener=f"{FIRST} {SECOND}", opener_lines=[FIRST, SECOND])
+    pump(qapp, 0.2)
+    assert enqueued == [FIRST]                         # its audio is back, but the first line is still heard
+    assert wait_until(qapp, lambda: len(enqueued) == 2, 5) and enqueued == [FIRST, SECOND]
+
+
+def test_a_cortex_line_not_yet_heard_is_dropped_when_the_reply_begins(qapp, talk, monkeypatch):
+    s = talk.s
+    enqueued = watch_player(s, monkeypatch)
+    message = reply(s)
+    update(s, message, opener=FIRST, opener_lines=[FIRST])
+    assert wait_until(qapp, lambda: enqueued, 5)
+    update(s, message, opener=f"{FIRST} {SECOND}", opener_lines=[FIRST, SECOND])
+    pump(qapp, 0.1)
+    update(s, message, content="Ice floats because it is less dense.", status="ok")
+    assert wait_until(qapp, lambda: len(enqueued) == 2, 5)
+    pump(qapp, 1.5)
+    assert enqueued[0] == FIRST and "less dense" in enqueued[1] and SECOND not in enqueued

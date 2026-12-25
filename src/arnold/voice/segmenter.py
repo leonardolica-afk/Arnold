@@ -238,8 +238,12 @@ def _is_abbreviation(text: str, dot: int) -> bool:
     return (len(word) == 1 and word.isalpha()) or word in _ABBREV
 
 
+_CLAUSE = re.compile(r"[,;:]+(?=\s)|\s[\u2014\u2013-](?=\s)")
+
+
 class SpeechSegmenter:
     FIRST_MIN = 2          # speak the very first sentence as soon as it ends (latency)
+    FIRST_WORDS = 7        # ... or its first clause, or its first seven words: synthesis time grows with length
     MERGE_BELOW = 10       # later tiny sentences ride along with the next one
     LONG = 220             # no boundary this long: cut at a comma or a space
 
@@ -292,6 +296,7 @@ class SpeechSegmenter:
     def _boundary(self, text: str, start: int, limit: int, closed: bool):
         """End offset of the next chunk in text[start:limit], or None if not certain yet."""
         segment_min = self.FIRST_MIN if self.count == 0 else self.MERGE_BELOW
+        sentence = None
         for m in _END.finditer(text, start, limit):
             end = m.end()
             if m.group(0) != "\n" and m.group(0).startswith(".") and _is_abbreviation(text, m.start()):
@@ -299,9 +304,18 @@ class SpeechSegmenter:
             body = text[start:end].strip()
             if len(body) < segment_min and m.group(0) != "\n":
                 continue
-            if not body:
-                return end      # blank line: consume it
-            return end
+            sentence = end      # (a blank line: consume it)
+            break
+        if self.count == 0 and text[start:limit].strip():
+            # The reply's first words: Kokoro needs 0.4 s for one word and 2.5 s for 25 (this PC), so a long
+            # first sentence spoken whole kept Arnold silent for seconds after the reply appeared.
+            # A first sentence already complete and short (up to 12 words) stays whole: no one-word tail.
+            known = sentence if sentence is not None else (limit if closed and limit > start else None)
+            early = self._early(text, start, limit)
+            if early is not None and (known is None or (early < known and len(text[start:known].split()) > 12)):
+                return early
+        if sentence is not None:
+            return sentence
         if closed and limit > start:
             return limit
         if limit - start > self.LONG:
@@ -311,6 +325,15 @@ class SpeechSegmenter:
                 if k > 40:
                     return start + k + len(sep)
         return None
+
+    def _early(self, text: str, start: int, limit: int):
+        """End of the first clause (two words at least), or of the seventh word once an eighth has begun."""
+        clause = next((c.end() for c in _CLAUSE.finditer(text, start, limit)
+                       if len(text[start:c.start()].split()) >= 2), None)
+        words = list(re.finditer(r"\S+", text[start:limit]))
+        seventh = start + words[self.FIRST_WORDS - 1].end() if len(words) > self.FIRST_WORDS else None
+        found = [x for x in (clause, seventh) if x is not None]
+        return min(found) if found else None
 
 
 # Short requests count too ("mostre o Brasil no mapa", "onde fica a Hungria?" were read as English): common verbs,
@@ -322,7 +345,10 @@ _PT_HINTS = re.compile(r"\b(você|não|está|são|também|então|porque|obrigad[
                        # the Conversational Cortex's short replies ("De nada!", "Valeu!", "Pode deixar!"); no word
                        # that is English too ("legal", "to")
                        r"de nada|precis\w*|fique|fico|vontade|tchau|valeu|beleza|pode|deixa\w*|durma|igualmente|"
-                       r"disponha|feliz|ajud\w*|que|bem|estou|sempre|prazer|abra[cç]o|demais|noite|oi|como|vai|certo)\b", re.I)
+                       r"disponha|feliz|ajud\w*|que|bem|estou|sempre|prazer|abra[cç]o|demais|noite|oi|como|vai|certo|"
+                       # short answers with a date ("366 dias. Tem um dia extra, o 29 de fevereiro.")
+                       r"tem|t[eê]m|dias?|anos?|hoje|ontem|amanh[aã]|faz|janeiro|fevereiro|mar[cç]o|abril|maio|"
+                       r"junho|julho|agosto|setembro|outubro|novembro|dezembro)\b", re.I)
 _EN_HINTS = re.compile(r"\b(the|you|and|is|are|it|that|this|with|for|what|have|not|of)\b", re.I)
 
 

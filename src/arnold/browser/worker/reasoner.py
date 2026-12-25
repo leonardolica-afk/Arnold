@@ -193,7 +193,9 @@ class Reasoner:
         payload = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": max_tokens,
                    "stream": False}
         if self.kind == "local":
-            payload["chat_template_kwargs"] = {"enable_thinking": False}
+            # both switches (Qwen: enable_thinking; Qwen3.8 and Muse: reasoning_effort), as arnold.llm.thinking;
+            # a literal here: the worker runs in the browser runtime's own interpreter
+            payload["chat_template_kwargs"] = {"enable_thinking": False, "reasoning_effort": "low"}
         attempts = ["json_schema", "json_object", "none"]
         attempts = attempts[attempts.index(self.structured):]
         last_error = ""

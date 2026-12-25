@@ -73,7 +73,7 @@ def test_show_me_draws_a_validated_diagram_before_the_answer(qapp, world):
     assert fmt["type"] == "json_schema" and {"nodes", "edges", "title", "summary"} <= set(props)
     assert props["nodes"]["items"]["properties"]["shape"]["enum"][0] == "start"
     assert visual_req["stream"] is False and "No answer has been written yet" in visual_req["messages"][1]["content"]
-    assert visual_req["chat_template_kwargs"] == {"enable_thinking": False}     # local JSON: no thinking first
+    assert visual_req["chat_template_kwargs"] == {"enable_thinking": False, "reasoning_effort": "low"}  # no thinking first (Qwen, Muse)
     last_user = answer_req["messages"][-1]["content"]
     assert last_user.startswith("Show me how voice input becomes an answer.\n\n[Screen note: An interactive "
                                 "diagram is on screen")
@@ -138,8 +138,9 @@ def test_a_reasoning_model_that_thinks_but_writes_no_answer_is_asked_again_witho
     world.server.script = [("think", "Cats are independent, dogs need walks...", "", finish), "Cats: calm. Dogs: active."]
     posts = turn(qapp, world, "hello there, how are you today?", settle=False)
     assert len(posts) == 2
-    assert "chat_template_kwargs" not in posts[0]["payload"]
-    assert posts[1]["payload"]["chat_template_kwargs"] == {"enable_thinking": False}
+    first = posts[0]["payload"].get("chat_template_kwargs") or {}
+    assert first.get("enable_thinking") is not False and first.get("reasoning_effort") != "low"   # it thought
+    assert posts[1]["payload"]["chat_template_kwargs"] == {"enable_thinking": False, "reasoning_effort": "low"}
     reply = world.chat.conversation.messages[-1]
     assert reply["content"] == "Cats: calm. Dogs: active." and reply["status"] == "ok" and reply["thinking_cut"]
 

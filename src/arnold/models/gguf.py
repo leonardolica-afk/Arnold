@@ -173,8 +173,8 @@ def template_thinks(path) -> bool:
         return False
     if not isinstance(template, str):
         return False
-    if "enable_thinking" in template:
-        return True
+    if "enable_thinking" in template or "reasoning_effort" in template:
+        return True                 # Qwen3, Qwen3.8; Muse Glimmer 1.5 has only reasoning_effort (and always thinks)
     at = template.rfind("add_generation_prompt")
     return at >= 0 and "<think>" in template[at:]
 

@@ -59,3 +59,17 @@ def test_the_cortexs_short_portuguese_replies_are_portuguese(text):
                                   "That's legal now.", "Nada, I said nothing."])
 def test_the_cortexs_short_english_replies_stay_english(text):
     assert not looks_portuguese(text), text
+
+
+@pytest.mark.parametrize("text", ["366 dias. Tem um dia extra, o 29 de fevereiro.", "Tem 366 dias.",
+                                  "Hoje faz sol.", "Dois anos atrás, em março."])
+def test_short_portuguese_answers_with_dates_are_portuguese(text):
+    # Muse Glimmer in the model check, 0.35: "366 dias. Tem um dia extra, o 29 de fevereiro." had no word the
+    # detector knew, so the voice would have read a Portuguese answer with the English voice
+    assert looks_portuguese(text), text
+
+
+@pytest.mark.parametrize("text", ["The 29th of February is a leap day.", "Diaz scored in the 90th minute.",
+                                  "Today it is sunny.", "Tempo is the speed of a piece of music."])
+def test_english_dates_and_names_stay_english(text):
+    assert not looks_portuguese(text), text

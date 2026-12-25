@@ -149,6 +149,8 @@ class FakeOpenAI:
                         step = step[2]
                     if isinstance(step, tuple) and step[0] == "think":   # ("think", reasoning, reply, finish)
                         return self._think(step[1], step[2], step[3])
+                    if isinstance(step, tuple) and step[0] == "think_slow":   # ("think_slow", parts, gap, reply)
+                        return self._think_slow(step[1], step[2], step[3])
                     if isinstance(step, tuple) and step[0] == "needs_plain":   # 400 only for response_format
                         if "response_format" in payload:
                             outer.script.insert(0, step)
@@ -185,6 +187,27 @@ class FakeOpenAI:
                 final = {"choices": [{"delta": {}, "finish_reason": finish}]}
                 self.wfile.write(f"data: {json.dumps(final)}\n\ndata: [DONE]\n\n".encode())
                 self.wfile.flush()
+
+            def _think_slow(self, parts: list, gap: float, reply: str) -> None:
+                """A reasoning model thinking aloud for a while: each part of its thinking ``gap`` seconds after
+                the last, then the answer."""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                try:
+                    for part in parts:
+                        delta = {"choices": [{"delta": {"reasoning_content": part}}]}
+                        self.wfile.write(f"data: {json.dumps(delta)}\n\n".encode())
+                        self.wfile.flush()
+                        time.sleep(gap)
+                    delta = {"choices": [{"delta": {"content": reply}}]}
+                    final = {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+                    self.wfile.write(f"data: {json.dumps(delta)}\n\ndata: {json.dumps(final)}\n\n"
+                                     "data: [DONE]\n\n".encode())
+                    self.wfile.flush()
+                except (ConnectionError, OSError):
+                    pass
 
             def _stream(self, mode: str, reply: str) -> None:
                 self.send_response(200)

@@ -30,6 +30,14 @@ def test_the_default_character_is_brief_and_deadpan(isolated_data_dir):
     assert words_only in prompt and words_only in spoken
 
 
+def test_the_model_talks_to_the_user_not_about_them(isolated_data_dir):
+    # model checks, 0.35: Qwen3 4B answered "Canberra. Though I'm not sure if that's what the user meant, maybe
+    # they were testing if I'd say Sydney"; the character's humor is the owner's, talking about "the user" is not
+    prompt = Brain().system_prompt(include_private=False)
+    assert 'Speak to the user directly, as "you"' in prompt and 'never about "the user"' in prompt
+    assert "Once you have answered, stop" in prompt
+
+
 def test_untouched_old_defaults_are_upgraded_once_but_custom_personas_are_kept(isolated_data_dir):
     path = isolated_data_dir / ".Brain" / "arnold.brain"
     path.parent.mkdir(parents=True, exist_ok=True)

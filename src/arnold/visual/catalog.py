@@ -10,6 +10,7 @@ narrow, constrained schema far more reliably. ``normalize`` maps the reply onto 
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Optional
 
 
@@ -396,15 +397,29 @@ def _example_numbers() -> set:
 
 
 EXAMPLE_NUMBERS = _example_numbers()
-EXAMPLE_LABELS = {"making tea", "boil water", "steep", "strong enough?", "hill park", "weekends", "weekdays",
-                  "picnic", "food and drink", "rain plan", "school clubs", "chess club", "football club",
-                  "drama club", "on the shelf", "borrowed", "returned", "sorted", "gardeners", "tool shed",
-                  "raised beds", "rain tank"}
+# Each fictional example's subject (words of a question about it, accents folded) and its own labels. A diagram
+# about that very subject shares labels with it by being right (the real 27B's tea flowchart, 0.35): there, the
+# labels are no sign of a copy.
+EXAMPLE_SUBJECTS = (
+    (("tea", "cha"), {"making tea", "boil water", "steep", "strong enough?"}),
+    (("park", "parque"), {"hill park", "weekends", "weekdays"}),
+    (("picnic", "piquenique"), {"picnic", "food and drink", "rain plan"}),
+    (("club", "clubs", "clube", "clubes"), {"school clubs", "chess club", "football club", "drama club"}),
+    (("library", "book", "books", "biblioteca", "livro", "livros"), {"on the shelf", "borrowed", "returned", "sorted"}),
+    (("garden", "gardens", "gardening", "jardim", "horta"), {"gardeners", "tool shed", "raised beds", "rain tank"}),
+)
+EXAMPLE_LABELS = set().union(*(labels for _subject, labels in EXAMPLE_SUBJECTS))
 
 
-def copies_example(spec: dict) -> bool:
+def _folded_words(text: str) -> set:
+    plain = unicodedata.normalize("NFKD", (text or "").lower())
+    return set(re.findall(r"\w+", "".join(c for c in plain if not unicodedata.combining(c))))
+
+
+def copies_example(spec: dict, question: str = "") -> bool:
     """Did the reply repeat a format example instead of answering? (numbers, the example's own steps, or for a
-    3D model, which has neither, the example's title kept word for word)"""
+    3D model, which has neither, the example's title kept word for word). The steps of an example whose own
+    subject the ``question`` is about do not count."""
     if spec.get("parts") and "pattern only" in str(spec.get("title", "")).lower():
         return True
     seqs = [tuple(float(v) for v in s.get("values", [])) for s in spec.get("series") or []]
@@ -413,7 +428,9 @@ def copies_example(spec: dict) -> bool:
     if any(len(q) >= 3 and q in EXAMPLE_NUMBERS for q in seqs):
         return True
     labels = {str(n.get("label", "")).strip().lower() for n in spec.get("nodes") or []}
-    return len(labels & EXAMPLE_LABELS) >= 3
+    asked = _folded_words(question)
+    shown = set().union(*(own for subject, own in EXAMPLE_SUBJECTS if not asked & set(subject)))
+    return len(labels & shown) >= 3
 
 
 def example_for(type_id: str) -> str:

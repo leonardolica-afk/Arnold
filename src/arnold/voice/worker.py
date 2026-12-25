@@ -11,6 +11,7 @@ verified files given in ``load`` (no network: HF_HUB_OFFLINE is set by the paren
     -> {"cmd": "transcribe", "id": str, "pcm": base64 int16 16 kHz mono, "language": "" | "en" | "pt" ...}
     <- {"event": "transcript", "id": str, "text": str, "language": str, "duration_s", "elapsed_s"}
     -> {"cmd": "cancel_speech"}            drop every queued synthesis request
+    -> {"cmd": "drop", "ids": [str]}       drop these queued synthesis requests
     -> {"cmd": "shutdown"}
     <- {"event": "error", "id"?: str, "message": str}
 
@@ -76,6 +77,7 @@ class Voice:
         self.voices: dict = {}
         self.input_types: dict = {}
         self.speech_gen = 0                 # bumped by cancel_speech; older requests are dropped
+        self.dropped: set = set()           # request ids dropped one by one (drop)
         self.tts_queue: queue.Queue = queue.Queue()
         self.stt_queue: queue.Queue = queue.Queue()
 
@@ -155,6 +157,13 @@ class Voice:
         audio = np.concatenate(pieces).astype(np.float32)
         return _trim(audio)
 
+    def drop(self, ids: list) -> None:
+        self.dropped.update(str(i) for i in ids)
+
+    def wanted(self, gen: int, req: str) -> bool:
+        """Is a synthesis request still wanted (not cancelled with all the others, nor dropped by itself)?"""
+        return gen == self.speech_gen and req not in self.dropped
+
     def tts_loop(self) -> None:
         import numpy as np
 
@@ -163,15 +172,17 @@ class Voice:
             if item is None:
                 return
             gen, cmd = item
-            if gen != self.speech_gen:
-                continue
             req = cmd.get("id", "")
+            if not self.wanted(gen, req):
+                self.dropped.discard(req)
+                continue
             try:
                 t0 = time.perf_counter()
                 speed = min(2.0, max(0.5, float(cmd.get("speed") or 1.0)))
                 audio = self._synthesize(str(cmd.get("text", "")), str(cmd.get("voice", "")), speed,
                                          str(cmd.get("lang") or "en-us"))
-                if gen != self.speech_gen:
+                if not self.wanted(gen, req):
+                    self.dropped.discard(req)
                     continue
                 pcm = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
                 emit({"event": "audio", "id": req, "sr": 24000, "pcm": base64.b64encode(pcm).decode("ascii"),
@@ -258,6 +269,8 @@ def main() -> int:
                 voice.tts_queue.put((voice.speech_gen, cmd))
         elif kind == "cancel_speech":
             voice.speech_gen += 1
+        elif kind == "drop":
+            voice.drop(cmd.get("ids") or [])
         elif kind == "transcribe":
             if voice.whisper is None:
                 emit({"event": "error", "id": cmd.get("id", ""), "kind": "transcribe",

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QAbstractButton, QFrame, QGridLayout, QHBoxLayout
 from ..models import fit
 from ..models.hub import format_count, format_params, format_size, recommend_file
 from ..models.registry import display_name
+from ..models.tested import tested_for
 from . import icons, theme
 from .brands import BrandBadge
 from .kit import CategoryBadge, Gauge, MeterBar, TierPill, card, section_title, stagger_in
@@ -122,7 +123,8 @@ def model_view(services, model: dict) -> dict:
             "estimated_at": estimated_at, "repo_id": rid if "/" in str(rid or "") else "",
             "pair": fit.abliterated_pair(model, services.registry.entries()) if installed else None,
             "abliterated": fit.is_abliterated(model), "downloads": model.get("downloads"),
-            "on_disk": installed or _installed_entry(services, model) is not None}
+            "on_disk": installed or _installed_entry(services, model) is not None,
+            "tested": tested_for(model.get("filename") or "") if installed else None}
 
 
 # -- the tile --------------------------------------------------------------------------------------
@@ -168,6 +170,11 @@ class ModelTile(QFrame):
         pills.addWidget(pill)
         if view["active"]:
             pills.addWidget(label("Active • Core" if view["ready"] else "Loading…", None, wrap=False))
+        tested = view.get("tested")
+        if tested is not None:              # real model checks through Arnold's own core (models/tested.py)
+            badge = Pill("Tested with Arnold", "ok")
+            badge.setToolTip(f"Arnold {tested.version}: {tested.result}")
+            pills.addWidget(badge)
         pills.addStretch(1)
         col.addLayout(pills)
         facts = [f"{format_params(view['params'])} params" if view["params"] else "",

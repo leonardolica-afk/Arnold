@@ -44,7 +44,8 @@ class Utterance:
     started: bool = False
     finished: bool = False
     text_len: int = 0
-    opener_sent: bool = False                       # the Conversational Cortex's line was spoken (or skipped)
+    opener_said: int = 0                            # the Conversational Cortex's lines spoken (or skipped)
+    reply_begun: bool = False                       # the reply's first words arrived: no more Cortex lines
 
 
 class SpeechDirector(QObject):
@@ -127,18 +128,31 @@ class SpeechDirector(QObject):
             return
         final = status != "streaming"
         opener = str(message.get("opener") or "")
-        if not u.opener_sent and (opener or content.strip()):
-            # The Cortex's line goes first, as its own chunk (start = end = 0: the reply's highlight stays put);
-            # once the reply has begun, a late line is not spoken.
-            u.opener_sent = True
-            if opener and not content.strip():
-                u.voice, u.lang = self._choose_voice(opener)
-                u.segmenter.lang = u.lang
-                req = self.voice.speak(speakable(opener, u.lang), u.voice, u.lang,
+        lines = [str(x) for x in (message.get("opener_lines") or ([opener] if opener else []))]
+        if not content.strip() and len(lines) > u.opener_said:
+            # The Cortex's lines go first, each its own chunk (start = end = 0: the reply's highlight stays put)
+            for line in lines[u.opener_said:]:
+                if not u.voice:
+                    u.voice, u.lang = self._choose_voice(line)
+                    u.segmenter.lang = u.lang
+                req = self.voice.speak(speakable(line, u.lang), u.voice, u.lang,
                                        float(self.config.get("voice.speed", 1.0)))
                 if req:
-                    u.pending[req] = Chunk(-1, 0, 0, opener)
+                    u.pending[req] = Chunk(-1, 0, 0, line)
                     u.order.append(req)
+            u.opener_said = len(lines)
+        if content.strip() and not u.reply_begun:
+            # The reply has begun: a late Cortex line is not spoken, and one not yet heard is dropped (the line
+            # being heard ends first; cutting it would sound broken)
+            u.reply_begun = True
+            u.opener_said = len(lines)
+            late = [rid for rid in u.order[u.next_index:] if rid in u.pending and u.pending[rid].index == -1]
+            for rid in late:
+                u.order.remove(rid)
+                u.pending.pop(rid, None)
+                u.ready.pop(rid, None)
+            if late:
+                self.voice.drop(late)
         if not u.voice and (content.strip() or final):
             u.voice, u.lang = self._choose_voice(content)
             u.segmenter.lang = u.lang
@@ -165,6 +179,8 @@ class SpeechDirector(QObject):
         """Hand synthesized chunks to the player strictly in speaking order."""
         while u.next_index < len(u.order) and u.order[u.next_index] in u.ready:
             rid = u.order[u.next_index]
+            if u.pending[rid].index == -1 and self.player.busy:
+                break                               # a Cortex line waits for the one being heard (or is dropped)
             chunk = u.pending.pop(rid)
             self.player.enqueue(rid, u.message_id, chunk.start, chunk.end, u.ready.pop(rid), u.playback_id)
             u.next_index += 1
@@ -194,6 +210,9 @@ class SpeechDirector(QObject):
         self.speech_started.emit(playback_id, True)
 
     def _on_player_drained(self, playback_id: int) -> None:
+        u = self.utterance
+        if u is not None and not u.finished and playback_id == u.playback_id:
+            self._flush_ready(u)                    # a Cortex line held while the one before it was heard
         self._maybe_finish()
 
     def _maybe_finish(self) -> None:

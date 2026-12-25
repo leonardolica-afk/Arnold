@@ -13,7 +13,7 @@ import re
 import time
 from typing import Optional
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from .core import tasks as task_states
 from .core import about, learn, websearch
@@ -23,11 +23,13 @@ from .core.conversations import Conversation, ConversationStore
 from .core.projects import project_prompt
 from .core.vault import vault_prompt
 from .cortex import guard as cortex_guard
+from .cortex import narration
 from .cortex import prompts as cortex_prompts
 from .cortex import route as cortex_route
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
+from .llm.thinking import EFFORTS, no_thinking
 from .visual import claims, grounding, planner
 from .visual.composer import VisualComposer
 from .visual.spec import VisualError, checked_proposal, describe, item_ids
@@ -51,6 +53,11 @@ _INSTRUCTION_LINES = ("Web results for ", "For a chart:", "A data table below")
 def page_figures(material: str) -> str:
     """The material without Arnold's own instruction lines (their example figures are not the pages')."""
     return "\n".join(line for line in (material or "").splitlines() if not line.startswith(_INSTRUCTION_LINES))
+
+
+def _plain(text: str) -> str:
+    """A line folded for comparison (case, accents and punctuation ignored)."""
+    return " ".join(cortex_guard._fold(w) for w in text.split())
 
 
 def looks_portuguese_text(text: str) -> bool:
@@ -125,7 +132,11 @@ class ChatSession(QObject):
         self._assistant_id = ""
         self._learned_first = ""                          # the user message learned before its reply (_learn_first)
         self._pictures: dict[str, dict] = {}              # reply id -> pictures still to find after it (_picture_followup)
-        self._opener: Optional[dict] = None              # the Conversational Cortex's line, being written
+        self._opener: Optional[dict] = None              # the Conversational Cortex's lines on this turn (_narrate)
+        self._thoughts = ""                               # the reasoning model's thinking so far, this request
+        self._narration_timer = QTimer(self)               # when the Cortex's next line is due
+        self._narration_timer.setSingleShot(True)
+        self._narration_timer.timeout.connect(self._narrate)
         self._turn_t0 = 0.0                               # when the running turn was sent (time to first word)
         self._user_id = ""
         self.composer = VisualComposer(self.client, self)
@@ -983,6 +994,9 @@ class ChatSession(QObject):
         if conv is self.conversation:
             self.message_updated.emit(message["id"])
             self.visual_ready.emit(conv.id, message["id"], plan.explicit or current is None)
+            op = self._opener
+            if job.get("first") and op is not None and op["message_id"] == message["id"]:
+                op["news"] = ("visual", narration.visual_material(planner.what_is(spec), spec))
             if job.get("first"):
                 self._answer_after_visual(planner.shown_note(message["visual"]["spec"]) + estimates)
 
@@ -1064,15 +1078,24 @@ class ChatSession(QObject):
         self._drop_opener(only=message["id"])        # the reply has begun: an opener now would interrupt it
 
     def _start_opener(self, endpoint, text: str, slow: str, query: str, plan, message: dict) -> None:
-        """One line from the Cortex at once, while the reasoning model searches, draws or thinks. It sees only the
-        user's words and what is being done; the guard refuses numbers, links and names it was not given."""
+        """The Cortex's lines on a slow turn: one at once, then (cortex.narrate) up to three progress lines from what
+        is really happening, each asked for as the one before it ends, until the reasoning model's first word
+        (cortex/narration.py). The opener sees only the user's words and what is being done; a progress line also
+        the reasoning model's thinking so far or the search results' titles. The guard refuses numbers, links and
+        names it was not given (a number from the thinking or the pages included: drafts can be wrong)."""
         portuguese = looks_portuguese_text(text)
         action = cortex_prompts.action_line(slow, query, str(plan.kind or ""), portuguese)
-        request = self.client.send(endpoint, cortex_prompts.opener_messages(self._cortex_system(), text, action),
-                                   stream=False, temperature=0.7, max_tokens=48,
-                                   extra={"chat_template_kwargs": {"enable_thinking": False}})
-        self._opener = {"request": request, "message_id": message["id"], "conversation_id": self.conversation.id,
-                        "given": f"{text} {query} {action}", "slow": slow, "pt": portuguese, "t0": self._turn_t0}
+        self._opener = {"request": None, "message_id": message["id"], "conversation_id": self.conversation.id,
+                        "given": f"{text} {query} {action}", "text": text, "slow": slow, "pt": portuguese,
+                        "t0": self._turn_t0, "endpoint": endpoint, "lines": [], "free_at": 0.0, "due": 0.0,
+                        "seen": 0, "news": None, "material": ""}
+        self._ask_cortex(cortex_prompts.opener_messages(self._cortex_system(), text, action))
+
+    def _ask_cortex(self, messages: list[dict], material: str = "") -> None:
+        op = self._opener
+        request = self.client.send(op["endpoint"], messages, stream=False, temperature=0.7, max_tokens=48,
+                                   extra=no_thinking())
+        op["request"], op["material"] = request, material
         request.finished.connect(lambda result, r=request: self._on_opener(r, result))
 
     def _drop_opener(self, only: str = "") -> None:
@@ -1080,28 +1103,85 @@ class ChatSession(QObject):
         if op is None or (only and op["message_id"] != only):
             return
         self._opener = None
-        op["request"].cancel()                       # its finish finds no opener waiting and is ignored
+        self._narration_timer.stop()
+        if op["request"] is not None:
+            op["request"].cancel()                   # its finish finds no line waiting and is ignored
+
+    def _narrated(self, op: dict) -> Optional[dict]:
+        """The reply the Cortex is talking before, while it still may (same conversation, nothing written yet)."""
+        message = self.conversation.find(op["message_id"]) if self.conversation.id == op["conversation_id"] else None
+        if message is None or message.get("content") or message.get("status") != "streaming":
+            return None
+        return message
 
     def _on_opener(self, request: ChatRequest, result: dict) -> None:
         op = self._opener
         request.deleteLater()
         if op is None or op["request"] is not request:
             return                                   # dropped: the reply began, Stop, or a new turn
-        self._opener = None
-        message = self.conversation.find(op["message_id"]) if self.conversation.id == op["conversation_id"] else None
-        if message is None or message.get("content") or message.get("status") != "streaming":
+        op["request"] = None
+        message = self._narrated(op)
+        if message is None:
+            self._drop_opener()
             return
-        line = cortex_guard.clean(result.get("text", ""), op["given"], own=self.s.brain.name) if result.get("ok") \
+        first = not op["lines"]
+        given = f"{op['given']} {' '.join(op['lines'])} {re.sub(r'[0-9]', '', op['material'])}"
+        line = cortex_guard.clean(result.get("text", ""), given, own=self.s.brain.name) if result.get("ok") \
             else ""
+        if line and _plain(line) in {_plain(said) for said in op["lines"]}:
+            line = ""                                # said already
         if not line:
             if result.get("ok"):
-                log.info("the Cortex's opener was refused by the guard: %r", (result.get("text") or "")[:120])
-            line = cortex_guard.fallback(op["slow"], op["pt"])
-        elapsed = round(time.monotonic() - op["t0"], 2)
-        message.update(opener=line, opener_s=elapsed)
-        if isinstance(message.get("route"), dict):
-            message["route"]["opener_s"] = elapsed
+                log.info("a line of the Cortex was refused by the guard: %r", (result.get("text") or "")[:120])
+            if first:
+                line = cortex_guard.fallback(op["slow"], op["pt"])
+            elif not result.get("ok"):
+                self._drop_opener()                  # a failing Cortex says nothing more this turn
+                return
+        if line:
+            self._say_line(op, message, line, first)
+        self._next_line()
+
+    def _say_line(self, op: dict, message: dict, line: str, first: bool) -> None:
+        op["lines"].append(line)
+        op["free_at"], op["due"] = narration.pace(time.monotonic(), op["free_at"], line)
+        message.update(opener=" ".join(op["lines"]), opener_lines=list(op["lines"]))
+        if first:
+            elapsed = round(time.monotonic() - op["t0"], 2)
+            message["opener_s"] = elapsed
+            if isinstance(message.get("route"), dict):
+                message["route"]["opener_s"] = elapsed
         self.message_updated.emit(message["id"])
+
+    def _next_line(self) -> None:
+        op = self._opener
+        if op is None:
+            return
+        if len(op["lines"]) >= narration.MAX_LINES or not self.s.config.get("cortex.narrate", True):
+            self._opener = None                      # nothing more to say this turn
+            return
+        self._narration_timer.start(int(max(0.0, op["due"] - time.monotonic()) * 1000))
+
+    def _narrate(self) -> None:
+        """The next progress line is due: from news (the search results just came, the visual drawn first is on
+        screen), else from the thinking since the last line; with nothing new, look again shortly (no filler:
+        silence is better)."""
+        op = self._opener
+        if op is None or op["request"] is not None:
+            return
+        if self._narrated(op) is None:
+            self._drop_opener()
+            return
+        if op["news"]:
+            (kind, material), op["news"] = op["news"], None
+        else:
+            material, op["seen"] = narration.new_thinking(self._thoughts, op["seen"])
+            kind = "thinking"
+        if not material:
+            self._narration_timer.start(int(narration.POLL_S * 1000))
+            return
+        self._ask_cortex(cortex_prompts.progress_messages(self._cortex_system(), op["text"], op["lines"], material,
+                                                          kind, op["pt"]), material)
 
     def _local_thinks(self) -> bool:
         """Does the loaded local model think before it answers (a reasoning chat template)?"""
@@ -1121,24 +1201,29 @@ class ChatSession(QObject):
         budget = max_tokens
         if endpoint.kind == "local":
             if not think:
-                extra = {"chat_template_kwargs": {"enable_thinking": False}}
+                extra = no_thinking()
             elif self._local_thinks():
                 # The token limit counts the thinking too: "Max tokens" is the answer's budget, so a
                 # reasoning model gets room to think on top (local inference costs nothing but time).
                 budget = max_tokens + THINK_ALLOWANCE
+                effort = str(self.s.config.get("reasoning.effort", "") or "")
+                if effort in EFFORTS:               # else the template's own default (Qwen3.8 and Muse: "xhigh")
+                    extra = {"chat_template_kwargs": {"reasoning_effort": effort}}
         request = self.client.send(endpoint, messages, stream=stream,
                                    temperature=float(self.s.config.get("reasoning.temperature", 0.7)),
                                    max_tokens=budget, extra=extra)
         self._request = request
         self._reasoned = False
+        self._thoughts = ""
         request.delta.connect(lambda chunk, r=request: self._on_delta(r, chunk))
-        request.reasoning.connect(lambda _chunk, r=request: self._on_reasoning(r))
+        request.reasoning.connect(lambda chunk, r=request: self._on_reasoning(r, chunk))
         request.finished.connect(lambda result, r=request: self._on_finished(r, result))
         self.busy_changed.emit(True)
 
-    def _on_reasoning(self, request: ChatRequest) -> None:
+    def _on_reasoning(self, request: ChatRequest, chunk: str = "") -> None:
         if request is self._request:
             self._reasoned = True
+            self._thoughts += chunk                  # what the Cortex's next progress line may talk about
 
     # -- greeting ----------------------------------------------------------------
     def greet(self, now_text: str = "") -> bool:
@@ -1379,6 +1464,8 @@ class ChatSession(QObject):
             return
         message.pop("searching", None)
         message["sources"] = [{"title": r.title, "url": r.url} for r in found.results]
+        if self._opener is not None and found.results:
+            self._opener["news"] = ("results", narration.results_material(found))    # the Cortex's next line
         message["query"] = found.query                      # what a follow-up ("try again") searches again
         if found.results:
             extra = websearch.prompt_block(found)

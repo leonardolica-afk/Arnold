@@ -31,6 +31,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, Signal
 
 from ..llm.protocol import json_schema_format
+from ..llm.thinking import no_thinking
 from . import catalog, chem, choose, claims, extract, fit, geo, intent, lenient, normalize, templates
 from .spec import VisualError, checked_proposal, model_schema
 
@@ -72,7 +73,7 @@ def structured_extra(endpoint) -> Optional[dict]:
     ``chat_template_kwargs`` reaches the chat template of the local llama-server only (templates that have
     no thinking switch ignore it); API providers never get it (unknown fields can be rejected there)."""
     if getattr(endpoint, "kind", "") == "local":
-        return {"chat_template_kwargs": {"enable_thinking": False}}
+        return no_thinking()
     return None
 
 
@@ -170,7 +171,7 @@ def finish_panel(type_id: str, raw: str, *, question: str = "", answer: str = ""
                                illustrative=illustrative)
     if spec is None:
         raise VisualError(f"The {type_id.replace('_', ' ')} could not be read.")
-    if catalog.copies_example(spec):
+    if catalog.copies_example(spec, question):
         raise VisualError("This repeats the format example. Answer about the user's question with its own content.")
     if "pattern only" in spec.get("title", "").lower():       # the example's marker, kept with new content
         spec["title"] = re.sub(r"\s*\(?pattern only\)?", "", spec["title"], flags=re.I).strip() or type_id.capitalize()

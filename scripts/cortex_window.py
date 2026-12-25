@@ -144,6 +144,9 @@ def chat_turn(text, label, timeout=420, grab_opener=False):
         app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 30)
         m = conv.find(aid) or {}
         bubble = win.chat._bubbles.get(aid)
+        said = len(m.get("opener_lines") or [])
+        if said > len(seen.setdefault("lines", [])):
+            seen["lines"] += [round(time.monotonic() - t0, 2)] * (said - len(seen["lines"]))
         if "opener" not in seen and m.get("opener"):
             seen["opener"] = round(time.monotonic() - t0, 2)
             if grab_opener:
@@ -162,9 +165,12 @@ def chat_turn(text, label, timeout=420, grab_opener=False):
            "tokens_per_s": m.get("tokens_per_s"), "completion_tokens": m.get("completion_tokens"),
            "wall_opener_s": seen.get("opener"), "wall_first_word_s": seen.get("word"),
            "opener_on_bubble": seen.get("opener_on_bubble"),
+           "lines": list(m.get("opener_lines") or []), "line_times": seen.get("lines", []),
            "footer": bubble.footer.text() if bubble else "", "reply": (m.get("content") or "")[:400],
            "visual": (m.get("visual") or {}).get("spec", {}).get("kind") if isinstance(m.get("visual"), dict)
            else None}
+    for i, (line, at) in enumerate(zip(row["lines"], row["line_times"])):
+        print(f"    Cortex line {i + 1} @{at}s: {line!r}", flush=True)
     print(f"[{label}] {text!r} by={row['by']} opener={row['opener']!r} @{row['wall_opener_s']}s "
           f"first word @{row['wall_first_word_s']}s tok/s={row['tokens_per_s']} footer={row['footer']!r}\n"
           f"    reply={row['reply'][:160]!r}", flush=True)
@@ -232,7 +238,8 @@ win.chat.grab().save(str(SHOTS / "window-small-talk.png"))
 # 3. slow turns: a thinking reply, a visual drawn first, a live search
 services.chat.new_conversation()
 pump(0.3)
-slow = [("how tall is the Eiffel Tower?", "thinking"), ("draw me a 3d globe with asia highlighted.", "visual")]
+slow = [("how tall is the Eiffel Tower?", "thinking"), ("draw me a 3d globe with asia highlighted.", "visual"),
+        ("why is the sky blue but sunsets are red? explain the physics.", "thinking")]
 if not ARGS.no_web:
     slow.append(("who is the current president of Brazil?", "search"))
 for text, kind in slow:
@@ -249,6 +256,13 @@ for text, kind in slow:
           {k: row.get(k) for k in ("opener", "wall_opener_s", "wall_first_word_s", "route")})
     check(f"{kind} turn: the reasoning model answered", row.get("by") == "model" and row.get("status") == "ok"
           and row.get("reply"), {k: row.get(k) for k in ("status", "reply")})
+    word = row.get("wall_first_word_s")
+    check(f"{kind} turn: every Cortex line came before the big model's first word ({len(row.get('lines') or [])})",
+          word is None or all(at < word for at in row.get("line_times") or []),
+          {"line_times": row.get("line_times"), "first_word": word})
+    if kind == "thinking" and word is not None and word > 7.0:
+        check(f"{kind} turn: a wait of {word:.1f} s gets more than the opener", len(row.get("lines") or []) > 1,
+              row.get("lines"))
 
 # 4. the opener stays out of the model's context, the event log and the memory
 openers = [r["opener"] for r in report["turns"] if r.get("opener")]

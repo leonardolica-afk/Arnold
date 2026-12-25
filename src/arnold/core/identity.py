@@ -144,6 +144,9 @@ class Brain:
             lines.append(persona["style_notes"].strip())
         lines.append("Never claim to have done something you did not do, and never invent memories "
                      "or facts about the user.")
+        # Model checks, 0.35: a 4B model added "Though I'm not sure if that's what the user meant..." to its answers
+        lines.append('Speak to the user directly, as "you", never about "the user". Once you have answered, stop: '
+                     "no musing about why they asked.")
         lines.append(about.brief())                 # version, stage, purpose: in every chat, with every model
         if spoken:
             lines.append("Your replies are read aloud by a voice, so write for the ear: plain sentences, no "

@@ -338,6 +338,9 @@ class SettingsPage(QWidget):
         tokens.setRange(16, 32768)
         tokens.setSingleStep(256)
         form.addRow("Max reply tokens", self._bind_spin(tokens, "reasoning.max_tokens"))
+        form.addRow("Thinking effort", self._bind_combo(QComboBox(), "reasoning.effort",
+                                                        [("low", "Low (quickest)"), ("medium", "Medium"),
+                                                         ("xhigh", "Highest (slowest)"), ("", "The model's own default")]))
         page.add(box)
 
         box, form = _group("Local runtime (llama.cpp)")
@@ -447,6 +450,7 @@ class SettingsPage(QWidget):
         form.addRow("", self._bind_check(QCheckBox("Answer small talk alone"), "cortex.small_talk"))
         form.addRow("", self._bind_check(QCheckBox("Say a short opener while a slow answer is prepared"),
                                          "cortex.openers"))
+        form.addRow("", self._bind_check(QCheckBox("Keep talking until the answer begins"), "cortex.narrate"))
         self.cx_state = label("", "faint", selectable=True)
         form.addRow("Status", self.cx_state)
         self.s.cortex.state_changed.connect(lambda _s: self._cortex_refresh())

@@ -450,6 +450,21 @@ def test_every_catalog_type_has_a_rule_and_a_schema_or_a_template():
         assert len({e["source"] for e in edges}) < len(edges)          # branches from one node, not a chain
 
 
+@pytest.mark.parametrize("type_id,question", [
+    ("flowchart", "Draw a flowchart of how to make a cup of tea."),
+    ("flowchart", "Faça um fluxograma de como fazer chá."),
+    ("cycle", "Draw the cycle of a library book on loan"),
+    ("mind_map", "make a mind map for planning a picnic"),
+])
+def test_a_diagram_about_the_examples_own_subject_is_not_a_copy(type_id, question):
+    # the real 27B, model checks 0.35: a right tea flowchart shares "Boil water", "Steep", "Strong enough?" with
+    # the format example (making tea), so it was refused as a copy in two runs of three
+    raw = catalog.example_for(type_id)
+    assert composer.finish_panel(type_id, raw, question=question)
+    with pytest.raises(VisualError, match="format example"):
+        composer.finish_panel(type_id, raw, question="Draw how to change a flat tire.")
+
+
 def _not_a_copy(obj):
     """The same shape with other content (for tests that start from the format examples)."""
     obj = copy.deepcopy(obj)

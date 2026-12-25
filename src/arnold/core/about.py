@@ -15,14 +15,39 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.34"
+VERSION = "0.35"
 STAGE = "pre-alpha"
-RELEASED = "2026-12-24"
+RELEASED = "2026-12-25"
 
 TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 events
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.35", "2026-12-25", [
+        "The Conversational Cortex keeps talking until the answer begins: after its opener, up to three more "
+        "lines about what is really happening (what the reasoning model is working through, from its thinking so "
+        "far, the pages the search found, the visual now on screen), each ready as the one before ends, and none "
+        "once the answer's first word arrives. Every line passes the guard (a number from the thinking or the pages "
+        "is refused too: drafts can be wrong); a refused one is not replaced by a fixed line, and a stock \"I'm "
+        "considering why...\" becomes \"Let me work out why...\". In the real window beside the 27B: a second line "
+        "before every answer that took more than 5 s, the 27B's speed unchanged. Settings, Reasoning: Keep talking "
+        "until the answer begins",
+        "The voice starts at once: the first thing said is the reply's first clause or first seven words, not its "
+        "whole first sentence (a long sentence waited 2-3 s for its synthesis), and a Cortex line not yet heard "
+        "when the answer begins is dropped, also from the voice worker's queue, so the answer is never held "
+        "behind it",
+        "Muse Glimmer 1.5 30B (IQ2_XS) adopted as a tested model: it thinks always, switched by its reasoning "
+        "effort, which Arnold now sends (a quick turn asks for the least thinking). Thinking effort is a setting "
+        "(Settings, Reasoning), Medium by default: in the model checks Medium scored as the highest, and Muse "
+        "spoke after 8.4 s instead of 14.6 s",
+        "Model checks: 21 real-model cases through Arnold's own chat (facts, language, instructions, memory across "
+        "conversations, web search with replayed pages and a hidden prompt injection, honesty, visuals). Qwen3.8 "
+        "27B and Muse 21/21, Qwen3 4B 20/21; Models shows Tested with Arnold on these models and the Cortex's",
+        "Fixed from the checks: a flowchart about making tea was refused as a copy of the format example (which is "
+        "about making tea); short Portuguese answers with a date (\"366 dias. Tem um dia extra\") counted as "
+        "English, so the English voice would have read them; and a model is told to speak to you, not about "
+        "\"the user\" (Qwen3 4B added \"Though I'm not sure if that's what the user meant\" to its answers)",
+    ]),
     ("0.34", "2026-12-24", [
         "The Conversational Cortex checked in a real window beside the 27B: small talk now reaches it while a "
         "thinking model is loaded (every turn counted as slow, so the 27B answered \"hi\" itself, an opener on "
@@ -364,8 +389,8 @@ CAN = [
     "remember facts about the user and the standing rules the user gives (\"never ...\", \"always ...\"), "
     "learned as they talk and reviewable on the Memory page",
     "show pictures from Wikimedia Commons, and generate images when a stable-diffusion.cpp model is set up",
-    "answer small talk at once and say a short line while a slow answer is prepared (the Conversational "
-    "Cortex, a small local model that never states facts)",
+    "answer small talk at once and keep talking while a slow answer is prepared, about what is being worked "
+    "through, until the answer begins (the Conversational Cortex, a small local model that never states facts)",
 ]
 CANNOT = [
     "recall what was said in earlier conversations (step 2): only the facts and rules it learned carry "
@@ -396,8 +421,8 @@ ARCHITECTURE = [
     ("browser", "Browser tasks", "Rules, then Laya System 1, then a reasoning model; isolated browser"),
     ("memory", "Memory", "Event log and SQLite memory store in .Brain; recall is the next step"),
     ("identity", "Identity", "Name, persona and the user's profile in .Brain"),
-    ("cortex", "Conversational Cortex", "A small local model: small talk alone, a guarded line on slow turns; "
-     "it never states facts"),
+    ("cortex", "Conversational Cortex", "A small local model: small talk alone, guarded lines on slow turns "
+     "until the answer begins; it never states facts"),
 ]
 ARCHITECTURE_LINKS = [("window", "chat"), ("chat", "models"), ("chat", "visual"), ("window", "voice"),
                       ("window", "browser"), ("chat", "identity"), ("chat", "memory"), ("browser", "models"),

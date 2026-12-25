@@ -285,6 +285,11 @@ class VoiceService(QObject):
         if self._proc is not None:
             self._proc.write({"cmd": "cancel_speech"})
 
+    def drop(self, ids: list[str]) -> None:
+        """Drop these synthesis requests if not begun (a Cortex line not to be said once the reply began)."""
+        if self._proc is not None and ids:
+            self._proc.write({"cmd": "drop", "ids": list(ids)})
+
     def transcribe(self, pcm: bytes, language: str = "") -> str:
         if self._proc is None or not self.stt or self.state != "ready":
             return ""

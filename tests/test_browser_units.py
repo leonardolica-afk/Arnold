@@ -200,7 +200,7 @@ def test_decide_normalises_the_models_answer():
     body = r._client.bodies[0]
     assert body["temperature"] == 0 and body["response_format"]["json_schema"]["schema"] == LOCAL_DECISION_SCHEMA
     assert body["response_format"]["json_schema"]["strict"] is False
-    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert body["chat_template_kwargs"] == {"enable_thinking": False, "reasoning_effort": "low"}
 
 
 def test_api_kind_uses_the_strict_schema():

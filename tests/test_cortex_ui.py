@@ -42,6 +42,17 @@ def test_the_bubble_shows_the_opener_apart_from_the_reply(qapp):
     assert plain.opener.isHidden() and "Conversational Cortex" not in plain.footer.text()
 
 
+def test_the_bubble_counts_the_cortexs_lines(qapp):
+    from arnold.ui.chat_page import MessageBubble
+
+    lines = ["Ice floating, good one.", "I'm on the hydrogen bonds now.", "Now the open lattice."]
+    msg = {"id": "a1", "role": "assistant", "content": "Ice is less dense.", "status": "ok", "ts": TS,
+           "opener": " ".join(lines), "opener_lines": lines, "opener_s": 0.7}
+    bubble = MessageBubble(msg, "Arnold")
+    assert bubble.opener.text() == " ".join(lines)
+    assert "3 lines by the Conversational Cortex · first 0.7 s" in bubble.footer.text()
+
+
 def test_the_opener_is_plain_text_never_markup(qapp):
     from PySide6.QtCore import Qt
 
@@ -88,7 +99,7 @@ def test_the_overview_has_a_conversational_cortex_node(qapp, services, monkeypat
     node = {n.id: n for n in O.subsystems(services)}["cortex"]
     assert node.title == "Conversational Cortex" and node.pos == O.DEFAULT_POS["cortex"]
     assert node.status == "No model" and node.state == "warn" and node.color == O.STATE_COLORS["warn"]
-    assert [t[1] for t in node.toggles] == ["cortex.small_talk", "cortex.openers"]
+    assert [t[1] for t in node.toggles] == ["cortex.small_talk", "cortex.openers", "cortex.narrate"]
     acts = dict(node.actions)
     assert {"page": "models", "find": "cortex"} in acts.values()
 
@@ -156,9 +167,12 @@ def test_settings_has_a_conversational_cortex_group(qapp, services, monkeypatch)
     assert section == "Reasoning" and box.title() == "Conversational Cortex"
     checks = {c.text(): c for c in box.findChildren(QCheckBox)}
     assert {"Enable the Conversational Cortex", "Answer small talk alone",
-            "Say a short opener while a slow answer is prepared"} <= set(checks)
+            "Say a short opener while a slow answer is prepared",
+            "Keep talking until the answer begins"} <= set(checks)
     checks["Answer small talk alone"].setChecked(False)
     assert services.config.get("cortex.small_talk") is False
+    checks["Keep talking until the answer begins"].setChecked(False)
+    assert services.config.get("cortex.narrate") is False
     combos = box.findChildren(QComboBox)
     device = next(c for c in combos if c.findData("cpu") >= 0)
     assert [device.itemData(i) for i in range(device.count())] == ["auto", "cpu", "gpu"]
@@ -168,4 +182,21 @@ def test_settings_has_a_conversational_cortex_group(qapp, services, monkeypatch)
     assert model.findData(QWEN["key"]) >= 0                    # a small chat model on disk can be chosen
     model.setCurrentIndex(model.findData(QWEN["key"]))
     assert services.config.get("cortex.model") == QWEN["key"]
+    page.deleteLater()
+
+
+def test_thinking_effort_defaults_to_medium_and_can_be_changed(qapp, services):
+    # model checks, 0.35: at "medium" the 27B and Muse scored 21/21 as at their default ("xhigh"), and Muse spoke
+    # its first word after 8.4 s instead of 14.6 s (median)
+    from PySide6.QtWidgets import QComboBox
+
+    from arnold.ui.settings_page import SettingsPage
+
+    assert services.config.get("reasoning.effort") == "medium"
+    page = SettingsPage(services)
+    _section, box = page._anchors["reasoning"]
+    effort = next(c for c in box.findChildren(QComboBox) if c.findData("xhigh") >= 0)
+    assert [effort.itemData(i) for i in range(effort.count())] == ["low", "medium", "xhigh", ""]
+    effort.setCurrentIndex(effort.findData("xhigh"))
+    assert services.config.get("reasoning.effort") == "xhigh"
     page.deleteLater()

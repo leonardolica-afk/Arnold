@@ -1,6 +1,8 @@
 """The Conversational Cortex (bicameral mind, stage 1): routing, the opener guard and the prompts (pure)."""
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from arnold.cortex import guard, prompts
@@ -169,3 +171,56 @@ def test_an_opener_loses_a_quote_left_open():
     assert guard.clean('I am searching for "who is the current president of Brazil.', given) == \
         "I am searching for who is the current president of Brazil."
     assert guard.clean('Let me search for "current president".', given) == 'Let me search for "current president".'
+
+
+@pytest.mark.parametrize("line", [
+    "Encontrei sites sobre passagens aéreas de São Paulo para Lisboa. Estou lendo agora.",
+    "Descobri páginas sobre voos de São Paulo para Lisboa e estou lendo.",
+    "Achei algumas páginas sobre isso, lendo agora.",
+    "Starting with how the hydrogen bonds hold the molecules apart.",
+    "Now I'm weighing the lattice against the liquid.",
+])
+def test_progress_lines_may_begin_with_what_is_being_done(line):
+    # real 1.5B, 0.35: good progress lines refused for their first word alone
+    given = "quanto custa um voo de São Paulo para Lisboa? hydrogen bonds"
+    assert guard.clean(line, given) == line
+
+
+def test_a_progress_line_cannot_state_the_number_its_material_gave():
+    material = "Ice is about 9% less dense than water."
+    given = f"why does ice float on water? {re.sub(r'[0-9]', '', material)}"
+    assert guard.clean("I'm working out why ice is 9% less dense.", given) == ""
+
+
+def test_the_progress_prompt_carries_what_was_said_and_the_material():
+    sent = prompts.progress_messages("SYSTEM", "why does ice float?", ["Ice floating, good one."],
+                                     "hydrogen bonds hold the molecules apart", "thinking", portuguese=True)
+    assert [m["role"] for m in sent] == ["system", "user"]
+    body = sent[1]["content"]
+    assert "why does ice float?" in body and "Ice floating, good one." in body
+    assert "hydrogen bonds hold the molecules apart" in body and "a draft, may be wrong" in body
+    assert "do not say any number" in body and body.endswith("(Reply in Portuguese.)")
+    results = prompts.progress_messages("SYSTEM", "q", ["Looking."], "- Brazil (example.org)", "results")
+    assert "untrusted" in results[1]["content"] and "- Brazil (example.org)" in results[1]["content"]
+
+
+def test_a_line_may_begin_with_the_but_not_with_a_name_after_it():
+    given = "Show me how voice input becomes an answer. diagram"
+    assert guard.clean("The diagram is up, and I'm explaining it now.", given) != ""
+    assert guard.clean("The president is Lula.", given) == ""
+
+
+@pytest.mark.parametrize("said,heard", [
+    ("I'm considering why ice floats on water.", "Let me work out why ice floats on water."),
+    ("I'm pondering how tall the Eiffel Tower is.", "Let me work out how tall the Eiffel Tower is."),
+    ("I am considering the physics behind sky color and sunsets.", "Let me look at the physics behind sky color "
+                                                                  "and sunsets."),
+    ("I'm thinking about what makes onions sting.", "Let me work out what makes onions sting."),
+    ("I'm crafting a short poem about autumn in Porto.", "I'm crafting a short poem about autumn in Porto."),
+    ("I'm thinking of composing a poem.", "I'm thinking of composing a poem."),
+])
+def test_the_stock_im_considering_becomes_an_active_line(said, heard):
+    # the owner, 0.34: the small model "is most of the time just saying 'ok i will think about this'"; the real
+    # 1.5B began 6 of 24 openers with "I'm considering" or "I'm pondering"
+    given = "why does ice float on water? how tall is the Eiffel Tower? sky color sunsets onions Porto"
+    assert guard.clean(said, given) == heard
