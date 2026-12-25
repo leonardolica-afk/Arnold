@@ -305,6 +305,11 @@ def prompt_section(store, limit: int = 40, asked: str = "") -> str:
         return ""
     rules = [m["text"] for m in mems if m["kind"] == "procedural"][:limit]
     facts = relevant_facts([m["text"] for m in mems if m["kind"] == "semantic"], asked)[:limit]
+    given = set(rules) | set(facts)
+    try:                                           # given to the model: used (the brain keeps what is used)
+        store.mark_used(memories=[m["id"] for m in mems if m["text"] in given and m.get("id") is not None])
+    except Exception:  # noqa: BLE001 - a store without use counts still gives its memories
+        pass
     parts = []
     if rules:
         parts.append("Standing rules the user gave you (follow them in every reply unless they would break a "

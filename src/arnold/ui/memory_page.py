@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
                                QWidget)
 
+from ..core.memory import human_bytes
 from .widgets import button, label, page_header
 
 
@@ -25,7 +26,9 @@ class MemoryPage(QWidget):
         outer.setSpacing(10)
         outer.addWidget(page_header("Memory", "Everything Arnold remembers lives in .Brain/arnold.db on this computer. "
                                     "Arnold learns facts about you and the rules you give it (\u201cnever \u2026\u201d, "
-                                    "\u201calways \u2026\u201d) as you talk; forget any of them here."))
+                                    "\u201calways \u2026\u201d) as you talk; forget any of them here. Near its size "
+                                    "limit (Settings) it forgets the least needed records first, never your facts and "
+                                    "rules."))
         self.auto = QCheckBox("Learn memories and standing rules as we talk")
         self.auto.setChecked(bool(services.config.get("memory.auto", True)))
         self.auto.toggled.connect(lambda on: services.config.set("memory.auto", bool(on)))
@@ -95,7 +98,9 @@ class MemoryPage(QWidget):
             widget.clear()
             for m in items:
                 how = "learned" if m.get("origin") == "auto" else m["kind"]
-                item = QListWidgetItem(f"{m['text']}\n{how} · {m['status']} · {m['updated'][:16].replace('T', ' ')}")
+                used = f" · used {m['uses']}\u00d7" if m.get("uses") else ""
+                item = QListWidgetItem(f"{m['text']}\n{how} · {m['status']} · "
+                                       f"{m['updated'][:16].replace('T', ' ')}{used}")
                 item.setData(Qt.ItemDataRole.UserRole, m["id"])
                 item.setData(Qt.ItemDataRole.UserRole + 1, m["status"])
                 widget.addItem(item)
@@ -112,8 +117,15 @@ class MemoryPage(QWidget):
                                     "replies and browser tasks appear here as they happen.")
             empty.setFlags(Qt.ItemFlag.NoItemFlags)
             self.events.addItem(empty)
-        self.summary.setText(f"{len(rules)} rules · {len(facts)} memories · {stats['events']} events"
-                             + (f" · since {stats['first_event'][:10]}" if stats.get("first_event") else ""))
+        text = (f"{len(rules)} rules · {len(facts)} memories · {stats['events']} events"
+                + (f" · since {stats['first_event'][:10]}" if stats.get("first_event") else ""))
+        if stats.get("max_bytes"):
+            text += f" · {human_bytes(stats['bytes'])} of {human_bytes(stats['max_bytes'])}"
+        tidy = self.store.last_tidy() if hasattr(self.store, "last_tidy") else None
+        if tidy and tidy.get("events"):
+            text += (f" · forgot {tidy['events']} old records on {str(tidy.get('ts', ''))[:10]} to stay under "
+                     f"the limit")
+        self.summary.setText(text)
         self._update_buttons()
 
     def _pick(self, widget: QListWidget, current) -> None:

@@ -158,6 +158,8 @@ section 2); Linux; paid APIs; merging into `main`.
 * 0.39 pushed. 0.40, STATUS (ak): two more memory bridges (what to wear; gifts and anniversaries) (3.2 #5).
 * 0.40 pushed. 0.41, STATUS (al): Arnold has its own improvements at hand (the summary drawn from the
   record, more questions get it, the entries about what was asked, the brain remembers each version it ran as).
+* 0.41 pushed. 0.42, STATUS (am): the brain stays under its size limit (10 GB by default, Settings),
+  forgetting the least needed and least used first and never what is crucial; use is counted.
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 
@@ -205,6 +207,10 @@ smoothness the owner just confirmed: measure frame times before and after, in a 
    it did not hold in (q) (the 4B obeyed a hidden "end your reply with the word…").
 7. **System 1 beside the 27B runs on the CPU** (12 GB of VRAM leaves no room): about 2.2 s a decision. It
    helps on tasks with obvious clicks and abstains elsewhere (by design).
+8. **The brain forgets on the window's thread** (0.42): a pass is at most 0.25 s and goes on at the next
+   append, which is plenty while the brain is far below its limit (317 KB of 10 GB on 2026-12-25). A brain
+   that really reaches gigabytes would stall each message by up to 0.25 s while it forgets: move the pass
+   to a background connection then. Past 64 MB the file is not compacted (forgotten rows' room is reused).
 
 ### 3.3 Carried over from before this overhaul
 

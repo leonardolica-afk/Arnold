@@ -22,8 +22,10 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import logging
+import os
 import re
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -36,6 +38,21 @@ MEMORY_KINDS = ("episodic", "semantic", "procedural")
 MEMORY_STATUSES = ("proposed", "accepted", "rejected", "superseded")
 SENSITIVITIES = ("private", "shareable")
 FINAL_TASK_STATES = ("succeeded", "failed", "cancelled", "rejected")
+
+# The brain's size (0.42, the owner: "max size of 10GB for now, it stores sort of everything that is crucial,
+# and dynamically deletes non used or non important information"): the whole .Brain folder, the database's
+# pages in use counted. Past PRUNE_AT of the cap it forgets, least needed first, down to PRUNE_TO.
+BRAIN_MAX_BYTES = 10 * 1024 ** 3
+PRUNE_AT = 0.98
+PRUNE_TO = 0.90
+RECENT_DAYS = 1                 # nothing from the last day is forgotten
+PASS_SECONDS = 0.25             # one pass at most this long (it goes on at the next append)
+VACUUM_UP_TO = 64 * 1024 ** 2   # a brain this small is compacted after a pass (exact, and quick)
+# A deleted row's share of the file: its text and payload, about half as much again in the full-text index and
+# a little for the row and its index entries (measured, 0.42: 13 MB of events used 1.59x their text). A pass
+# stops when the rows it removed add up to what it had to free: the pages in use lag behind scattered deletes
+# (0.32x of the estimate until pages empty), so going by the measure would forget three times too much.
+_ROW_BYTES = "(length(CAST(e.text AS BLOB)) + length(CAST(e.payload AS BLOB))) * 1.5 + 100"
 
 _SCHEMA_V1 = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -96,6 +113,57 @@ BEGIN
 END;
 """
 
+# 0.42: how often and how lately each event and memory was used (given to the model, found on the Memory page),
+# outside the append-only events; a row goes with what it counts. Added to any brain that lacks them, without a
+# new schema version: an older Arnold ignores them and still opens the brain (it refuses a newer schema).
+_USE_TABLES = """
+CREATE TABLE IF NOT EXISTS event_use (
+    event_id  INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+    uses      INTEGER NOT NULL DEFAULT 0,
+    last_used TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS memory_use (
+    memory_id INTEGER PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
+    uses      INTEGER NOT NULL DEFAULT 0,
+    last_used TEXT NOT NULL
+);
+"""
+
+# The events that may be forgotten, least needed first. Never: what an accepted or proposed memory came from,
+# Arnold's own records (self.*), the last day. First what holds nothing (a failed reply, a task's start once
+# its end repeats the goal); then the oldest month first (deleting by age empties whole pages), and in it the
+# kind that matters least (a task's start, then results, replies, what the user said), the least used, the
+# oldest.
+_LEAST_NEEDED = f"""
+SELECT e.id, {_ROW_BYTES}
+FROM events e LEFT JOIN event_use u ON u.event_id = e.id
+WHERE e.kind NOT LIKE 'self.%' AND e.ts < :recent
+  AND NOT EXISTS (SELECT 1 FROM memory_sources ms JOIN memories m ON m.id = ms.memory_id
+                  WHERE ms.event_id = e.id AND m.status IN ('accepted', 'proposed'))
+ORDER BY
+  CASE WHEN e.kind = 'chat.assistant' AND e.text = '' THEN 0
+       WHEN e.kind = 'task.created' AND e.ref <> ''
+            AND EXISTS (SELECT 1 FROM events f WHERE f.kind = 'task.finished' AND f.ref = e.ref) THEN 0
+       ELSE 1 END,
+  CAST(MAX(julianday(:now) - julianday(COALESCE(u.last_used, e.ts)), 0) / 30 AS INTEGER) DESC,
+  (CASE WHEN e.kind IN ('task.created', 'chat.task') THEN 0.5
+        WHEN e.kind = 'chat.assistant' THEN 1.5
+        WHEN e.kind = 'chat.user' THEN 2.0
+        ELSE 1.0 END) * (1 + MIN(COALESCE(u.uses, 0), 9)),
+  COALESCE(u.last_used, e.ts), e.id
+LIMIT :batch
+"""
+
+
+def human_bytes(n: int) -> str:
+    """316 KB, 5.0 MB, 1.5 GB, 10 GB."""
+    for unit, size in (("GB", 1024 ** 3), ("MB", 1024 ** 2), ("KB", 1024)):
+        if n >= size:
+            value = n / size
+            whole = unit == "KB" or value >= 10 or (unit == "GB" and value == int(value))
+            return f"{value:.0f} {unit}" if whole else f"{value:.1f} {unit}"
+    return f"{int(n)} B"
+
 
 def now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat()
@@ -136,9 +204,15 @@ def message_event(message: dict) -> Optional[tuple[str, str, dict]]:
     return None        # notices are UI hints, not events
 
 
+_MEMORY_COLUMNS = ("m.*, COALESCE(u.uses, 0) AS uses, u.last_used AS last_used FROM memories m "
+                   "LEFT JOIN memory_use u ON u.memory_id = m.id")
+
+
 class MemoryStore:
-    def __init__(self, path: Optional[Path] = None) -> None:
+    def __init__(self, path: Optional[Path] = None, max_bytes: int = BRAIN_MAX_BYTES) -> None:
         self.path = path or (data_dir() / ".Brain" / "arnold.db")
+        self._max_bytes = int(max_bytes)       # 0: no cap
+        self._after_pass: Optional[int] = None   # the size a finished pass left (the next one waits for growth)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(str(self.path))
         self._db.row_factory = sqlite3.Row
@@ -146,6 +220,7 @@ class MemoryStore:
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.execute("PRAGMA synchronous=NORMAL")
         self._migrate()
+        self.fit()
 
     # -- schema ---------------------------------------------------------------------------
     def _migrate(self) -> None:
@@ -155,6 +230,7 @@ class MemoryStore:
         if version < 1:
             # one transaction: either the whole schema exists afterwards or none of it
             self._db.executescript("BEGIN;" + _SCHEMA_V1 + "PRAGMA user_version = 1; COMMIT;")
+        self._db.executescript("BEGIN;" + _USE_TABLES + "COMMIT;")
         # later versions: `if version < 2: ...`
 
     @property
@@ -185,7 +261,10 @@ class MemoryStore:
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (ts or now(), kind, source, conversation_id or "", ref or "", text or "",
                  json.dumps(payload or {}, ensure_ascii=False)))
-        return cur.lastrowid if cur.rowcount else None
+        added = cur.lastrowid if cur.rowcount else None
+        if added:
+            self.fit()
+        return added
 
     def record_message(self, message: dict, conversation_id: str, source: str = "chat") -> Optional[int]:
         shaped = message_event(message)
@@ -263,7 +342,9 @@ class MemoryStore:
         rows = self._db.execute(
             "SELECT events.*, bm25(events_fts) AS score FROM events_fts JOIN events ON events.id = events_fts.rowid "
             "WHERE events_fts MATCH ? ORDER BY score LIMIT ?", (match, int(limit))).fetchall()
-        return [self._event(r) for r in rows]
+        found = [self._event(r) for r in rows]
+        self.mark_used(events=[e["id"] for e in found])          # looked up: worth keeping
+        return found
 
     # -- memories ---------------------------------------------------------------------------
     def add_memory(self, text: str, kind: str = "semantic", *, sources: Iterable[int] = (),
@@ -302,7 +383,7 @@ class MemoryStore:
             self._db.execute("UPDATE memories SET text = ?, updated = ? WHERE id = ?", (text.strip(), now(), memory_id))
 
     def memory(self, memory_id: int) -> Optional[dict]:
-        row = self._db.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
+        row = self._db.execute(f"SELECT {_MEMORY_COLUMNS} WHERE m.id = ?", (memory_id,)).fetchone()
         if row is None:
             return None
         result = dict(row)
@@ -313,8 +394,8 @@ class MemoryStore:
     def memories(self, statuses: Iterable[str] = ("accepted",), limit: int = 500) -> list[dict]:
         statuses = list(statuses)
         rows = self._db.execute(
-            f"SELECT * FROM memories WHERE status IN ({','.join('?' * len(statuses))}) ORDER BY updated DESC, id DESC "
-            "LIMIT ?", (*statuses, int(limit))).fetchall()
+            f"SELECT {_MEMORY_COLUMNS} WHERE m.status IN ({','.join('?' * len(statuses))}) "
+            "ORDER BY m.updated DESC, m.id DESC LIMIT ?", (*statuses, int(limit))).fetchall()
         return [dict(r) for r in rows]
 
     def search_memories(self, query: str, statuses: Iterable[str] = ("accepted",), limit: int = 20) -> list[dict]:
@@ -323,11 +404,143 @@ class MemoryStore:
         if not match or not statuses:
             return []
         rows = self._db.execute(
-            "SELECT memories.*, bm25(memories_fts) AS score FROM memories_fts "
-            "JOIN memories ON memories.id = memories_fts.rowid "
+            "SELECT memories.*, COALESCE(u.uses, 0) AS uses, u.last_used AS last_used, bm25(memories_fts) AS score "
+            "FROM memories_fts JOIN memories ON memories.id = memories_fts.rowid "
+            "LEFT JOIN memory_use u ON u.memory_id = memories.id "
             f"WHERE memories_fts MATCH ? AND memories.status IN ({','.join('?' * len(statuses))}) "
             "ORDER BY score LIMIT ?", (match, *statuses, int(limit))).fetchall()
         return [dict(r) for r in rows]
+
+    # -- use ---------------------------------------------------------------------------------------
+    def mark_used(self, memories: Iterable[int] = (), events: Iterable[int] = ()) -> None:
+        """Count one more use of these memories and events (given to the model, found by the user)."""
+        stamp = now()
+        for table, key, source, ids in (("memory_use", "memory_id", "memories", memories),
+                                        ("event_use", "event_id", "events", events)):
+            ids = [int(i) for i in ids]
+            if ids:
+                with self._db:
+                    self._db.executemany(
+                        f"INSERT INTO {table}({key}, uses, last_used) SELECT id, 1, ? FROM {source} WHERE id = ? "
+                        f"ON CONFLICT({key}) DO UPDATE SET uses = uses + 1, last_used = excluded.last_used",
+                        [(stamp, i) for i in dict.fromkeys(ids)])
+
+    # -- the brain's size ------------------------------------------------------------------------
+    @property
+    def max_bytes(self) -> int:
+        return self._max_bytes
+
+    @max_bytes.setter
+    def max_bytes(self, value: int) -> None:
+        self._max_bytes = int(value)
+        self._after_pass = None                    # a new cap: the next check may forget at once
+
+    def _db_bytes(self) -> int:
+        size, pages, free = (self._db.execute(f"PRAGMA {p}").fetchone()[0]
+                             for p in ("page_size", "page_count", "freelist_count"))
+        return int(size) * (int(pages) - int(free))
+
+    def _identity_bytes(self) -> int:
+        """The brain's other files beside this database: the identity (``*.brain``). A file the user puts in the
+        folder (a backup, a zip) is not the brain and never makes Arnold forget."""
+        total = 0
+        try:
+            for entry in os.scandir(self.path.parent):
+                if entry.name.endswith(".brain") and entry.is_file():
+                    total += entry.stat().st_size
+        except OSError:
+            pass
+        return total
+
+    def brain_bytes(self) -> int:
+        """The brain's size: the database's pages in use and the identity file beside it."""
+        return self._db_bytes() + self._identity_bytes()
+
+    def fit(self) -> dict:
+        """Forget what is least needed if the brain is past ``PRUNE_AT`` of its cap. Cheap when it is not (two
+        pragmas): called after every append and at start. A finished pass waits for 1% of the cap of new
+        growth before the next one, unless the brain reaches the cap itself. Never raises."""
+        if self._max_bytes <= 0:
+            return {}
+        try:
+            size = self.brain_bytes()
+            if size <= self._max_bytes * PRUNE_AT:
+                return {}
+            if (self._after_pass is not None and size < self._after_pass + self._max_bytes * 0.01
+                    and size < self._max_bytes):
+                return {}
+            return self.forget_to_fit()
+        except sqlite3.Error:
+            log.exception("memory: could not forget to fit")
+            return {}
+
+    def forget_to_fit(self, time_budget: float = PASS_SECONDS) -> dict:
+        """One pass of forgetting: every memory the user forgot or replaced first, then the least needed events
+        (``_LEAST_NEEDED``), until what was removed adds up to what is over ``PRUNE_TO`` of the cap. Returns
+        ``{"events", "memories", "before", "after"}``, or ``{}`` when the brain is under ``PRUNE_AT``."""
+        if self._max_bytes <= 0:
+            return {}
+        before = self.brain_bytes()
+        if before <= self._max_bytes * PRUNE_AT:
+            return {}
+        need = before - self._max_bytes * PRUNE_TO
+        started, freed, forgot = time.monotonic(), 0.0, {"events": 0, "memories": 0}
+        recent = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=RECENT_DAYS)).replace(
+            microsecond=0).isoformat()
+        finished = False
+        # what the user already forgot or replaced holds nothing: all of it goes, first
+        gone = self._db.execute("SELECT COUNT(*), COALESCE(SUM(length(CAST(text AS BLOB)) * 1.5 + 100), 0) FROM "
+                                "memories WHERE status IN ('rejected', 'superseded')").fetchone()
+        if gone[0]:
+            with self._db:
+                self._db.execute("DELETE FROM memories WHERE status IN ('rejected', 'superseded')")
+            forgot["memories"], freed = int(gone[0]), float(gone[1])
+        while freed < need and time.monotonic() - started < time_budget:
+            rows = self._db.execute(_LEAST_NEEDED, {"now": now(), "recent": recent, "batch": 500}).fetchall()
+            if not rows:
+                finished = True                    # nothing left that may be forgotten
+                break
+            take = []
+            for row_id, nbytes in rows:
+                take.append(int(row_id))
+                freed += float(nbytes or 0)
+                if freed >= need:
+                    break
+            with self._db:
+                self._db.execute(f"DELETE FROM events WHERE id IN ({','.join('?' * len(take))})", take)
+            forgot["events"] += len(take)
+        finished = finished or freed >= need
+        if forgot["events"] or forgot["memories"]:
+            self._reclaim()
+        after = self.brain_bytes()
+        if finished:
+            self._after_pass = after               # done (or nothing more to forget): wait for new growth
+        if forgot["events"] or forgot["memories"]:
+            self._set_meta("tidy.last", json.dumps({"ts": now(), **forgot, "before": before, "after": after}))
+            log.info("memory: forgot %d events and %d memories to stay under %s (%s -> %s)", forgot["events"],
+                     forgot["memories"], human_bytes(self._max_bytes), human_bytes(before), human_bytes(after))
+        return {**forgot, "before": before, "after": after}
+
+    def _reclaim(self) -> None:
+        """Give the forgotten rows' room back: the full-text indexes drop their deleted entries (a bounded merge;
+        all of them in a small brain), and a small brain is compacted."""
+        small = self._db_bytes() <= VACUUM_UP_TO
+        with self._db:
+            for fts in ("events_fts", "memories_fts"):
+                if small:
+                    self._db.execute(f"INSERT INTO {fts}({fts}) VALUES ('optimize')")
+                else:
+                    self._db.execute(f"INSERT INTO {fts}({fts}, rank) VALUES ('merge', 500)")
+        if small:
+            self._db.execute("VACUUM")
+
+    def last_tidy(self) -> Optional[dict]:
+        """The last pass that forgot something: ``{"ts", "events", "memories", "before", "after"}``."""
+        try:
+            value = json.loads(self._meta("tidy.last") or "null")
+        except ValueError:
+            return None
+        return value if isinstance(value, dict) else None
 
     # -- forgetting ---------------------------------------------------------------------------
     def forget_conversation(self, conversation_id: str) -> tuple[int, int]:
@@ -373,4 +586,5 @@ class MemoryStore:
                 "memories": one("SELECT COUNT(*) FROM memories"),
                 "accepted_memories": one("SELECT COUNT(*) FROM memories WHERE status = 'accepted'"),
                 "first_event": one("SELECT MIN(ts) FROM events"), "last_event": one("SELECT MAX(ts) FROM events"),
-                "schema": self.schema_version, "path": str(self.path)}
+                "schema": self.schema_version, "path": str(self.path),
+                "bytes": self.brain_bytes(), "max_bytes": self._max_bytes}

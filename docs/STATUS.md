@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-25 (am): 0.42 pre-alpha — the brain keeps what is crucial and stays under its size
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.41 was pushed on 2026-12-25.**
+
+| item | result |
+|---|---|
+| The owner's request | "Brain file can have a max size of 10GB for now, it stores sort of everything that is crucial, and dynamically deletes non used or non important information." Before: `.Brain/arnold.db` had no limit and forgot only whole deleted conversations |
+| The limit | `memory.BRAIN_MAX_BYTES` (10 GB), `memory.brain_max_gb` in Settings (Where Arnold keeps its data, 1 to 1000 GB, applied at once). The size is the database's pages in use plus the identity file (`*.brain`); a backup the user puts in the folder does not count |
+| Forgetting | `MemoryStore.fit()` after every append and at start (two pragmas when under the limit); past `PRUNE_AT` (98%) one pass (`forget_to_fit`, at most 0.25 s, it goes on at the next append) forgets down to `PRUNE_TO` (90%): every rejected or superseded memory, then `_LEAST_NEEDED`: a failed reply and a task's start that its end repeats, then the oldest month first, in it a task's start, results, replies, what the user said, the least used, the oldest. Never: accepted and proposed memories and their source events, `self.*` events, the last day |
+| Measured, not guessed | 13 MB of events: deleting the oldest 15% freed 1.48x their text in pages, a random 15% only 0.32x (pages free late, the FTS index keeps delete markers until it merges; an FTS optimize gave back 0.63 MB). So a pass stops on the estimated bytes it removed, not on the measure; the next pass waits for 1% of the cap of new growth (or the cap itself); the FTS indexes merge after a pass, and a brain up to 64 MB is compacted |
+| Use | `event_use` and `memory_use` (uses, last used) beside the append-only log: `learn.prompt_section` counts the memories it gives the model, `search_events` the records the Memory page finds; the Memory page shows "used N×", the size ("317 KB of 10 GB") and the last tidy-up |
+| Compatibility | the tables are added to any brain that lacks them and the schema stays version 1: 0.41 and earlier still open the brain (they refuse a newer schema). Checked on a copy of the owner's brain: 303 events and its memory kept, 317 KB |
+| Tests | new `test_brain_budget.py` (23); full suite 1795 passed, 0 failed |
+
 ## Checkpoint 2026-12-25 (al): 0.41 pre-alpha — Arnold has its own improvements at hand
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.40 was pushed on 2026-12-25.**

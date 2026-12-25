@@ -187,8 +187,16 @@ class SettingsPage(QWidget):
         box, form = _group("Where Arnold keeps its data")
         form.addRow("Data folder", row(label(str(data_dir()), selectable=True, wrap=False),
                                        button("Open", None, lambda: _open_folder(data_dir())), None))
+        cap = QSpinBox()
+        cap.setRange(1, 1000)
+        cap.setSuffix(" GB")
+        form.addRow("Brain size limit", self._bind_spin(cap, "memory.brain_max_gb"))
+        form.addRow("", label("The .Brain folder keeps up to this much. Near the limit Arnold forgets what is least "
+                              "needed first (failed replies, then the oldest and least used records); never the facts "
+                              "and rules you accepted, what they came from, or the last day.", "faint"))
         form.addRow("", label("config.json (settings, no secrets), models.json (library), conversations/, "
-                              "tasks.json, .Brain/arnold.brain (identity), data_sources.json (the data files that "
+                              "tasks.json, .Brain/arnold.brain (identity), .Brain/arnold.db (the memory: what was "
+                              "said, the facts and rules learned), data_sources.json (the data files that "
                               "answered a chart before: addresses only), logs/, browser/ (temporary automation "
                               "profiles). API keys are never stored here.", "faint"))
         form.addRow("Runtimes", label(str(runtimes_dir()), "faint", selectable=True))

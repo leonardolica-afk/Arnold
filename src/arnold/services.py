@@ -56,7 +56,7 @@ class Services(QObject):
         self.projects = ProjectStore()             # folders for conversations
         self.vault = Vault()                       # encrypted personal details (locked at start)
         self.tasks = TaskStore(parent=self)
-        self.memory = MemoryStore()        # .Brain/arnold.db: append-only event log + reviewed memories
+        self.memory = MemoryStore(max_bytes=self._brain_cap())   # .Brain/arnold.db: event log + memories
         try:
             self.memory.note_version(about.VERSION)   # the brain remembers each version Arnold has run as
         except Exception:  # noqa: BLE001 - a store that cannot write still opens
@@ -257,7 +257,18 @@ class Services(QObject):
         self.registry.refresh_presence()
         self.library_scan_finished.emit(added)
 
+    def _brain_cap(self) -> int:
+        """The brain's cap in bytes, from Settings (at least 1 GB; 10 GB by default)."""
+        try:
+            gb = float(self.config.get("memory.brain_max_gb", 10))
+        except (TypeError, ValueError):
+            gb = 10.0
+        return int(max(1.0, gb) * 1024 ** 3)
+
     def _on_config_changed(self, key: str) -> None:
+        if key == "memory.brain_max_gb":
+            self.memory.max_bytes = self._brain_cap()
+            self.memory.fit()                     # a lower cap forgets at once
         if key == "cortex.enabled":
             if self.config.get("cortex.enabled", True):
                 self.cortex.start()

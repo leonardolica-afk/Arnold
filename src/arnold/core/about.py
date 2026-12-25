@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.41"
+VERSION = "0.42"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-25"
 
@@ -25,6 +25,22 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.42", "2026-12-25", [
+        "The brain stays under its size limit (the owner: up to 10 GB for now): the .Brain folder is measured as "
+        "it grows, and past 98% of the limit Arnold forgets what is least needed, down to 90%: first the memories "
+        "the user forgot or replaced, then the events that hold least (a failed reply, a task's start once its end "
+        "repeats the goal), the oldest month first and in it a task's start, then results, replies and what the "
+        "user said last, the least used first. Never forgotten: the facts and rules the user accepted, those "
+        "awaiting review and what they came from, Arnold's own version record, anything from the last day. The "
+        "limit is in Settings (1 to 1000 GB) and applies at once; the Memory page shows how full the brain is and "
+        "the last tidy-up",
+        "Use is counted: a memory given to the model and a record found on the Memory page count as used (beside "
+        "the append-only log; the Memory page shows the counts), and a used record outlives an unused one. A pass "
+        "stops when what it removed adds up to what it had to free (deleted rows free their pages late: going by "
+        "the measured size would forget three times too much), a small brain is compacted after it, only the "
+        "brain's own files count (not a backup put in the folder), and the schema stays version 1, so an older "
+        "Arnold still opens the brain",
+    ]),
     ("0.41", "2026-12-25", [
         "Self-knowledge: Arnold has its own improvements at hand. Asked \"tell me about the bicameral mind stage\", "
         "it said its notes had no such stage: its development record reached the model only when one wording "
@@ -473,6 +489,8 @@ CAN = [
     "answer small talk at once and keep talking while a slow answer is prepared, about what is being worked "
     "through, until the answer begins (the Conversational Cortex, a small local model that never states facts)",
     "know its own development: every version's changes, the stage it is at, and when it was last updated",
+    "keep its brain (.Brain) under a size limit, 10 GB by default, forgetting the least needed and least used "
+    "records first and never the facts and rules the user accepted",
 ]
 CANNOT = [
     "recall what was said in earlier conversations (step 2): only the facts and rules it learned carry "
@@ -501,7 +519,8 @@ ARCHITECTURE = [
     ("visual", "Visual engine", "Planner, fit check, composer; validated data drawn in a sandboxed page"),
     ("voice", "Voice", "Speech recognition and synthesis in their own process"),
     ("browser", "Browser tasks", "Rules, then Laya System 1, then a reasoning model; isolated browser"),
-    ("memory", "Memory", "Event log and SQLite memory store in .Brain; recall is the next step"),
+    ("memory", "Memory", "Event log and SQLite memory store in .Brain, up to 10 GB, the least needed forgotten "
+     "first; recall is the next step"),
     ("identity", "Identity", "Name, persona and the user's profile in .Brain"),
     ("cortex", "Conversational Cortex", "A small local model: small talk alone, guarded lines on slow turns "
      "until the answer begins; it never states facts"),
