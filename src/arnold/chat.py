@@ -113,6 +113,7 @@ class ChatSession(QObject):
     conversation_changed = Signal()
     message_added = Signal(dict)
     message_updated = Signal(str)          # message id
+    reply_restarted = Signal(str)          # message id: its text starts over (a broken Cortex reply, answered again)
     busy_changed = Signal(bool)
     phase = Signal()                       # a meaningful new phase (reasoning finished, answer begins)
     visual_ready = Signal(str, str, bool)  # conversation id, message id, open it now (explicit request)
@@ -1335,14 +1336,17 @@ class ChatSession(QObject):
         user = self.conversation.find(self._user_id)
         message = self.conversation.find(self._assistant_id)
         fallback = (self._turn_ctx or {}).get("fallback")
+        # failed, or broke off mid-reply (an error after some words: "ok" with a warning)
         if message is not None and message.get("by") == "cortex" and fallback is not None \
-                and not result.get("ok") and not result.get("cancelled"):
+                and (not result.get("ok") or result.get("warning")) and not result.get("cancelled"):
             log.warning("the Conversational Cortex failed (%s); the reasoning model answers", result.get("error"))
             message.pop("by", None)
             message.update(backend=fallback[0].label, content="")
             if isinstance(message.get("route"), dict):
                 message["route"].update(by="model", why="the Cortex failed; the reasoning model answered")
             self._turn_ctx["fallback"] = None
+            self.reply_restarted.emit(message["id"])     # the voice cuts what it was saying and starts over
+            self.message_updated.emit(message["id"])     # the broken words leave the bubble at once
             self._start_request(*fallback)
             return
         if message is not None and result.get("ok") and (result.get("text") or "").strip():

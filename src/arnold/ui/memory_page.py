@@ -107,6 +107,11 @@ class MemoryPage(QWidget):
         for e in events:
             text = (e.get("text") or "").strip().replace("\n", " ")
             self.events.addItem(f"{e['ts'][:16].replace('T', ' ')} · {e['kind']}\n{text[:220]}")
+        if not events:
+            empty = QListWidgetItem("Nothing matches." if query else "Nothing logged yet: what you say, Arnold's "
+                                    "replies and browser tasks appear here as they happen.")
+            empty.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.events.addItem(empty)
         self.summary.setText(f"{len(rules)} rules · {len(facts)} memories · {stats['events']} events"
                              + (f" · since {stats['first_event'][:10]}" if stats.get("first_event") else ""))
         self._update_buttons()

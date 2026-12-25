@@ -98,7 +98,8 @@ class BrowserPage(QWidget):
         self.history.setWordWrap(True)   # long goals wrap (full text in the tooltip) instead of scrolling sideways
         self.history.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.history.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.history.itemClicked.connect(lambda item: self.show_task(item.data(Qt.ItemDataRole.UserRole)))
+        self.history.itemClicked.connect(lambda item: item.data(Qt.ItemDataRole.UserRole)
+                                         and self.show_task(item.data(Qt.ItemDataRole.UserRole)))
         lbox.addWidget(self.history, 1)
         split.addWidget(left)
 
@@ -398,6 +399,10 @@ class BrowserPage(QWidget):
             self.history.addItem(item)
             if task["id"] == current:
                 item.setSelected(True)
+        if not self.history.count():
+            empty = QListWidgetItem("No tasks yet: the tasks you run here, or authorize in Chat, are listed here.")
+            empty.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.history.addItem(empty)
 
     def _render_task(self, task: Optional[dict]) -> None:
         if task is None:

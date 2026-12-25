@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-25 (ai): 0.38 pre-alpha — the pages beside the chat, polished
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.37 was pushed on 2026-12-25.**
+
+| item | result |
+|---|---|
+| How the defects were found | offscreen snapshots of every page (`scripts/ui_snapshots.py` now also shoots Overview, Models, Browser, Vault and Logs: `9_overview` ... `13_logs`), read one by one |
+| Reply timings (`ui/chat_page.py`) | the footer under a slow reply read "first 0.9 s · first token 5.20s · total 7.9s": now "first token 5.2 s · total 7.9 s", like the Cortex's |
+| Empty lists (`ui/memory_page.py`, `ui/browser_page.py`) | the event log and the recent tasks were blank boxes beside panels that said how to fill them; each now says what it will hold ("Nothing matches." for a search), as an item that cannot be selected or clicked |
+| Logs page (`ui/logs_page.py`) | the path wrapped at every backslash into a narrow column (one line now); a missing log read "(no log yet: No such file or directory)" (now "No log yet: Arnold writes one here as it runs."); Cascadia Mono is not installed on this PC, so the log fell back to a condensed face: Consolas is next, as in the chat's code blocks |
+| A broken Cortex reply, spoken (`voice/director.py`, `chat.py`) | when the Cortex's small talk failed and the reasoning model answered instead, the text was replaced but the voice's segmenter kept its place in the old text: the new answer lost as many characters ("Sam. How can I help tonight?"). `ChatSession.reply_restarted` now tells the voice to cut what is left and start a new utterance. And a Cortex stream that ends on an error event after some words ("ok" with a warning) was kept as the reply, cut mid-sentence: it is answered again like a failure |
+| Looked at and left alone | Overview, Models, Vault, Settings, the charts and the diagram read as intended |
+| Tests | `test_chat_polish.py` (+4: the timings, the empty event log, the empty task list, the logs page), `test_cortex_chat.py` (a broken Cortex reply answered again, with `reply_restarted`), `test_cortex_voice.py` (the new answer spoken from its first word), `helpers.FakeOpenAI` behaviour `broken_stream`; full suite 1681 passed, 0 failed |
+
 ## Checkpoint 2026-12-25 (ah): 0.37 pre-alpha — charts remember the data files that answered them
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.36 was pushed on 2026-12-25; the owner's goal: keep developing.**

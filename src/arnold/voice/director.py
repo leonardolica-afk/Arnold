@@ -74,6 +74,7 @@ class SpeechDirector(QObject):
         self.chat.busy_changed.connect(self._on_busy)
         self.chat.message_added.connect(self._on_message_added)
         self.chat.message_updated.connect(self._on_message_updated)
+        self.chat.reply_restarted.connect(self._on_reply_restarted)
         self.chat.conversation_changed.connect(self.stop_speaking)
         self.voice.audio_ready.connect(self._on_audio)
         self.voice.request_failed.connect(self._on_failed)
@@ -167,6 +168,17 @@ class SpeechDirector(QObject):
         if final:
             u.generation_done = True
             self._maybe_finish()
+
+    def _on_reply_restarted(self, message_id: str) -> None:
+        """The reply being said broke off and another model answers instead: what is left of it is cut, and the
+        new reply is spoken from its first word (the segmenter's place in the old text would skip as much)."""
+        u = self.utterance
+        if u is None or u.message_id != message_id:
+            return
+        self.stop_speaking()
+        if self.voice.output_enabled:
+            self._done_messages.discard(message_id)
+            self.utterance = Utterance(message_id, self.player.begin())
 
     def _on_audio(self, req: str, pcm: bytes) -> None:
         u = self.utterance

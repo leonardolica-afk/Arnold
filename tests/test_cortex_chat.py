@@ -237,3 +237,16 @@ def test_ok_after_the_models_question_goes_to_the_model(qapp, world):
     world.model.reply = "Here it is."
     reply = turn(qapp, world, "ok")
     assert reply.get("by") != "cortex" and len(world.model.posts()) == 2
+
+
+def test_a_cortex_reply_that_breaks_off_is_answered_again_from_the_start(qapp, world):
+    # 0.38: the reasoning model's answer replaced the broken reply's text, but the voice kept its place in the
+    # old text and skipped as many characters of the new one (chat.reply_restarted tells it to start over)
+    world.cortex.behaviour = "broken_stream"
+    world.cortex.reply = "Good evening Sam! I hope your day went"
+    world.model.reply = "Good evening, Sam. How can I help?"
+    restarted = []
+    world.chat.reply_restarted.connect(restarted.append)
+    reply = turn(qapp, world, "good evening")
+    assert reply["content"] == "Good evening, Sam. How can I help?" and reply.get("by") != "cortex"
+    assert restarted == [reply["id"]]

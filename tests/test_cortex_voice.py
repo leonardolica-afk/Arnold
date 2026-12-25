@@ -123,3 +123,16 @@ def test_a_cortex_line_not_yet_heard_is_dropped_when_the_reply_begins(qapp, talk
     assert wait_until(qapp, lambda: len(enqueued) == 2, 5)
     pump(qapp, 1.5)
     assert enqueued[0] == FIRST and "less dense" in enqueued[1] and SECOND not in enqueued
+
+
+def test_a_reply_answered_again_is_spoken_from_its_first_word(qapp, talk):
+    # the Cortex broke off mid-reply and the reasoning model answered instead (ChatSession._on_finished)
+    s = talk.s
+    message = reply(s)
+    update(s, message, content="Good evening! I hope your day went really well, and that the")
+    message["content"] = ""
+    before = len(talk.spoken)
+    s.chat.reply_restarted.emit(message["id"])
+    update(s, message, content="Good evening, Sam. How can I help tonight?", status="ok")
+    assert " ".join(talk.spoken[before:]) == "Good evening, Sam. How can I help tonight?"   # 0.37: "Sam. How ..."
+    assert wait_until(qapp, lambda: not s.speech.active, 10)

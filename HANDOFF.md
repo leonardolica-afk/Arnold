@@ -149,6 +149,9 @@ section 2); Linux; paid APIs; merging into `main`.
   domains refused before the click (0.35's browser flake).
 * 0.36 pushed. 0.37, STATUS (ah): a chart's data files are remembered by subject (addresses only,
   `<data>/data_sources.json`) and read first the next time (3.2 #3).
+* 0.37 pushed. 0.38, STATUS (ai): the pages beside the chat polished (reply timings alike, empty lists that
+  say what they hold, the Logs page's path and font); the snapshot script shoots every page; a broken Cortex
+  reply answered again is spoken from the new answer's first word.
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

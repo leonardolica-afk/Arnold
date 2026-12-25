@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.37"
+VERSION = "0.38"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-25"
 
@@ -23,6 +23,20 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.38", "2026-12-25", [
+        "Chat: a reply's timings read alike (first 0.9 s, first token 5.2 s, total 7.9 s; they mixed 5.20s and "
+        "7.9s with the Cortex's 0.9 s)",
+        "Memory, Browser and Logs pages: an empty event log and an empty task list say what they will hold (they "
+        "were blank boxes beside panels that did); the log's path stays on one line (it wrapped at every "
+        "backslash), a missing log says so in words instead of the system error, and the log falls back to "
+        "Consolas where Cascadia Mono is not installed, as the chat's code blocks do",
+        "Voice: when the Conversational Cortex's small-talk reply broke off and the reasoning model answered "
+        "instead, the voice kept its place in the broken text and skipped as many characters of the new answer "
+        "(\"Sam. How can I help?\" for \"Good evening, Sam. How can I help?\"); it now cuts what is left and "
+        "speaks the new answer from its first word. A Cortex reply that stops on a server error after some "
+        "words is answered again too (it was kept, cut mid-sentence)",
+        "The offscreen snapshot script also shoots the Overview, Models, Browser, Vault and Logs pages",
+    ]),
     ("0.37", "2026-12-25", [
         "Charts of real figures: the data files that answered a subject are remembered (their addresses only, "
         "in data_sources.json in the data folder) and read first the next time the same subject is asked, in the "

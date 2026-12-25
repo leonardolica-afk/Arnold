@@ -6,6 +6,7 @@ Writes, for comparison with ``UI Kit/Arnold_States.png`` and the motion film:
     <size>_1_hollow.png ... <size>_8_memory.png   the reference states (launch, ready, thinking,
                                                   glance, chat, visuals, settings, memory)
     <size>_6a..6e_visual_*.png                     graph with chat, graph, chart, bars, orbit
+    <size>_9_overview.png ... <size>_13_logs.png   the other pages (overview, models, browser, vault, logs)
     sheet_eye_timeline.png                         launch -> turn -> glance -> voice -> idle, exact times
     sheet_graphic_handoff.png                      eye -> visual -> reversal mid-close
     sheet_chat_open.png                            one width drives stage, eye and chat
@@ -193,6 +194,9 @@ win.show_page("settings", animated=False)
 save("7_settings")
 win.show_page("memory", animated=False)
 save("8_memory")
+for i, page in enumerate(("overview", "models", "browser", "vault", "logs"), 9):    # the other pages, as they open
+    win.show_page(page, animated=False)
+    save(f"{i}_{page}")
 win.show_page("home", animated=False)
 settle()
 

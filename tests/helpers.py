@@ -222,6 +222,13 @@ class FakeOpenAI:
                     self.wfile.write(b'data: {"error": {"message": "model crashed"}}\n\n')
                     self.wfile.flush()
                     return
+                if mode == "broken_stream":           # some words, then the server fails mid-reply
+                    for i, word in enumerate(reply.split(" ")):
+                        chunk = {"choices": [{"delta": {"content": (" " if i else "") + word}}]}
+                        self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                    self.wfile.write(b'data: {"error": {"message": "model crashed"}}\n\n')
+                    self.wfile.flush()
+                    return
                 words = reply.split(" ")
                 for i, word in enumerate(words):
                     chunk = {"choices": [{"delta": {"content": (" " if i else "") + word}}]}

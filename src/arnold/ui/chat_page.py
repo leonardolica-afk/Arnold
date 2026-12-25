@@ -357,9 +357,9 @@ class MessageBubble(QFrame):
                     footer.append("opener by the Conversational Cortex"
                                   + (f" · {took:.1f} s" if took is not None else ""))
             if message.get("first_token_s") is not None and status != "error":
-                footer.append(f"first token {message['first_token_s']:.2f}s")
+                footer.append(f"first token {message['first_token_s']:.1f} s")
             if message.get("elapsed_s") is not None and status != "error":
-                footer.append(f"total {message['elapsed_s']:.1f}s")
+                footer.append(f"total {message['elapsed_s']:.1f} s")
             if message.get("tokens_per_s"):
                 footer.append(f"{message['tokens_per_s']} tok/s")
             if message.get("finish_reason") == "length":
