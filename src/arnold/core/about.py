@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.42"
+VERSION = "0.43"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-25"
 
@@ -25,6 +25,13 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.43", "2026-12-25", [
+        "Arnold knows today's date, and the time when asked: only the greeting carried the clock, so \"what time is "
+        "it?\" reached a model with no clock, and in the owner's conversation Arnold called 0.40, released that "
+        "day, \"from yesterday\". Every prompt now says the date and time zone (it changes once a day); the minute "
+        "is added only when the message asks for the time or the date (\"what time is it?\", \"que horas são?\"), "
+        "so the other turns keep the same prompt. \"What's today's date?\" no longer starts a web search",
+    ]),
     ("0.42", "2026-12-25", [
         "The brain stays under its size limit (the owner: up to 10 GB for now): the .Brain folder is measured as "
         "it grows, and past 98% of the limit Arnold forgets what is least needed, down to 90%: first the memories "
@@ -459,8 +466,8 @@ MILESTONES = [
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
-    ("next", "Time perception", "Step 3: the current time, time since the last talk and since memories",
-     "planned"),
+    ("next", "Time perception", "Step 3: time since the last talk and since memories (the date, and the time "
+     "when asked, are in every prompt since 0.43)", "planned"),
     ("next", "A core process", "Step 4: memory, recall and orchestration in their own local process; the "
      "window becomes a client (continuous existence)", "planned"),
     ("next", "Consult and calibrate", "Step 5: ask other models and keep a track record of how far to trust "
@@ -491,6 +498,7 @@ CAN = [
     "know its own development: every version's changes, the stage it is at, and when it was last updated",
     "keep its brain (.Brain) under a size limit, 10 GB by default, forgetting the least needed and least used "
     "records first and never the facts and rules the user accepted",
+    "know today's date, and the time when asked",
 ]
 CANNOT = [
     "recall what was said in earlier conversations (step 2): only the facts and rules it learned carry "

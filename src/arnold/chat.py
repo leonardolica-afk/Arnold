@@ -16,7 +16,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .core import tasks as task_states
-from .core import about, learn, websearch
+from .core import about, clock, learn, websearch
 from .core.about import FOLLOW_UP as _FOLLOW_UP
 from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
@@ -212,7 +212,8 @@ class ChatSession(QObject):
             self.conversation_changed.emit()
 
     def _system(self, local: bool = False, asked: str = "", **kwargs) -> str:
-        parts = [self.s.brain.system_prompt(**kwargs), project_prompt(self.project)]
+        # today's date in every prompt, the minute only when asked (0.43: Arnold guessed the date)
+        parts = [self.s.brain.system_prompt(**kwargs), clock.now_line(asked), project_prompt(self.project)]
         if kwargs.get("include_private") and self.memory is not None:
             # learned memories, the same gate as the profile; the facts matched against this message and the two
             # before it ("and next weekend?" keeps the facts the plan needed)

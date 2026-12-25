@@ -160,6 +160,8 @@ section 2); Linux; paid APIs; merging into `main`.
   record, more questions get it, the entries about what was asked, the brain remembers each version it ran as).
 * 0.41 pushed. 0.42, STATUS (am): the brain stays under its size limit (10 GB by default, Settings),
   forgetting the least needed and least used first and never what is crucial; use is counted.
+* 0.42 pushed. 0.43, STATUS (an): today's date in every prompt and the time when asked (Arnold guessed
+  the date); the rest of roadmap step 3 waits.
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

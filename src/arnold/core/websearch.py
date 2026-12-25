@@ -41,7 +41,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
-from . import about
+from . import about, clock
 from html.parser import HTMLParser
 from typing import Callable, Iterable, Optional
 
@@ -1150,7 +1150,7 @@ def needs_web(text: str, year: Optional[int] = None) -> bool:
     the user ask to search? Lightweight and local: never for questions about Arnold itself, the clock,
     small talk ("how are you today?") or a follow-up about the conversation ("more about those")."""
     t = text or ""
-    if not t.strip() or about.about_me(t) or _CLOCK.search(t):
+    if not t.strip() or about.about_me(t) or _CLOCK.search(t) or clock.asks_the_time(t):
         return False
     if _ASK_WEB.search(t) or _LIVE.search(t):
         return True

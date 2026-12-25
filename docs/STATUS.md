@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-25 (an): 0.43 pre-alpha — Arnold knows today's date, and the time when asked
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.42 was pushed on 2026-12-25.**
+
+| item | result |
+|---|---|
+| Found | only the greeting carried the clock (`chat.greet`); every other turn reached the model with no date, and in the owner's conversation of 2026-12-25 Arnold called 0.40, released that day, "from yesterday". "What's today's date?" also started a web search (`websearch.needs_web`) |
+| Fix | new `core/clock.py`: `now_line(asked)` in every system prompt (`chat._system`): "Today is Friday 25 December 2026 (local time zone UTC-03:00)."; with the minute only when `asks_the_time` ("what time is it?", "what's today's date?", "que horas são?", not "the best time to visit"), so the other turns keep the same prompt for the runtime's cache. English names, not the locale's. `needs_web` is false for a clock question |
+| Left for the owner | the rest of roadmap step 3 (time since the last talk, the age of memories); the milestone stays planned |
+| Tests | new `test_clock.py` (17); full suite 1812 passed, 0 failed |
+
 ## Checkpoint 2026-12-25 (am): 0.42 pre-alpha — the brain keeps what is crucial and stays under its size
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.41 was pushed on 2026-12-25.**
