@@ -81,8 +81,10 @@
      the others (the longest shown first) and keeps its spot while that is free, and a hidden one needs a
      little more room and appears only once its spot has stayed free for 0.3 s (memo.pending asks the
      renderer for frames until then). Without it labels blinked off and on as the globe turned past their
-     neighbours (26 of Asia's labels in one 1.3 s turn, measured). */
-  function placeLabels(ctx, list, dots, memo) {
+     neighbours (26 of Asia's labels in one 1.3 s turn, measured). hold: the view is turning to a place by
+     itself, so no label appears until it stops (a spot free for 0.3 s mid-turn was often taken a frame or two
+     after its label appeared: a blink, seen in 2 of 6 test runs on a busy machine, 0.39). */
+  function placeLabels(ctx, list, dots, memo, hold) {
     var placed = (dots || []).map(function (p) { return [p[0] - 6, p[1] - 6, 12, 12]; });
     var was = (memo && memo.shown) || {}, free = (memo && memo.free) || {}, now = {}, waiting = {}, t = performance.now();
     function clash(b, pad) {
@@ -102,7 +104,7 @@
         if (!clash(box, prev ? 0 : 3) || (l.strong && k === tries.length - 1)) {
           placed.push(box);                           // a label waiting to appear keeps its spot meanwhile
           if (memo && !prev && !l.strong) {
-            var since = free[l.text] != null ? free[l.text] : t;
+            var since = hold ? t : free[l.text] != null ? free[l.text] : t;
             if (t - since < 300) { waiting[l.text] = since; return; }
           }
           label(ctx, l.text, l.x, y, l.strong);
@@ -197,7 +199,7 @@
         b2.strokeStyle = "#ffffff"; b2.lineWidth = 1.4; b2.stroke();
       }
     }
-    var drawnHi = false;
+    var drawnHi = false, turning = false;
     function draw(hiRes) {
       drawnHi = !!hiRes;
       canvas.fit();
@@ -237,7 +239,7 @@
         var p = proj(ctr2);
         tags.push({text: cc.label, x: p[0], y: p[1] + 4, strong: sel === "country-" + cc.id, alts: [20, -18, 36, -34]});
       });
-      placeLabels(g2, tags, dots, memo);
+      placeLabels(g2, tags, dots, memo, turning);
       var shade = g2.createRadialGradient(cx - r * 0.45, cy - r * 0.5, r * 0.2, cx, cy, r * 1.02);
       shade.addColorStop(0, "#ffffff10"); shade.addColorStop(0.7, "#00000000"); shade.addColorStop(1, "#00000070");
       g2.fillStyle = shade; g2.beginPath(); path({type: "Sphere"}); g2.fill();
@@ -258,6 +260,7 @@
         rot = [rot[0] + dt * 4, rot[1]];
         moving = true;
       }
+      turning = !!(target && anim < 1);
       var animated = moving || (spec.markers || []).length || (spec.arcs || []).length;
       if (moving) still = 0; else still += dt;
       if (dirty || animated || (still > 0.25 && still - dt <= 0.25)) {

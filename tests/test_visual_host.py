@@ -564,3 +564,27 @@ def test_a_dumbbell_leaves_room_past_its_first_and_last_dot(qapp, env):
                                                 " return JSON.stringify([a.scale.getExtent(), a.scale.getTicks().map("
                                                 "function (t) { return typeof t === 'object' ? t.value : t; })]); })()"))
     assert lo < 10 and hi > 40 and ticks[0] == lo and ticks[-1] == hi
+
+
+def test_a_flat_surface_map_keeps_its_axis_names_on_the_page(qapp, env):
+    # 0.39: the 2D map (no WebGL) left 20 px under it and wrote its "x" 24 px down: only a sliver showed
+    host, log = env
+    show(qapp, host, log, fixture("scene_surface"))
+    if js(qapp, host, "document.querySelector('[data-fallback]') ? 'flat' : '3d'") != "flat":
+        pytest.skip("WebGL is available: the 3D surface is drawn")
+    js(qapp, host, """(function () {
+        window.__texts = [];
+        var fill = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function (t, x, y) {
+            var r = this.canvas.getBoundingClientRect();
+            window.__texts.push({t: String(t), x: x, y: y, w: r.width, h: r.height});
+            return fill.apply(this, arguments);
+        };
+        return true; })()""")
+    for width, height in ((900, 600), (560, 380)):
+        host.view.resize(width, height)
+        pump(qapp, 0.6)
+        texts = json.loads(js(qapp, host, "JSON.stringify(window.__texts.splice(0))"))
+        assert {"x", "y"} <= {t["t"] for t in texts}, texts
+        for t in texts:                                         # the baseline, and room for the letter below it
+            assert 10 <= t["y"] <= t["h"] - 4, (width, t)

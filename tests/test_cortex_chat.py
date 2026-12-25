@@ -250,3 +250,14 @@ def test_a_cortex_reply_that_breaks_off_is_answered_again_from_the_start(qapp, w
     reply = turn(qapp, world, "good evening")
     assert reply["content"] == "Good evening, Sam. How can I help?" and reply.get("by") != "cortex"
     assert restarted == [reply["id"]]
+
+
+def test_the_cortexs_portuguese_greeting_agrees_in_gender(qapp, world):
+    # the real 1.5B answered "boa noite" with "Bom noite" (0.36); small talk streams without the guard
+    world.cortex.reply = "Bom noite, Sam! Tudo bem por aí?"
+    shown = []
+    world.chat.message_updated.connect(
+        lambda mid: shown.append(world.chat.conversation.find(mid)["content"]))
+    reply = turn(qapp, world, "boa noite")
+    assert reply["content"] == "Boa noite, Sam! Tudo bem por aí?" and reply.get("by") == "cortex"
+    assert not any("Bom noite" in text for text in shown)          # never shown or spoken, even mid-stream

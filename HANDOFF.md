@@ -152,6 +152,9 @@ section 2); Linux; paid APIs; merging into `main`.
 * 0.37 pushed. 0.38, STATUS (ai): the pages beside the chat polished (reply timings alike, empty lists that
   say what they hold, the Logs page's path and font); the snapshot script shoots every page; a broken Cortex
   reply answered again is spoken from the new answer's first word.
+* 0.38 pushed. 0.39, STATUS (aj): the Cortex's Portuguese greetings agree in gender ("Boa noite"); the
+  surface's flat map no longer cuts off its x axis name; globe labels wait for a turn to end (the 3.2 #4
+  flake); more injection wordings removed (3.2 #6).
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 
@@ -189,6 +192,7 @@ smoothness the owner just confirmed: measure frame times before and after, in a 
    full suite's load): `test_bughunt_globe.py::test_labels_do_not_blink_while_the_globe_turns`, a label shown
    for under 0.3 s while the globe turned; it passed 6 of 6 alone. With slow frames the turn moves further
    between frames, so a label that has just appeared can be covered at once (`placeLabels` in `r_geo.js`).
+   Fixed in 0.39 (labels wait for a turn to end), after a second failure; watch that the test stays green.
 5. **Memory relevance is by shared words** (0.26), with two topic bridges since 0.36 (the weather, the time and
    "near me" get where the user lives; meals and restaurants get diet and allergies). Any other fact a question
    needs but shares no word with is still not given to the model.

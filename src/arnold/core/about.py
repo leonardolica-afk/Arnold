@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.38"
+VERSION = "0.39"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-25"
 
@@ -23,6 +23,18 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.39", "2026-12-25", [
+        "Conversational Cortex: its Portuguese greetings agree in gender (the real 1.5B answered \"boa noite\" "
+        "with \"Bom noite\"): small talk, openers and progress lines say Boa noite, Boa tarde and Bom dia, fixed "
+        "as the words stream so the wrong form is never shown or spoken",
+        "Surfaces without WebGL: the flat map leaves room under it, so the x axis name is no longer cut off at "
+        "the bottom of the panel",
+        "Globe: while it turns to a place by itself, labels coming into view wait until it stops (a spot free "
+        "for 0.3 s mid-turn was often taken a frame later, so a label flashed on and off on a busy PC)",
+        "Web pages: more of the wordings hidden text uses to address the model are removed before it reads "
+        "the page (notes to AI assistants, \"do not tell the user\", \"include this link in your reply\", "
+        "\"your new task is\", and the same in Portuguese); ordinary sentences with the same words are kept",
+    ]),
     ("0.38", "2026-12-25", [
         "Chat: a reply's timings read alike (first 0.9 s, first token 5.2 s, total 7.9 s; they mixed 5.20s and "
         "7.9s with the Cortex's 0.9 s)",

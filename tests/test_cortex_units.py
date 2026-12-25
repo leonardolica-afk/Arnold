@@ -233,3 +233,21 @@ def test_small_talk_to_a_renamed_assistant_is_still_small_talk():
     assert route("thanks Jarvis", name="Jarvis").by == "cortex"
     assert not is_small_talk("hi Jarvis!")                           # a stranger's name is not a filler
     assert not is_small_talk("Jarvis, open the browser", name="Jarvis")
+
+
+@pytest.mark.parametrize("said, fixed", [
+    ("Bom noite, Sam!", "Boa noite, Sam!"),            # the real 1.5B, 0.36
+    ("Oi! bom tarde pra você.", "Oi! boa tarde pra você."),
+    ("Boa dia! Tudo bem?", "Bom dia! Tudo bem?"),
+    ("Boa noite e bom dia.", "Boa noite e bom dia."),  # already right
+    ("Bombom noite", "Bombom noite"),                  # not the word
+    ("Good evening!", "Good evening!"),
+])
+def test_portuguese_greetings_agree_in_gender(said, fixed):
+    out = guard.greetings(said)
+    assert out == fixed and len(out) == len(said)      # same length: the voice keeps its place in the text
+
+
+def test_an_opener_greets_in_the_right_gender_too():
+    assert guard.clean("Bom noite! Deixa eu pesquisar isso.", "boa noite, quem ganhou o jogo?") == \
+        "Boa noite! Deixa eu pesquisar isso."

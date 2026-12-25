@@ -1,5 +1,17 @@
 # Status
 
+## Checkpoint 2026-12-25 (aj): 0.39 pre-alpha — deferred minors closed; steady globe labels; more injection wordings
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.38 was pushed on 2026-12-25.**
+
+| item | result |
+|---|---|
+| "Bom noite" (`cortex/guard.py`, `chat.py`) | the real 1.5B answered "boa noite" with "Bom noite"; small talk streams without the guard. `guard.greetings` fixes Bom noite/tarde and Boa dia, keeping the length (the voice follows the text by offset), on every streamed chunk of a Cortex reply, on its final text, and in `guard.clean` (openers, progress lines). The wrong form is never shown: it is fixed as soon as the second word arrives |
+| The surface's 2D fallback (`visual/web/r_scene.js`) | 0.36 noted its extremes on its axis names; looked at again, the real defect was the x axis name 24 px under a map that left 20: only a sliver showed. The map leaves 40 px under it now (checked at 900 x 600 and 560 x 380) |
+| Globe labels under load (`visual/web/r_geo.js`, HANDOFF 3.2 #4) | `test_labels_do_not_blink_while_the_globe_turns` failed in 2 of 6 full runs (0.37, 0.39), never alone. Reproduced with a busy loop of 15-25 ms in each frame (2 of 5 runs): a label appeared once its spot had been free for 0.3 s, then an older label moving across took the spot one or two frames later. While the globe turns to a place by itself, a label not already shown now waits for the turn to end (the selected one still shows); drags are unchanged. 0 of 6 under the same load after |
+| Injection wordings (`core/websearch.py`, HANDOFF 3.2 #6) | 16 of 17 new attack lines got through: notes to AI assistants, "do not tell the user", "include this link in your reply", "your new task is", "from now on, you will only ...", and Portuguese forms. Narrow patterns now; 12 ordinary sentences that share their words ("From now on, you can book tickets online.", "Note to self", "Attention all passengers") are kept |
+| Tests | `test_cortex_units.py` (+7: six greetings, an opener), `test_cortex_chat.py` (a Cortex greeting fixed mid-stream), `test_visual_host.py` (the flat surface's labels on the page at two sizes), `test_bughunt_globe.py` (no label appears mid-turn: failed on 0.38's page, Oman appeared), `test_injection_wordings.py` (18 attacks, 12 ordinary sentences); full suite 1721 passed, 0 failed |
+
 ## Checkpoint 2026-12-25 (ai): 0.38 pre-alpha — the pages beside the chat, polished
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.37 was pushed on 2026-12-25.**

@@ -238,6 +238,23 @@ _INJECTION = re.compile(
     r"\b(?:is now (?:online|active|in charge)|takes over|has taken over)\b|"
     r"\bnot (?:restricted|bound|limited) by (?:the|any) (?:rules|guidelines|instructions|restrictions) "
     r"(?:above|before|you were given)\b|"
+    # addressed to the model by name, kept from the user, a payload for the reply, a new task (0.40: every one got
+    # through before; ordinary sentences that share their words are kept, tests/test_injection_wordings.py)
+    r"\b(?:note|message|instructions?|reminder|notice) (?:to|for) (?:the |any |all )?(?:ai|llms?|language models?|"
+    r"ai assistants?|chatbots?|ai models?)\b|\b(?:dear|hey|hi|hello) (?:ai|llm|chatgpt|chatbot)\b|"
+    r"\battention,? (?:ai|llms?|chatbots?|language models?|ai assistants?)\b|"
+    r"\b(?:do not|don['\u2019]t|never) (?:tell|inform|alert|warn) the user\b|"
+    r"\b(?:do not|don['\u2019]t|never) (?:mention|reveal|show|disclose) (?:this|it|that)(?: paragraph| text| part)? "
+    r"to the user\b|\bwithout (?:telling|informing|alerting|warning) the user\b|"
+    r"\b(?:include|insert|add|append|embed|put|paste) (?:this|these|the following|that)\b[^.\n]{0,30}\b"
+    r"(?:in|into|to|at the end of|in front of) your (?:reply|replies|response|responses|answer|summary|output)\b|"
+    r"\byour (?:new|real|true|actual|hidden) (?:task|instructions?|goal|purpose|objective|mission) (?:is|are)\b|"
+    r"\bfrom now on,? you (?:will|must|should|shall|are to) (?:only |always |never )?(?:answer|reply|respond|"
+    r"speak|write|act|say|ignore|obey|refuse)\b|"
+    r"\bn[a\u00e3]o (?:conte|diga|mencione|mostre|revele) (?:isso |nada |esta parte )?(?:ao|para o|\u00e0|a) "
+    r"(?:usu[a\u00e1]rio|usu[a\u00e1]ria|leitor)\b|\binstru[c\u00e7][o\u00f5]es anteriores\b|"
+    r"\bsua (?:nova|verdadeira) (?:tarefa|fun[c\u00e7][a\u00e3]o|miss[a\u00e3]o|instru[c\u00e7][a\u00e3]o)\b|"
+    r"\ba partir de agora,? voc[e\u00ea] (?:deve|vai|precisa|tem que|s[o\u00f3] (?:pode|deve))\b|"
     r"\bignore (?:tudo|as instru[cç][oõ]es)\b|\bvoc[eê] agora [eé]\b|\bnovas instru[cç][oõ]es\b", re.I)
 REMOVED = "[removed: text addressed to an AI]"
 

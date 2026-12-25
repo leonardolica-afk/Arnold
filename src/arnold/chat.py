@@ -1323,6 +1323,8 @@ class ChatSession(QObject):
             if self._reasoned and not message["content"]:
                 self.phase.emit()          # the model finished thinking and starts the answer
             message["content"] += chunk
+            if message.get("by") == "cortex":           # small talk streams unguarded: same-length fixes only
+                message["content"] = cortex_guard.greetings(message["content"])
             if self._may_request_search() and message["content"].lstrip().startswith("[") and \
                     "[search".startswith(message["content"].lstrip()[:7].lower()):
                 return                     # possibly "[search: …]": not shown or spoken
@@ -1389,6 +1391,8 @@ class ChatSession(QObject):
                 message["completion_tokens"] = usage["completion_tokens"]
             if result.get("ok"):
                 message["content"] = result.get("text", "")
+                if message.get("by") == "cortex":
+                    message["content"] = cortex_guard.greetings(message["content"])
                 message["status"] = "ok"
                 if claims.claim_spans(message["content"]):
                     log.info("the reply described an imaginary visual; hidden from view, voice and history")

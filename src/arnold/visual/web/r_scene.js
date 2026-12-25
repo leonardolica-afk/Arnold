@@ -1399,8 +1399,9 @@
     }
     var loop = AV.loop(function () {
       canvas.fit();
-      var W = canvas.cssW, H = canvas.cssH, side = Math.max(40, Math.min(W - 70, H - 40));
-      box = [(W - side) / 2, (H - side) / 2, side];
+      // room under the map for the x values and the axis name below them (the name sat 24 px down in 20)
+      var W = canvas.cssW, H = canvas.cssH, side = Math.max(40, Math.min(W - 70, H - 64));
+      box = [(W - side) / 2, Math.max(4, (H - side) / 2 - 8), side];
       g.setTransform(canvas.dpr, 0, 0, canvas.dpr, 0, 0);
       g.clearRect(0, 0, W, H);
       g.imageSmoothingEnabled = true;

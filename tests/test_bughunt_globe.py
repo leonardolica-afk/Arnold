@@ -120,3 +120,20 @@ def test_labels_do_not_blink_while_the_globe_turns(qapp, env):  # noqa: F811
     js(qapp, host, "window.ArnoldViz.focus('country-392'); true")                  # Japan: another turn
     turn += record(qapp, host, 1.6)
     assert not blinks(turn, labels)
+
+
+def test_no_label_appears_while_the_globe_turns_to_a_place(qapp, env):  # noqa: F811
+    # 0.39: a spot free for 0.3 s mid-turn was often taken a frame or two after its label appeared (2 of 6 full
+    # runs failed the test above on a busy machine). Labels that come into view wait for the turn to end.
+    host, log = env
+    show(qapp, host, log, asia())
+    js(qapp, host, RECORD)
+    record(qapp, host, 2.4)                                 # the turn to Asia, and its labels settling
+    js(qapp, host, "window.ArnoldViz.focus('country-392'); true")                  # Japan, in the east
+    record(qapp, host, 2.4)
+    js(qapp, host, "window.ArnoldViz.focus('country-792'); true")                  # Turkey: a long turn west
+    drawn = [f for f in record(qapp, host, 1.0) if f["texts"]]                     # inside its 1.3 s
+    assert len(drawn) >= 3
+    before = set(drawn[0]["texts"])
+    for f in drawn[1:]:
+        assert set(f["texts"]) - {"Turkey"} <= before, (f["t"], sorted(set(f["texts"]) - before))

@@ -83,7 +83,7 @@ def clean(text: str, given: str, own: str = "") -> str:
         for word in words[1:]:
             if word[:1].isupper() and _fold(word) not in known and _fold(word) not in _ALLOWED:
                 return ""
-    return _active(out)
+    return greetings(_active(out))
 
 
 # The owner, 0.34: the small model "is most of the time just saying 'ok i will think about this'". The real 1.5B
@@ -98,6 +98,19 @@ def _active(line: str) -> str:
     the physics". Anything else is left as it was."""
     line = _MULL_WH.sub("Let me work out ", line)
     return _MULL_THE.sub("Let me look at ", line)
+
+
+# The real 1.5B wrote "Bom noite" (0.36). Small talk streams unguarded, so only fixes of the same length are made:
+# the voice follows the text by its offsets.
+_GREETING_FIXES = ((re.compile(r"\b([Bb])om(\s+)(noite|tarde)\b"), r"\1oa\2\3"),
+                   (re.compile(r"\b([Bb])oa(\s+)(dia)\b"), r"\1om\2\3"))
+
+
+def greetings(text: str) -> str:
+    """Portuguese greetings with the right gender ("Bom noite" -> "Boa noite", "Boa dia" -> "Bom dia")."""
+    for pattern, repl in _GREETING_FIXES:
+        text = pattern.sub(repl, text)
+    return text
 
 
 def fallback(action: str, portuguese: bool) -> str:
