@@ -1,5 +1,18 @@
 # Status
 
+## Checkpoint 2026-12-25 (al): 0.41 pre-alpha — Arnold has its own improvements at hand
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.40 was pushed on 2026-12-25.**
+
+| item | result |
+|---|---|
+| The owner's report | "Arnold does not have access to its own improvements": asked "tell me about the bicameral mind stage" (owner's conversation of 2026-12-25), Arnold said its notes had no such stage. Cause: the development record (`core/about.py` `details`) reached the model only when `about_me` matched the wording, and `brief()`, in every prompt, was written by hand and still ended at the visual engine |
+| The summary in every prompt | `brief()` is drawn from the record: every milestone (the newest described), the next ones, the two newest versions in a line each (cut on a whole word), and that Arnold is under active development and tested by its owner; at most `BRIEF_BUDGET` (2400) characters, 2026 today. The Cortex has its own prompt and does not carry it |
+| Which questions get the record | `about_me` also takes improvements, upgrades and fixes, being tested or developed ("who is developing you?"), "what's new with you?", its parts and stages by name (the Conversational Cortex, the bicameral stage, the visual engine, .Brain) and named versions ("version 0.33", "v0.39"). Actions asked of it stay out ("can you fix this bug?", "can you test my website?"), and so do the cortex of the brain and Jaynes' bicameral mind theory |
+| The entries about what was asked | `about.related`: the milestones the question names and up to four changelog entries, one per version, ranked by the rare words they share with it (a word in an entry's subject counts twice). The bicameral stage and the Cortex are one subject |
+| The brain remembers its versions | `MemoryStore.note_version` at every start (a `self.version` event, once per version) and `versions()`; the record says since when Arnold is this version and which came before, "what's new since last time?" gets every version since, and the greeting after an update knows it |
+| Tests | new `test_self_knowledge.py` (43); full suite 1772 passed, 0 failed |
+
 ## Checkpoint 2026-12-25 (ak): 0.40 pre-alpha — two more memory bridges
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.39 was pushed on 2026-12-25.**

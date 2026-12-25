@@ -156,6 +156,8 @@ section 2); Linux; paid APIs; merging into `main`.
   surface's flat map no longer cuts off its x axis name; globe labels wait for a turn to end (the 3.2 #4
   flake); more injection wordings removed (3.2 #6).
 * 0.39 pushed. 0.40, STATUS (ak): two more memory bridges (what to wear; gifts and anniversaries) (3.2 #5).
+* 0.40 pushed. 0.41, STATUS (al): Arnold has its own improvements at hand (the summary drawn from the
+  record, more questions get it, the entries about what was asked, the brain remembers each version it ran as).
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

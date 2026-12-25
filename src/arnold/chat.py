@@ -220,12 +220,23 @@ class ChatSession(QObject):
             context = " ".join(recent[-3:] + [asked]) if asked else ""
             parts.append(learn.prompt_section(self.memory, asked=context))
         if about.about_me(asked):
-            parts.append(about.details(asked))       # "what version are you?": the full development record
+            # "what version are you?", "the bicameral mind stage": the full development record, with the entries
+            # about what was asked and the versions the brain remembers running as
+            parts.append(about.details(asked, lived=self._lived()))
         if self._search_mode() == "auto":
             parts.append(websearch.MODEL_HINT)
         if local:
             parts.append(self._vault_section())
         return "\n\n".join(p for p in parts if p)
+
+    def _lived(self) -> list:
+        """The versions Arnold has run as, newest first (``MemoryStore.versions``), or none without a store."""
+        if self.memory is None:
+            return []
+        try:
+            return self.memory.versions(2)
+        except Exception:  # noqa: BLE001 - a closed store: the record simply says less
+            return []
 
     def _vault_section(self) -> str:
         """The unlocked vault, for local models only and only when the user allowed it."""
@@ -1288,9 +1299,18 @@ class ChatSession(QObject):
                 history = ""
         else:
             history = "This is your first conversation with the user."
-        instruction = (f"[Arnold was just opened by the user. Local time: {when}. {history} Greet them in one "
-                       "short spoken sentence, in character. At most one question. Do not mention these "
-                       "notes.]")
+        update = ""
+        lived = self._lived()
+        if last_seen and len(lived) > 1:
+            try:                                   # a new version arrived after the last talk: Arnold knows
+                if _dt.datetime.fromisoformat(lived[0][1]) > _dt.datetime.fromisoformat(last_seen):
+                    update = f" Since then you were updated to Arnold {lived[0][0]} (from {lived[1][0]})."
+            except (TypeError, ValueError):
+                update = ""
+        instruction = (f"[Arnold was just opened by the user. Local time: {when}. {history}{update} Greet them in "
+                       "one short spoken sentence, in character. At most one question. Do not mention these notes"
+                       + (", except that you were updated, in a few words and without listing changes" if update
+                          else "") + ".]")
         system = self._system(include_private=True, spoken=self._spoken(), diagrams=False)
         messages = [{"role": "system", "content": system}, {"role": "user", "content": instruction}]
         assistant = self.conversation.add("assistant", "", status="streaming", backend=endpoint.label,

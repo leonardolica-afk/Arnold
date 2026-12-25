@@ -12,10 +12,12 @@ and moves milestones, abilities and limits when they change.
 """
 from __future__ import annotations
 
+import math
 import re
-from typing import Optional
+from collections import Counter
+from typing import Optional, Sequence
 
-VERSION = "0.40"
+VERSION = "0.41"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-25"
 
@@ -23,6 +25,20 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.41", "2026-12-25", [
+        "Self-knowledge: Arnold has its own improvements at hand. Asked \"tell me about the bicameral mind stage\", "
+        "it said its notes had no such stage: its development record reached the model only when one wording "
+        "matched, and the summary in every prompt, written by hand, still ended at the visual engine. The summary "
+        "is now drawn from the record (every milestone, the newest one described, the two newest versions in a "
+        "line each, and that it is under active development and tested by its owner); questions about its "
+        "improvements, upgrades, fixes, being tested or developed, its parts (the Conversational Cortex, the visual "
+        "engine) and named versions get the full record; and the record brings the entries about what was asked "
+        "(the bicameral stage gets 0.33 and the Cortex's later work, \"what did you improve in the globe?\" the "
+        "globe's changes, one entry per version)",
+        "The brain remembers each version Arnold has run as (a self.version event in .Brain/arnold.db): the record "
+        "says since when it is this version and which came before, \"what's new since last time?\" gets every "
+        "version since then, and the greeting after an update knows it was updated",
+    ]),
     ("0.40", "2026-12-25", [
         "Memory: two more topics get the facts they need without sharing a word with them: what to wear (or an "
         "umbrella, a coat) gets where the user lives, as the weather does; a gift, an anniversary or a birthday "
@@ -456,6 +472,7 @@ CAN = [
     "show pictures from Wikimedia Commons, and generate images when a stable-diffusion.cpp model is set up",
     "answer small talk at once and keep talking while a slow answer is prepared, about what is being worked "
     "through, until the answer begins (the Conversational Cortex, a small local model that never states facts)",
+    "know its own development: every version's changes, the stage it is at, and when it was last updated",
 ]
 CANNOT = [
     "recall what was said in earlier conversations (step 2): only the facts and rules it learned carry "
@@ -498,16 +515,34 @@ def version_label() -> str:
     return f"v{VERSION}"
 
 
+# characters of the summary in every prompt (small context windows); it is drawn from the record below, so it
+# never falls behind (0.41: written by hand, it still said "voice and the visual engine are done" after the
+# Conversational Cortex shipped, and Arnold told the owner its notes had no bicameral stage)
+BRIEF_BUDGET = 2400
+
+
 def brief() -> str:
-    """Always in the system prompt (short: small context windows)."""
-    return (f"About yourself: you are Arnold {VERSION} {STAGE} (released {RELEASED}). {PURPOSE} "
-            f"Current stage: the Phase 1 shell, the memory store, voice and the visual engine are done; next are "
-            f"cross-conversation recall, time perception and a persistent core process. The standing rules and "
-            f"the facts the user tells you are saved to your memory as you talk and apply in every conversation "
-            f"(the user reviews them on the Memory page); what was said in earlier conversations is not recalled "
-            f"yet, and you do not perceive time between sessions. When asked about "
-            f"your version, development, abilities or architecture, answer from this knowledge and never "
-            f"invent features.")
+    """Always in the system prompt: who Arnold is, that it is being developed, every milestone, the two newest
+    versions in a line each. Never longer than ``BRIEF_BUDGET``: the version lines shrink."""
+    done = [label for _d, label, _x, state in MILESTONES if state == "done"]
+    ahead = [label for _d, label, _x, state in MILESTONES if state != "done"]
+    latest = next((label, detail) for _d, label, detail, state in reversed(MILESTONES) if state == "done")
+    text = ""
+    for limit in (150, 110, 80, 50):
+        newest = "; ".join(f"{v}: {_compact(notes[0], limit)}" for v, _d, notes in CHANGELOG[:2])
+        text = (f"About yourself: you are Arnold {VERSION} {STAGE} (released {RELEASED}). {PURPOSE} "
+                f"You are under active development: your owner, who builds you, tests you and ships new versions "
+                f"often, and your development record lists every one. Milestones done: {'; '.join(done)}. The "
+                f"newest, {latest[0]}: {latest[1]}. Next: {'; '.join(ahead)}. Newest changes: {newest}. "
+                f"The standing rules and the facts the user tells you are saved to your memory as you talk and "
+                f"apply in every conversation (the user reviews them on the Memory page); what was said in earlier "
+                f"conversations is not recalled yet, and you do not perceive time between sessions. When asked "
+                f"about your version, development, improvements, abilities or architecture, answer from this "
+                f"knowledge and your development record; when a detail is in neither, say you do not have it "
+                f"instead of guessing, and never invent features. Do not bring up your versions unless asked.")
+        if len(text) <= BRIEF_BUDGET:
+            break
+    return text
 
 
 # "the updates since 0.10", "what changed in 0.20", "quais as novidades desde a 0.10"
@@ -521,7 +556,7 @@ _HISTORY = re.compile(r"\b(?:updates?|changes?|changed|changelog|versions?|relea
 def _compact(note: str, limit: int) -> str:
     """The first sentence of a changelog note, at most ``limit`` characters."""
     first = re.split(r"(?<=\.)\s", " ".join(note.split()), maxsplit=1)[0].rstrip(".")
-    return first if len(first) <= limit else first[:limit - 1].rstrip() + "\u2026"
+    return first if len(first) <= limit else _clip(first, limit)          # cut on a whole word
 
 
 # characters of the development record: "the updates since 0.10" with an 8k-token context still leaves the
@@ -529,39 +564,153 @@ def _compact(note: str, limit: int) -> str:
 DETAILS_BUDGET = 8500
 
 
-def details(asked: str = "") -> str:
+def details(asked: str = "", lived: Sequence[tuple[str, str]] = ()) -> str:
     """Added when the user asks about Arnold itself. A question about its history ("the updates since 0.10")
     gets every version from the one named, or a line for each earlier version; other questions only the
-    recent changes (small context windows). Never longer than ``DETAILS_BUDGET``: the lines shrink."""
+    recent changes (small context windows). The entries about what was asked come with them ("the bicameral
+    mind stage", "what did you improve in the globe?": ``related``), and ``lived``, the versions the brain
+    remembers running as (newest first: ``MemoryStore.versions``), says when this one arrived and answers
+    "what's new since last time?". Never longer than ``DETAILS_BUDGET``: the lines shrink."""
     text = ""
-    for older, recent in ((160, 0), (120, 0), (90, 0), (90, 600), (70, 300), (50, 160), (30, 90)):
-        text = _details(asked, older, recent)
+    for older, recent, near in ((160, 0, 600), (120, 0, 480), (90, 0, 400), (90, 600, 360), (70, 300, 300),
+                                (50, 160, 240), (30, 90, 160)):
+        text = _details(asked, older, recent, near, list(lived))
         if len(text) <= DETAILS_BUDGET:
             break
     return text[:DETAILS_BUDGET]
 
 
-def _details(asked: str, older_limit: int, recent_limit: int) -> str:
-    lines = [f"Your development record (Arnold {VERSION} {STAGE}):", "Recent changes:"]
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in version.split("."))
+
+
+# "what's new since last time?", "o que mudou desde a última vez?": since the version Arnold ran as before
+_SINCE_LAST = re.compile(r"\bsince (?:we )?(?:last|the last time)\b|\bsince (?:my|our) last\b|"
+                         r"\bdesde (?:a |o )?(?:[uú]ltim[ao]|nossa [uú]ltima)\b", re.I)
+
+
+def lived_line(lived: Sequence[tuple[str, str]]) -> str:
+    """"You have been Arnold 0.41 since 2026-12-25 (updated from 0.40, which you ran from 2026-12-24).\""""
+    if not lived:
+        return ""
+    version, since = lived[0]
+    line = f"You have been Arnold {version} since {since[:10]}"
+    if len(lived) > 1:
+        line += f" (updated from {lived[1][0]}, which you ran from {lived[1][1][:10]})"
+    return line + "."
+
+
+def _details(asked: str, older_limit: int, recent_limit: int, near_limit: int,
+             lived: list[tuple[str, str]]) -> str:
+    lines = [f"Your development record (Arnold {VERSION} {STAGE}):"]
+    if lived:
+        lines.append(lived_line(lived))
+    lines.append("Recent changes:")
     for ver, date, notes in CHANGELOG[:3]:
         lines.append(f"- {ver} ({date}): " + ("; ".join(notes) if not recent_limit else
                                              _compact("; ".join(notes), recent_limit)))
-    if _HISTORY.search(asked or ""):
-        named = _VERSION_NAMED.search(asked or "")
-        since = (int(named.group(1)), int(named.group(2))) if named else None
-        older = [(v, d, n) for v, d, n in CHANGELOG[3:]
-                 if since is None or tuple(int(x) for x in v.split(".")) >= since]
+    named = _VERSION_NAMED.search(asked or "")
+    last = _SINCE_LAST.search(asked or "") and len(lived) > 1 and not named
+    if _HISTORY.search(asked or "") or last:
+        if last:
+            older = [(v, d, n) for v, d, n in CHANGELOG[3:] if _version_key(v) > _version_key(lived[1][0])]
+            header = f"Versions since you last ran as {lived[1][0]} (newest first):"
+        else:
+            since = (int(named.group(1)), int(named.group(2))) if named else None
+            older = [(v, d, n) for v, d, n in CHANGELOG[3:] if since is None or _version_key(v) >= since]
+            header = ("Earlier versions (newest first):" if since is None else
+                      f"Earlier versions since {named.group(1)}.{named.group(2)} (newest first):")
         if older:
-            lines.append("Earlier versions (newest first):" if since is None else
-                         f"Earlier versions since {named.group(1)}.{named.group(2)} (newest first):")
+            lines.append(header)
+            wide = older_limit if (named or last) else min(110, older_limit)
             for ver, date, notes in older:
-                lines.append(f"- {ver} ({date}): {_compact(notes[0], older_limit if since else min(110, older_limit))}")
+                lines.append(f"- {ver} ({date}): {_compact(notes[0], wide)}")
+    near = related(asked, near_limit)
+    if near:
+        lines.append("About what you were asked, from your record:")
+        lines.extend(near)
     lines.append("Milestones: " + "; ".join(
         f"{label} ({'done ' + date if state == 'done' else state})" for date, label, _d, state in MILESTONES))
     lines.append("You can: " + "; ".join(CAN) + ".")
     lines.append("You cannot yet: " + "; ".join(CANNOT) + ".")
     lines.append("Architecture: " + "; ".join(f"{label}: {detail}" for _i, label, detail in ARCHITECTURE) + ".")
     return "\n".join(lines)
+
+
+# -- the entries about what was asked --------------------------------------------------------------------------
+# words that name no subject of the record: question words, Arnold itself and the words every question about
+# its development uses ("what did you improve in the globe?" is about the globe)
+_RECORD_STOP = frozenset("""the a an and or but for with from into onto about above after before when where which
+what who whom whose why how that this these those there here then than you your yours yourself they them their
+our ours his her its are was were has have had does did can could should would will shall may might must just
+also very more most some any all each every one not now please tell give pick show let get got make need want
+like know talk say said arnold version versions update updates updated change changes changed improve improved
+improvement improvements upgrade upgrades fix fixes fixed new newest latest recent recently last since stage
+phase work works working thing things lately been being done made today yesterday time
+voce você seu sua seus suas que para com uma por dos das nos nas sobre onde quando como mais qual quais foram
+foi melhoria melhorias mudou mudanças atualização atualizações novidades fale conte estágio fase""".split())
+
+
+def _stem(word: str) -> str:
+    for suffix in ("ing", "ed", "s"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            word = word[:-len(suffix)]
+            break
+    return word[:-1] if word[-1] in "aeo" and len(word) > 3 else word      # "globe"/"globes", "mente"
+
+
+_STOP_STEMS = frozenset(_stem(w) for w in _RECORD_STOP)
+
+
+def _terms(text: str) -> set[str]:
+    return {s for s in (_stem(w) for w in re.findall(r"[^\W\d_]{3,}", (text or "").lower()) if w not in _RECORD_STOP)
+            if s not in _STOP_STEMS}
+
+
+# one subject under two names: the owner's bicameral mind stage 1 is the Conversational Cortex
+_ALIASES = {"bicameral": {"cortex"}, "cortex": {"bicameral"}}
+
+_INDEX: list = []                                   # [entries, document frequencies], built on first use
+
+
+def _index() -> list:
+    if not _INDEX:
+        entries = [(ver, date, note, _terms(note), _terms(note[:48])) for ver, date, notes in CHANGELOG
+                   for note in notes]
+        _INDEX.extend([entries, Counter(t for entry in entries for t in entry[3])])
+    return _INDEX
+
+
+def _clip(note: str, limit: int) -> str:
+    text = " ".join(note.split())
+    return text if len(text) <= limit else text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "\u2026"
+
+
+def related(asked: str, limit: int = 600, most: int = 4) -> list[str]:
+    """The record's lines about what was asked: the milestones its words name, then the changelog entries that
+    share the most telling words with it (a word rare in the record counts more, a word in the entry's subject,
+    its first words, twice), newest first on a tie, each at most ``limit`` characters."""
+    words = _terms(asked)
+    if not words:
+        return []
+    for word in list(words):
+        words |= _ALIASES.get(word, set())
+    entries, df = _index()
+    weight = {t: math.log(1 + len(entries) / df[t]) for t in words if df[t]}
+    scored = []
+    for order, (ver, date, note, terms, head) in enumerate(entries):
+        hit = words & terms
+        if hit:
+            scored.append((-sum(weight[t] for t in hit) - sum(weight[t] for t in hit & head), order, ver, date, note))
+    scored.sort()
+    lines = [f"- Milestone {label} ({'done ' + date if state == 'done' else state}): {detail}"
+             for date, label, detail, state in MILESTONES if words & _terms(label)]
+    seen: set[str] = set()
+    for _s, _o, ver, date, note in scored:
+        if ver not in seen and len(seen) < most:                  # one entry per version: more of the story
+            seen.add(ver)
+            lines.append(f"- {ver} ({date}): {_clip(note, limit)}")
+    return lines
 
 
 _SELF = re.compile(
@@ -574,16 +723,47 @@ _SELF = re.compile(
     r"est[aá]gio|fase|marcos?|arquitetura|capacidades?|limites?|fun[cç](?:[aã]o|[oõ]es))\b"
     r"|\bwhat (?:you|arnold) can\b|\bwhat can you do\b|\bwhat are you\b|\bwho are you\b|\bo que voc[eê] (?:pode|consegue|[eé])\b"
     # "tell me about the newest updates" (not "the newest updates on the war"), "what changed since 0.20?"
-    r"|\b(?:latest|newest|recent|last)\s+(?:updates?|changes|versions?|releases?)\b"
+    r"|\b(?:latest|newest|recent|last)\s+(?:updates?|changes|versions?|releases?|improvements|upgrades|fixes)\b"
     r"(?!\s+(?:on|about|of|to|in|for|from|at)\s+(?!(?:you|your|yourself|arnold)\b))"
     r"|\b(?:updates?|changes|changed|new|novidades?|atualiza\w*|mudan[cç]as|mudou)\b[^.?!]{0,30}?"
     r"\b(?:since|from|after|in|desde|depois d[aeo])\s+(?:the\s+|a\s+|o\s+)?(?:v(?:ersion|ers[aã]o)?\s*)?\d+\.\d{1,2}\b"
     r"|\b(?:[uú]ltimas|novas|recentes)\s+(?:atualiza[cç][oõ]es|mudan[cç]as|vers[oõ]es|novidades)\b", re.I | re.S)
 
 
+# 0.41: its improvements, its being developed, its parts and stages by name ("tell me about the bicameral mind
+# stage" missed the record). Actions asked of it stay out: "can you fix this?", "did you change the file?".
+_SELF_MORE = re.compile(
+    r"\b(?:your|arnold'?s|suas?|seus?)\s+(?:\w+\s+){0,2}?(?:improvements?|upgrades?|fixes|evolution|melhorias|"
+    r"aprimoramentos|corre[cç][oõ]es|evolu[cç][aã]o)\b"
+    r"|\b(?:improvements?|upgrades?|fixes|melhorias|aprimoramentos)\b[^.?!]{0,40}\b(?:you|your|yourself|arnold|"
+    r"voc[eê])\b"
+    r"|\b(?:have|has)\s+(?:you|arnold)\s+(?:\w+\s+)?been\s+(?:improv|upgrad|updat|chang|fix|test|develop|retrain|"
+    r"train)\w*"
+    r"|\b(?:were|was)\s+(?:you|arnold)\s+(?:\w+\s+)?(?:improv|upgrad|updat|chang|fix|retrain)\w*"
+    r"|\b(?:are|is)\s+(?:you|arnold)\s+(?:still\s+)?being\s+(?:improv|upgrad|updat|chang|test|develop|built|train)"
+    r"\w*"
+    r"|\b(?:did|do|does|will|have|has)\s+(?:they|he|she|someone|anyone|(?:your|the)\s+(?:owner|developers?|"
+    r"creators?|makers?))\s+(?:\w+\s+)?(?:improv|upgrad|updat|chang|fix|test|develop|train)\w*\s+(?:you|arnold)\b"
+    r"|\bwho\s+(?:is|are|was|were)\s+(?:\w+\s+)?(?:develop|build|test|improv|mak|creat|train)\w*\s+(?:you|arnold)\b"
+    r"|\bwho\s+(?:built|made|created|develops|tests|trains)\s+(?:you|arnold)\b"
+    r"|\bwhat(?:'?s|\s+is|\s+has)?\s+(?:new|changed|improved|different)\s+(?:with|in|about|for)\s+(?:you|arnold)\b"
+    r"|\b(?:what'?s|what\s+is|anything)\s+new\s+since\s+(?:we\s+)?(?:last|the last time)\b"
+    r"|\bwhat\s+(?:has\s+)?changed\s+since\s+(?:we\s+)?(?:last|the last time)\b"
+    r"|\b(?:you|arnold)\s+(?:got|get|have\s+gotten|became|become|are\s+getting|feel|seem)\s+(?:\w+\s+)?"
+    r"(?:better|smarter|faster|improved|upgraded)\b"
+    r"|\bo\s+que\s+(?:mudou|melhorou|h[aá]\s+de\s+novo|tem\s+de\s+novo)\s+(?:em|no|com)\s+(?:voc[eê]|arnold)\b"
+    r"|\bvoc[eê]\s+(?:foi|est[aá]\s+sendo|tem\s+sido)\s+(?:atualizad|melhorad|testad|desenvolvid|aprimorad)\w*"
+    # its parts and stages by name, and its versions ("version 0.33", "v0.39"; not "0.33 times 3")
+    r"|\bbicameral(?:\s+mind)?,?\s+(?:stage|step|phase|architecture|setup|design)\b|\b(?:your|arnold'?s)\s+"
+    r"bicameral\b|\best[aá]gio\s+(?:\w+\s+){0,2}?bicameral\b|\b(?:sua|tua)\s+mente\s+bicameral\b"
+    r"|\bconversational\s+cortex\b|\bc[oó]rtex\s+conversacional\b|\byour\s+(?:conversational\s+)?"
+    r"cortex\b|\bvisual\s+engines?\b|\bbrainstem\s+reflex\b|\.brain\b|\barnold\.(?:db|brain)\b"
+    r"|\b(?:v|version\s+|vers[aã]o\s+)0\.\d{1,2}\b", re.I)
+
+
 def about_me(text: str) -> bool:
-    """Is the message about Arnold itself (its version, development, abilities, architecture)?"""
-    return bool(_SELF.search(text or ""))
+    """Is the message about Arnold itself (its version, development, improvements, abilities, parts)?"""
+    return bool(_SELF.search(text or "") or _SELF_MORE.search(text or ""))
 
 
 _VISUAL_UPDATES = re.compile(r"\b(updates?|changes?|changelog|versions?|releases?|vers[aã]o|vers[oõ]es|"

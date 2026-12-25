@@ -214,6 +214,23 @@ class MemoryStore:
                 ids.append(finished)
         return ids
 
+    # -- Arnold's own versions -------------------------------------------------------------------
+    def note_version(self, version: str) -> bool:
+        """Remember the first start as ``version`` (a ``self.version`` event naming the version before it), so
+        Arnold knows when it was updated and what it ran as before. True when the version is new here."""
+        before = self.versions(1)
+        previous = before[0][0] if before else ""
+        if previous == version:
+            return False
+        return self.append_event("self.version", f"Arnold {version}", source="self", ref=version,
+                                 payload={"previous": previous}) is not None
+
+    def versions(self, limit: int = 20) -> list[tuple[str, str]]:
+        """``(version, first started)`` for the versions Arnold has run as, newest first."""
+        rows = self._db.execute("SELECT ref, ts FROM events WHERE kind = 'self.version' ORDER BY id DESC LIMIT ?",
+                                (int(limit),)).fetchall()
+        return [(r[0], r[1]) for r in rows]
+
     @staticmethod
     def _event(row: sqlite3.Row) -> dict:
         event = dict(row)

@@ -18,6 +18,7 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from .core import about
 from .core.background import run_in_background
 from .core.config import ConfigStore, migrate_legacy_qsettings
 from .core.conversations import ConversationStore
@@ -56,6 +57,10 @@ class Services(QObject):
         self.vault = Vault()                       # encrypted personal details (locked at start)
         self.tasks = TaskStore(parent=self)
         self.memory = MemoryStore()        # .Brain/arnold.db: append-only event log + reviewed memories
+        try:
+            self.memory.note_version(about.VERSION)   # the brain remembers each version Arnold has run as
+        except Exception:  # noqa: BLE001 - a store that cannot write still opens
+            log.exception("could not note the version")
         self.tasks.changed.connect(self._record_task)
         self.registry = ModelRegistry(parent=self)
         self.downloads = DownloadManager(self.registry, cache_dir=self.config.get("downloads.cache_dir", ""),
