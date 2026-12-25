@@ -147,6 +147,8 @@ section 2); Linux; paid APIs; merging into `main`.
   scatter axes on their own ticks, the combo's line named once, the chat status link, the Cortex's lines one per
   line; tidy trees and lanes for links that skip steps; the Cortex in the debug copy; a link outside the allowed
   domains refused before the click (0.35's browser flake).
+* 0.36 pushed. 0.37, STATUS (ah): a chart's data files are remembered by subject (addresses only,
+  `<data>/data_sources.json`) and read first the next time (3.2 #3).
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 
@@ -174,13 +176,16 @@ smoothness the owner just confirmed: measure frame times before and after, in a 
 
 ### 3.2 Still open from this overhaul
 
-3. **The image-1 chart can still fall back to estimates**: when the live search finds no data file (once in
-   nine real runs), the 4B draws estimates, labelled as such. DuckDuckGo's answers vary between identical
-   searches. Do not hardcode EPI's numbers. An idea not tried: remember the data sources that answered a
-   subject before (in the data dir) and read them first next time.
+3. **The image-1 chart can still fall back to estimates** the first time a subject is asked: when the live
+   search finds no data file (once in nine real runs), the 4B draws estimates, labelled as such. Since 0.37
+   the files that answered a subject are remembered and read first next time (`core/datasources.py`), so
+   only a subject never answered before depends on the engine. Do not hardcode EPI's numbers.
 4. **One native abort in the test suite**, once, in the teardown of
    `test_about.py::test_a_question_about_arnold_gets_its_full_record` while deferred deletes ran (STATUS (s)).
-   Not reproduced in 40 runs of that file or in any later full run. Watch for it.
+   Not reproduced in 40 runs of that file or in any later full run. Watch for it. Also once (0.37, under the
+   full suite's load): `test_bughunt_globe.py::test_labels_do_not_blink_while_the_globe_turns`, a label shown
+   for under 0.3 s while the globe turned; it passed 6 of 6 alone. With slow frames the turn moves further
+   between frames, so a label that has just appeared can be covered at once (`placeLabels` in `r_geo.js`).
 5. **Memory relevance is by shared words** (0.26), with two topic bridges since 0.36 (the weather, the time and
    "near me" get where the user lives; meals and restaurants get diet and allergies). Any other fact a question
    needs but shares no word with is still not given to the model.

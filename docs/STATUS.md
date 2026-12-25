@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-25 (ah): 0.37 pre-alpha — charts remember the data files that answered them
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.36 was pushed on 2026-12-25; the owner's goal: keep developing.**
+
+| item | result |
+|---|---|
+| The defect (HANDOFF 3.2 #3) | the image-1 chart (US productivity versus a typical worker's pay) fell back to the model's estimates once in nine real runs: DuckDuckGo's answers vary between identical searches, and that time no data file and no repository was listed |
+| Data sources (`core/datasources.py`, `<data>/data_sources.json`) | after a chart's search, the addresses of the data files read as tables are kept for its subject (best first, at most 2 a subject, 100 subjects, oldest dropped). Never figures: the file is read again each time |
+| Same subject (`websearch.same_subject`) | every part of each question, with its synonyms (pay, wages, compensation), must be in the other; years, "show me a chart of", "versus" and "against" aside. "minimum wage in Brazil" is not "minimum wage in the US"; "productivity against typical workers' pay since 1948" is the image-1 subject |
+| Search (`websearch.search(known=)`) | remembered files are read before anything else, through the same private-address guard; a table that covers the question spares the second ("… data csv") search; a remembered file that gives nothing is forgotten after that search |
+| Chat (`chat.py`) | passes the remembered files for a chart of real figures only, and keeps what answered once the results arrive |
+| Not changed | EPI's numbers are not in the code; a plain search (not a chart) never reads remembered files |
+| Tests | `test_data_sources.py` (9: read first next time and read once; only for charts; same subject in other words; another subject; only files read, best first; forgotten when gone; bounded and addresses only; an unreadable file; the chat across a restart); full suite 1674 passed, 1 failed: `test_bughunt_globe.py::test_labels_do_not_blink_while_the_globe_turns` (Iraq's label shown for under 0.3 s once, under the suite's load; the globe page is untouched since 0.32 and the test passed 6 of 6 alone; HANDOFF 3.2 #4) |
+
 ## Checkpoint 2026-12-25 (ag): 0.36 pre-alpha — the visual engine and the chat, refined
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.35 was pushed on 2026-12-25 (the owner's "commit, push and continue"); the owner's goal: refine the visual engine and the chat section, then keep developing.**

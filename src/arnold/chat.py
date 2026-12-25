@@ -152,6 +152,7 @@ class ChatSession(QObject):
         self._search_token: Optional[object] = None
         self.search_next = False                          # the composer's globe: search for the next message
         self.search_fn = websearch.search                 # replaced in tests (no network)
+        self._sources = None                              # the data files that answered a subject (datasources)
         last = self.s.config.get("general.last_conversation", "") if hasattr(self.s, "config") else ""
         self.conversation = (self.store.load(last) if last else None) or Conversation()
         self.projects = getattr(services, "projects", None)
@@ -1447,11 +1448,21 @@ class ChatSession(QObject):
             drawing = ctx.get("then_draw")
             if "data" in params and drawing is not None and (drawing[0].web_query or self._data_visual(drawing[0])):
                 extra["data"] = True         # a chart of real figures: look for the data file too
+                if "known" in params:        # and read first the files that answered this subject before
+                    extra["known"] = self._data_sources().recall(query)
         except (TypeError, ValueError):
             pass
+        ctx["data_search"] = (bool(extra.get("data")), list(extra.get("known", ())))
         run_in_background(lambda: fn(query, max_results, pages, searx, lang=lang, **extra),
                           lambda found: self._on_search(token, found),
                           lambda err: self._on_search(token, websearch.Search(query, error=f"Web search failed: {err}")))
+
+    def _data_sources(self):
+        if self._sources is None:
+            from .core.datasources import DataSources
+
+            self._sources = DataSources()
+        return self._sources
 
     def _on_search(self, token: object, found) -> None:
         if token is not self._search_token:
@@ -1468,6 +1479,12 @@ class ChatSession(QObject):
         if self._opener is not None and found.results:
             self._opener["news"] = ("results", narration.results_material(found))    # the Cortex's next line
         message["query"] = found.query                      # what a follow-up ("try again") searches again
+        data_search, known = ctx.get("data_search", (False, []))
+        if data_search and found.results:
+            try:
+                self._data_sources().learn(found.query, found.results, tried=known)
+            except OSError:
+                log.warning("Could not keep the data sources of this search", exc_info=True)
         if found.results:
             extra = websearch.prompt_block(found)
         else:

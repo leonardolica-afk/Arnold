@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-VERSION = "0.36"
+VERSION = "0.37"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-25"
 
@@ -23,6 +23,13 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.37", "2026-12-25", [
+        "Charts of real figures: the data files that answered a subject are remembered (their addresses only, "
+        "in data_sources.json in the data folder) and read first the next time the same subject is asked, in the "
+        "same words or others (pay is compensation, years aside); a file that covers the question spares the "
+        "second search, and one that no longer reads is forgotten. Once in nine real runs the search listed no "
+        "data file and the chart fell back to the model's estimates",
+    ]),
     ("0.36", "2026-12-25", [
         "Diagrams: a step with one way in and one way out now sits in line with the step before it, so the arrow "
         "between them is straight (Answer to Voice drew a small jog when the boxes beside them had other sizes), "

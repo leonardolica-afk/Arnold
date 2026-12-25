@@ -43,13 +43,14 @@ from dataclasses import dataclass, field
 
 from . import about
 from html.parser import HTMLParser
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 USER_AGENT = f"Arnold/{about.VERSION} (local desktop assistant; python-urllib)"
 TIMEOUT_S = 8.0
 MAX_PAGE_BYTES = 1_200_000
 PAGE_CHARS = 3000
 MAX_QUERY = 200
+MAX_KNOWN = 2                     # remembered data files read first for a chart's subject
 WEB_SEARCH_URL = "https://lite.duckduckgo.com/lite/"
 # A plain browser identity for the results page (it serves no results to unknown clients); result pages
 # get Arnold's own User-Agent.
@@ -554,6 +555,29 @@ def relevance(name: str, query: str) -> int:
     return sum(1 for c in _concepts(query) if _hit(names, c))
 
 
+_SUBJECT_FILLERS = set("against compared comparing comparison please chart charts graph graphs plot plots".split())
+
+
+def _subject_parts(text: str) -> tuple[list[str], list[set[str]]]:
+    words = [w for w in _words(subject_of(text)) if not w.isdigit() and w not in _STOP and w not in _SUBJECT_FILLERS]
+    parts: list[set[str]] = []
+    for w in words:
+        group = next((g for g in _CONCEPTS if w in g or w.rstrip("s") in g), {w})
+        if group not in parts:
+            parts.append(group)
+    return words, parts
+
+
+def same_subject(a: str, b: str) -> bool:
+    """Whether two questions ask for the same figures: every part of each (with its synonyms: "pay" is
+    "compensation") is in the other. Years, "show me a chart of" and "versus" aside; "minimum wage in Brazil" is
+    not "minimum wage in the US"."""
+    words_a, parts_a = _subject_parts(a)
+    words_b, parts_b = _subject_parts(b)
+    return (bool(parts_a and parts_b) and all(_hit(words_b, p) for p in parts_a)
+            and all(_hit(words_a, p) for p in parts_b))
+
+
 _DECADE = re.compile(r"(?:\b(1[89]|20)(\d)0\s?['\u2019]?s\b|(?<![\w])['\u2019]?([2-9])0\s?['\u2019]?s\b|"
                      r"\banos\s+(?:de\s+)?(?:19)?([2-9])0\b)", re.I)
 
@@ -820,9 +844,11 @@ def parse_searx(body: bytes) -> list[Result]:
 
 def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: str = "",
            open_url: Opener = _default_open, resolve: Callable = socket.getaddrinfo, lang: str = "en",
-           provider: str = "wikipedia", data: bool = False) -> Search:
+           provider: str = "wikipedia", data: bool = False, known: Iterable[str] = ()) -> Search:
     """``data``: for a chart of real figures; a second search looks for the data file behind the subject, and
-    data files (found, or linked from the pages read) are read as tables first."""
+    data files (found, or linked from the pages read) are read as tables first. ``known``: data files that answered
+    this subject before (``datasources``), read before anything else; a table that covers the question spares the
+    second search."""
     query = without_search_words(" ".join(str(query or "").split()))[:MAX_QUERY]
     found = Search(query)
     if not query:
@@ -872,13 +898,22 @@ def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: st
         found.results.append(r)
         if len(found.results) >= limit:
             break
-    if data and not found.provider.startswith("Wikipedia"):
+    remembered = list(dict.fromkeys(str(u).split("#")[0] for u in known or ()))[:MAX_KNOWN] if data else []
+    for url in remembered:
+        if not data_url(url) or url in seen:            # one the search listed is read below
+            continue
+        seen.add(url)
+        table = _read_data(data_url(url), query, url, open_url, resolve, headers)
+        if table:
+            found.results.append(Result(f"Data file {_file_name(url)[:80]}", url, "", table, 0, True))
+    if data and not found.provider.startswith("Wikipedia") and weak_data(found.results, query):
         found.results += _data_results(query, lang, searx_url, open_url, headers, seen)
     fetched, links, tables = 0, [], []
     order = sorted(found.results, key=lambda r: data_url(r.url) is None)      # data files first
     for r in order:
         if data_url(r.url):
-            r.text, r.data = _read_data(data_url(r.url), query, r.url, open_url, resolve, headers), True
+            if not (r.data and r.text):                  # a known file is read already
+                r.text, r.data = _read_data(data_url(r.url), query, r.url, open_url, resolve, headers), True
             continue
         if fetched >= max(0, fetch_pages) + (2 if data else 0):
             break

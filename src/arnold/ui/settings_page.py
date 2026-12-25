@@ -188,7 +188,8 @@ class SettingsPage(QWidget):
         form.addRow("Data folder", row(label(str(data_dir()), selectable=True, wrap=False),
                                        button("Open", None, lambda: _open_folder(data_dir())), None))
         form.addRow("", label("config.json (settings, no secrets), models.json (library), conversations/, "
-                              "tasks.json, .Brain/arnold.brain (identity), logs/, browser/ (temporary automation "
+                              "tasks.json, .Brain/arnold.brain (identity), data_sources.json (the data files that "
+                              "answered a chart before: addresses only), logs/, browser/ (temporary automation "
                               "profiles). API keys are never stored here.", "faint"))
         form.addRow("Runtimes", label(str(runtimes_dir()), "faint", selectable=True))
         page.add(box)
