@@ -109,6 +109,19 @@ def test_the_bicameral_stage_and_the_cortex_are_one_subject():
     assert "Milestone Bicameral mind, stage 1" in cortex
 
 
+def test_a_word_in_the_newest_changes_never_trips_a_check_on_the_instructions(monkeypatch):
+    # 0.49: a check that "Portuguese" stays out of a prompt failed because the newest change began "Portuguese:"
+    from helpers import instructions
+
+    from arnold.core.identity import Brain
+
+    words = ("read aloud", "can show", "square brackets", "Rust", "Portuguese")
+    monkeypatch.setattr(about, "CHANGELOG", [(about.VERSION, about.RELEASED, ["; ".join(words)])] + about.CHANGELOG[1:])
+    prompt = Brain().system_prompt(include_private=False)
+    assert all(w in prompt for w in words)                           # the record quotes them ...
+    assert not any(w in instructions(prompt) for w in words)         # ... the instructions do not
+
+
 def test_a_line_of_the_summary_ends_on_a_whole_word():
     brief = about.brief()
     for version, _date, notes in about.CHANGELOG[:2]:

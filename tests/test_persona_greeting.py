@@ -13,7 +13,7 @@ from arnold.core.config import ConfigStore
 from arnold.core.conversations import ConversationStore
 from arnold.core.credentials import CredentialStore
 from arnold.core.identity import _PREVIOUS_PERSONA, STYLE_NOTES, Brain
-from helpers import FakeRuntime, pump, wait_until
+from helpers import FakeRuntime, instructions, pump, wait_until
 
 
 def test_the_default_character_is_brief_and_deadpan(isolated_data_dir):
@@ -23,7 +23,7 @@ def test_the_default_character_is_brief_and_deadpan(isolated_data_dir):
     prompt = brain.system_prompt(include_private=False)
     visual_line = "The app itself sometimes draws a visual separately"
     words_only = "You answer in words only"
-    assert "short, natural replies" in prompt and "read aloud" not in prompt and visual_line in prompt
+    assert "short, natural replies" in prompt and "read aloud" not in instructions(prompt) and visual_line in prompt
     spoken = brain.system_prompt(include_private=False, spoken=True, diagrams=False)
     assert "read aloud" in spoken and visual_line not in spoken
     # the model may never claim to show a picture, whether visuals are on or off

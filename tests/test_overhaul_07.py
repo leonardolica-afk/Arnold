@@ -23,7 +23,7 @@ from arnold.core.identity import Brain
 from arnold.core.memory import MemoryStore
 from arnold.visual import images, planner
 from arnold.visual.spec import checked_proposal
-from helpers import FakeRuntime, pump, wait_until
+from helpers import FakeRuntime, instructions, pump, wait_until
 
 
 def public(host, port):
@@ -127,7 +127,7 @@ def test_a_fact_the_question_does_not_need_stays_out_of_the_prompt(qapp, mworld)
     mworld.chat.send("Suggest a fun weekend plan near where I live.")
     assert wait_until(qapp, lambda: not mworld.chat.busy, 15)
     system = mworld.server.posts()[-1]["payload"]["messages"][0]["content"]
-    assert "Never use emojis." in system and "Lisbon" in system and "Rust" not in system
+    assert "Never use emojis." in system and "Lisbon" in system and "Rust" not in instructions(system)
     mworld.chat.send("And what should I pack for it?")                 # a follow-up keeps what the plan used
     assert wait_until(qapp, lambda: not mworld.chat.busy, 15)
     assert "Lisbon" in mworld.server.posts()[-1]["payload"]["messages"][0]["content"]

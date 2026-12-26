@@ -17,7 +17,7 @@ from arnold.core.conversations import ConversationStore
 from arnold.core.credentials import CredentialStore
 from arnold.core.identity import Brain
 from arnold.visual import fit
-from helpers import FakeRuntime, pump, wait_until
+from helpers import FakeRuntime, instructions, pump, wait_until
 
 GRAPH = json.loads((Path(__file__).parent / "fixtures" / "visual" / "graph.json").read_text(encoding="utf-8"))
 ANSWER = "Your voice is transcribed, the model reasons, and the answer is spoken back."
@@ -264,7 +264,8 @@ def test_explain_how_you_work_draws_a_diagram_and_hides_the_fake_one(qapp, world
     posts = turn(qapp, world, USER_ASK)
     assert len(posts) == 2                                       # a process question: the diagram pass runs
     system = posts[0]["payload"]["messages"][0]["content"]
-    assert "words only" in system and "can show" not in system and "square brackets" not in system
+    assert "words only" in system and "can show" not in instructions(system)
+    assert "square brackets" not in instructions(system)
     assert "never tell the user that you are unable to show" in system           # no "I can't show 3D" refusals
     assert posts[0]["payload"]["messages"][-1]["content"] == USER_ASK     # no "a diagram will follow" note
     assert "Screen shows" not in posts[1]["payload"]["messages"][1]["content"]   # never drawn from the fake claim

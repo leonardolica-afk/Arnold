@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.48"
+VERSION = "0.49"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-26"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.49", "2026-12-26", [
+        "Portuguese: paracetamol's molecule read \"Um amida\"; it reads \"Uma amida\" now, and a test checks that "
+        "every molecule's Portuguese text agrees in gender",
+        "Tests: a check that a word stays out of a prompt leaves out Arnold's own record, which quotes the newest "
+        "changes (this version's \"Portuguese:\" had tripped the check that the user's details need permission)",
+    ]),
     ("0.48", "2026-12-26", [
         "Model checks: a 25th case for the next real run, a remembered allergy that must reach a question sharing "
         "no word with it (\"Which medicine must I avoid?\" in a new conversation): only a topic bridge can bring it. "

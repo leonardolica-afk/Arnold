@@ -49,6 +49,14 @@ def wait_until(app, predicate, timeout: float = 10.0) -> bool:
     return bool(predicate())
 
 
+def instructions(system: str) -> str:
+    """A system prompt without Arnold's own record (``about.brief()``, in every prompt since 0.41). The record quotes
+    the newest changes, which may hold any word: a check that a word is absent is a check on the instructions."""
+    from arnold.core import about
+
+    return system.replace(about.brief(), "")
+
+
 # ---------------------------------------------------------------- credentials
 class FakeKeyring:
     """Stands in for the OS credential store (the real one is never written by tests)."""

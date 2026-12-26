@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-26 (at): 0.49 pre-alpha — a static sweep, one Portuguese slip
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.48 was pushed on 2026-12-26.**
+
+| item | result |
+|---|---|
+| Static sweep (four scratch scripts, no new package; each first caught a mistake planted in a scratch file) | global names read but defined nowhere (symtable): none in `src`, `scripts` or `tests`. A `{name}` in a plain string never formatted: none in `src`; in `scripts` and `tests` the hits are deliberate (JavaScript objects filled with `%s`, test inputs imitating model output). Two strings on one line with no comma: none in `src` or `scripts`; in `tests`, one SSE chunk built from byte pieces on purpose. Strings joined across lines in a list of short words: one hit in `src`, a long description split on purpose |
+| Portuguese | reading that hit (`visual/chem.py`, paracetamol) found "Um amida"; now "Uma amida". A scan of every string in `src` for an article that disagrees with 30 feminine and 25 masculine nouns found no other |
+| A check tripped by the record | the first 0.49 run failed one test: `test_private_section_only_with_permission` found "Portuguese" in a prompt built without the user's details. It came from this version's own changelog line, which every prompt quotes (0.41), not from the user's details. The test now uses values the record cannot hold; three more checks of an absent word ("Rust", "read aloud", "can show" / "square brackets") leave the record out through `helpers.instructions`, and a new test plants those words in the newest change to show they no longer trip a check |
+| Tests | `test_visual_3d.py` (+1: every molecule's Portuguese text agrees in gender), `test_self_knowledge.py` (+1); full suite 1866 passed, 0 failed |
+
 ## Checkpoint 2026-12-26 (as): 0.48 pre-alpha — a model check for the memory bridges
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.47 was pushed on 2026-12-26.**
