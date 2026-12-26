@@ -19,6 +19,9 @@ pulses travel along links of running subsystems. Hover lights a node's 1.5 px bo
 verdict colour (models in memory: the CORE, the decision model) or its state colour; a click opens
 the frosted inspector, through which the graph keeps glowing. Nothing on this page is sample data:
 a subsystem that is off or not installed says so.
+
+The parts that can run another model (the CORE and the Conversational Cortex) carry a drop-down: their model
+name on the node opens the list (``models.choices``), and the inspector opens with it at the top.
 """
 from __future__ import annotations
 
@@ -27,9 +30,10 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolTip, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMenu, QToolTip, QVBoxLayout, QWidget
 
+from ..models import choices as model_choices
 from ..models import fit
 from ..models.hub import format_params
 from ..models.registry import display_name
@@ -46,6 +50,7 @@ NODE_W, NODE_H = 236, 64
 CORE_R = 74.0
 BADGE_R = 34.0                  # a collapsed node (zoomed out or narrow): an icon badge, readable
 LOD_ZOOM = 0.78                 # below this zoom the nodes collapse
+PILL_H = 20.0                   # a model drop-down's pill on a node card or on the CORE
 NARROW_W = 860                  # ... and in a canvas narrower than this
 ZOOM_MIN, ZOOM_MAX = 0.5, 2.2
 
@@ -69,6 +74,13 @@ class Node:
     facts: list = field(default_factory=list)     # [(name, value)]: the inspector's "Now" rows
     toggles: list = field(default_factory=list)   # [(text, config key, on value, off value)]
     actions: list = field(default_factory=list)   # [(text, target dict | callable)]
+    choices: list = field(default_factory=list)   # [models.choices.Choice]: the drop-down's models
+    model: str = ""                               # the model the drop-down names on the node
+
+
+# where a drop-down's "find more" entry leads
+FIND_MORE = {"core": ("Open Models \u2192", {"page": "models", "section": "My models"}),
+             "cortex": ("Find small models \u2192", {"page": "models", "find": "cortex"})}
 
 
 def core_info(services) -> dict:
@@ -102,6 +114,7 @@ def core_info(services) -> dict:
         info.update(title=profile["name"] if profile else "API (no profile)",
                     lines=["Remote API model" if profile else "Add a profile in Settings"],
                     state="ok" if profile else "warn")
+    info["choices"] = model_choices.core_choices(cfg, services.registry)
     return info
 
 
@@ -218,6 +231,7 @@ def subsystems(services) -> list[Node]:
     for n in nodes:
         n.color = STATE_COLORS[n.state]
         n.pos = DEFAULT_POS[n.id]
+        n.choices = model_choices.node_choices(services, n.id)
     laya = _decision_verdict(services)
     if laya is not None:                    # a model in memory: its border speaks of the hardware fit
         brain = next(n for n in nodes if n.id == "brainstem")
@@ -240,7 +254,9 @@ def _cortex_node(services) -> Node:
         cfg.get("cortex.device", "auto"), "")
     last = cx.last_route or {}
     turn = ("none yet" if not last else "Conversational Cortex" if last.get("by") == "cortex" else "Reasoning model")
-    facts = [("Model", name if cx.model else "none chosen yet"), ("Device", cx.device_note or where),
+    picked = next((c for c in model_choices.cortex_choices(cfg, services.registry) if c.current), None)
+    shown = name if cx.model else picked.label if picked and picked.kind == "local" else "Automatic"
+    facts = [("Model", name if cx.model else f"not loaded ({shown})"), ("Device", cx.device_note or where),
              ("Last turn", turn)]
     if last.get("why"):
         facts.append(("Why", str(last["why"])))
@@ -273,7 +289,8 @@ def _cortex_node(services) -> Node:
                          ("Say an opener on slow turns", "cortex.openers", True, False),
                          ("Keep talking until the answer begins", "cortex.narrate", True, False)],
                 actions=[("Unload", unload) if running else ("Load", load),
-                         ("Find small models", {"page": "models", "find": "cortex"})])
+                         ("Find small models", {"page": "models", "find": "cortex"})],
+                model=shown)
 
 
 def _system1_placement(decision) -> str:
@@ -328,6 +345,7 @@ def _short(text: str, n: int = 38) -> str:
 # -- the canvas -------------------------------------------------------------------------------------------
 class TopologyCanvas(QWidget):
     node_clicked = Signal(str)          # node id ("core" for the hub)
+    picker_clicked = Signal(str, QPoint)   # a node's model drop-down (node id, global point for the menu)
     layout_changed = Signal()
     ticked = Signal()                   # one animation frame (the frosted inspector refreshes from it)
     view_changed = Signal(float)        # zoom
@@ -339,6 +357,7 @@ class TopologyCanvas(QWidget):
         self.nodes: list[Node] = []
         self.core: dict = {"title": "", "lines": [], "verdict": None, "state": "off"}
         self.hover: Optional[str] = None
+        self.hover_pick: Optional[str] = None       # the model drop-down under the pointer
         self.selected: Optional[str] = None
         self._drag: Optional[tuple] = None        # (node id, offset, press point, moved)
         self._pan_drag: Optional[tuple] = None    # (press point, pan at the press)
@@ -425,6 +444,50 @@ class TopologyCanvas(QWidget):
         if math.hypot(w.x() - c.x(), w.y() - c.y()) <= CORE_R:
             return "core"
         return None
+
+    def picker_geometry(self, n: Node) -> Optional[tuple]:
+        """(pill rect in world coordinates, the model name as it fits) for a node with a model list on its card;
+        None for a badge or a node with one fixed model. The pill takes the card's second line, left of the state
+        word, aligned with the title."""
+        if not n.choices or self.compact():
+            return None
+        r = self.node_rect(n)
+        fm = QFontMetricsF(theme.ui_font(11))
+        tx = r.left() + 70
+        avail = r.right() - 12 - tx
+        status = min(fm.horizontalAdvance(f"  {n.status}"), avail * 0.45)
+        text = fm.elidedText(n.model or n.engine, Qt.TextElideMode.ElideRight, max(40.0, avail - status - 24))
+        return QRectF(tx - 6, r.top() + 32, fm.horizontalAdvance(text) + 24, PILL_H), text
+
+    def picker_rect(self, n: Node) -> Optional[QRectF]:
+        g = self.picker_geometry(n)
+        return g[0] if g else None
+
+    def core_picker_geometry(self) -> Optional[tuple]:
+        """The CORE's model name as a drop-down pill, centred on its title line."""
+        if not self.core.get("choices"):
+            return None
+        c = self.center()
+        fm = QFontMetricsF(theme.ui_font(11))
+        text = fm.elidedText(self.core.get("title", "") or "Choose a model", Qt.TextElideMode.ElideMiddle,
+                             2 * CORE_R - 42)
+        w = fm.horizontalAdvance(text) + 24
+        return QRectF(c.x() - w / 2, c.y() - 6, w, PILL_H), text
+
+    def core_picker_rect(self) -> Optional[QRectF]:
+        g = self.core_picker_geometry()
+        return g[0] if g else None
+
+    def hit_picker(self, pos: QPointF) -> Optional[str]:
+        """The node ("core" for the hub) whose model drop-down is under a screen point."""
+        hit = self.hit(pos)
+        if hit is None:
+            return None
+        if hit == "core":
+            rect = self.core_picker_rect()
+        else:
+            rect = self.picker_rect(next(x for x in self.nodes if x.id == hit))
+        return hit if rect is not None and rect.contains(self.to_world(pos)) else None
 
     def link_path(self, n: Node) -> QPainterPath:
         """Cubic Bézier from the node's facing edge to the CORE's rim; control points follow the drag."""
@@ -515,10 +578,17 @@ class TopologyCanvas(QWidget):
                 self.update()
             return
         hit = self.hit(pos)
+        pick = self.hit_picker(pos)
+        if pick != self.hover_pick:
+            self.hover_pick = pick
+            self.update()
+        if pick is not None:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
         if hit != self.hover:
             self.hover = hit
-            self.setCursor(Qt.CursorShape.OpenHandCursor if hit and hit != "core" else
-                           Qt.CursorShape.PointingHandCursor if hit else Qt.CursorShape.ArrowCursor)
+            if pick is None:
+                self.setCursor(Qt.CursorShape.OpenHandCursor if hit and hit != "core" else
+                               Qt.CursorShape.PointingHandCursor if hit else Qt.CursorShape.ArrowCursor)
             self.update()
             node = next((x for x in self.nodes if x.id == hit), None)
             if node is not None and self.compact():    # badges carry their name in a tooltip
@@ -539,6 +609,8 @@ class TopologyCanvas(QWidget):
                        else Qt.CursorShape.ArrowCursor)
         if moved:
             self.layout_changed.emit()
+        elif self.hit_picker(e.position()) == nid:          # the model name: its drop-down, not the inspector
+            self.picker_clicked.emit(nid, e.globalPosition().toPoint())
         else:
             self.selected = nid
             self.node_clicked.emit(nid)
@@ -555,8 +627,26 @@ class TopologyCanvas(QWidget):
         e.accept()
 
     def leaveEvent(self, e) -> None:  # noqa: N802
-        self.hover = None
+        self.hover = self.hover_pick = None
         self.update()
+
+    def _paint_pill(self, p: QPainter, rect: QRectF, text: str, hot: bool) -> None:
+        """A model drop-down: the name in a quiet rounded pill with a chevron; brighter under the pointer."""
+        p.setPen(QPen(QColor(255, 255, 255, 64 if hot else 30), 1))
+        p.setBrush(QColor(255, 255, 255, 20 if hot else 9))
+        p.drawRoundedRect(rect, 6, 6)
+        p.setFont(theme.ui_font(11))
+        p.setPen(QColor(theme.TEXT if hot else theme.TEXT_2))
+        p.drawText(QRectF(rect.left() + 6, rect.top(), rect.width() - 20, rect.height()),
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        x, y = rect.right() - 10, rect.center().y()
+        chevron = QPainterPath(QPointF(x - 3.5, y - 1.5))
+        chevron.lineTo(QPointF(x, y + 2.0))
+        chevron.lineTo(QPointF(x + 3.5, y - 1.5))
+        p.setPen(QPen(QColor(theme.TEXT_2 if hot else theme.MUTED), 1.3, Qt.PenStyle.SolidLine,
+                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(chevron)
 
     # painting
     def _paint_grid(self) -> QPixmap:
@@ -673,8 +763,13 @@ class TopologyCanvas(QWidget):
         p.setPen(QColor(theme.TEXT_2))
         title = self.core.get("title", "")
         fm = p.fontMetrics()
-        p.drawText(QRectF(c.x() - CORE_R + 8, c.y() - 4, 2 * CORE_R - 16, 16), Qt.AlignmentFlag.AlignCenter,
-                   fm.elidedText(title, Qt.TextElideMode.ElideMiddle, int(2 * CORE_R - 20)))
+        pill = self.core_picker_geometry()
+        if pill is not None:                                # the model name opens the list of models
+            self._paint_pill(p, pill[0], pill[1], self.hover_pick == "core")
+        else:
+            p.drawText(QRectF(c.x() - CORE_R + 8, c.y() - 4, 2 * CORE_R - 16, 16), Qt.AlignmentFlag.AlignCenter,
+                       fm.elidedText(title, Qt.TextElideMode.ElideMiddle, int(2 * CORE_R - 20)))
+        p.setFont(theme.ui_font(11))
         p.setPen(QColor(theme.MUTED))
         for i, line in enumerate(self.core.get("lines", [])[:2]):
             p.drawText(QRectF(c.x() - CORE_R + 8, c.y() + 13 + 15 * i, 2 * CORE_R - 16, 16),
@@ -714,11 +809,21 @@ class TopologyCanvas(QWidget):
         p.setFont(theme.ui_font(14, QFont.Weight.Medium))
         tx = box.right() + 12
         p.drawText(QRectF(tx, r.top() + 11, r.right() - tx - 22, 20), Qt.AlignmentFlag.AlignVCenter, n.title)
-        p.setFont(theme.ui_font(11))
-        p.setPen(QColor(theme.MUTED))
-        sub = p.fontMetrics().elidedText(f"{n.engine} • {n.status}", Qt.TextElideMode.ElideRight,
-                                         int(r.right() - tx - 14))
-        p.drawText(QRectF(tx, r.top() + 33, r.right() - tx - 10, 18), Qt.AlignmentFlag.AlignVCenter, sub)
+        pill = self.picker_geometry(n)
+        if pill is not None:                                # the model as a drop-down, then the state word
+            rect, text = pill
+            self._paint_pill(p, rect, text, self.hover_pick == n.id)
+            p.setFont(theme.ui_font(11))
+            p.setPen(QColor(theme.MUTED))
+            room = r.right() - rect.right() - 16
+            p.drawText(QRectF(rect.right() + 6, r.top() + 33, max(0.0, room), 18), Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(n.status, Qt.TextElideMode.ElideRight, int(max(0.0, room))))
+        else:
+            p.setFont(theme.ui_font(11))
+            p.setPen(QColor(theme.MUTED))
+            sub = p.fontMetrics().elidedText(f"{n.engine} • {n.status}", Qt.TextElideMode.ElideRight,
+                                             int(r.right() - tx - 14))
+            p.drawText(QRectF(tx, r.top() + 33, r.right() - tx - 10, 18), Qt.AlignmentFlag.AlignVCenter, sub)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(STATE_COLORS[n.state]))
         p.drawEllipse(QPointF(r.right() - 14, r.top() + 21), 3.2, 3.2)
@@ -790,6 +895,8 @@ class OverviewPage(QWidget):
         box.addWidget(self.canvas, 1)
         self.canvas.layout_changed.connect(self._save_layout)
         self.canvas.node_clicked.connect(self.inspect)
+        self.canvas.picker_clicked.connect(self._open_model_menu)
+        self._menu: Optional[QMenu] = None
         self.btn_zoom_out.clicked.connect(lambda: self.canvas.zoom_by(1 / 1.25))
         self.btn_zoom_in.clicked.connect(lambda: self.canvas.zoom_by(1.25))
         self.btn_fit.clicked.connect(self.canvas.reset_view)
@@ -836,6 +943,56 @@ class OverviewPage(QWidget):
         if self.inspector.isVisible() and self._frames % 2 == 0:    # the glass follows the graph at 15 fps
             self.inspector.refresh_backdrop()
 
+    # -- the model drop-downs -------------------------------------------------------------------------------
+    def model_menu(self, node_id: str) -> Optional[QMenu]:
+        """The menu a node's model name opens: its models (the current one checked), then where to find more."""
+        items = model_choices.node_choices(self.s, node_id)
+        if not items:
+            return None
+        menu = QMenu(self)
+        for c in items:
+            act = menu.addAction(c.label)
+            act.setCheckable(True)
+            act.setChecked(c.current)
+            act.triggered.connect(lambda _on=False, c=c: self._pick(node_id, c))
+        if node_id in FIND_MORE:
+            text, target = FIND_MORE[node_id]
+            menu.addSeparator()
+            menu.addAction(text).triggered.connect(lambda _on=False, t=dict(target): self.navigate.emit(t))
+        return menu
+
+    def _open_model_menu(self, node_id: str, at: QPoint) -> None:
+        menu = self.model_menu(node_id)
+        if menu is None:
+            return
+        if self._menu is not None:
+            self._menu.deleteLater()
+        self._menu = menu
+        menu.popup(at)
+
+    def _pick(self, node_id: str, choice) -> None:
+        self._run(lambda: model_choices.choose(self.s, node_id, choice))
+
+    def _model_row(self, node_id: str, items: list) -> Optional[QWidget]:
+        """The inspector's drop-down, at the top under the title: the models this part can run."""
+        if not items:
+            return None
+        holder = QWidget()
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 8, 0, 2)
+        line.setSpacing(10)
+        line.addWidget(label("Model", "muted", wrap=False))
+        combo = QComboBox()
+        combo.setToolTip("The model this part runs")
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(12)
+        for c in items:
+            combo.addItem(c.label)
+        combo.setCurrentIndex(next((i for i, c in enumerate(items) if c.current), 0))
+        combo.activated.connect(lambda i, its=list(items): 0 <= i < len(its) and self._pick(node_id, its[i]))
+        line.addWidget(combo, 1)
+        return holder
+
     def _deselect(self) -> None:
         self._current = None
         self.canvas.selected = None
@@ -873,8 +1030,10 @@ class OverviewPage(QWidget):
         d = self.inspector
         title = QLabel(n.title)
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: 20px; font-weight: 500;")
-        d.set_title(title, label(n.engine, "faint"), _pill_row(TierPill(STATE_WORDS[n.state] + f" • {n.status}",
-                                                                          STATE_COLORS[n.state])))
+        pick = self._model_row(n.id, n.choices)
+        d.set_title(*[w for w in (title, pick, label(n.engine, "faint"),
+                                  _pill_row(TierPill(STATE_WORDS[n.state] + f" • {n.status}", STATE_COLORS[n.state])))
+                      if w is not None])
         if n.facts:
             now = card(20, 8)
             now.layout().addWidget(section_title("Now"))
@@ -937,7 +1096,8 @@ class OverviewPage(QWidget):
         entry = core.get("entry")
         sub = core["title"] + (f" • {format_params(entry.get('parameters'))} • {entry.get('quant') or ''}"
                                if entry else "")
-        widgets = [title, label(sub.strip(" •"), "faint")]
+        pick = self._model_row("core", core.get("choices", []))
+        widgets = [w for w in (title, pick, label(sub.strip(" •"), "faint")) if w is not None]
         v = core.get("verdict")
         if v:
             widgets.append(_pill_row(TierPill(f"Hardware: {v['label']}", v["color"])))

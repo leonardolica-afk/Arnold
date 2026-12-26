@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QGraphicsEffect, QHBoxLayout, 
                                QPlainTextEdit, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 
 from ..core import tasks as TS
+from ..models.choices import choose, core_choices
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
 from ..visual import claims
@@ -616,23 +617,12 @@ class ChatPage(QWidget):
             self._update_search_button()
 
     def refresh_backend(self) -> None:
-        cfg = self.s.config
-        mode = cfg.get("reasoning.mode", "disabled")
-        current_key = cfg.get("reasoning.local.model_key", "")
-        active_profile = cfg.get("reasoning.active_api_profile", "")
         self.selector.blockSignals(True)
         self.selector.clear()
-        self.selector.addItem("Disabled (no model)", ("disabled", ""))
         selected = 0
-        for entry in self.s.registry.entries():
-            if entry.get("missing"):
-                continue
-            self.selector.addItem(f"Local · {display_name(entry)}", ("local", entry["key"]))
-            if mode == "local" and entry["key"] == current_key:
-                selected = self.selector.count() - 1
-        for profile in cfg.api_profiles():
-            self.selector.addItem(f"API · {profile['name']} ({profile.get('model') or '?'})", ("api", profile["id"]))
-            if mode == "api" and profile["id"] == active_profile:
+        for choice in core_choices(self.s.config, self.s.registry):     # the Overview's CORE lists the same
+            self.selector.addItem(choice.label, choice)
+            if choice.current:
                 selected = self.selector.count() - 1
         self.selector.setCurrentIndex(selected)
         self.selector.blockSignals(False)
@@ -695,17 +685,10 @@ class ChatPage(QWidget):
                 self.status_detail.setText(html.escape("Add an API profile in Settings → Reasoning."))
 
     def _on_selector(self, index: int) -> None:
-        kind, ident = self.selector.itemData(index)
-        cfg = self.s.config
-        if kind == "disabled":
-            cfg.set("reasoning.mode", "disabled")
-        elif kind == "local":
-            ok, message = self.s.load_local_model(ident)
-            if not ok:
-                QMessageBox.warning(self, "Local model", message)
-        elif kind == "api":
-            cfg.set("reasoning.active_api_profile", ident)
-            cfg.set("reasoning.mode", "api")
+        choice = self.selector.itemData(index)
+        ok, message = choose(self.s, "core", choice)
+        if not ok:
+            QMessageBox.warning(self, "Local model" if choice.kind == "local" else "Model", message)
         self.refresh_backend()
 
     # -- transcript ------------------------------------------------------------------------------------

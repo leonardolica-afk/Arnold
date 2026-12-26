@@ -177,6 +177,10 @@ section 2); Linux; paid APIs; merging into `main`.
   Checks that a word is absent from a prompt now leave out Arnold's record (`helpers.instructions`).
 * 0.49 pushed. 0.50, STATUS (au): a cut line of the record never leaves a parenthesis or a quote open;
   two more sweeps (warnings as errors and mutable defaults; Portuguese without accents) found no bug.
+* 0.50 pushed. 0.51, STATUS (av): the owner asked for model drop-downs in the Overview's nodes: the CORE and
+  the Conversational Cortex list their models on the node and at the top of the inspector
+  (`models/choices.py`, shared with the chat's selector). The owner also said "continue the next phases":
+  the bicameral stage 2 (live route, memory node, presets, wiring) is started from 0.52.
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

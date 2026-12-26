@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-26 (av): 0.51 pre-alpha — model drop-downs on the Overview's nodes
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.50 was pushed on 2026-12-26.**
+
+| item | result |
+|---|---|
+| Asked by the owner | "a drop down with the availible models apears in the nodes at the top" |
+| Lists (`models/choices.py`) | the CORE lists what the chat's selector lists (reasoning off, every model file in the library, every API profile); the Conversational Cortex lists Automatic and the downloaded chat models up to 4 B. The other nodes run one fixed model each (Whisper and Kokoro, Laya, an image model file) and get no list |
+| On the node | the model name on the Cortex card and on the CORE is a pill with a chevron; a click opens the list (the current model checked, then "Find small models" or "Open Models"); a click elsewhere on the card still opens the inspector, a drag still moves it |
+| In the inspector | a Model drop-down under the title. A CORE pick loads the model, switches to the profile or turns reasoning off; a Cortex pick sets its model and turns it on |
+| Chat selector | now reads the same list (`core_choices`, `choose`); its items are unchanged |
+| Looked at | the page rendered offscreen with throw-away data (two fixture models, no model loaded): the pills, both inspectors and the menu |
+| Tests | `test_node_models.py` (new, 12); full suite 1881 passed, 0 failed |
+
 ## Checkpoint 2026-12-26 (au): 0.50 pre-alpha — a cut line never leaves a quote open
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.49 was pushed on 2026-12-26.**

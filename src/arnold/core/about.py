@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.50"
+VERSION = "0.51"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-26"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.51", "2026-12-26", [
+        "Overview: the CORE and the Conversational Cortex carry a drop-down of the models they can run; the model "
+        "name on the node opens the list, the inspector opens with it at the top, and a pick loads the model "
+        "(the Cortex is turned on with it)",
+        "The chat's model selector and the CORE's drop-down read one list, so they never disagree",
+    ]),
     ("0.50", "2026-12-26", [
         "Self-knowledge: a line of Arnold's record cut to fit its prompt never stops inside a parenthesis or a "
         "quotation (the 0.48 line had left both open before the next sentence)",
@@ -527,8 +533,9 @@ CAN = [
     "search the web when the user turns on the header switch (off at every start), and say so when a "
     "question needs it",
     "keep an encrypted vault, projects, notifications and an event log on this computer",
-    "show its subsystems live on the Overview map and judge how well each model fits this computer's GPU "
-    "and RAM, with measured speed and a 12-question quick check of the loaded model",
+    "show its subsystems live on the Overview map, switch the models of its CORE and Conversational Cortex "
+    "from their nodes, and judge how well each model fits this computer's GPU and RAM, with measured speed and "
+    "a 12-question quick check of the loaded model",
     "recommend Hub models for this computer by category, with strengths, pros and cons from their model cards",
     "remember facts about the user and the standing rules the user gives (\"never ...\", \"always ...\"), "
     "learned as they talk and reviewable on the Memory page",
