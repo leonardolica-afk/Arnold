@@ -15,8 +15,8 @@ from the signals the chat and the speech director already emit, so the route is 
 * the Auditory Cortex: "speaking" while the reply is heard; the Hippocampus: "learned N" (or "forgot N") when
   the turn taught it memories or rules, or made it forget some.
 
-A step that starts after the turn ended (the voice still reading the reply) joins the same route; nothing is
-recorded before the first turn.
+A step that starts after the turn ended (the voice still reading the reply) joins the same route, but a model
+request between turns (the greeting) does not; nothing is recorded before the first turn.
 """
 from __future__ import annotations
 
@@ -183,6 +183,8 @@ class RouteWatcher(QObject):
             self._step("note", "hippocampus", ", ".join(words))
 
     def _on_request(self, who: str) -> None:
+        if self.route.done:                        # between turns (the greeting): not part of the last route
+            return
         if who == "core":
             self._step("enter", "core", "working")
         elif who == "cortex":

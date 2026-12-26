@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-26 (ba): 0.56 pre-alpha — the route keeps to its turn
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.55 was pushed on 2026-12-26.**
+
+| item | result |
+|---|---|
+| Found reviewing 0.51–0.55 (no run showed it) | the greeting asks the reasoning model outside any turn (`services._try_greet`, when a model finishes loading after a first message); its request joined the last turn's route as a second "CORE working" that never ended. Regenerate and reply buttons go through `send`, so they start their own turn |
+| Fix | `RouteWatcher` ignores a model request once the turn is done; speech and drawing after the turn still join it |
+| Checked | a test emits the greeting's request after a turn (failed before the fix); a real turn against the fake model server still shows the CORE answering (passes with and without the fix: it guards against the fix dropping a turn's own request) |
+| Tests | `test_turn_route.py` (+2); full suite 1910 passed, 0 failed |
+
 ## Checkpoint 2026-12-26 (az): 0.55 pre-alpha — presets; the bicameral mind's stage 2 complete as designed
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.54 was pushed on 2026-12-26.**

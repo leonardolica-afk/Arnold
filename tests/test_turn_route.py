@@ -228,3 +228,47 @@ def test_the_overview_draws_the_route_live_and_keeps_the_last_one(qapp, services
     canvas.grab()                                     # and the last one, dimmed
     page.hide()
     page.deleteLater()
+
+
+def test_a_request_between_turns_stays_out_of_the_last_route(services):
+    """0.56: the greeting asks the reasoning model outside any turn (when a model finishes loading after the first
+    message); its request must not join the last turn's route, while the voice reading that turn's reply still does."""
+    route = services.route.route
+    chat = services.chat
+    _turn(chat)
+    chat.request_started.emit("core")
+    chat.busy_changed.emit(False)
+    steps = len(route.steps)
+    chat.request_started.emit("core")                 # the greeting
+    chat.request_started.emit("cortex")
+    assert len(route.steps) == steps and route.active() == set()
+    services.speech.speech_started.emit(1, False)     # the reply still being read
+    assert route.active() == {"auditory"}
+
+
+def test_a_real_turn_shows_the_core_answering(qapp, fake_openai, keyring_backend):
+    """End to end against tests/helpers.FakeOpenAI: the watcher sees the turn begin, the CORE asked, its first word
+    and the end."""
+    from types import SimpleNamespace
+
+    from arnold.chat import ChatSession
+    from arnold.core import tasks as T
+    from arnold.core.config import ConfigStore
+    from arnold.core.conversations import ConversationStore
+    from arnold.core.credentials import CredentialStore
+    from arnold.core.identity import Brain
+    from arnold.core.turn_route import RouteWatcher
+    from helpers import FakeRuntime, wait_until
+
+    cfg = ConfigStore()
+    cfg.set("reasoning.mode", "local")
+    s = SimpleNamespace(config=cfg, credentials=CredentialStore(backend=keyring_backend), brain=Brain(),
+                        conversations=ConversationStore(), tasks=T.TaskStore(), memory=None,
+                        runtime=FakeRuntime(fake_openai.url, ready=True))
+    chat = ChatSession(s)
+    watcher = RouteWatcher(chat)
+    assert chat.send("Explain what a prime number is.")
+    assert wait_until(qapp, lambda: not chat.busy, 15)
+    route = watcher.route
+    assert route.done and route.order() == ["core"] and route.active() == set()
+    assert [s.what for s in route.steps][-1] == "answering"

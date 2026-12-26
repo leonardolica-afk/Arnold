@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.55"
+VERSION = "0.56"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-26"
 
@@ -25,6 +25,10 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.56", "2026-12-26", [
+        "Overview: the live route leaves out a model request made between turns (the greeting, when a model "
+        "finishes loading after the first message); the voice still reading a reply stays in its turn",
+    ]),
     ("0.55", "2026-12-26", [
         "Overview: presets keep an arrangement under a name (where the parts sit, which links are connected, the "
         "Conversational Cortex's model) and bring it back; Default restores the shipped one; a preset never "

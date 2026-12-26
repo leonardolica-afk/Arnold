@@ -189,6 +189,7 @@ section 2); Linux; paid APIs; merging into `main`.
   the new `memory.recall`). One native crash in a test subset was not reproduced (STATUS (ay)).
 * 0.54 pushed. 0.55, STATUS (az): presets (positions, links, the Cortex's model; never the reasoning model).
   The bicameral mind's stage 2 is complete as designed; adding nodes and free wiring wait for the owner.
+* 0.55 pushed. 0.56, STATUS (ba): the live route ignores a model request between turns (the greeting).
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 
