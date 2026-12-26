@@ -17,14 +17,20 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.46"
+VERSION = "0.47"
 STAGE = "pre-alpha"
-RELEASED = "2026-12-25"
+RELEASED = "2026-12-26"
 
 TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 events
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.47", "2026-12-26", [
+        "Memory: six more topic bridges, so a question gets a remembered fact it shares no word with: what to watch, "
+        "listen to or read gets the user's taste in it (\"recommend me a movie\" gets \"loves sci-fi films\"), a pet "
+        "question gets the pet, a health question the allergies and conditions, and work the user's job; \"book a "
+        "table\", \"the cat command\", \"the Taylor series\" and \"how vaccines protect us\" still get none",
+    ]),
     ("0.46", "2026-12-25", [
         "Arnold draws its own record for \"show me your latest improvements\" (and upgrades, fixes, melhorias): "
         "the timeline of its versions, where it had drawn nothing; \"how have you changed?\" and \"como você "

@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-26 (ar): 0.47 pre-alpha — six more memory bridges
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.46 was pushed on 2026-12-25.**
+
+| item | result |
+|---|---|
+| Bridges (`core/learn.py`, HANDOFF 3.2 #5) | what to watch ("recommend me a movie" gets "loves sci-fi films"), what to listen to, what to read, a pet ("my cat", "feed my pet"), a health question (painkillers, symptoms, remédio, gripe: the allergies and conditions) and work (boss, coworker, raise: the job) |
+| Left out on purpose | "book a table", "read this file", "the cat command", "package manager", "the Taylor series", "listen to me", "the author of this commit", "how vaccines protect us": tested to get no fact |
+| Probe | 20 of the owner's own questions: "play some music" gets the favourite band, "o autor do livro" the reading taste; no other new fact |
+| Tests | `test_memory_bridges.py` (+22); full suite 1857 passed, 0 failed |
+
 ## Checkpoint 2026-12-25 (aq): 0.46 pre-alpha — "show me your latest improvements" draws the record
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.45 was pushed on 2026-12-25.**

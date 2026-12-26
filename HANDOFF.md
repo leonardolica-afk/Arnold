@@ -168,6 +168,8 @@ section 2); Linux; paid APIs; merging into `main`.
   newest version, the weekday): the next real run has 24.
 * 0.45 pushed. 0.46, STATUS (aq): "show me your latest improvements" draws Arnold's version timeline;
   "how have you changed?" counts as a question about Arnold.
+* 0.46 pushed. 0.47, STATUS (ar): six more memory bridges (what to watch, hear or read; a pet; health;
+  work), with negatives for the same words in other senses.
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 
@@ -208,7 +210,9 @@ smoothness the owner just confirmed: measure frame times before and after, in a 
    Fixed in 0.39 (labels wait for a turn to end), after a second failure; watch that the test stays green.
 5. **Memory relevance is by shared words** (0.26), with topic bridges since 0.36 (the weather, the time, "near
    me" and, since 0.40, what to wear get where the user lives; meals and restaurants get diet and allergies;
-   since 0.40, gifts, anniversaries and birthdays get the people close to the user). Any other fact a question
+   since 0.40, gifts, anniversaries and birthdays get the people close to the user; since 0.47, what to watch,
+  hear or read gets the user's tastes, and a pet, a health question or work gets the pet, the conditions or
+  the job). Any other fact a question
    needs but shares no word with is still not given to the model.
 6. **The injection filter is a pattern list.** It caught every attack line on 18 live attack pages and the
    live demo page after 0.25, but new wordings will get through. The fence held with the 4B on the demo page;

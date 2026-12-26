@@ -272,6 +272,42 @@ _BRIDGES = (
      re.compile(r"\b(?:wife|husband|partner|sons?|daughters?|kids?|child|children|girlfriend|boyfriend|fianc\w*|"
                 r"mother|father|mom|mum|dad|parents?|brothers?|sisters?|esposa|marido|filh[oa]s?|namorad[oa]|"
                 r"noiv[oa]|m[a\u00e3]e|pai|irm[a\u00e3]o?s?|companheir[oa])\b", re.I)),   # -> the people close to them
+    # 0.47: what to watch, hear or read needs the user's taste in it, which seldom shares its word ("a movie" /
+    # "loves sci-fi films"); "book a table" and "read this file" are not about books
+    (re.compile(r"\b(?:movies?|films?|cinema|tv shows?|tv series|series to (?:watch|binge)|(?:good|new) series|"
+                r"sitcoms?|documentar(?:y|ies)|document[a\u00e1]rios?|anime|netflix|binge\w*|"
+                r"what (?:should|can|could) (?:i|we) watch|something to watch|filmes?|s[e\u00e9]ries? (?:de tv|para "
+                r"assistir|na netflix)|(?:uma|alguma|boa) s[e\u00e9]rie|assistir)\b", re.I),
+     re.compile(r"\b(?:movies?|films?|cinema|shows?|series|sitcoms?|documentar\w+|anime|netflix|watch(?:es|ing)|"
+                r"filmes?|s[e\u00e9]ries?|assist\w+)\b", re.I)),                       # -> what they like to watch
+    (re.compile(r"\b(?:music|songs?|bands?|albums?|playlists?|singers?|concerts?|listen to (?:some|something|songs?)|m[u\u00fa]sicas?|"
+                r"can[c\u00e7][o\u00f5]es|can[c\u00e7][a\u00e3]o|banda|[a\u00e1]lbu\w+|cantor\w*|ouvir|show de)\b", re.I),
+     re.compile(r"\b(?:music\w*|songs?|bands?|albums?|singers?|concerts?|jazz|rock|pop|metal|classical|hip.hop|"
+                r"rap|listens?|m[u\u00fa]sic\w*|banda|cantor\w*|ouve|samba|forr[o\u00f3]|mpb|sertanejo)\b", re.I)),
+    (re.compile(r"\b(?:books?(?!\s+(?:a|an|the|me|us|my|our)\b)|novels?|something to read|"
+                r"what (?:should|can|could) i read|livros?|romances?|leitura|o que (?:eu )?ler)\b", re.I),
+     re.compile(r"\b(?:read(?:s|ing)?|books?|novels?|authors?|poetry|poems?|comics?|manga|ler|leitura|livros?|"
+                r"romances?|poesia|quadrinhos)\b", re.I)),                                    # -> what they read
+    # a pet's needs, a health question and work: the pet, the conditions, the job ("the cat command" is no
+    # pet; "how do vaccines protect us?" is science, not the user's health)
+    (re.compile(r"\b(?:pets?|(?:the|a|my|our) vet|veterin\w+|(?:my|our) (?:dogs?|cats?|pupp(?:y|ies)|kittens?)|"
+                r"(?:meu|minha|meus|minhas|nosso|nossa) (?:cachorr[oa]s?|gat[oa]s?|c[a\u00e3]es|c[a\u00e3]o|pet)|"
+                r"estima[c\u00e7][a\u00e3]o)\b", re.I),
+     re.compile(r"\b(?:pets?|dogs?|cats?|pupp(?:y|ies)|kittens?|parrots?|hamsters?|rabbits?|turtles?|cachorr[oa]s?|"
+                r"gat[oa]s?|c[a\u00e3]es|c[a\u00e3]o|papagaios?|coelhos?|estima[c\u00e7][a\u00e3]o)\b", re.I)),
+    (re.compile(r"\b(?:painkillers?|medicines?|medications?|meds|pills?|doctors?|symptoms?|fever|headaches?|"
+                r"migraines?|cough\w*|flu|pharmac\w+|prescriptions?|feel(?:ing)? (?:sick|ill)|"
+                r"rem[e\u00e9]dios?|medicament\w*|m[e\u00e9]dic[oa]s?|sintomas?|doente|febre|dor de \w+|tosse|gripe|"
+                r"farm[a\u00e1]cia)\b", re.I),
+     re.compile(r"\b(?:allerg\w*|al\w*rgic\w*|alergia|asthma|asma|diabet\w*|pregnan\w*|gr[a\u00e1]vida|"
+                r"hypertens\w*|hipertens\w*|blood pressure|press[a\u00e3]o alta|epilep\w*|medicat\w*|medicament\w*|"
+                r"celiac|cel[i\u00ed]ac\w*|intoleran\w*|intoler\w+)\b", re.I)),                # -> health conditions
+    (re.compile(r"\b(?:boss|bosses|co-?workers?|colleagues?|my (?:job|work|shift|office|career|salary)|at work|"
+                r"after work|promotion|job interview|resign\w*|quit my job|chefe|colegas? de trabalho|"
+                r"(?:meu|no) (?:trabalho|emprego|plant[a\u00e3]o)|carreira|promo[c\u00e7][a\u00e3]o|sal[a\u00e1]rio|"
+                r"entrevista de emprego)\b", re.I),
+     re.compile(r"\b(?:works? (?:as|at|for|in)|working (?:as|at|for)|jobs?|employ\w*|profession\w*|occupation|"
+                r"careers?|trabalha\w*|emprego|profiss\w+|carreira)\b", re.I)),             # -> their work
 )
 
 
