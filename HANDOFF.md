@@ -170,6 +170,8 @@ section 2); Linux; paid APIs; merging into `main`.
   "how have you changed?" counts as a question about Arnold.
 * 0.46 pushed. 0.47, STATUS (ar): six more memory bridges (what to watch, hear or read; a pet; health;
   work), with negatives for the same words in other senses.
+* 0.47 pushed. 0.48, STATUS (as): a model-check case for a bridged fact (the allergy reaches "which
+  medicine must I avoid?"): the next real run has 25.
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

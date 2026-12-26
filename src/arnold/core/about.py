@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.47"
+VERSION = "0.48"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-26"
 
@@ -25,6 +25,11 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.48", "2026-12-26", [
+        "Model checks: a 25th case for the next real run, a remembered allergy that must reach a question sharing "
+        "no word with it (\"Which medicine must I avoid?\" in a new conversation): only a topic bridge can bring it. "
+        "Antibiotics and a sore throat now count as health questions",
+    ]),
     ("0.47", "2026-12-26", [
         "Memory: six more topic bridges, so a question gets a remembered fact it shares no word with: what to watch, "
         "listen to or read gets the user's taste in it (\"recommend me a movie\" gets \"loves sci-fi films\"), a pet "

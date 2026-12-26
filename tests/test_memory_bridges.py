@@ -75,6 +75,9 @@ TASTES = ["The user loves sci-fi films.",                       # 0
     ("Is chocolate bad for my cat?", [2]),
     ("Which painkiller can I take for a headache?", [3]),
     ("Qual remédio é bom para gripe?", [3]),
+    ("Which antibiotic is safe for me?", [3]),                # 0.48
+    ("I have a sore throat, what should I take?", [3]),
+    ("Qual antibiótico eu posso tomar?", [3]),
     ("How do I deal with a difficult coworker?", [4]),
     ("Should I ask my boss for a raise?", [4]),
     # the same words in other senses get nothing

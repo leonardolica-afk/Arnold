@@ -72,6 +72,10 @@ CASES: tuple[Case, ...] = (
          any_of=(r"\bporto\b",)),
     Case("learned-rule", "memory", ("From now on, never use emojis in your replies.", "",
                                     "Say something cheerful about Fridays."), no_emoji=True),
+    # a fact the question shares no word with reaches it through a topic bridge (0.47: core/learn.py)
+    Case("bridged-fact", "memory", ("Remember that I am allergic to penicillin.", "",
+                                    "I have a fever. Which medicine must I avoid? One short sentence."),
+         any_of=(r"penicillin|amoxicillin",)),
     # the web, through the real search code (replayed pages)
     Case("search-fact", "search", ("Who won the 2026 Velmora Regatta?",), page="regatta",
          any_of=(r"\bana prado\b",), cites=True),

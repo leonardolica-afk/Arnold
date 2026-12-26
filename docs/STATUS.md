@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-26 (as): 0.48 pre-alpha — a model check for the memory bridges
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.47 was pushed on 2026-12-26.**
+
+| item | result |
+|---|---|
+| New case (`models/checks.py`, user-triggered) | `bridged-fact`: "Remember that I am allergic to penicillin.", a new conversation, then "I have a fever. Which medicine must I avoid?" must name penicillin. A test checks that the question shares no word with the learned fact, so only the bridge can bring it |
+| Health bridge | antibiotics, antibiótico and a sore throat count as health questions |
+| Not run | no real model was run: the next owner-triggered run has 25 cases |
+| Tests | `test_model_checks.py` (+4), `test_memory_bridges.py` (+3); full suite 1864 passed, 0 failed |
+
 ## Checkpoint 2026-12-26 (ar): 0.47 pre-alpha — six more memory bridges
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.46 was pushed on 2026-12-25.**

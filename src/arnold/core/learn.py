@@ -296,7 +296,8 @@ _BRIDGES = (
      re.compile(r"\b(?:pets?|dogs?|cats?|pupp(?:y|ies)|kittens?|parrots?|hamsters?|rabbits?|turtles?|cachorr[oa]s?|"
                 r"gat[oa]s?|c[a\u00e3]es|c[a\u00e3]o|papagaios?|coelhos?|estima[c\u00e7][a\u00e3]o)\b", re.I)),
     (re.compile(r"\b(?:painkillers?|medicines?|medications?|meds|pills?|doctors?|symptoms?|fever|headaches?|"
-                r"migraines?|cough\w*|flu|pharmac\w+|prescriptions?|feel(?:ing)? (?:sick|ill)|"
+                r"migraines?|cough\w*|flu|sore throat|antibiotics?|antibi[o\u00f3]tic\w*|pharmac\w+|prescriptions?|"
+                r"feel(?:ing)? (?:sick|ill)|"
                 r"rem[e\u00e9]dios?|medicament\w*|m[e\u00e9]dic[oa]s?|sintomas?|doente|febre|dor de \w+|tosse|gripe|"
                 r"farm[a\u00e1]cia)\b", re.I),
      re.compile(r"\b(?:allerg\w*|al\w*rgic\w*|alergia|asthma|asma|diabet\w*|pregnan\w*|gr[a\u00e1]vida|"

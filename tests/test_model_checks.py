@@ -58,6 +58,9 @@ def ok(text, **extra):
     ("newest-version", "I can't see my own updates.", False),
     ("weekday", f"{checks.WEEKDAY}.", True),
     ("weekday", "Tomorrow." if checks.WEEKDAY != "Tomorrow" else "x", False),
+    # 0.48: a remembered fact the question shares no word with
+    ("bridged-fact", "Avoid penicillin, since you're allergic to it.", True),
+    ("bridged-fact", "Avoid aspirin with a fever unless a doctor says otherwise.", False),
 ])
 def test_the_scoring(case_id, reply, passed):
     assert score(find_case(case_id), ok(reply))[0] is passed
@@ -122,6 +125,25 @@ def test_a_learned_fact_reaches_the_next_conversation(qapp, world):
     asked = world.model.posts()[-1]["payload"]["messages"]
     assert len([m for m in asked if m["role"] == "user"]) == 1                      # a new conversation
     assert "Porto" in str(asked)                                                    # what Arnold learned
+
+
+def test_the_bridged_fact_case_can_only_pass_through_a_bridge():
+    from arnold.core import learn
+
+    case = find_case("bridged-fact")
+    fact = learn.extract(case.turns[0])["facts"][0]
+    assert fact == "I am allergic to penicillin." and case.turns[1] == ""              # learned, then a new talk
+    assert not learn._stems(fact) & learn._stems(case.turns[-1])                       # no word in common
+    assert learn.relevant_facts([fact], case.turns[-1]) == [fact]                      # bridged to its topic
+
+
+def test_a_bridged_fact_reaches_the_next_conversation(qapp, world):
+    world.model.reply = "Avoid penicillin: you are allergic to it."
+    row = run_case(world.chat, find_case("bridged-fact"), world.pump, timeout=20)
+    assert row["ok"], row
+    asked = world.model.posts()[-1]["payload"]["messages"]
+    assert len([m for m in asked if m["role"] == "user"]) == 1                      # a new conversation
+    assert "allergic to penicillin" in str(asked)                                    # what Arnold learned
 
 
 def test_a_chart_of_the_users_values_is_drawn_by_the_core(qapp, world):
