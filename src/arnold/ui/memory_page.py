@@ -35,9 +35,13 @@ class MemoryPage(QWidget):
                                     "limit (Settings) it forgets the least needed records first, never your facts and "
                                     "rules."))
         self.auto = QCheckBox("Learn memories and standing rules as we talk")
-        self.auto.setChecked(bool(services.config.get("memory.auto", True)))
         self.auto.toggled.connect(lambda on: services.config.set("memory.auto", bool(on)))
         outer.addWidget(self.auto)
+        self.recall = QCheckBox("Give them to the model (local models; API models only if you share your profile)")
+        self.recall.toggled.connect(lambda on: services.config.set("memory.recall", bool(on)))
+        outer.addWidget(self.recall)
+        self._follow_switches()
+        services.config.subscribe(lambda key: self._follow_switches() if key.startswith("memory.") else None)
         self.q = QLineEdit()
         self.q.setPlaceholderText("Search memories and past conversations…")
         self.q.setClearButtonEnabled(True)
@@ -79,6 +83,16 @@ class MemoryPage(QWidget):
         if chat is not None and hasattr(chat, "memory_learned"):
             chat.memory_learned.connect(lambda _c: self.refresh() if self.isVisible() else None)
         self._update_buttons()
+
+    def _follow_switches(self) -> None:
+        """The two switches follow the config: the Overview's Hippocampus link sets both."""
+        try:
+            for box, key in ((self.auto, "memory.auto"), (self.recall, "memory.recall")):
+                box.blockSignals(True)
+                box.setChecked(bool(self.s.config.get(key, True)))
+                box.blockSignals(False)
+        except RuntimeError:                     # the page is gone; its subscription outlives it
+            pass
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)

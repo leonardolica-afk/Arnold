@@ -28,7 +28,8 @@ parts are running. It does not show what a turn used.
    * Visual Cortex: visuals on or off;
    * Auditory Cortex: speak replies;
    * Prefrontal Execution: the web search switch;
-   * Hippocampus: learn as we talk;
+   * Hippocampus: learn as we talk, plus one new switch, "Give memories to the model" (0.54). Before it,
+     memories always reached a local model, so a cut link would have changed nothing. A cut turns both off;
    * Conversational Cortex: on or off.
 
    A cut link is drawn as cut, and every other place that shows the switch agrees with it.

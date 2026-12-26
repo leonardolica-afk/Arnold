@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-26 (ay): 0.54 pre-alpha — links as connections
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.53 was pushed on 2026-12-26.**
+
+| item | result |
+|---|---|
+| Stage 2, step 3 | a right-click on a link (12 px wide at any zoom) or on its region opens "Disconnect from the CORE" or "Connect to the CORE", then "Details". The Motor Cortex and the Brainstem have no switch and offer only Details |
+| Each link is a switch (`overview_page.link_on`, `set_link`) | Visual: visual mode off, or back to automatic (a "when asked" mode is kept); Auditory: speak replies; Prefrontal: the web search switch (off at every start, so its link starts cut); Hippocampus: memories given and learned; Cortex: enabled |
+| New switch | `memory.recall` (on by default): off, no memories reach the prompt (a real turn against the fake model server checks it). On the Memory page and in the Hippocampus' quick settings; the Memory page's two switches now follow the config |
+| Drawn | a cut link: two dashed halves and a small red cross, no pulses |
+| Looked at | the page rendered offscreen with two links cut, and the menu |
+| A crash not reproduced | one run of a 217-test subset (the Overview, chat and memory files) printed a native crash dump instead of its summary; that output went through `tail`, so the log is lost. Three more runs of the same subset passed, 217 each. The full suite passed (below); earlier rare native crashes are in HANDOFF section 5, item 4, and STATUS (the 0.16–0.17 era) |
+| Tests | `test_overview_links.py` (new, 5); full suite 1904 passed, 0 failed, no crash dump in its log |
+
 ## Checkpoint 2026-12-26 (ax): 0.53 pre-alpha — the memory node
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.52 was pushed on 2026-12-26.**

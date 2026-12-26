@@ -54,6 +54,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "memory": {
         "auto": True,                     # learn memories and standing rules from conversations
+        "recall": True,                   # give them to the model (the Overview's Hippocampus link)
         "brain_max_gb": 10,               # the .Brain folder's cap: near it, the least needed is forgotten
     },
     "voice": {

@@ -23,6 +23,10 @@ a subsystem that is off or not installed says so.
 The parts that can run another model (the CORE and the Conversational Cortex) carry a drop-down: their model
 name on the node opens the list (``models.choices``), and the inspector opens with it at the top.
 
+A right-click on a link (or its region) disconnects that part from the CORE or connects it again: each link
+is a switch Arnold already has (visuals, speaking replies, web search, memories given and learned, the
+Conversational Cortex), so the map, the quick settings and Settings always agree. A cut link is drawn broken.
+
 Each turn's route is drawn live (``core.turn_route``, the bicameral mind's stage 2): the parts a turn used are
 numbered in the order they joined, their links light in the route's colour and, while a part works, pulses run fast
 along its link (toward the CORE for what feeds it, outward for what it drives). A strip at the bottom says what
@@ -35,7 +39,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap,
+                           QRadialGradient)
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMenu, QToolTip, QVBoxLayout, QWidget
 
 from ..models import choices as model_choices
@@ -84,12 +89,49 @@ class Node:
     actions: list = field(default_factory=list)   # [(text, target dict | callable)]
     choices: list = field(default_factory=list)   # [models.choices.Choice]: the drop-down's models
     lists: list = field(default_factory=list)     # [(card title, [line])]: the inspector's extra cards
+    link: Optional[bool] = None                   # connected to the CORE; None: a link that cannot be cut
     model: str = ""                               # the model the drop-down names on the node
 
 
 # where a drop-down's "find more" entry leads
 FIND_MORE = {"core": ("Open Models \u2192", {"page": "models", "section": "My models"}),
              "cortex": ("Find small models \u2192", {"page": "models", "find": "cortex"})}
+
+
+def link_on(services, node_id: str) -> Optional[bool]:
+    """Is this part connected to the CORE? Each link is an existing switch; None for a part without one."""
+    cfg = services.config
+    if node_id == "visual":
+        return cfg.get("visual.mode", "auto") != "off"
+    if node_id == "auditory":
+        return bool(cfg.get("voice.output", True))
+    if node_id == "prefrontal":
+        return bool(getattr(services, "web_search", False))
+    if node_id == "hippocampus":
+        return bool(cfg.get("memory.recall", True))
+    if node_id == "cortex":
+        return bool(cfg.get("cortex.enabled", True))
+    return None
+
+
+def set_link(services, node_id: str, on: bool) -> None:
+    """Connect a part to the CORE or disconnect it, through its switch. The Hippocampus carries both ways: a cut
+    gives the model no memories and learns none."""
+    cfg = services.config
+    if node_id == "visual":
+        if not on:
+            cfg.set("visual.mode", "off")
+        elif cfg.get("visual.mode", "auto") == "off":
+            cfg.set("visual.mode", "auto")
+    elif node_id == "auditory":
+        cfg.set("voice.output", bool(on))
+    elif node_id == "prefrontal":
+        services.set_web_search(bool(on))
+    elif node_id == "hippocampus":
+        cfg.set("memory.recall", bool(on))
+        cfg.set("memory.auto", bool(on))
+    elif node_id == "cortex":
+        cfg.set("cortex.enabled", bool(on))
 
 
 def core_info(services) -> dict:
@@ -204,7 +246,8 @@ def subsystems(services) -> list[Node]:
                        "your profile)."],
                       {"page": "memory", "action": "Open Memory"},
                       facts=_memory_facts(services) + [("Last turn", _given_words(services))],
-                      toggles=[("Learn as we talk", "memory.auto", True, False)],
+                      toggles=[("Give memories to the model", "memory.recall", True, False),
+                               ("Learn as we talk", "memory.auto", True, False)],
                       lists=_memory_lists(services)))
     dstate = services.decision.state or "stopped"
     nodes.append(Node("brainstem", "Brainstem Reflex", "Decision model · Laya", dstate.replace("_", " ").capitalize(),
@@ -243,6 +286,7 @@ def subsystems(services) -> list[Node]:
         n.color = STATE_COLORS[n.state]
         n.pos = DEFAULT_POS[n.id]
         n.choices = model_choices.node_choices(services, n.id)
+        n.link = link_on(services, n.id)
     laya = _decision_verdict(services)
     if laya is not None:                    # a model in memory: its border speaks of the hardware fit
         brain = next(n for n in nodes if n.id == "brainstem")
@@ -379,6 +423,7 @@ def _short(text: str, n: int = 38) -> str:
 class TopologyCanvas(QWidget):
     node_clicked = Signal(str)          # node id ("core" for the hub)
     picker_clicked = Signal(str, QPoint)   # a node's model drop-down (node id, global point for the menu)
+    link_menu_requested = Signal(str, QPoint)   # a right-click on a link or a node (node id, global point)
     layout_changed = Signal()
     ticked = Signal()                   # one animation frame (the frosted inspector refreshes from it)
     view_changed = Signal(float)        # zoom
@@ -541,6 +586,24 @@ class TopologyCanvas(QWidget):
         if r is None or node_id not in r.order():
             return ""
         return "running" if node_id in r.active() else "used"
+
+    def link_at(self, pos: QPointF) -> Optional[str]:
+        """The node whose link to the CORE passes under a screen point (12 px wide, whatever the zoom)."""
+        w = self.to_world(pos)
+        stroker = QPainterPathStroker()
+        stroker.setWidth(12 / max(0.05, self.zoom))
+        for n in reversed(self.nodes):
+            if stroker.createStroke(self.link_path(n)).contains(w):
+                return n.id
+        return None
+
+    def contextMenuEvent(self, e) -> None:  # noqa: N802
+        pos = QPointF(e.pos())
+        hit = self.hit(pos)
+        target = hit if hit not in (None, "core") else self.link_at(pos) if hit is None else None
+        if target is not None:
+            self.link_menu_requested.emit(target, e.globalPos())
+            e.accept()
 
     def link_path(self, n: Node) -> QPainterPath:
         """Cubic Bézier from the node's facing edge to the CORE's rim; control points follow the drag."""
@@ -791,8 +854,30 @@ class TopologyCanvas(QWidget):
         p.setPen(QColor(theme.TEXT_2 if live else theme.MUTED))
         p.drawText(box, Qt.AlignmentFlag.AlignCenter, shown)
 
+    def _paint_cut(self, p: QPainter, path: QPainterPath) -> None:
+        """A disconnected link: two dashed halves with a gap and a small cross where they part."""
+        col = QColor(theme.MUTED)
+        col.setAlphaF(0.45)
+        pen = QPen(col, 1.2, Qt.PenStyle.DashLine)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for a, b in ((0.0, 0.42), (0.58, 1.0)):
+            half = QPainterPath(path.pointAtPercent(a))
+            for i in range(1, 17):
+                half.lineTo(path.pointAtPercent(a + (b - a) * i / 16))
+            p.drawPath(half)
+        mid = path.pointAtPercent(0.5)
+        cross = QColor(STATE_COLORS["bad"])
+        cross.setAlphaF(0.75)
+        p.setPen(QPen(cross, 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        for dx, dy in ((4, 4), (4, -4)):
+            p.drawLine(QPointF(mid.x() - dx, mid.y() - dy), QPointF(mid.x() + dx, mid.y() + dy))
+
     def _paint_link(self, p: QPainter, n: Node, now: float) -> None:
         path = self.link_path(n)
+        if n.link is False:                              # disconnected from the CORE: no flow
+            self._paint_cut(p, path)
+            return
         live = n.state == "ok"
         hot = n.id in (self.hover, self.selected)
         used = self._route_state(n.id)                  # this turn's route: running | used | ""
@@ -986,7 +1071,8 @@ class OverviewPage(QWidget):
         title.setProperty("role", "title")
         texts.addWidget(title)
         texts.addWidget(label("Arnold's subsystems around the reasoning core, live. Drag a region to arrange the "
-                              "map, scroll to zoom, drag the background to pan; click a region for details.", "faint"))
+                              "map, scroll to zoom, drag the background to pan; click a region for details, "
+                              "right-click a link to disconnect or connect it.", "faint"))
         head.addLayout(texts, 1)
         self.btn_zoom_out = IconButton("minimize", "Zoom out", size=QSize(34, 34))
         self.zoom_label = QLabel("100%")
@@ -1005,6 +1091,7 @@ class OverviewPage(QWidget):
         self.canvas.layout_changed.connect(self._save_layout)
         self.canvas.node_clicked.connect(self.inspect)
         self.canvas.picker_clicked.connect(self._open_model_menu)
+        self.canvas.link_menu_requested.connect(self._open_link_menu)
         self._menu: Optional[QMenu] = None
         watcher = getattr(services, "route", None)
         if watcher is not None:                              # each turn's route, drawn live
@@ -1035,7 +1122,8 @@ class OverviewPage(QWidget):
         if hasattr(s, "web_search_changed"):
             s.web_search_changed.connect(lambda _on: self._refresh_timer.start())
         s.config.subscribe(lambda key: self._refresh_timer.start()
-                           if key.split(".")[0] in ("reasoning", "voice", "search", "visual", "models", "cortex")
+                           if key.split(".")[0] in ("reasoning", "voice", "search", "visual", "models", "cortex",
+                                                    "memory")
                            else None)
         self.refresh()
 
@@ -1084,6 +1172,33 @@ class OverviewPage(QWidget):
             self._menu.deleteLater()
         self._menu = menu
         menu.popup(at)
+
+    def link_menu(self, node_id: str) -> Optional[QMenu]:
+        """A right-click on a link or a region: connect or disconnect it, or open its details."""
+        node = next((n for n in self.canvas.nodes if n.id == node_id), None)
+        if node is None:
+            return None
+        menu = QMenu(self)
+        on = link_on(self.s, node_id)
+        if on is not None:
+            act = menu.addAction("Disconnect from the CORE" if on else "Connect to the CORE")
+            act.triggered.connect(lambda _c=False, nid=node_id, v=not on: self._set_link(nid, v))
+            menu.addSeparator()
+        menu.addAction("Details").triggered.connect(lambda _c=False, nid=node_id: self.inspect(nid))
+        return menu
+
+    def _open_link_menu(self, node_id: str, at: QPoint) -> None:
+        menu = self.link_menu(node_id)
+        if menu is None:
+            return
+        if self._menu is not None:
+            self._menu.deleteLater()
+        self._menu = menu
+        menu.popup(at)
+
+    def _set_link(self, node_id: str, on: bool) -> None:
+        set_link(self.s, node_id, on)
+        self._refresh_timer.start()
 
     def _pick(self, node_id: str, choice) -> None:
         self._run(lambda: model_choices.choose(self.s, node_id, choice))

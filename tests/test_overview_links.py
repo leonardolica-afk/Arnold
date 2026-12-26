@@ -1,0 +1,135 @@
+"""The bicameral mind, stage 2 (0.54): links as connections. A right-click on a link (or its node) disconnects a
+part from the CORE or connects it again; each link is a switch Arnold already has, and the map, the inspector's
+quick settings and Settings always agree."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from helpers import pump
+
+
+@pytest.fixture
+def services(qapp, keyring_backend):
+    from arnold.core.credentials import CredentialStore
+    from arnold.services import Services
+
+    s = Services(credentials=CredentialStore(backend=keyring_backend))
+    yield s
+    s.cortex.server._set_state("stopped")
+    s.shutdown()
+    pump(qapp, 0.1)
+
+
+def test_each_link_is_a_switch_arnold_already_has(services, monkeypatch):
+    from arnold.ui import overview_page as O
+
+    monkeypatch.setattr(services.cortex, "start", lambda: (True, ""))
+    monkeypatch.setattr(services.cortex, "stop", lambda: None)
+    cfg = services.config
+    assert O.link_on(services, "visual") is (cfg.get("visual.mode") != "off")
+    O.set_link(services, "visual", False)
+    assert cfg.get("visual.mode") == "off" and O.link_on(services, "visual") is False
+    O.set_link(services, "visual", True)
+    assert cfg.get("visual.mode") == "auto"
+    O.set_link(services, "auditory", False)
+    assert cfg.get("voice.output") is False and O.link_on(services, "auditory") is False
+    assert O.link_on(services, "prefrontal") is False            # web search is off at every start
+    O.set_link(services, "prefrontal", True)
+    assert services.web_search is True and O.link_on(services, "prefrontal") is True
+    O.set_link(services, "hippocampus", False)                   # nothing given, nothing learned
+    assert cfg.get("memory.recall") is False and cfg.get("memory.auto") is False
+    O.set_link(services, "hippocampus", True)
+    assert cfg.get("memory.recall") is True and cfg.get("memory.auto") is True
+    O.set_link(services, "cortex", False)
+    assert cfg.get("cortex.enabled") is False and O.link_on(services, "cortex") is False
+    for fixed in ("motor", "brainstem"):                          # no switch: never cut
+        assert O.link_on(services, fixed) is None
+    nodes = {n.id: n for n in O.subsystems(services)}
+    assert nodes["cortex"].link is False and nodes["motor"].link is None and nodes["prefrontal"].link is True
+
+
+def test_memories_stay_out_of_the_prompt_when_the_hippocampus_is_disconnected(qapp, fake_openai, keyring_backend,
+                                                                               tmp_path):
+    from arnold.chat import ChatSession
+    from arnold.core import tasks as T
+    from arnold.core.config import ConfigStore
+    from arnold.core.conversations import ConversationStore
+    from arnold.core.credentials import CredentialStore
+    from arnold.core.identity import Brain
+    from arnold.core.memory import MemoryStore
+    from helpers import FakeRuntime, instructions, wait_until
+
+    store = MemoryStore(tmp_path / "m.db")
+    store.add_memory("I live in Zephyrton.", status="accepted")
+    cfg = ConfigStore()
+    cfg.set("reasoning.mode", "local")
+    s = SimpleNamespace(config=cfg, credentials=CredentialStore(backend=keyring_backend), brain=Brain(),
+                        conversations=ConversationStore(), tasks=T.TaskStore(), memory=store,
+                        runtime=FakeRuntime(fake_openai.url, ready=True))
+    chat = ChatSession(s)
+    assert chat.send("Where do I live?")
+    assert wait_until(qapp, lambda: not chat.busy, 15)
+    assert "Zephyrton" in fake_openai.posts()[-1]["payload"]["messages"][0]["content"]
+    cfg.set("memory.recall", False)
+    assert chat.send("Where do I live, then?")
+    assert wait_until(qapp, lambda: not chat.busy, 15)
+    assert "Zephyrton" not in instructions(fake_openai.posts()[-1]["payload"]["messages"][0]["content"])
+    store.close()
+
+
+def test_a_right_click_menu_cuts_and_joins_a_link(qapp, services):
+    from arnold.ui.overview_page import OverviewPage
+
+    page = OverviewPage(services)
+    menu = page.link_menu("visual")
+    acts = [a for a in menu.actions() if not a.isSeparator()]
+    assert acts[0].text() == "Disconnect from the CORE"
+    acts[0].trigger()
+    assert services.config.get("visual.mode") == "off"
+    acts = [a for a in page.link_menu("visual").actions() if not a.isSeparator()]
+    assert acts[0].text() == "Connect to the CORE"
+    acts[0].trigger()
+    assert services.config.get("visual.mode") == "auto"
+    details = [a for a in page.link_menu("motor").actions() if not a.isSeparator()]
+    assert [a.text() for a in details] == ["Details"]           # no switch: nothing to cut
+    details[0].trigger()
+    assert page._current == "motor"
+    assert page.link_menu("core") is None
+    page.deleteLater()
+
+
+def test_the_link_under_the_pointer_is_found_and_a_cut_link_is_drawn(qapp, services):
+    from PySide6.QtCore import QPointF
+
+    from arnold.ui.overview_page import OverviewPage
+
+    page = OverviewPage(services)
+    page.resize(1300, 860)
+    page.show()
+    pump(qapp, 0.2)
+    canvas = page.canvas
+    visual = next(n for n in canvas.nodes if n.id == "visual")
+    mid = canvas.link_path(visual).pointAtPercent(0.5)
+    assert canvas.link_at(canvas.to_screen(mid)) == "visual"
+    assert canvas.link_at(canvas.to_screen(mid + QPointF(0, 60))) is None
+    services.config.set("visual.mode", "off")
+    pump(qapp, 0.4)
+    assert next(n for n in canvas.nodes if n.id == "visual").link is False
+    canvas.grab()                                               # paints a cut link
+    page.hide()
+    page.deleteLater()
+
+
+def test_the_memory_page_follows_the_hippocampus_link(qapp, services):
+    from arnold.ui import overview_page as O
+    from arnold.ui.memory_page import MemoryPage
+
+    page = MemoryPage(services)
+    assert page.auto.isChecked() and page.recall.isChecked()
+    O.set_link(services, "hippocampus", False)
+    assert not page.auto.isChecked() and not page.recall.isChecked()
+    page.recall.setChecked(True)
+    assert services.config.get("memory.recall") is True and O.link_on(services, "hippocampus") is True
+    page.deleteLater()
