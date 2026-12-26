@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.49"
+VERSION = "0.50"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-26"
 
@@ -25,6 +25,10 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.50", "2026-12-26", [
+        "Self-knowledge: a line of Arnold's record cut to fit its prompt never stops inside a parenthesis or a "
+        "quotation (the 0.48 line had left both open before the next sentence)",
+    ]),
     ("0.49", "2026-12-26", [
         "Portuguese: paracetamol's molecule read \"Um amida\"; it reads \"Uma amida\" now, and a test checks that "
         "every molecule's Portuguese text agrees in gender",
@@ -744,9 +748,34 @@ def _index() -> list:
     return _INDEX
 
 
+def _left_open(text: str) -> Optional[int]:
+    """Where the first parenthesis or quotation that ``text`` leaves open starts (None: all are closed)."""
+    parens, curly, straight = [], [], []
+    for i, ch in enumerate(text):
+        if ch == "(":
+            parens.append(i)
+        elif ch == ")" and parens:
+            parens.pop()
+        elif ch == "\u201c":
+            curly.append(i)
+        elif ch == "\u201d" and curly:
+            curly.pop()
+        elif ch == '"':
+            straight.append(i)
+    opened = parens[:1] + curly[:1] + (straight[-1:] if len(straight) % 2 else [])
+    return min(opened) if opened else None
+
+
 def _clip(note: str, limit: int) -> str:
+    """``note`` in at most ``limit`` characters, cut on a whole word with an ellipsis, and never inside a
+    parenthesis or a quotation (0.50: 'with it ("Which medicine must I\u2026' left both open)."""
     text = " ".join(note.split())
-    return text if len(text) <= limit else text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "\u2026"
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 1].rsplit(" ", 1)[0]
+    while (start := _left_open(cut)) is not None and cut[:start].strip():
+        cut = cut[:start]
+    return cut.rstrip(" ,;:") + "\u2026"
 
 
 def related(asked: str, limit: int = 600, most: int = 4) -> list[str]:

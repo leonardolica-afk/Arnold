@@ -109,6 +109,20 @@ def test_the_bicameral_stage_and_the_cortex_are_one_subject():
     assert "Milestone Bicameral mind, stage 1" in cortex
 
 
+@pytest.mark.parametrize("note", [
+    'Model checks: a remembered allergy must reach a question ("Which medicine must I avoid?" in a new talk) now',
+    'The greeting: it said "I\'ve been thinking about that last message" (to the owner) and now it does not',
+    "Models: a voice model\u2019s page follows the engine (\u201cUse for hearing\u201d), so the voice loads at once",
+])
+def test_a_cut_line_never_leaves_a_parenthesis_or_a_quote_open(note):
+    # 0.50: the summary read 'sharing no word with it ("Which medicine must I\u2026' before its next sentence
+    for limit in range(30, len(note) + 1):
+        cut = about._clip(note, limit)
+        assert len(cut) <= limit and note.startswith(cut.rstrip("\u2026")), (limit, cut)
+        assert cut.count("(") == cut.count(")"), (limit, cut)
+        assert cut.count('"') % 2 == 0 and cut.count("\u201c") == cut.count("\u201d"), (limit, cut)
+
+
 def test_a_word_in_the_newest_changes_never_trips_a_check_on_the_instructions(monkeypatch):
     # 0.49: a check that "Portuguese" stays out of a prompt failed because the newest change began "Portuguese:"
     from helpers import instructions

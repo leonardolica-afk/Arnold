@@ -175,6 +175,8 @@ section 2); Linux; paid APIs; merging into `main`.
 * 0.48 pushed. 0.49, STATUS (at): four scratch scans of the source (STATUS says which folders each
   covered) found no bug; reading their one hit in `src` turned up a Portuguese slip, fixed ("Uma amida").
   Checks that a word is absent from a prompt now leave out Arnold's record (`helpers.instructions`).
+* 0.49 pushed. 0.50, STATUS (au): a cut line of the record never leaves a parenthesis or a quote open;
+  two more sweeps (warnings as errors and mutable defaults; Portuguese without accents) found no bug.
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

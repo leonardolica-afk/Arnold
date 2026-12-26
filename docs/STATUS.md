@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-26 (au): 0.50 pre-alpha — a cut line never leaves a quote open
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.49 was pushed on 2026-12-26.**
+
+| item | result |
+|---|---|
+| Record in every prompt (`about._clip`) | the 0.48 line was cut as 'sharing no word with it ("Which medicine must I…', leaving a parenthesis and a quotation open before the next sentence. A cut now stops before the first one it would leave open (straight and curly quotes, parentheses); a test tries every length on three notes |
+| Sweeps (scratch, nothing changed) | `src`, `tests`, `scripts` compiled with warnings as errors (invalid escapes, `is` with a literal) and scanned for mutable default arguments: none; both scans first caught a planted mistake. Portuguese words without their accents in `src` strings that are not regular expressions: the hits are all word lists for matching, which hold both spellings on purpose |
+| Local | 74 compiled caches from the old machine (they named its paths, so tracebacks showed `???`) were deleted; they are git-ignored and regenerate |
+| Tests | `test_self_knowledge.py` (+3); full suite 1869 passed, 0 failed |
+
 ## Checkpoint 2026-12-26 (at): 0.49 pre-alpha — a static sweep, one Portuguese slip
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.48 was pushed on 2026-12-26.**
