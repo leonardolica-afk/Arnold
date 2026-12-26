@@ -107,6 +107,7 @@ def services(qapp, keyring_backend):
 
 
 def _turn(chat, text="what is new?", via=""):
+    chat.turn_started.emit(via)                       # 0.53: the turn begins when the message is sent
     user = chat.conversation.add("user", text, status="pending", **({"via": via} if via else {}))
     chat.message_added.emit(user)
     return user

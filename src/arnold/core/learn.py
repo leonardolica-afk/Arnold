@@ -333,20 +333,31 @@ def standing_rules(store, limit: int = 40) -> list[str]:
         return []
 
 
-def prompt_section(store, limit: int = 40, asked: str = "") -> str:
-    """The accepted memories for the system prompt: standing rules first (all of them: they apply to every
-    reply), then the facts the question needs (``relevant_facts``; all when ``asked`` is empty)."""
+def recall(store, limit: int = 40, asked: str = "") -> tuple[list, list]:
+    """(standing rules, facts) a reply is given: every rule (they apply to every reply), and the facts the question
+    needs (``relevant_facts``; all when ``asked`` is empty). What is given counts as used (the brain keeps what is
+    used); the Overview's Hippocampus shows it (the live route)."""
     try:
         mems = store.memories(("accepted",), 300)
     except Exception:  # noqa: BLE001 - a closed store adds nothing
-        return ""
+        return [], []
     rules = [m["text"] for m in mems if m["kind"] == "procedural"][:limit]
     facts = relevant_facts([m["text"] for m in mems if m["kind"] == "semantic"], asked)[:limit]
     given = set(rules) | set(facts)
-    try:                                           # given to the model: used (the brain keeps what is used)
+    try:
         store.mark_used(memories=[m["id"] for m in mems if m["text"] in given and m.get("id") is not None])
     except Exception:  # noqa: BLE001 - a store without use counts still gives its memories
         pass
+    return rules, facts
+
+
+def prompt_section(store, limit: int = 40, asked: str = "") -> str:
+    """The accepted memories for the system prompt (``recall``, then ``section``)."""
+    return section(*recall(store, limit, asked))
+
+
+def section(rules: list, facts: list) -> str:
+    """The prompt's memory section for these rules and facts ("" for none)."""
     parts = []
     if rules:
         parts.append("Standing rules the user gave you (follow them in every reply unless they would break a "

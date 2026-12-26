@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-26 (ax): 0.53 pre-alpha — the memory node
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.52 was pushed on 2026-12-26.**
+
+| item | result |
+|---|---|
+| Stage 2, step 2 (design: `docs/superpowers/specs/2026-12-26-bicameral-stage-2-design.md`) | the Hippocampus shows "Last turn: 2 facts, 1 rule given", a card "Given to the last turn" (each rule and fact) and a card "Learned from the last turn" (Remembered, Rule updated, Forgot); in the route it notes "2 facts, 1 rule" and "learned N" |
+| Where it comes from | `learn.recall` returns the rules and facts a reply is given (`prompt_section` now formats them with `learn.section`, same text); the chat emits them as `recalled` after the turn's user message; `RouteWatcher` keeps them (`given`, `learned`) |
+| Bug in 0.52 (found reading the chat's order, before any run) | learning runs before the reply is written (`_learn_first`), which was before the route began the turn, so the turn's "learned" step was wiped. The chat now emits `turn_started` when a message is sent; a real turn against the fake model server shows the Hippocampus first, then "learned 1" |
+| Also | an open memory node refreshes when memories are learned after the reply; the node said "1 events" (now "1 memory · 1 event") |
+| A test that encoded the slip | the first full run failed one test: `test_overhaul.py` expected the node's status to end in "events" with one event in the store. It now checks the whole status, a memory count and an event count, singular or plural |
+| Looked at | the inspector rendered offscreen after a scripted turn (two rules, two facts, one learned) |
+| Tests | `test_memory_node.py` (new, 7), `test_turn_route.py` (its turns now start with `turn_started`), `test_overhaul.py` (one assert, above); full suite 1899 passed, 0 failed (the first run: 1 failed, above) |
+
 ## Checkpoint 2026-12-26 (aw): 0.52 pre-alpha — each turn's route, live on the Overview
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.51 was pushed on 2026-12-26.**

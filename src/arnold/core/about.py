@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.52"
+VERSION = "0.53"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-26"
 
@@ -25,6 +25,13 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.53", "2026-12-26", [
+        "Overview: the Hippocampus is the memory node; it shows the standing rules and facts the last turn's reply "
+        "was given and what the turn taught it, and lights in the route for both",
+        "The live route begins when a message is sent; in 0.52 it began after what the message taught was learned, "
+        "so the route never showed it",
+        "The Hippocampus counts in the singular (1 memory, 1 event)",
+    ]),
     ("0.52", "2026-12-26", [
         "Overview: each turn's route is drawn live (the bicameral mind, stage 2): the parts a turn uses are "
         "numbered in the order they joined, their links light while they work, and a strip says what each did "
@@ -518,7 +525,7 @@ MILESTONES = [
     ("2026-12-24", "Bicameral mind, stage 1", "The Conversational Cortex: a small local model answers small "
      "talk at once and says a guarded line while the reasoning model works", "done"),
     ("next", "Bicameral mind, stage 2", "The Overview as a live node graph: each turn's route (0.52), the "
-     "memory node, links as connections, presets", "open"),
+     "memory node (0.53), links as connections, presets", "open"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -556,7 +563,8 @@ CAN = [
     "keep its brain (.Brain) under a size limit, 10 GB by default, forgetting the least needed and least used "
     "records first and never the facts and rules the user accepted",
     "know today's date, and the time when asked",
-    "show each turn's route live on the Overview: which parts it used, in what order and for how long",
+    "show each turn's route live on the Overview: which parts it used, in what order and for how long, and "
+    "which memories reached it",
 ]
 CANNOT = [
     "recall what was said in earlier conversations (step 2): only the facts and rules it learned carry "

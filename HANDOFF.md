@@ -183,6 +183,8 @@ section 2); Linux; paid APIs; merging into `main`.
   the bicameral stage 2 (live route, memory node, presets, wiring) is started from 0.52.
 * 0.51 pushed. 0.52, STATUS (aw): each turn's route drawn live on the Overview (`core/turn_route.py`,
   `services.route`); the stage 2 design: `docs/superpowers/specs/2026-12-26-bicameral-stage-2-design.md`.
+* 0.52 pushed. 0.53, STATUS (ax): the memory node (the Hippocampus shows what reached the last turn and what it
+  taught; `learn.recall`, the chat's `recalled` and `turn_started`).
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

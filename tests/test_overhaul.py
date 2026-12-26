@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 
 import pytest
 
@@ -150,7 +151,7 @@ def test_overview_is_first_in_the_rail_and_shows_every_real_subsystem(qapp, wind
     assert ids == {"visual", "auditory", "motor", "hippocampus", "brainstem", "prefrontal", "cortex"}
     by_id = {n.id: n for n in win.overview.canvas.nodes}
     assert by_id["auditory"].state in ("off", "warn")              # no voice runtime in tests: never "ok"
-    assert by_id["hippocampus"].status.endswith("events")
+    assert re.search(r"^\d+ memor(y|ies) \u00b7 \d+ events?$", by_id["hippocampus"].status)   # 0.53: "1 event"
     assert win.overview.canvas.core["title"] == "Reasoning off"
 
 

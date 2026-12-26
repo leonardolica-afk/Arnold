@@ -4,7 +4,9 @@ stage 2: the Overview draws it live).
 ``TurnRoute`` is the record: steps (node, what, start, end) counted from the turn's start. ``RouteWatcher`` fills it
 from the signals the chat and the speech director already emit, so the route is what happened, never a guess:
 
-* a turn begins with the user's message (a voice turn first notes the Auditory Cortex: "heard");
+* a turn begins when a message is sent (``turn_started``: before what it teaches is learned; a voice turn first
+  notes the Auditory Cortex: "heard"); the Hippocampus notes the rules and facts the reply was given
+  (``recalled``: "2 facts, 1 rule"), and the watcher keeps them for its node (``given``, ``learned``);
 * the Conversational Cortex: "small talk" when it answers alone, "talking" for its opener and progress lines,
   until the reasoning model's first word;
 * the CORE: "working" from its request, "thinking" once it turns out it thought (``phase``), "answering" from
@@ -86,6 +88,11 @@ class TurnRoute:
     def finish(self) -> None:
         self.done = True
 
+    @property
+    def started(self) -> bool:
+        """A turn has begun since Arnold started."""
+        return self._t0 is not None
+
     def active(self) -> set:
         return {s.node for s in self.steps if s.end is None}
 
@@ -121,6 +128,10 @@ class TurnRoute:
         return " \u2192 ".join(parts)
 
 
+def _count(n: int, word: str) -> str:
+    return "" if not n else f"1 {word}" if n == 1 else f"{n} {word}s"
+
+
 class RouteWatcher(QObject):
     """Fills ``route`` from the chat's and the speech director's signals; ``changed`` after every step."""
 
@@ -131,7 +142,10 @@ class RouteWatcher(QObject):
         super().__init__(parent)
         self.chat = chat
         self.route = TurnRoute(clock)
-        chat.message_added.connect(self._on_message)
+        self.given: tuple = ([], [])            # (rules, facts) the last turn's reply was given
+        self.learned: list = []                 # "Remembered: …", "Forgot: …": what the last turn taught
+        chat.turn_started.connect(self._on_turn)
+        chat.recalled.connect(self._on_recalled)
         chat.message_updated.connect(self._on_updated)
         chat.request_started.connect(self._on_request)
         chat.searching.connect(self._on_searching)
@@ -155,12 +169,18 @@ class RouteWatcher(QObject):
             r.rename(node, what)
         self.changed.emit()
 
-    def _on_message(self, message: dict) -> None:
-        if message.get("role") == "user" and message.get("status") == "pending":
-            self.route.begin()
-            if message.get("via") == "voice":
-                self.route.note("auditory", "heard")
-            self.changed.emit()
+    def _on_turn(self, via: str) -> None:
+        self.route.begin()
+        self.given, self.learned = ([], []), []
+        if via == "voice":
+            self.route.note("auditory", "heard")
+        self.changed.emit()
+
+    def _on_recalled(self, rules: list, facts: list) -> None:
+        self.given = (list(rules), list(facts))
+        words = [w for w in (_count(len(facts), "fact"), _count(len(rules), "rule")) if w]
+        if words:
+            self._step("note", "hippocampus", ", ".join(words))
 
     def _on_request(self, who: str) -> None:
         if who == "core":
@@ -201,6 +221,8 @@ class RouteWatcher(QObject):
             self._step("leave", "visual")
 
     def _on_learned(self, changes: list) -> None:
+        verbs = {"added": "Remembered", "replaced": "Rule updated", "forgot": "Forgot"}
+        self.learned += [f"{verbs.get(c.get('action'), 'Remembered')}: {c.get('text', '')}" for c in changes]
         gone = sum(1 for c in changes if c.get("action") == "forgot")
         words = [w for w in (f"learned {len(changes) - gone}" if len(changes) > gone else "",
                              f"forgot {gone}" if gone else "") if w]

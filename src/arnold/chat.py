@@ -121,6 +121,9 @@ class ChatSession(QObject):
     visual_busy = Signal(bool)             # the structured visual pass is running
     searching = Signal(str)                # the query being searched on the web ("" = done)
     memory_learned = Signal(list)          # memories / standing rules learned from a message (core.learn)
+    turn_started = Signal(str)             # a message was sent ("voice" when spoken): the live route begins here,
+                                           # before what it teaches is learned
+    recalled = Signal(list, list)          # the standing rules and facts the turn's reply was given (core.learn)
     request_started = Signal(str)          # who was asked: "core" (the reasoning model), "cortex" (small talk
                                            # alone) or "opener" (the Cortex's line on a slow turn): the live route
 
@@ -135,6 +138,7 @@ class ChatSession(QObject):
         self._last_send: Optional[tuple] = None          # (endpoint, messages, max_tokens, think) of the request
         self._assistant_id = ""
         self._learned_first = ""                          # the user message learned before its reply (_learn_first)
+        self._recall: tuple = ([], [])                    # the rules and facts the current turn was given (recalled)
         self._pictures: dict[str, dict] = {}              # reply id -> pictures still to find after it (_picture_followup)
         self._opener: Optional[dict] = None              # the Conversational Cortex's lines on this turn (_narrate)
         self._thoughts = ""                               # the reasoning model's thinking so far, this request
@@ -222,7 +226,9 @@ class ChatSession(QObject):
             # before it ("and next weekend?" keeps the facts the plan needed)
             recent = [str(m.get("content") or "") for m in self.conversation.messages if m.get("role") == "user"]
             context = " ".join(recent[-3:] + [asked]) if asked else ""
-            parts.append(learn.prompt_section(self.memory, asked=context))
+            rules, facts = learn.recall(self.memory, asked=context)
+            self._recall = (rules, facts)
+            parts.append(learn.section(rules, facts))
         if about.about_me(asked):
             # "what version are you?", "the bicameral mind stage": the full development record, with the entries
             # about what was asked and the versions the brain remembers running as
@@ -478,6 +484,8 @@ class ChatSession(QObject):
         text = (text or "").strip()
         if not text or self.busy:
             return False
+        self.turn_started.emit(via)
+        self._recall = ([], [])                      # filled by _system when memories reach the prompt
         self.composer.cancel()                       # a new turn supersedes a visual still being drawn
         self._end_visual_job()
         self._drop_opener()
@@ -591,6 +599,7 @@ class ChatSession(QObject):
         quick = route is not None and route.by == "cortex"
         user = self.conversation.add("user", text, status="pending", **extra)
         self.message_added.emit(user)
+        self.recalled.emit(*self._recall)
         meta = {}
         if route is not None:
             meta["route"] = {"by": route.by, "why": route.why, "opener_s": None, "first_word_s": None}

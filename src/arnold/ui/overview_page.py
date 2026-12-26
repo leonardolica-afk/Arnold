@@ -83,6 +83,7 @@ class Node:
     toggles: list = field(default_factory=list)   # [(text, config key, on value, off value)]
     actions: list = field(default_factory=list)   # [(text, target dict | callable)]
     choices: list = field(default_factory=list)   # [models.choices.Choice]: the drop-down's models
+    lists: list = field(default_factory=list)     # [(card title, [line])]: the inspector's extra cards
     model: str = ""                               # the model the drop-down names on the node
 
 
@@ -191,7 +192,8 @@ def subsystems(services) -> list[Node]:
                       toggles=[("Show the browser window", "browser.headless", False, True)]))
     try:
         st = services.memory.stats()
-        mem = f"{st['accepted_memories']} memories · {st['events']} events"
+        m, e = st['accepted_memories'], st['events']
+        mem = f"{m} memor{'y' if m == 1 else 'ies'} · {e} event{'' if e == 1 else 's'}"
         mstate = "ok"
     except Exception:  # noqa: BLE001 - a closed or unreadable store is shown, not raised
         mem, mstate = "Memory store unavailable", "bad"
@@ -201,8 +203,9 @@ def subsystems(services) -> list[Node]:
                        "It learns them as you talk; they reach local models (API models only if you share "
                        "your profile)."],
                       {"page": "memory", "action": "Open Memory"},
-                      facts=_memory_facts(services),
-                      toggles=[("Learn as we talk", "memory.auto", True, False)]))
+                      facts=_memory_facts(services) + [("Last turn", _given_words(services))],
+                      toggles=[("Learn as we talk", "memory.auto", True, False)],
+                      lists=_memory_lists(services)))
     dstate = services.decision.state or "stopped"
     nodes.append(Node("brainstem", "Brainstem Reflex", "Decision model · Laya", dstate.replace("_", " ").capitalize(),
                       {"ready": "ok", "failed": "bad", "not_installed": "off", "stopped": "off"}.get(dstate, "warn"),
@@ -321,6 +324,28 @@ def _memory_facts(services) -> list:
     latest = next((m["text"] for m in mems), "")
     return [("Standing rules", str(rules)), ("Memories", str(len(mems) - rules))] + \
         ([("Latest", _short(latest, 60))] if latest else [])
+
+
+def _given_words(services) -> str:
+    """What the last turn's reply was given from memory: "2 facts, 1 rule given"."""
+    watcher = getattr(services, "route", None)
+    if watcher is None or not watcher.route.started:
+        return "nothing given yet"
+    rules, facts = watcher.given
+    words = [w for w in (f"{len(facts)} fact" + ("s" if len(facts) != 1 else "") if facts else "",
+                         f"{len(rules)} rule" + ("s" if len(rules) != 1 else "") if rules else "") if w]
+    return f"{', '.join(words)} given" if words else "nothing given"
+
+
+def _memory_lists(services) -> list:
+    """The memory node's cards: what reached the last turn, and what it taught."""
+    watcher = getattr(services, "route", None)
+    if watcher is None:
+        return []
+    rules, facts = watcher.given
+    given = [f"Rule: {r}" for r in rules] + [f"Fact: {f}" for f in facts]
+    return ([("Given to the last turn", given)] if given else []) + \
+        ([("Learned from the last turn", list(watcher.learned))] if watcher.learned else [])
 
 
 _LAYA_SIZE: dict = {}
@@ -1004,6 +1029,8 @@ class OverviewPage(QWidget):
                     s.chat.busy_changed):                    # a turn ended: the Cortex node's last route
             sig.connect(lambda _x: self._refresh_timer.start())
         s.registry.changed.connect(self._refresh_timer.start)
+        s.chat.recalled.connect(lambda _r, _f: self._refresh_timer.start())       # the memory node's last turn
+        s.chat.memory_learned.connect(lambda _c: self._refresh_timer.start())     # (learning may follow the reply)
         s.hardware_changed.connect(self._refresh_timer.start)
         if hasattr(s, "web_search_changed"):
             s.web_search_changed.connect(lambda _on: self._refresh_timer.start())
@@ -1128,6 +1155,14 @@ class OverviewPage(QWidget):
             for name, value in n.facts:
                 now.layout().addWidget(_fact_row(name, value))
             d.body.add(now)
+        for heading, lines in n.lists:
+            box = card(20, 8)
+            box.layout().addWidget(section_title(heading))
+            for line in lines[:12]:
+                box.layout().addWidget(label(line, "muted"))
+            if len(lines) > 12:
+                box.layout().addWidget(label(f"and {len(lines) - 12} more", "faint"))
+            d.body.add(box)
         if n.toggles:
             quick = card(20, 8)
             quick.layout().addWidget(section_title("Quick settings"))
