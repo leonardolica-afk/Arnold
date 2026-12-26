@@ -23,6 +23,10 @@ a subsystem that is off or not installed says so.
 The parts that can run another model (the CORE and the Conversational Cortex) carry a drop-down: their model
 name on the node opens the list (``models.choices``), and the inspector opens with it at the top.
 
+Presets keep an arrangement under a name: where the parts sit, which links are connected and the Conversational
+Cortex's model ("Default" is the shipped one). A preset never switches the reasoning model: a large load is never
+the side effect of a menu.
+
 A right-click on a link (or its region) disconnects that part from the CORE or connects it again: each link
 is a switch Arnold already has (visuals, speaking replies, web search, memories given and learned, the
 Conversational Cortex), so the map, the quick settings and Settings always agree. A cut link is drawn broken.
@@ -41,7 +45,7 @@ from typing import Optional
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap,
                            QRadialGradient)
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMenu, QToolTip, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolTip, QVBoxLayout, QWidget
 
 from ..models import choices as model_choices
 from ..models import fit
@@ -92,6 +96,11 @@ class Node:
     link: Optional[bool] = None                   # connected to the CORE; None: a link that cannot be cut
     model: str = ""                               # the model the drop-down names on the node
 
+
+# the links a preset keeps, and the shipped arrangement
+PRESET_LINKS = ("visual", "auditory", "prefrontal", "hippocampus", "cortex")
+DEFAULT_PRESET = {"name": "Default", "layout": [], "cortex_model": "",
+                  "links": {"visual": True, "auditory": True, "prefrontal": False, "hippocampus": True, "cortex": True}}
 
 # where a drop-down's "find more" entry leads
 FIND_MORE = {"core": ("Open Models \u2192", {"page": "models", "section": "My models"}),
@@ -1083,7 +1092,10 @@ class OverviewPage(QWidget):
         self.btn_fit = IconButton("fit", "Reset the view (double-click the background)", size=QSize(34, 34))
         self.btn_reset = IconButton("reset", "Reset layout", size=QSize(34, 34))
         self.btn_reset.clicked.connect(self.reset_layout)
-        for w in (self.btn_zoom_out, self.zoom_label, self.btn_zoom_in, self.btn_fit, self.btn_reset):
+        self.btn_presets = button("Presets", None, self._open_presets)
+        self.btn_presets.setToolTip("Save this arrangement under a name, or load one")
+        for w in (self.btn_presets, self.btn_zoom_out, self.zoom_label, self.btn_zoom_in, self.btn_fit,
+                  self.btn_reset):
             head.addWidget(w, 0, Qt.AlignmentFlag.AlignTop)
         box.addLayout(head)
         self.canvas = TopologyCanvas()
@@ -1172,6 +1184,67 @@ class OverviewPage(QWidget):
             self._menu.deleteLater()
         self._menu = menu
         menu.popup(at)
+
+    # -- presets ----------------------------------------------------------------------------------------------
+    def _presets(self) -> list:
+        return [p for p in self.s.config.get("overview.presets", []) or [] if isinstance(p, dict) and p.get("name")]
+
+    def save_preset(self, name: str) -> tuple[bool, str]:
+        """Keep the arrangement under a name (the same name, in any case, is replaced)."""
+        name = " ".join(str(name or "").split())[:40]
+        if not name:
+            return False, "A preset needs a name."
+        if name.lower() == DEFAULT_PRESET["name"].lower():
+            return False, "\u201cDefault\u201d is the shipped arrangement; choose another name."
+        preset = {"name": name, "layout": list(self.s.config.get("overview.layout", []) or []),
+                  "links": {nid: link_on(self.s, nid) for nid in PRESET_LINKS},
+                  "cortex_model": str(self.s.config.get("cortex.model", "") or "")}
+        kept = [p for p in self._presets() if p["name"].lower() != name.lower()]
+        self.s.config.set("overview.presets", kept + [preset])
+        return True, f"Saved \u201c{name}\u201d."
+
+    def load_preset(self, name: str) -> tuple[bool, str]:
+        """Bring an arrangement back: positions, links, the Cortex's model; never the reasoning model."""
+        wanted = str(name or "").strip().lower()
+        preset = DEFAULT_PRESET if wanted == "default" else next(
+            (p for p in self._presets() if p["name"].lower() == wanted), None)
+        if preset is None:
+            return False, f"There is no preset named \u201c{name}\u201d."
+        cfg = self.s.config
+        cfg.set("overview.layout", list(preset.get("layout", []) or []))
+        for nid, on in (preset.get("links") or {}).items():
+            if nid in PRESET_LINKS and isinstance(on, bool) and link_on(self.s, nid) != on:
+                set_link(self.s, nid, on)
+        cfg.set("cortex.model", str(preset.get("cortex_model", "") or ""))
+        self.refresh()
+        return True, f"Loaded \u201c{preset['name']}\u201d."
+
+    def delete_preset(self, name: str) -> None:
+        self.s.config.set("overview.presets", [p for p in self._presets() if p["name"].lower() != name.lower()])
+
+    def presets_menu(self) -> QMenu:
+        menu = QMenu(self)
+        for preset in [DEFAULT_PRESET] + self._presets():
+            menu.addAction(preset["name"]).triggered.connect(
+                lambda _c=False, n=preset["name"]: self._run(lambda: self.load_preset(n)))
+        menu.addSeparator()
+        menu.addAction("Save as preset\u2026").triggered.connect(self._ask_preset_name)
+        delete = menu.addMenu("Delete")
+        for preset in self._presets():
+            delete.addAction(preset["name"]).triggered.connect(lambda _c=False, n=preset["name"]: self.delete_preset(n))
+        delete.setEnabled(bool(self._presets()))
+        return menu
+
+    def _ask_preset_name(self) -> None:
+        name, ok = QInputDialog.getText(self, "Save preset", "Name of this arrangement:")
+        if ok:
+            self._run(lambda: self.save_preset(name))
+
+    def _open_presets(self) -> None:
+        if self._menu is not None:
+            self._menu.deleteLater()
+        self._menu = self.presets_menu()
+        self._menu.popup(self.btn_presets.mapToGlobal(self.btn_presets.rect().bottomLeft()))
 
     def link_menu(self, node_id: str) -> Optional[QMenu]:
         """A right-click on a link or a region: connect or disconnect it, or open its details."""

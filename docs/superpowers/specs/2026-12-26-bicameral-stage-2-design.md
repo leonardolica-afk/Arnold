@@ -1,7 +1,7 @@
 # The bicameral mind, stage 2: the Overview as a live node graph (design)
 
-Date: 2026-12-26. Status: the owner asked for model drop-downs in the Overview's nodes (done in 0.51) and said
-"continue the next phases". The owner has opted out of questions, so every call here is mine *(my call)*. The
+Date: 2026-12-26. Status: built in 0.52-0.55 (live route, memory node, links, presets). The owner asked for
+model drop-downs in the Overview's nodes (done in 0.51) and said "continue the next phases". The owner has opted out of questions, so every call here is mine *(my call)*. The
 owner can overturn any of them.
 
 ## Intent

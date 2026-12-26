@@ -163,6 +163,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "overview": {
         "layout": [],                     # [{"id", "x", "y"}] node positions the user dragged (0..1)
+        "presets": [],                    # [{"name", "layout", "links": {node: on}, "cortex_model"}]
     },
     "migrations": [],
 }

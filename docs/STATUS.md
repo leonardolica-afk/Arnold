@@ -1,5 +1,18 @@
 # Status
 
+## Checkpoint 2026-12-26 (az): 0.55 pre-alpha — presets; the bicameral mind's stage 2 complete as designed
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.54 was pushed on 2026-12-26.**
+
+| item | result |
+|---|---|
+| Stage 2, step 4 | a Presets button in the Overview's header: Default and the saved presets (a click loads one), "Save as preset…" (asks a name), Delete |
+| A preset (`overview.presets`) | the dragged positions, the five links (visual, auditory, web search, memory, Cortex) and the Cortex's model. Loading never touches the reasoning model (a test checks its key stays). A name saved again, in any case, replaces the old one; empty names and "Default" are refused |
+| Default | the shipped arrangement: default positions, visuals on (automatic), speaking on, web search off, memories on, the Cortex on with its automatic model |
+| Stage 2 | done as designed (`docs/superpowers/specs/2026-12-26-bicameral-stage-2-design.md`): live route 0.52, memory node 0.53, links 0.54, presets 0.55. Waiting for the owner: adding nodes by right-click (Remote thinking, Routing, .md databases), free wiring that makes new routes, presets that switch the reasoning model |
+| Looked at | the header and the menu rendered offscreen with two saved presets |
+| Tests | `test_overview_presets.py` (new, 4); full suite 1908 passed, 0 failed |
+
 ## Checkpoint 2026-12-26 (ay): 0.54 pre-alpha — links as connections
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.53 was pushed on 2026-12-26.**
