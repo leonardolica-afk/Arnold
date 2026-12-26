@@ -1,0 +1,216 @@
+"""Each turn's route: which parts of Arnold took part, in what order and for how long (the bicameral mind,
+stage 2: the Overview draws it live).
+
+``TurnRoute`` is the record: steps (node, what, start, end) counted from the turn's start. ``RouteWatcher`` fills it
+from the signals the chat and the speech director already emit, so the route is what happened, never a guess:
+
+* a turn begins with the user's message (a voice turn first notes the Auditory Cortex: "heard");
+* the Conversational Cortex: "small talk" when it answers alone, "talking" for its opener and progress lines,
+  until the reasoning model's first word;
+* the CORE: "working" from its request, "thinking" once it turns out it thought (``phase``), "answering" from
+  its first word;
+* Prefrontal Execution: "web search" while the search runs; the Visual Cortex: "drawing" while a visual is built;
+* the Auditory Cortex: "speaking" while the reply is heard; the Hippocampus: "learned N" (or "forgot N") when
+  the turn taught it memories or rules, or made it forget some.
+
+A step that starts after the turn ended (the voice still reading the reply) joins the same route; nothing is
+recorded before the first turn.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+from PySide6.QtCore import QObject, Signal
+
+NAMES = {"core": "CORE", "cortex": "Cortex", "prefrontal": "Web search", "visual": "Visual", "auditory": "Auditory",
+         "hippocampus": "Hippocampus", "motor": "Browser", "brainstem": "System 1"}
+
+
+@dataclass
+class Step:
+    node: str
+    what: str
+    start: float                    # seconds since the turn began
+    end: Optional[float] = None     # None while it runs
+
+
+class TurnRoute:
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._t0: Optional[float] = None
+        self.steps: list[Step] = []
+        self.done = False
+
+    def _now(self) -> float:
+        return round(self._clock() - (self._t0 or 0.0), 2)
+
+    def _open(self, node: str) -> Optional[Step]:
+        return next((s for s in reversed(self.steps) if s.node == node and s.end is None), None)
+
+    def begin(self) -> None:
+        self._t0 = self._clock()
+        self.steps = []
+        self.done = False
+
+    def enter(self, node: str, what: str) -> None:
+        """A step starts; a running step of the same node with other words ends there."""
+        if self._t0 is None:
+            return
+        step = self._open(node)
+        if step is not None and step.what == what:
+            return
+        now = self._now()
+        if step is not None:
+            step.end = now
+        self.steps.append(Step(node, what, now))
+
+    def leave(self, node: str) -> None:
+        step = self._open(node)
+        if step is not None:
+            step.end = self._now()
+
+    def rename(self, node: str, what: str) -> None:
+        """The running step turned out to be something else ("working" was thinking)."""
+        step = self._open(node)
+        if step is not None:
+            step.what = what
+
+    def note(self, node: str, what: str) -> None:
+        """Something that happened at once (memories given, memories learned)."""
+        if self._t0 is not None:
+            now = self._now()
+            self.steps.append(Step(node, what, now, now))
+
+    def finish(self) -> None:
+        self.done = True
+
+    def active(self) -> set:
+        return {s.node for s in self.steps if s.end is None}
+
+    def order(self) -> list:
+        seen: list = []
+        for s in self.steps:
+            if s.node not in seen:
+                seen.append(s.node)
+        return seen
+
+    def doing(self, node: str) -> str:
+        step = self._open(node)
+        return step.what if step is not None else ""
+
+    def summary(self) -> str:
+        """"Hippocampus 3 memories → CORE thinking, answering 7.5 s → Web search 2.5 s": each part once, in order,
+        with what it did and its time (a part that only noted something has no time)."""
+        now = self._now()
+        parts = []
+        for node in self.order():
+            mine = [s for s in self.steps if s.node == node]
+            whats: list = []
+            for s in mine:
+                if s.what not in whats:
+                    whats.append(s.what)
+            took = sum(((s.end if s.end is not None else now) - s.start) for s in mine)
+            label = NAMES.get(node, node)
+            words = ", ".join(w for w in whats if w)
+            if node == "prefrontal" and words == "web search":
+                words = ""                                  # "Web search web search"
+            text = f"{label} {words}".strip()
+            parts.append(f"{text} {took:.1f} s" if took >= 0.05 else text)
+        return " \u2192 ".join(parts)
+
+
+class RouteWatcher(QObject):
+    """Fills ``route`` from the chat's and the speech director's signals; ``changed`` after every step."""
+
+    changed = Signal()
+
+    def __init__(self, chat, speech=None, clock: Callable[[], float] = time.monotonic,
+                 parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.chat = chat
+        self.route = TurnRoute(clock)
+        chat.message_added.connect(self._on_message)
+        chat.message_updated.connect(self._on_updated)
+        chat.request_started.connect(self._on_request)
+        chat.searching.connect(self._on_searching)
+        chat.visual_busy.connect(self._on_visual)
+        chat.phase.connect(self._on_phase)
+        chat.memory_learned.connect(self._on_learned)
+        chat.busy_changed.connect(self._on_busy)
+        if speech is not None:
+            speech.speech_started.connect(lambda _pid, _levels: self._step("enter", "auditory", "speaking"))
+            speech.speech_finished.connect(lambda _pid: self._step("leave", "auditory"))
+
+    def _step(self, how: str, node: str, what: str = "") -> None:
+        r = self.route
+        if how == "enter":
+            r.enter(node, what)
+        elif how == "leave":
+            r.leave(node)
+        elif how == "note":
+            r.note(node, what)
+        elif how == "rename":
+            r.rename(node, what)
+        self.changed.emit()
+
+    def _on_message(self, message: dict) -> None:
+        if message.get("role") == "user" and message.get("status") == "pending":
+            self.route.begin()
+            if message.get("via") == "voice":
+                self.route.note("auditory", "heard")
+            self.changed.emit()
+
+    def _on_request(self, who: str) -> None:
+        if who == "core":
+            self._step("enter", "core", "working")
+        elif who == "cortex":
+            self._step("enter", "cortex", "small talk")
+        elif who == "opener" and not self._answering():
+            self._step("enter", "cortex", "talking")
+
+    def _answering(self) -> bool:
+        return self.route.doing("core") == "answering"
+
+    def _on_updated(self, message_id: str) -> None:
+        if self.route.doing("core") not in ("working", "thinking"):
+            return
+        message = self.chat.conversation.find(message_id)
+        if message is not None and message.get("role") == "assistant" and message.get("by") != "cortex" \
+                and message.get("content"):
+            self.route.enter("core", "answering")        # the first word: the Cortex stops talking
+            if self.route.doing("cortex") == "talking":
+                self.route.leave("cortex")
+            self.changed.emit()
+
+    def _on_phase(self) -> None:
+        if self.route.doing("core") == "working":
+            self._step("rename", "core", "thinking")
+
+    def _on_searching(self, query: str) -> None:
+        if query:
+            self._step("enter", "prefrontal", "web search")
+        else:
+            self._step("leave", "prefrontal")
+
+    def _on_visual(self, busy: bool) -> None:
+        if busy:
+            self._step("enter", "visual", "drawing")
+        else:
+            self._step("leave", "visual")
+
+    def _on_learned(self, changes: list) -> None:
+        gone = sum(1 for c in changes if c.get("action") == "forgot")
+        words = [w for w in (f"learned {len(changes) - gone}" if len(changes) > gone else "",
+                             f"forgot {gone}" if gone else "") if w]
+        if words:
+            self._step("note", "hippocampus", ", ".join(words))
+
+    def _on_busy(self, busy: bool) -> None:
+        if busy or getattr(self.chat, "busy", False) or self.route.done:
+            return
+        for node in ("core", "cortex", "prefrontal"):
+            self.route.leave(node)
+        self.route.finish()
+        self.changed.emit()

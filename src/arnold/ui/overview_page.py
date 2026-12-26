@@ -22,6 +22,11 @@ a subsystem that is off or not installed says so.
 
 The parts that can run another model (the CORE and the Conversational Cortex) carry a drop-down: their model
 name on the node opens the list (``models.choices``), and the inspector opens with it at the top.
+
+Each turn's route is drawn live (``core.turn_route``, the bicameral mind's stage 2): the parts a turn used are
+numbered in the order they joined, their links light in the route's colour and, while a part works, pulses run fast
+along its link (toward the CORE for what feeds it, outward for what it drives). A strip at the bottom says what
+each part did and for how long ("Now: …", then "Last turn: …"); the last route stays, dimmed, until the next turn.
 """
 from __future__ import annotations
 
@@ -53,6 +58,9 @@ LOD_ZOOM = 0.78                 # below this zoom the nodes collapse
 PILL_H = 20.0                   # a model drop-down's pill on a node card or on the CORE
 NARROW_W = 860                  # ... and in a canvas narrower than this
 ZOOM_MIN, ZOOM_MAX = 0.5, 2.2
+
+ROUTE_COLOR = "#9BDFFF"            # the turn's route: one colour, apart from the state colours (health)
+OUTWARD = {"visual", "cortex", "motor"}          # driven by the CORE; the rest feed it (Auditory: by its step)
 
 DEFAULT_POS = {"visual": (0.19, 0.27), "auditory": (0.56, 0.13), "motor": (0.81, 0.40),
                "hippocampus": (0.16, 0.60), "brainstem": (0.30, 0.86), "prefrontal": (0.74, 0.82),
@@ -358,6 +366,7 @@ class TopologyCanvas(QWidget):
         self.core: dict = {"title": "", "lines": [], "verdict": None, "state": "off"}
         self.hover: Optional[str] = None
         self.hover_pick: Optional[str] = None       # the model drop-down under the pointer
+        self.route = None                           # core.turn_route.TurnRoute: the turn drawn live
         self.selected: Optional[str] = None
         self._drag: Optional[tuple] = None        # (node id, offset, press point, moved)
         self._pan_drag: Optional[tuple] = None    # (press point, pan at the press)
@@ -488,6 +497,25 @@ class TopologyCanvas(QWidget):
         else:
             rect = self.picker_rect(next(x for x in self.nodes if x.id == hit))
         return hit if rect is not None and rect.contains(self.to_world(pos)) else None
+
+    # the route
+    def route_numbers(self) -> dict:
+        """Each part the current (or last) turn used, numbered in the order it joined."""
+        r = self.route
+        return {node: i + 1 for i, node in enumerate(r.order())} if r is not None else {}
+
+    def route_text(self) -> str:
+        r = self.route
+        if r is None or not r.steps:
+            return ""
+        return ("Last turn: " if r.done else "Now: ") + r.summary()
+
+    def _route_state(self, node_id: str) -> str:
+        """running | used | "" for a part this turn did not use."""
+        r = self.route
+        if r is None or node_id not in r.order():
+            return ""
+        return "running" if node_id in r.active() else "used"
 
     def link_path(self, n: Node) -> QPainterPath:
         """Cubic Bézier from the node's facing edge to the CORE's rim; control points follow the drag."""
@@ -689,20 +717,66 @@ class TopologyCanvas(QWidget):
         for n in self.nodes:
             self._paint_link(p, n, now)
         self._paint_core(p, now)
+        numbers = self.route_numbers()
         for n in self.nodes:
             if compact:
                 self._paint_badge(p, n)
             else:
                 self._paint_node(p, n)
+            if n.id in numbers:
+                r = self.node_rect(n)
+                at = QPointF(r.left() + r.width() * 0.15, r.top()) if compact else QPointF(r.left() + 2, r.top() + 2)
+                self._paint_number(p, at, numbers[n.id], ROUTE_COLOR, self._route_state(n.id) == "running")
+        if "core" in numbers:
+            c = self.center()
+            self._paint_number(p, QPointF(c.x() + CORE_R * 0.74, c.y() - CORE_R * 0.74), numbers["core"], ROUTE_COLOR,
+                               self._route_state("core") == "running")
+        p.resetTransform()
+        self._paint_strip(p)
+
+    def _paint_number(self, p: QPainter, at: QPointF, number: int, color: str, running: bool) -> None:
+        """A step number on a part the turn used: filled in its colour while it works, outlined after."""
+        p.save()
+        p.translate(at)
+        p.scale(1 / max(0.05, self.zoom), 1 / max(0.05, self.zoom))     # the same size at every zoom
+        col = QColor(color)
+        p.setPen(QPen(col, 1.4))
+        p.setBrush(col if running else QColor(10, 16, 24, 235))
+        p.drawEllipse(QPointF(0, 0), 9.5, 9.5)
+        p.setPen(QColor("#0A1018") if running else col)
+        p.setFont(theme.ui_font(10, QFont.Weight.Bold))
+        p.drawText(QRectF(-9.5, -9.5, 19, 19), Qt.AlignmentFlag.AlignCenter, str(number))
+        p.restore()
+
+    def _paint_strip(self, p: QPainter) -> None:
+        """What each part of the turn did and for how long, at the bottom of the map."""
+        text = self.route_text()
+        if not text:
+            return
+        p.setFont(theme.ui_font(11))
+        fm = p.fontMetrics()
+        room = max(120, self.width() - 64)
+        shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, room - 28)
+        w = fm.horizontalAdvance(shown) + 28
+        box = QRectF((self.width() - w) / 2, self.height() - 44, w, 30)
+        p.setPen(QPen(QColor(255, 255, 255, 26), 1))
+        p.setBrush(QColor(10, 15, 23, 225))
+        p.drawRoundedRect(box, 15, 15)
+        live = self.route is not None and not self.route.done
+        p.setPen(QColor(theme.TEXT_2 if live else theme.MUTED))
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, shown)
 
     def _paint_link(self, p: QPainter, n: Node, now: float) -> None:
         path = self.link_path(n)
         live = n.state == "ok"
         hot = n.id in (self.hover, self.selected)
-        col = QColor(n.color if hot else "#7FB8D8")
-        col.setAlphaF(0.75 if hot else 0.42 if live else 0.18)
-        pen = QPen(col, 1.6 if hot else 1.2)
-        if n.state in ("off", "planned"):
+        used = self._route_state(n.id)                  # this turn's route: running | used | ""
+        done = self.route is not None and self.route.done
+        col = QColor(ROUTE_COLOR if used else n.color if hot else "#7FB8D8")
+        col.setAlphaF(0.75 if hot else 0.95 if used == "running" else (0.5 if done else 0.7) if used else
+                      0.42 if live else 0.18)
+        pen = QPen(col, 2.4 if used == "running" else 1.9 if used else 1.6 if hot else 1.2)
+        if n.state in ("off", "planned") and not used:
             pen.setStyle(Qt.PenStyle.DashLine)
         p.setPen(pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -717,13 +791,23 @@ class TopologyCanvas(QWidget):
             dot.setAlphaF(min(1.0, col.alphaF() + 0.35))
             p.setBrush(dot)
             p.drawEllipse(end, 2.6, 2.6)
-        if live and not reduced_motion():                                     # data pulses toward the core
+        if used == "running" and not reduced_motion():                       # working now: a fast stream
+            seed = (sum(map(ord, n.id)) % 97) / 97.0
+            outward = n.id in OUTWARD or (n.id == "auditory" and self.route.doing("auditory") == "speaking")
+            for k in (0.0, 1 / 3, 2 / 3):
+                t = (now * 0.9 + seed + k) % 1.0
+                pt = path.pointAtPercent(1.0 - t if outward else t)
+                pulse = QColor(ROUTE_COLOR)
+                pulse.setAlphaF(0.95 * math.sin(math.pi * t))
+                p.setBrush(pulse)
+                p.drawEllipse(pt, 3.0, 3.0)
+        elif live and not reduced_motion():                                   # data pulses toward the core
             seed = (sum(map(ord, n.id)) % 97) / 97.0
             for k in (0.0, 0.5):
                 t = (now * 0.28 + seed + k) % 1.0
                 pt = path.pointAtPercent(t)
                 a = math.sin(math.pi * t)
-                pulse = QColor("#9BDFFF")
+                pulse = QColor(ROUTE_COLOR)
                 pulse.setAlphaF(0.55 * a)
                 p.setBrush(pulse)
                 p.drawEllipse(pt, 2.2, 2.2)
@@ -897,6 +981,10 @@ class OverviewPage(QWidget):
         self.canvas.node_clicked.connect(self.inspect)
         self.canvas.picker_clicked.connect(self._open_model_menu)
         self._menu: Optional[QMenu] = None
+        watcher = getattr(services, "route", None)
+        if watcher is not None:                              # each turn's route, drawn live
+            self.canvas.route = watcher.route
+            watcher.changed.connect(self.canvas.update)
         self.btn_zoom_out.clicked.connect(lambda: self.canvas.zoom_by(1 / 1.25))
         self.btn_zoom_in.clicked.connect(lambda: self.canvas.zoom_by(1.25))
         self.btn_fit.clicked.connect(self.canvas.reset_view)

@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.51"
+VERSION = "0.52"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-26"
 
@@ -25,6 +25,14 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.52", "2026-12-26", [
+        "Overview: each turn's route is drawn live (the bicameral mind, stage 2): the parts a turn uses are "
+        "numbered in the order they joined, their links light while they work, and a strip says what each did "
+        "and for how long; the last turn stays until the next",
+        "The route is recorded from the chat's own signals (who was asked, the search, the drawing, the first word, "
+        "the voice, what was learned), never guessed",
+        "\"Show me your milestones\" leaves out the oldest done ones when more than 16 would not fit the timeline",
+    ]),
     ("0.51", "2026-12-26", [
         "Overview: the CORE and the Conversational Cortex carry a drop-down of the models they can run; the model "
         "name on the node opens the list, the inspector opens with it at the top, and a pick loads the model "
@@ -509,6 +517,8 @@ MILESTONES = [
      "with injection defences, pictures and image generation, a live browser view", "done"),
     ("2026-12-24", "Bicameral mind, stage 1", "The Conversational Cortex: a small local model answers small "
      "talk at once and says a guarded line while the reasoning model works", "done"),
+    ("next", "Bicameral mind, stage 2", "The Overview as a live node graph: each turn's route (0.52), the "
+     "memory node, links as connections, presets", "open"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -546,6 +556,7 @@ CAN = [
     "keep its brain (.Brain) under a size limit, 10 GB by default, forgetting the least needed and least used "
     "records first and never the facts and rules the user accepted",
     "know today's date, and the time when asked",
+    "show each turn's route live on the Overview: which parts it used, in what order and for how long",
 ]
 CANNOT = [
     "recall what was said in earlier conversations (step 2): only the facts and rules it learned carry "
@@ -927,10 +938,19 @@ def visual_spec(text: str, previous: str = "") -> Optional[dict]:
         return {"version": 2, "kind": "timeline", "title": f"Arnold's versions, up to {VERSION} {STAGE}",
                 "summary": summary, "events": events}
     if _VISUAL_MILESTONES.search(text):
+        # a timeline holds 16 events: every milestone ahead, and the newest done ones
+        older = max(0, len(MILESTONES) - TIMELINE_MAX)
+        done = [i for i, m in enumerate(MILESTONES) if m[3] == "done"]
+        dropped = set(done[:older])
+        shown = [m for i, m in enumerate(MILESTONES) if i not in dropped][:TIMELINE_MAX]
         events = [{"date": date if date != "next" else ("Next" if state == "open" else "Planned"),
-                   "label": label, "detail": f"{detail} ({state})"[:200]} for date, label, detail, state in MILESTONES]
+                   "label": label, "detail": f"{detail} ({state})"[:200]} for date, label, detail, state in shown]
+        left = len(MILESTONES) - len(shown)
+        summary = "What is done and what comes next. Select a milestone for details." + (
+            (" The earliest milestone is left out." if left == 1 else f" The {left} earliest milestones are left out.")
+            if left else "")
         return {"version": 2, "kind": "timeline", "title": f"Arnold's milestones (now {VERSION} {STAGE})",
-                "summary": "What is done and what comes next. Select a milestone for details.", "events": events}
+                "summary": summary, "events": events}
     if _VISUAL_ARCH.search(text):
         return {"version": 1, "kind": "graph", "title": f"How Arnold {VERSION} is built",
                 "summary": "The parts of Arnold and how they connect. Select a part for details.",

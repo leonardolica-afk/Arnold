@@ -26,6 +26,7 @@ from .cortex import guard as cortex_guard
 from .cortex import narration
 from .cortex import prompts as cortex_prompts
 from .cortex import route as cortex_route
+from .cortex.runtime import ALIAS as CORTEX_ALIAS
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
@@ -120,6 +121,8 @@ class ChatSession(QObject):
     visual_busy = Signal(bool)             # the structured visual pass is running
     searching = Signal(str)                # the query being searched on the web ("" = done)
     memory_learned = Signal(list)          # memories / standing rules learned from a message (core.learn)
+    request_started = Signal(str)          # who was asked: "core" (the reasoning model), "cortex" (small talk
+                                           # alone) or "opener" (the Cortex's line on a slow turn): the live route
 
     def __init__(self, services, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -1111,6 +1114,7 @@ class ChatSession(QObject):
                                    extra=no_thinking())
         op["request"], op["material"] = request, material
         request.finished.connect(lambda result, r=request: self._on_opener(r, result))
+        self.request_started.emit("opener")
 
     def _drop_opener(self, only: str = "") -> None:
         op = self._opener
@@ -1233,6 +1237,7 @@ class ChatSession(QObject):
         request.delta.connect(lambda chunk, r=request: self._on_delta(r, chunk))
         request.reasoning.connect(lambda chunk, r=request: self._on_reasoning(r, chunk))
         request.finished.connect(lambda result, r=request: self._on_finished(r, result))
+        self.request_started.emit("cortex" if endpoint.model == CORTEX_ALIAS else "core")
         self.busy_changed.emit(True)
 
     def _on_reasoning(self, request: ChatRequest, chunk: str = "") -> None:

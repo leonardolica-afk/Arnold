@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-26 (aw): 0.52 pre-alpha — each turn's route, live on the Overview
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.51 was pushed on 2026-12-26.**
+
+| item | result |
+|---|---|
+| Asked by the owner | "continue the next phases": the bicameral mind's stage 2. Design and order (my calls, the owner opted out of questions): `docs/superpowers/specs/2026-12-26-bicameral-stage-2-design.md` |
+| Record (`core/turn_route.py`) | `TurnRoute` keeps a turn's steps (part, what, start, end); `RouteWatcher` (`services.route`) fills it from signals the chat and the speech director already emit, plus one new one, `request_started` ("core", "cortex" or "opener"). Before the first turn nothing is recorded; a step after the turn (the voice still reading) joins it |
+| What lights | Auditory "heard" (a voice turn) and "speaking"; Cortex "small talk" or "talking" (until the CORE's first word); CORE "working", "thinking" (it thought) and "answering"; web search; Visual "drawing"; Hippocampus "learned N" or "forgot N" |
+| Drawn | parts numbered in the order they joined (filled while working, outlined after); their links in one route colour, apart from the health colours; fast pulses on a working link, toward the CORE or outward; a strip at the bottom, "Now: …" then "Last turn: …" |
+| Looked at | the page rendered offscreen mid-turn and after the turn, with signals emitted by a scratch script (no model) |
+| A milestone too many | the first full run failed 2 tests: the new "Bicameral mind, stage 2" milestone made 17, and "show me your milestones" drew one event each where a timeline holds 16. The timeline now leaves out the oldest done milestones (and says how many); every one ahead stays |
+| Not yet | the memories given to a turn (0.53, the memory node); a real turn in the real window (owner-triggered) |
+| Tests | `test_turn_route.py` (new, 10: the record, the watcher on emitted signals, a real turn against the fake model server, the drawing), `test_about.py` (+1); full suite 1892 passed, 0 failed (the first run: 2 failed, above) |
+
 ## Checkpoint 2026-12-26 (av): 0.51 pre-alpha — model drop-downs on the Overview's nodes
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.50 was pushed on 2026-12-26.**

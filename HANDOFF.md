@@ -181,6 +181,8 @@ section 2); Linux; paid APIs; merging into `main`.
   the Conversational Cortex list their models on the node and at the top of the inspector
   (`models/choices.py`, shared with the chat's selector). The owner also said "continue the next phases":
   the bicameral stage 2 (live route, memory node, presets, wiring) is started from 0.52.
+* 0.51 pushed. 0.52, STATUS (aw): each turn's route drawn live on the Overview (`core/turn_route.py`,
+  `services.route`); the stage 2 design: `docs/superpowers/specs/2026-12-26-bicameral-stage-2-design.md`.
 
 ### 3.1 Reported by the owner on 2026-12-24 (fixed in 0.32, kept for the record)
 

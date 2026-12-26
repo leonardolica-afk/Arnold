@@ -54,6 +54,18 @@ def test_arnold_draws_itself_from_its_own_record_with_no_model(text, kind):
     assert about.VERSION in plan.spec["title"]
 
 
+def test_the_milestones_timeline_fits_by_leaving_out_the_oldest_done(monkeypatch):
+    # 0.52: a 17th milestone broke "show me your milestones" (a timeline holds at most 16 events)
+    done = [(f"2026-12-{i:02d}", f"Done {i}", "x", "done") for i in range(1, 15)]
+    ahead = [("next", f"Ahead {i}", "y", "planned") for i in range(1, 6)]
+    monkeypatch.setattr(about, "MILESTONES", done + ahead)
+    spec = about.visual_spec("show me your milestones")
+    assert checked_proposal(spec) == spec and len(spec["events"]) == about.TIMELINE_MAX
+    labels = [e["label"] for e in spec["events"]]
+    assert labels[:2] == ["Done 4", "Done 5"] and labels[-5:] == [f"Ahead {i}" for i in range(1, 6)]
+    assert "3 earliest milestones are left out" in spec["summary"]
+
+
 def test_a_question_about_arnold_gets_its_full_record(qapp, fake_openai, keyring_backend):
     from types import SimpleNamespace
 

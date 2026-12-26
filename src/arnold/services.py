@@ -99,6 +99,9 @@ class Services(QObject):
         self.decision = DecisionRuntime(self.config, self)
         self.browser = BrowserController(self, self)
         self.speech = SpeechDirector(self, self)          # one conversation across text and voice
+        from .core.turn_route import RouteWatcher
+
+        self.route = RouteWatcher(self.chat, self.speech, parent=self)   # each turn's route (the Overview draws it)
         self._greet_pending = False
         self._greet_timer = QTimer(self)
         self._greet_timer.setSingleShot(True)
