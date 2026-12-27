@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as _dt
 import json
 
+from ..visual import records
 from . import about
 from .logsetup import redact
 
@@ -62,8 +63,8 @@ def conversation_debug(services, conversation) -> str:
                          ("via", "via {}")):
             if m.get(key) not in (None, ""):
                 meta.append(fmt.format(m[key]))
-        if isinstance(m.get("visual"), dict):
-            meta.append(f"visual {(m['visual'].get('spec') or {}).get('kind', '?')}")
+        for record in records.of(m):
+            meta.append(f"visual {record['spec'].get('kind', '?')}")
         route = m.get("route") if isinstance(m.get("route"), dict) else {}
         if m.get("by") == "cortex":
             meta.append(f"answered by the Conversational Cortex ({route.get('why') or 'small talk'})")

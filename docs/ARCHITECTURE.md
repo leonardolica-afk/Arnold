@@ -208,19 +208,37 @@ working guide with every tunable is `docs/UI.md`.
 
 ## Visual answers (`visual/`, `ui/visual_host.py`, `ui/visual_controller.py`)
 
-Arnold can answer with an interactive visual beside its words. Spec v2 has 15 kinds: `graph`
+Arnold can answer with interactive visuals beside its words. Spec v2 has 23 kinds: `graph`
 (flowchart, cycle, tree, mind map, network), `chart` and `orbit` (v1, kept), `plot` (28 chart
 types on ECharts), `globe` and `map` (Natural Earth countries, capitals, arcs), `scene` (solar
 system, basic 3D shapes, atoms, molecules, models built from solids, surfaces z = f(x, y)), `sim` (double slit, pendulum, projectile, vectorscope,
 harmonics, spring, wave), `stats`, `timeline`, `compare`, `proportion`, `code` (a code listing, shown
 as text), `image` (web pictures and generated images: the spec carries content references only, the bytes
-go through `VisualHost._send_images`), and `board` (2–4 panels
+go through `VisualHost._send_images`), the eight of 0.59 (below), and `board` (2–4 panels
 shown side by side, in a grid or as pages, re-laid out with an animation when the window size
 changes). Setting `visual.mode`: `auto` (default since v2: a visual when it helps, not for prices,
 single facts, greetings, arithmetic or code), `request` (only when asked or for process
 questions), `off`. The same rules apply to a local model and an API profile; every visual request
 to a model is counted (an API request is billed).
 
+* **The kinds of 0.59.** `lab` names one of the 39 live labs and its settings; `dynamics` holds written rates of
+  change (`expr.py`: a small formula language read the same way in Python and in the page, `expr.js`), solved in
+  the page; `math` worked steps in TeX and an optional plot; `motion` objects and timed steps of an animation;
+  `lesson` steps to read and answer; `logic` inputs and boolean outputs (`logic_expr.py`); `sheet` columns, rows
+  and column formulas; `calendar` a month of events. Schema, checks beyond it (`kinds.py`), the model's request
+  and its pattern (`kind_catalog.py`), the tolerant reader (`kind_normalize.py`) and what needs no model
+  (`builders.py`: circuits, months, equations, pasted tables) sit in their own files.
+* **Labs** (`lab_catalog.py`, `labs.py`, `web/r_lab.js`, `web/labs_*.js`). The catalogue (title, summary, controls,
+  presets, texts, code listing, words that lead to it) is written once in Python and embedded in the page by the
+  build; the engine of each lab registers itself with `AV.lab(id, make)`. A lab named outright is shown at once
+  without a model; a lab that helps an explanation is shown beside it.
+* **Several visuals in one reply** (`records.py`). The first is `message["visual"]`, the others
+  `message["visuals"]`, at most six, each a validated spec with an id. `ui/visual_cards.py` shows a card for each;
+  the miniature is painted from the visual's own data (`ui/visual_sketch.py`). A visual that is ready late is
+  announced by its card and never covers what is on screen.
+* **The code panel** (`web/codegen.js`, `web/kit.js`) writes listings from the spec (matplotlib, pandas, SciPy,
+  Manim, Mermaid, LaTeX, CSV, ICS and others) and shows the engine's own source and the data. It is text: nothing
+  in it is run by Arnold.
 * **One turn, three channels.** The reply text streams and is spoken as before; the visual is a
   separate validated JSON spec attached to the same assistant message. No JSON, tool arguments or
   bracketed context notes ever reach the transcript or the voice.
@@ -241,7 +259,7 @@ to a model is counted (an API request is billed).
 * **Stage 2, with the model** (`composer.VisualComposer.run`): an explicit request ("show me", "draw",
   "plot") is drawn *before* the answer, which is then told what is on screen (or that nothing could be
   drawn); otherwise the pass runs after the answer. If the cues are not enough, one
-  small *decide* request picks visual yes/no and up to 3 types from `catalog.CATALOG` (52 types);
+  small *decide* request picks visual yes/no and up to 3 types from `catalog.CATALOG` (60 types);
   then one narrow-schema request per panel (`response_format` json_schema of that type only;
   a plain retry if the backend refuses it). At most 6 requests per turn; one repair per panel;
   a board keeps the panels that succeeded. Structured requests switch a reasoning model's thinking
@@ -260,14 +278,15 @@ to a model is counted (an API request is billed).
   examples "Illustrative example". More than 20 graph nodes is repaired, and cut only on the
   last attempt.
 * **Validation** (`spec.checked_proposal`, also re-run on every stored visual before it is shown):
-  the schema (`visual/visual.schema.json`, 15 branches) plus per-kind semantics (series lengths,
+  the schema (`visual/visual.schema.json`, 23 branches) plus per-kind semantics (series lengths,
   unique labels, parts ≥ 0, boxplot order, gauge range, acyclic sankey, existing country ids,
   electrons = protons, ...), unknown keys, duplicate ids, dangling edges, non-finite numbers,
   markup, control characters, URLs, 64 KB per visual (192 KB per board). The page checks again.
   Only data crosses: never code, chart options, shaders, paths, URLs or callbacks.
 * **The page** (`visual/assets/stage.html`, built by `scripts/build_visual_stage.py` from
   `visual/web/` and the pinned libraries: ECharts 6.1, Cytoscape 3.35, three r187, d3 7.9,
-  topojson-client 3.1, world-atlas 2.0). `VisualHost` shows it in a `QWebEngineView` over the
+  topojson-client 3.1, world-atlas 2.0, KaTeX 0.19, matter-js 0.20, cannon-es 0.20; `tests/test_labs.py` fails when
+  a source changed and the page was not rebuilt). `VisualHost` shows it in a `QWebEngineView` over the
   stage with a transparent background, an off-the-record profile of its own, a request
   interceptor that allows exactly the stage file, no navigation after the first load, no windows,
   downloads, permissions, clipboard, storage or audio, a CSP with one SHA-256 per script and
@@ -281,7 +300,7 @@ to a model is counted (an API request is billed).
 * **Life cycle**: every request has a revision; the stage hands off only after `rendered` for
   the current revision; a failure or crash keeps the last usable view and the text answer. A
   closed visual is disposed in the page and the page frozen.
-* **Conversation** (`VisualController`): a "Show visual" chip reopens a visual from the saved
+* **Conversation** (`VisualController`): a visual's card reopens it from the saved
   spec (also after a restart, offline, no model). A new subject replaces the visual on screen.
   A follow-up that refers to the visual first queries a fresh snapshot of the page (selection,
   slider values; 400 ms limit) and sends only that verified context; clicks alone never reach a
@@ -289,7 +308,7 @@ to a model is counted (an API request is billed).
 
 ## Tests
 
-`tests/` (1914 tests at 0.57) run against temporary data dirs, an empty HF cache, no
+`tests/` (2416 tests at 0.59) run against temporary data dirs, an empty HF cache, no
 runtimes and fake child processes (`tests/fakes/`, including a fake voice worker and a fake
 audio output), plus a real-browser integration test on the local fixture site
 (`tests/fixtures/site`) when the browser runtime is installed. Motion, eye and layout tests

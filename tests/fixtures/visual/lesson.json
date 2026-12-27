@@ -1,0 +1,56 @@
+{
+ "version": 2,
+ "title": "Why a pendulum keeps time",
+ "summary": "Five short steps: guess, check with a real one, then put a number on it.",
+ "kind": "lesson",
+ "steps": [
+  {
+   "type": "explain",
+   "text": "A pendulum is a weight on a string. Pull it aside, let go, and it swings back and forth. How long does one swing take, and what decides it?",
+   "tex": "T = 2\\pi\\sqrt{\\frac{L}{g}}"
+  },
+  {
+   "type": "choice",
+   "text": "You make the string four times longer. What happens to the time of one swing?",
+   "options": [
+    "It stays the same",
+    "It doubles",
+    "It becomes four times longer",
+    "It halves"
+   ],
+   "answer": 1,
+   "hint": "Look at the square root around $L$.",
+   "why": "The length sits under a square root, and $\\sqrt{4} = 2$."
+  },
+  {
+   "type": "number",
+   "text": "On Earth ($g = 9.8$), how long does a 1 metre pendulum take for one full swing?",
+   "answer": 2.007,
+   "tolerance": 0.03,
+   "unit": "s",
+   "hint": "$2\\pi\\sqrt{1/9.8}$. You can type the formula: 2*pi*sqrt(1/9.8)",
+   "why": "About two seconds: one second each way. Old clocks were built around this."
+  },
+  {
+   "type": "order",
+   "text": "Put these pendulums in order, from the fastest swing to the slowest.",
+   "items": [
+    "A keyring on a 10 cm chain",
+    "A playground swing",
+    "A wrecking ball on a crane",
+    "Foucault's 67 m pendulum in Paris"
+   ],
+   "why": "Longer always means slower."
+  },
+  {
+   "type": "explore",
+   "text": "Fifteen pendulums, each a little shorter than the one before. Now they need a minute to line up again. Make them do it in 30 seconds or less.",
+   "lab": "pendulum_wave",
+   "goal": {
+    "figure": "cycle",
+    "max": 30
+   },
+   "why": "All of them follow the same law, so the pattern always comes back."
+  }
+ ]
+}

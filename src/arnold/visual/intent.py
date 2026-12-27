@@ -39,7 +39,8 @@ def fix_typos(text: str) -> str:
 EXPLICIT = re.compile(
     r"\b(show me|help me (?:to )?visuali[sz]e|visuali[sz]e|draw|sketch|diagram|flow ?chart|mind ?map|map (?:it )?out|"
     r"illustrate|plot|chart|graph (?:of|showing|this|it|these|that)|(?:a|the) graph\b|simulat(?:e|ion)|"
-    r"let me (?:experiment|play)|interactive|"
+    r"let me (?:experiment|play)|interactive|animat(?:e|ion of)|truth[- ]table|spread ?sheet|quiz me|calendar (?:of|for|with)|"
+    r"tabelas?[- ]verdade|planilha|anima[cç][aã]o d[aeo]|calend[aá]rio (?:de|com|para)|"
     r"(?:make|build|create|render|model|sculpt|design|generate)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:\w+\s+){0,3}?(?:in\s+)?3d\b|"
     r"(?:fa[cç]a|fazer|crie|criar|construa|construir|monte|renderiz\w*|model\w*)\s+(?:um\s+|uma\s+|o\s+|a\s+)?(?:\w+\s+){0,3}?(?:em\s+)?3d\b|"
     r"me mostr[ae]|mostr[ae]|visualiz[ae]r?|desenh[ae]|diagrama|fluxograma|mapa mental|ilustr[ae]|"

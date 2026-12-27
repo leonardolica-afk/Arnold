@@ -1,0 +1,38 @@
+{
+ "version": 2,
+ "title": "The race to the Moon",
+ "summary": "Twelve years from the first satellite to the first footprint.",
+ "kind": "timeline",
+ "events": [
+  {
+   "date": "4 October 1957",
+   "label": "Sputnik 1",
+   "detail": "The first artificial satellite beeps its way round the Earth."
+  },
+  {
+   "date": "12 April 1961",
+   "label": "Gagarin in orbit",
+   "detail": "The first human in space circles the Earth once."
+  },
+  {
+   "date": "18 March 1965",
+   "label": "First spacewalk",
+   "detail": "Alexei Leonov floats outside Voskhod 2 for twelve minutes."
+  },
+  {
+   "date": "December 1968",
+   "label": "Apollo 8",
+   "detail": "Three people circle the Moon and photograph an earthrise."
+  },
+  {
+   "date": "20 July 1969",
+   "label": "Apollo 11 lands",
+   "detail": "Armstrong and Aldrin walk on the Sea of Tranquility."
+  },
+  {
+   "date": "December 1972",
+   "label": "Apollo 17",
+   "detail": "The last crew to walk on the Moon, so far."
+  }
+ ]
+}

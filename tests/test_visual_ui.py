@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 
 from arnold.core.credentials import CredentialStore
 from arnold.ui import motion
@@ -86,16 +88,17 @@ def test_close_reverses_from_the_displayed_value_and_retires_the_view(qapp, win)
     assert len(host.presented) == 2 and host.presented[-1][1] == fixture("chart")
 
 
-def test_the_chip_reopens_a_saved_visual_without_a_request(qapp, win):
+def test_the_card_reopens_a_saved_visual_without_a_request(qapp, win):
     msg = add_visual_message(win, fixture("chart"))
     win.s.chat.conversation_changed.emit()                              # the transcript is rebuilt
     pump(qapp, 0.3)
     bubble = win.w.chat._bubbles[msg["id"]]
-    assert bubble.chip.isVisibleTo(bubble) and bubble.chip.text() == "Show visual"
+    card, = bubble.visuals.cards.values()
+    assert bubble.visuals.isVisibleTo(bubble) and card.title == fixture("chart")["title"] and card.meta == "Chart"
     plain = win.s.chat.conversation.add("assistant", "Just text.", status="ok")
     win.w.chat._add_message(plain, scroll=False, animate=False)
-    assert not win.w.chat._bubbles[plain["id"]].chip.isVisibleTo(win.w.chat._bubbles[plain["id"]])
-    bubble.chip.clicked.emit()                                           # _Chip is a label-like widget
+    assert not win.w.chat._bubbles[plain["id"]].visuals.isVisibleTo(win.w.chat._bubbles[plain["id"]])
+    QTest.mouseClick(card, Qt.MouseButton.LeftButton)
     assert wait_until(qapp, lambda: win.stage.graphic_visible, 2)
     assert win.stage.owner["message_id"] == msg["id"] and win.sent == []          # no model involved
 
@@ -107,10 +110,10 @@ def test_the_answer_shows_that_a_visual_is_being_drawn(qapp, win):
     win.s.chat.visual_busy.emit(True)
     pump(qapp, 0.2)
     bubble = win.w.chat._bubbles[msg["id"]]
-    assert "drawing a visual" in bubble.footer.text()
+    assert bubble.visuals.isVisibleTo(bubble) and "Drawing a visual" in bubble.visuals.pending.text()
     win.s.chat.visual_busy.emit(False)
     pump(qapp, 0.2)
-    assert "drawing a visual" not in bubble.footer.text()
+    assert bubble.visuals.pending is None and not bubble.visuals.isVisibleTo(bubble)
 
 
 def test_older_diagram_blocks_are_only_offered(qapp, win):

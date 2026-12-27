@@ -6,6 +6,9 @@
 * **Generated** (``visual.image_runtime`` + ``visual.image_model``): "generate an image of a red
   fox in the snow" runs stable-diffusion.cpp's ``sd`` executable the user chose, on this computer,
   with the prompt as one argument (never a shell), and shows the PNG it writes.
+* **In a diagram** (``illustrate``): the nodes of a graph and the events of a timeline get the lead image of
+  the Wikipedia article of their own name: one request for all names, then a search for the few it did not
+  know; a picture whose article does not share a name with the label is left out rather than guessed.
 
 Every image is decoded and re-encoded by Qt before anything shows it (a malformed file never
 reaches the page, metadata is dropped, at most 1600 px on a side), stored once by its SHA-256 under
@@ -16,6 +19,7 @@ the host bridge (its Content-Security-Policy allows ``img-src data:`` and nothin
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import json
 import logging
@@ -210,27 +214,67 @@ def data_uri(ref: str) -> Optional[str]:
     return None
 
 
+@functools.lru_cache(maxsize=64)
+def _small(ref: str, side: int) -> Optional[str]:
+    """The same picture at most ``side`` px wide and high, for a card in a diagram."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+    from PySide6.QtGui import QImage
+
+    path = next((p for p in (store_dir() / f"{ref}{ext}" for ext in (".jpg", ".png")) if p.is_file()), None)
+    img = QImage(str(path)) if path else QImage()
+    if img.isNull():
+        return None
+    if max(img.width(), img.height()) <= side:
+        return data_uri(ref)
+    img = img.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    alpha, buf = img.hasAlphaChannel(), QByteArray()
+    dev = QBuffer(buf)
+    dev.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(dev, "PNG" if alpha else "JPEG", -1 if alpha else 86)
+    dev.close()
+    return f"data:image/{'png' if alpha else 'jpeg'};base64," + base64.b64encode(bytes(buf.data())).decode("ascii")
+
+
+CARD_SIDE = 640                       # twice the widest card of a timeline
+
+
+def refs_in(spec: dict) -> list[str]:
+    """The stored pictures a visual names, in order: an ``image`` spec's own, the ones on the nodes of a graph
+    and on the events of a timeline, and those of every panel of a board."""
+    if not isinstance(spec, dict):
+        return []
+    if spec.get("kind") == "board":
+        return list(dict.fromkeys(r for p in spec.get("panels", []) for r in refs_in(p)))
+    holders = {"image": spec.get("images"), "graph": spec.get("nodes"), "timeline": spec.get("events")}.get(spec.get("kind"))
+    found = [x.get("ref") if spec["kind"] == "image" else (x.get("image") or {}).get("ref")
+             for x in holders or [] if isinstance(x, dict)]
+    return list(dict.fromkeys(r for r in found if isinstance(r, str)))
+
+
 def payload_for(spec: dict) -> dict:
-    """{ref: data URI} for every picture an ``image`` spec names (missing ones are left out)."""
-    if not isinstance(spec, dict) or spec.get("kind") != "image":
-        return {}
-    out = {}
-    for item in spec.get("images", []):
-        uri = data_uri(item.get("ref", ""))
-        if uri:
-            out[item["ref"]] = uri
-    return out
+    """{ref: data URI} for every picture a visual names (missing ones are left out): full size for an
+    ``image`` visual, small for the cards of a diagram."""
+    if isinstance(spec, dict) and spec.get("kind") == "board":
+        out: dict = {}
+        for panel in spec.get("panels", []):
+            out.update(payload_for(panel))
+        return out
+    whole = isinstance(spec, dict) and spec.get("kind") == "image"
+    pairs = ((r, data_uri(r) if whole else _small(r, CARD_SIDE) if _REF.match(r) else None) for r in refs_in(spec))
+    return {ref: uri for ref, uri in pairs if uri}
+
+
+def _clean(text: str, n: int) -> str:
+    text = re.sub(r"[<>\x00-\x1f\x7f]", "", " ".join(str(text or "").split()))
+    text = re.sub(r"\b[a-z][a-z0-9+.-]{1,15}://\S*", "", text, flags=re.I)
+    return text[:n].strip() or "Image"
 
 
 def image_spec(title: str, summary: str, images: list[dict], source: str) -> dict:
-    def clean(text: str, n: int) -> str:
-        text = re.sub(r"[<>\x00-\x1f\x7f]", "", " ".join(str(text or "").split()))
-        text = re.sub(r"\b[a-z][a-z0-9+.-]{1,15}://\S*", "", text, flags=re.I)
-        return text[:n].strip() or "Image"
-    return {"version": 2, "kind": "image", "title": clean(title, 72), "summary": clean(summary, 210),
-            "source": clean(source, 96),
-            "images": [{"ref": i["ref"], "caption": clean(i.get("caption", ""), 120),
-                        "credit": clean(i.get("credit", ""), 96)} for i in images[:4]]}
+    return {"version": 2, "kind": "image", "title": _clean(title, 72), "summary": _clean(summary, 210),
+            "source": _clean(source, 96),
+            "images": [{"ref": i["ref"], "caption": _clean(i.get("caption", ""), 120),
+                        "credit": _clean(i.get("credit", ""), 96)} for i in images[:4]]}
 
 
 # -- from the web -------------------------------------------------------------------------------------
@@ -291,6 +335,116 @@ def wikimedia(subject: str, lang: str = "en", limit: int = 3, open_url: Opener =
         if len(out) >= limit:
             break
     return out, "" if out else f"Wikipedia has no picture for \u201c{subject}\u201d."
+
+
+# "a timeline of the space race with pictures", "um diagrama da cadeia alimentar com fotos"
+_WITH_PICTURES = re.compile(
+    r"\b(?:with|using|and|add(?:ing)?|put(?:ting)?|include|including|plus)\b[^.?!]{0,24}\b(?:pictures?|photos?|photographs?|images?|pics?|"
+    r"thumbnails?|portraits?)\b(?!\s+(?:size|quality|compression|format))|\billustrated\b|"
+    r"\b(?:com|e|usando|adicion[ea]|coloque|inclu[ai])\b[^.?!]{0,24}\b(?:fotos?|imagens|imagem|retratos?)\b|\bilustrad[ao]s?\b", re.I)
+
+
+def wants_illustrated(text: str) -> bool:
+    """A diagram or timeline that should carry pictures ("... with photos of each")."""
+    return bool(_WITH_PICTURES.search(text or ""))
+
+
+_SMALL_WORDS = set("the a an of in on to for with and or its at by from is are was o a os as um uma de do da dos das no na nos nas em para com e ou "
+                   "first last new old big small start end step phase launch lands landing begins ends war battle world".split())
+
+
+def _names(text: str) -> set[str]:
+    return {w for w in re.findall(r"[^\W_]{2,}", str(text or "").casefold()) if w not in _SMALL_WORDS}
+
+
+def belongs(label: str, title: str) -> bool:
+    """Whether the article ``title`` is about what ``label`` names: they share a word that carries meaning
+    ("Gagarin in orbit" and "Yuri Gagarin"), or one is a plain form of the other ("Wolves", "Wolf")."""
+    a, b = _names(label), _names(re.sub(r"\s*\(.*?\)$", "", title or ""))
+    if a & b:
+        return True
+    return any(len(x) > 3 and len(y) > 3 and SequenceMatcher(None, x, y).ratio() >= 0.8 for x in a for y in b)
+
+
+def lookup(names: list[str], lang: str = "en", open_url: Opener = websearch._default_open,
+           resolve: Callable = websearch.socket.getaddrinfo, searches: int = 4) -> tuple[dict, str]:
+    """({name: {"bytes", "credit", "title"}}, error): the lead image of each name's own article."""
+    names = list(dict.fromkeys(" ".join(str(n or "").split())[:80] for n in names))[:20]
+    names = [n for n in names if n and "|" not in n]
+    if not names:
+        return {}, "Nothing to look for."
+    api, headers = websearch.wiki_api(lang), {"User-Agent": websearch.USER_AGENT}
+
+    def ask(params: dict) -> dict:
+        url = api + "?" + urllib.parse.urlencode(dict(params, action="query", format="json", formatversion=2, piprop="thumbnail",
+                                                      pithumbsize=CARD_SIDE, ppprop="disambiguation"))
+        status, _ctype, body = open_url(urllib.request.Request(url, headers=headers), websearch.TIMEOUT_S)
+        data = json.loads(body.decode("utf-8", errors="replace")) if status == 200 else {}
+        return data.get("query") or {} if isinstance(data, dict) else {}
+
+    def usable(page: dict) -> bool:
+        return isinstance(page, dict) and bool((page.get("thumbnail") or {}).get("source")) and "disambiguation" not in (page.get("pageprops") or {})
+
+    pages: dict[str, dict] = {}
+    try:
+        got = ask({"titles": "|".join(names), "redirects": 1, "prop": "pageimages|pageprops", "pilimit": 50})
+        step = {}
+        for kind in ("normalized", "redirects"):
+            step.update({x.get("from"): x.get("to") for x in got.get(kind) or [] if isinstance(x, dict)})
+        by_title = {p.get("title"): p for p in got.get("pages") or [] if isinstance(p, dict)}
+        for name in names:
+            title = name
+            for _ in range(3):
+                title = step.get(title, title)
+            page = by_title.get(title) or by_title.get(name[:1].upper() + name[1:])
+            if page and usable(page):
+                pages[name] = page
+        for name in [n for n in names if n not in pages][:max(0, searches)]:
+            found = ask({"generator": "search", "gsrsearch": name, "gsrlimit": 3, "prop": "pageimages|pageprops"})
+            hits = sorted((p for p in found.get("pages") or [] if usable(p)), key=lambda p: p.get("index", 99))
+            page = next((p for p in hits if belongs(name, p.get("title", ""))), None)
+            if page:
+                pages[name] = page
+    except Exception as exc:  # noqa: BLE001
+        if not pages:
+            return {}, f"Wikipedia could not be reached: {websearch._reason(exc)}"
+    out, seen = {}, set()
+    for name, page in pages.items():
+        thumb = page["thumbnail"]["source"]
+        if thumb in seen or not _image_url_ok(thumb) or not websearch.public_url(thumb, resolve):
+            continue                                       # the same picture on two cards says nothing
+        seen.add(thumb)
+        try:
+            status, ctype, raw = open_url(urllib.request.Request(thumb, headers=headers), websearch.TIMEOUT_S)
+        except Exception:  # noqa: BLE001
+            continue
+        if status == 200 and str(ctype).lower().startswith("image/") and len(raw) <= MAX_FETCH:
+            title = str(page.get("title", ""))
+            out[name] = {"bytes": raw, "title": title, "credit": f"Wikimedia Commons, article \u201c{title}\u201d"}
+    return out, "" if out else "Wikipedia has no pictures for these."
+
+
+def bare(spec: dict) -> list[str]:
+    """The labels in a graph or timeline that could carry a picture and have none yet."""
+    holders = {"graph": spec.get("nodes"), "timeline": spec.get("events")}.get(spec.get("kind")) or []
+    return [x["label"] for x in holders if isinstance(x, dict) and not x.get("image") and x.get("shape") not in ("decision", "note")]
+
+
+def illustrate(spec: dict, lang: str = "en", find: Callable = None, store: Callable = None) -> tuple[Optional[dict], int, str]:
+    """(the visual with pictures on its nodes or events, how many were added, why none). Blocking: worker thread."""
+    labels = bare(spec) if isinstance(spec, dict) else []
+    if not labels:
+        return None, 0, "Only a diagram or a timeline can carry pictures."
+    found, error = (find or lookup)(labels, lang)
+    key, added, cards = "nodes" if spec["kind"] == "graph" else "events", 0, []
+    for card in spec[key]:
+        hit = found.get(" ".join(str(card.get("label", "")).split())[:80]) if not card.get("image") else None
+        info = (store or put)(hit["bytes"]) if hit else None
+        if info:
+            card = dict(card, image={"ref": info["ref"], "credit": _clean(hit["credit"], 96)})
+            added += 1
+        cards.append(card)
+    return (dict(spec, version=2, **{key: cards}), added, "") if added else (None, 0, error or "No pictures were found.")
 
 
 # -- generated ---------------------------------------------------------------------------------------

@@ -25,8 +25,13 @@ dependencies are pinned in `requirements/*.txt` and `scripts/setup_runtimes.py`.
 | Apache ECharts (+ zrender) | npm `echarts` | **6.1.0** | Apache-2.0 (zrender BSD-3-Clause) | All 28 chart types of `kind: plot` (line, bars, stacked, pie/donut/rose, scatter, bubble, boxplot, heatmap, radar, sankey, funnel, gauge, treemap, sunburst, waterfall, pareto, polar, bar race, ...). The page builds every option itself from validated data. |
 | Cytoscape.js | npm `cytoscape` | **3.35.1** | MIT | Node graphs (flowchart, cycle, tree, mind map, network). The layouts are Arnold's own (no layout plug-ins). |
 | three.js | npm `three` | **0.187.0** (r187) | MIT | 3D: the orbit, the globe, the solar system, atoms, basic shapes; a Canvas 2D fallback without WebGL 2. ES modules turned into a global by a checked rewrite of import/export lines. |
-| d3 | npm `d3` | **7.9.2** | ISC | Flat map projections and geo maths for `kind: map`/`globe`. |
+| d3 | npm `d3` | **7.9.2** | ISC | Flat map projections and geo maths for `kind: map`/`globe`; the full build since 0.59 (contours, forces, hierarchies for the labs). |
 | topojson-client | npm `topojson-client` | **3.1.0** | ISC | Decodes the country shapes. |
+| KaTeX (+ mhchem) | npm `katex` | **0.19.4** | MIT (fonts: SIL OFL 1.1) | Formulas in the visual page (`visual/web/tex.js`), rendered with `trust: false`. |
+| matter-js | npm `matter-js` | **0.20.0** | MIT | 2D rigid bodies in the labs that stack, collide and swing. |
+| cannon-es | npm `cannon-es` | **0.20.0** | MIT | 3D rigid bodies in the labs. |
+| Hubot Sans | https://github.com/github/hubot-sans | release **v1.0.1** | SIL OFL 1.1 | The typeface of the visual page (`ui/assets/fonts/`, licence beside it). The release publishes no digest: downloaded over HTTPS, not checked against one. |
+| JetBrains Mono | https://github.com/JetBrains/JetBrainsMono | release **2.304** | SIL OFL 1.1 | Code in the visual page (same folder, same note on digests). |
 | world-atlas (Natural Earth 1:110m countries) | npm `world-atlas` | **2.0.2** | ISC (data: Natural Earth, public domain) | Country shapes; `visual/countries.json` (ISO numeric id + name) is generated from it. |
 | Qt WebEngine / Qt WebChannel | with PySide6 | **6.11.2** (matched) | LGPL-3.0 | Shows the page (`ui/visual_host.py`) in an isolated off-the-record profile; Chromium's own sandbox stays on. |
 | Hermes Agent | https://github.com/NousResearch/hermes-agent | `3158e077` (2026-12-14) | MIT | **Reference only.** Read for agent-loop and memory design ideas; no code copied. Its memory/skills features are Phase 2 material. |

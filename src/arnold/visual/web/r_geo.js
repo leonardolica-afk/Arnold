@@ -60,13 +60,13 @@
     ctx.fillStyle = grd;
     ctx.fillRect(x, y, w, 7);
     ctx.fillStyle = "#9fadbb";
-    ctx.font = "11px Segoe UI, sans-serif";
+    ctx.font = "11px " + AV.FONT;
     ctx.textAlign = "left"; ctx.fillText(AV.short(c.lo), x, y + 20);
     ctx.textAlign = "right"; ctx.fillText(AV.short(c.hi) + (spec.unit ? " " + spec.unit : ""), x + w, y + 20);
   }
 
   function label(ctx, text, x, y, strong) {
-    ctx.font = (strong ? "600 " : "") + "12px Segoe UI, sans-serif";
+    ctx.font = (strong ? "600 " : "") + "12px " + AV.FONT;
     ctx.textAlign = "center";
     ctx.lineWidth = 3.5; ctx.strokeStyle = "#05090dcc"; ctx.lineJoin = "round";
     ctx.strokeText(text, x, y);
@@ -96,7 +96,7 @@
     order.sort(function (a, b) { return ((b.l.strong ? 1 : 0) - (a.l.strong ? 1 : 0)) || (b.age - a.age) || (a.i - b.i); });
     order.forEach(function (o) {
       var l = o.l, prev = was[l.text];
-      ctx.font = (l.strong ? "600 " : "") + "12px Segoe UI, sans-serif";
+      ctx.font = (l.strong ? "600 " : "") + "12px " + AV.FONT;
       var w = ctx.measureText(l.text).width + 6, offsets = [0].concat(l.alts || []), tries = offsets.map(function (_, i) { return i; });
       if (prev && prev.off < offsets.length) tries = [prev.off].concat(tries.filter(function (i) { return i !== prev.off; }));
       for (var k = 0; k < tries.length; k++) {
@@ -137,7 +137,7 @@
   function globe(body, spec, ctx) {
     var c = common(spec), canvas = AV.canvas(body), g2 = canvas.getContext("2d");
     var proj = d3.geoOrthographic().clipAngle(90).precision(0.6), path = d3.geoPath(proj, g2);
-    var rot = [10, -20], target = null, zoom = 1, sel = null, t0 = performance.now(), lastUser = -1e9, still = 0, memo = {};
+    var rot = [10, -20], target = null, zoom = 1, sel = null, t0 = performance.now(), lastUser = -1e9, memo = {};
     var tgt = c.focusTarget();
     if (tgt) {
       var ctr = d3.geoCentroid(tgt), b = d3.geoBounds(tgt), spread = Math.max(0.12,
@@ -146,8 +146,13 @@
       zoom = Math.max(1, Math.min(2.6, 0.55 / spread));
     }
     var homeZoom = zoom;
+    /* A turn to a place and the wait before the detailed drawing run on the clock, not on the loop's dt: that is
+       capped at 50 ms a frame, so on a busy machine a turn of 1.3 s took twice as long to arrive. */
+    var TURN_MS = 1300, SETTLE_MS = 250, turnBegan = 0, movedAt = 0, settled = false;
     var from = rot.slice(), anim = target ? 0 : 1;
-    function turnTo(lonlat) { from = rot.slice(); target = [-lonlat[0], -Math.max(-60, Math.min(60, lonlat[1]))]; anim = 0; }
+    function turnTo(lonlat) {
+      from = rot.slice(); target = [-lonlat[0], -Math.max(-60, Math.min(60, lonlat[1]))]; anim = 0; turnBegan = 0;
+    }
     /* The globe itself (sea, land, borders, highlighted countries) is drawn into an offscreen layer and reused
        while only the pulse of a marker or the dash of an arc moves: redrawing the detailed outlines (and their
        glow) every frame brought a drag down to a few frames a second. While the view moves (drag, zoom,
@@ -250,7 +255,8 @@
       var now = performance.now();
       var moving = (canvas.pointerDown && canvas.pointerDown()) || now - lastUser < 250 || now - lastResize < 300;   // drag, zoom, resize
       if (target && anim < 1) {
-        anim = AV.quiet() ? 1 : Math.min(1, anim + dt / 1.3);
+        if (!turnBegan) turnBegan = now;
+        anim = AV.quiet() ? 1 : Math.min(1, (now - turnBegan) / TURN_MS);
         var e = d3.easeCubicInOut(anim);
         rot = [from[0] + (target[0] - from[0]) * e, from[1] + (target[1] - from[1]) * e];
         moving = true;
@@ -262,8 +268,10 @@
       }
       turning = !!(target && anim < 1);
       var animated = moving || (spec.markers || []).length || (spec.arcs || []).length;
-      if (moving) still = 0; else still += dt;
-      if (dirty || animated || (still > 0.25 && still - dt <= 0.25)) {
+      var settling = false;
+      if (moving) { movedAt = now; settled = false; }
+      else if (!settled && now - movedAt > SETTLE_MS) settled = settling = true;
+      if (dirty || animated || settling) {
         draw(!moving);
         dirty = false;
       } else if (memo.pending) {

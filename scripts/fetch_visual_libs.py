@@ -45,6 +45,20 @@ PINS = [
     ("world-atlas", "2.0.2",
      "sha512-IXfV0qwlKXpckz1FhwXVwKRjiIhOnWttOskm5CtxMsjgE/MXAYRHWJqgXOpM8IkcPBoXnyTU5lFHcYa5ChG0LQ==",
      ["countries-50m.json", "countries-110m.json", "LICENSE"]),
+    ("katex", "0.19.4",
+     "sha512-A6BFAST8DIJsneMOcyX59AYfUi7CMul1Mr37YVBLGtXNaSvhY0LBLZPffzlrLtWz2eAtV2DYrR6RkK1rvq2aXw==",
+     ["dist/katex.min.js", "dist/katex.min.css", "dist/contrib/mhchem.min.js", "LICENSE",
+      *(f"dist/fonts/KaTeX_{n}.woff2" for n in (
+          "AMS-Regular", "Caligraphic-Bold", "Caligraphic-Regular", "Fraktur-Bold", "Fraktur-Regular", "Main-Bold",
+          "Main-BoldItalic", "Main-Italic", "Main-Regular", "Math-BoldItalic", "Math-Italic", "SansSerif-Bold",
+          "SansSerif-Italic", "SansSerif-Regular", "Script-Regular", "Size1-Regular", "Size2-Regular",
+          "Size3-Regular", "Size4-Regular", "Typewriter-Regular"))]),
+    ("matter-js", "0.20.0",
+     "sha512-iC9fYR7zVT3HppNnsFsp9XOoQdQN2tUyfaKg4CHLH8bN+j6GT4Gw7IH2rP0tflAebrHFw730RR3DkVSZRX8hwA==",
+     ["build/matter.min.js", "LICENSE"]),
+    ("cannon-es", "0.20.0",
+     "sha512-eZhWTZIkFOnMAJOgfXJa9+b3kVlvG+FX4mdkpePev/w/rP5V8NRquGyEozcjPfEoXUlb+p7d9SUcmDSn14prOA==",
+     ["dist/cannon-es.cjs.js", "LICENSE"]),
 ]
 
 

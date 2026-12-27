@@ -261,7 +261,7 @@ def test_auto_mode_shows_templates_at_once_and_skips_single_facts():
     assert p.spec["markers"][0]["label"] == "Rome" and "3D globe" in p.note
     for text, kind in (("How does the double slit experiment work?", "sim"), ("show me the solar system", "scene"),
                        ("what does a carbon atom look like?", "scene"), ("plot y = x^2 - 4", "plot"),
-                       ("explain fourier series", "sim")):
+                       ("explain fourier series", "lab"), ("show me a pendulum", "sim")):
         p = planner.plan(text, "auto")
         assert p.action == "show" and p.spec["kind"] == kind, text
         checked_proposal(p.spec)

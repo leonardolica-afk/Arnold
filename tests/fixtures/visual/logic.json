@@ -1,0 +1,30 @@
+{
+ "version": 2,
+ "title": "A full adder",
+ "summary": "Two bits and a carry go in; their sum and the next carry come out.",
+ "kind": "logic",
+ "inputs": [
+  {
+   "id": "A",
+   "on": true
+  },
+  {
+   "id": "B"
+  },
+  {
+   "id": "C",
+   "label": "Carry in",
+   "on": true
+  }
+ ],
+ "outputs": [
+  {
+   "label": "Sum",
+   "formula": "A xor B xor C"
+  },
+  {
+   "label": "Carry out",
+   "formula": "(A and B) or (C and (A xor B))"
+  }
+ ]
+}

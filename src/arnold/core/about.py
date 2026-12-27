@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.58"
+VERSION = "0.59"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-27"
 
@@ -25,6 +25,19 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.59", "2026-12-27", [
+        "Visuals: 39 live labs, each a small simulation computed as it runs (waves, gravity, fluids, light, chaos, "
+        "algorithms, statistics), with controls beside or under the picture, ready-made settings and the code behind it",
+        "Visuals: eight new kinds: labs, models that change over time, maths worked step by step, animations, lessons "
+        "with questions, logic circuits, data sheets with formulas, and calendars; timelines were redrawn",
+        "A reply can hold several visuals; each has a card with a small picture under the answer, and one that is "
+        "ready late never covers what is on screen",
+        "The visual page: more room, side panels for how it works and for the code, a menu that changes a chart's form, "
+        "one typeface, and colours checked for colour blindness",
+        "Pictures from Wikimedia Commons can sit inside diagrams and timelines, with web pictures allowed",
+        "Fixed: on a busy computer the globe took twice as long to reach a place; a mind map with many branches laid "
+        "boxes over each other; formulas in the cells of a sheet were dropped",
+    ]),
     ("0.58", "2026-12-27", [
         "A handoff for the next development session: a smoothness and bug-fix pass first, then a lab for the "
         "visual engine whose changes stay apart from the shipped page until tests, measured speed and the owner "
@@ -555,6 +568,8 @@ MILESTONES = [
      "talk at once and says a guarded line while the reasoning model works", "done"),
     ("2026-12-26", "Bicameral mind, stage 2", "The Overview as a live node graph: each turn's route, the memory "
      "node, links as connections and presets (0.52-0.55)", "done"),
+    ("2026-12-27", "Live labs and lessons", "The visual engine simulates, teaches and shows its code: 39 labs, eight "
+     "new kinds of visual, several visuals in one reply (0.59)", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -573,8 +588,10 @@ CAN = [
     "chat with a local model (llama.cpp on this computer) or an OpenAI-compatible API, switching models "
     "without losing the conversation",
     "listen and speak (local speech recognition and voice)",
-    "draw interactive visuals beside an answer: about 50 chart types, diagrams, timelines, globes and maps, 3D "
-    "shapes, molecules, models and surfaces, physics simulations, code listings, several at once",
+    "draw interactive visuals beside an answer, several in one reply: 60 types, among them charts, diagrams, "
+    "timelines, calendars, data sheets, globes and maps, 3D scenes and molecules, maths worked step by step, "
+    "animations, logic circuits, short lessons with questions, and 39 live labs that simulate physics, maths and "
+    "light; each can show the code behind it",
     "run browser tasks the user authorizes, in an isolated browser",
     "search the web when the user turns on the header switch (off at every start), and say so when a "
     "question needs it",
@@ -620,7 +637,7 @@ ARCHITECTURE = [
     ("chat", "Chat session", "Builds each request: identity, self-knowledge, profile, projects, vault"),
     ("models", "Language models", "llama.cpp on this computer or an API; replaceable parts of the core; one "
      "hardware-fit verdict per model"),
-    ("visual", "Visual engine", "Planner, fit check, composer; validated data drawn in a sandboxed page"),
+    ("visual", "Visual engine", "Planner, fit check, composer, labs; validated data drawn in a sandboxed page"),
     ("voice", "Voice", "Speech recognition and synthesis in their own process"),
     ("browser", "Browser tasks", "Rules, then Laya System 1, then a reasoning model; isolated browser"),
     ("memory", "Memory", "Event log and SQLite memory store in .Brain, up to 10 GB, the least needed forgotten "

@@ -9,24 +9,24 @@
 </head>
 <body>
 <main id="av" aria-live="polite">
-  <header class="av-head" hidden>
-    <div class="av-titles"><h1 id="av-title"></h1><p id="av-summary"></p></div>
-    <aside><nav class="av-hist" id="av-hist" hidden aria-label="Visuals of this conversation">
-        <button type="button" id="av-hprev" aria-label="Previous visual" title="Previous visual">&#8249;</button>
-        <span id="av-hcount"></span>
-        <button type="button" id="av-hnext" aria-label="Next visual" title="Next visual">&#8250;</button></nav>
-      <button type="button" class="reset" id="av-reset">Reset</button>
-      <button type="button" class="close" id="av-close" aria-label="Close">&#215;</button></aside>
-  </header>
-  <section class="av-stage" id="av-stage"><div class="av-track" id="av-track"></div></section>
+  <div class="av-scenes" id="av-scenes"></div>
+  <div class="av-bar" id="av-tools-main" role="toolbar" aria-label="Visual">
+    <nav class="av-hist" id="av-hist" hidden aria-label="Visuals of this conversation">
+      <button type="button" class="av-ib" id="av-hprev" aria-label="Previous visual" title="Previous visual"></button>
+      <span id="av-hcount"></span>
+      <button type="button" class="av-ib" id="av-hnext" aria-label="Next visual" title="Next visual"></button></nav>
+    <button type="button" class="av-ib" id="av-reset" aria-label="Reset" title="Reset"></button>
+    <button type="button" class="av-ib" id="av-close" aria-label="Close" title="Close"></button>
+  </div>
   <footer class="av-foot" hidden>
-    <div class="inspect"><button type="button" id="av-prev" aria-label="Previous item">&#8249;</button>
-      <button type="button" id="av-next" aria-label="Next item">&#8250;</button></div>
+    <div class="inspect"><button type="button" class="av-ib" id="av-prev" aria-label="Previous item" title="Previous item"></button>
+      <button type="button" class="av-ib" id="av-next" aria-label="Next item" title="Next item"></button></div>
     <div class="details" id="av-details"></div>
-    <nav class="av-pager" id="av-pager" hidden aria-label="Panels"><button type="button" id="av-pprev" aria-label="Previous panel">&#8592;</button>
-      <span id="av-dots"></span><button type="button" id="av-pnext" aria-label="Next panel">&#8594;</button>
-      <span id="av-count"></span><button type="button" class="mode" id="av-mode"></button></nav>
+    <nav class="av-pager" id="av-pager" hidden aria-label="Panels"><button type="button" class="av-ib" id="av-pprev" aria-label="Previous panel"></button>
+      <span id="av-dots"></span><button type="button" class="av-ib" id="av-pnext" aria-label="Next panel"></button>
+      <span id="av-count"></span><button type="button" class="av-btn" id="av-mode"></button></nav>
   </footer>
+  <aside class="av-side" id="av-side" aria-label="About this visual" hidden></aside>
 </main>
 <div id="notice" hidden></div>
 {{SCRIPTS}}

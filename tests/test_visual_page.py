@@ -1,0 +1,183 @@
+"""The visual page's own reading and reckoning, run in the real page (offscreen): formulas as in Python, dates, the
+equation solver, the code behind a visual, the other forms of a chart, the panels and controls of a lab."""
+from __future__ import annotations
+
+import ast
+import json
+from pathlib import Path
+
+import pytest
+
+from arnold.visual import labs
+from arnold.visual.spec import checked_proposal
+from helpers import pump, wait_until
+from test_visual_host import js, show
+
+pytestmark = pytest.mark.webengine
+FIX = Path(__file__).parent / "fixtures"
+NAMES = sorted(p.stem for p in (FIX / "visual").glob("*.json"))
+
+
+def fixture(name: str) -> dict:
+    return json.loads((FIX / "visual" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def page(qapp):
+    """One page for the whole file: what is tested here does not depend on what was shown before."""
+    from PySide6.QtWidgets import QWidget
+
+    from arnold.ui.visual_host import VisualHost, available
+
+    if not available():
+        pytest.skip("Qt WebEngine or the built stage page is not available")
+    parent = QWidget()
+    parent.resize(1100, 700)
+    parent.show()
+    host = VisualHost(parent)
+    log = {"rendered": [], "failed": [], "selected": [], "changed": []}
+    host.rendered.connect(lambda r: log["rendered"].append(r))
+    host.failed.connect(lambda r, m: log["failed"].append((r, m)))
+    show(qapp, host, log, fixture("graph"))
+    js(qapp, host, "window.__errors = []; window.addEventListener('error', function (e) { window.__errors.push(String(e.message)); }); true")
+    yield host, log
+    host.shutdown()
+    parent.close()
+    parent.deleteLater()
+    pump(qapp, 0.2)
+
+
+def ask(qapp, page, code: str):
+    """The value of a JavaScript expression, as Python data."""
+    return json.loads(js(qapp, page[0], f"JSON.stringify((function () {{ return {code}; }})())", 20))
+
+
+def test_the_page_reads_every_formula_as_python_does(qapp, page):
+    cases = json.loads((FIX / "expr_cases.json").read_text(encoding="utf-8"))
+    got = ask(qapp, page, "(%s).map(function (c) { var f = AV.expr.compile(c.text, c.names), v = f.apply(null, c.values);"
+                          " return [v !== v ? 'nan' : v === Infinity ? 'inf' : v === -Infinity ? '-inf' : v, AV.expr.tex(c.text, c.names), AV.expr.python(c.text, c.names)]; })"
+              % json.dumps(cases["values"]))
+    for case, (value, tex, python) in zip(cases["values"], got, strict=True):
+        assert (value == case["result"] if isinstance(case["result"], str) else value == pytest.approx(case["result"], rel=1e-12, abs=1e-12)), case["text"]
+        assert (tex, python) == (case["tex"], case["python"]), case["text"]
+    refused = ask(qapp, page, "(%s).map(function (t) { try { AV.expr.compile(t, ['x']); return false; } catch (e) { return true; } })" % json.dumps(cases["refused"]))
+    assert all(refused)
+
+
+@pytest.mark.parametrize("said,at", [
+    ("1969", 1969), ("July 1969", 1969.5), ("20 July 1969", 1969.55), ("20 de julho de 1969", 1969.55), ("44 BC", -43), ("500 a.C.", -499),
+    ("c. 1450", 1450), ("1960s", 1965), ("19th century", 1850), ("século XIX", 1850), ("66 million years ago", -66e6), ("há 66 milhões de anos", -66e6)])
+def test_dates_as_people_write_them(qapp, page, said, at):
+    got = ask(qapp, page, f"AV.readDate({json.dumps(said)})")
+    value = got["at"] if isinstance(got, dict) and "at" in got else next(v for v in got.values() if isinstance(v, (int, float)))
+    assert abs(value - at) <= max(51, abs(at) * 0.002) if abs(at) > 1e5 or "entury" in said or "século" in said or said.endswith("s") else abs(value - at) < 1.01
+
+
+@pytest.mark.parametrize("said", ["Setup", "Decision", "Marco Polo"])
+def test_what_is_no_date(qapp, page, said):
+    assert ask(qapp, page, f"AV.readDate({json.dumps(said)})") is None
+
+
+def test_the_solver_agrees_with_exact_solutions(qapp, page):
+    got = ask(qapp, page, """(function () {
+        var n = 400, out = [];
+        [[function (t, y, o) { o[0] = -0.7 * y[0]; }, [3], 10, function (t) { return 3 * Math.exp(-0.7 * t); }],
+         [function (t, y, o) { o[0] = y[1]; o[1] = -y[0]; }, [1, 0], 20 * Math.PI, function (t) { return Math.cos(t); }],
+         [function (t, y, o) { o[0] = 0.5 * y[0] * (1 - y[0] / 100); }, [2], 40, function (t) { return 100 / (1 + 49 * Math.exp(-0.5 * t)); }],
+         [function (t, y, o) { o[0] = -1000 * (y[0] - Math.cos(t)) - Math.sin(t); }, [1], 6, function (t) { return Math.cos(t); }]].forEach(function (c) {
+          var s = AV.solveOde(c[0], c[1], c[2], n), worst = 0;
+          for (var k = 0; k <= n; k++) worst = Math.max(worst, Math.abs(s.y[0][k] - c[3](k * c[2] / n)));
+          out.push(worst);
+        });
+        return out; })()""")
+    assert max(got) < 1e-3
+    end = ask(qapp, page, "AV.solveOde(function (t, y, o) { o[0] = y[0] * y[0]; }, [1], 2, 400).end")
+    assert end < 1.05                                                    # it blows up at t = 1: the curve stops there, nothing is made up
+
+
+# a board's views each have their own; these list only their data and the engine's own source
+NO_LISTING = {"board", "dynamics", "dynamics_one", "dynamics_units", "lesson", "orbit", "scene_atom", "scene_solar"}
+
+
+@pytest.mark.parametrize("name", [n for n in NAMES if n not in NO_LISTING])
+def test_every_visual_can_show_its_code(qapp, page, name):
+    tabs = ask(qapp, page, f"AV.codegen({json.dumps(fixture(name))})")
+    assert tabs, name
+    for tab in tabs:
+        text = "\n".join(tab["lines"])
+        assert tab["name"] and text.strip() and "undefined" not in text and "[object" not in text and "NaN" not in text, (name, tab)
+        if tab["lang"] == "python":
+            ast.parse(text)                                              # it is Python, whatever the title or labels hold
+
+
+def test_labels_cannot_break_out_of_the_code(qapp, page):
+    spec = fixture("plot_bar")
+    spec["title"] = 'He said "hi"\\ \'\'\' and # more'
+    spec["categories"][0] = "a'b\"c\\"
+    python = ["\n".join(tab["lines"]) for tab in ask(qapp, page, f"AV.codegen({json.dumps(spec)})") if tab["lang"] == "python"]
+    assert python
+    for text in python:
+        written = [n.value for n in ast.walk(ast.parse(text)) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        assert spec["title"] in written and spec["categories"][0] in written                                   # as text, whole and unchanged
+
+
+def test_a_chart_offers_only_the_forms_its_data_suits(qapp, page):
+    forms = {n: ask(qapp, page, f"AV.chartForms({json.dumps(fixture(n))})") for n in NAMES if n.startswith("plot_")}
+    assert {"line", "bar_grouped", "area_stacked"} <= set(forms["plot_line"]) and "donut" not in forms["plot_line"]       # two series are no whole
+    assert "line" in forms["plot_bar"] and "line" not in forms["plot_donut"] and "line" not in forms["plot_dumbbell"]     # quarters are in order, parts are not
+    assert forms["plot_combo"] == ["combo", "table"]                                                                      # two units: never on one axis
+    for name, offered in forms.items():
+        assert offered[0] == fixture(name)["chart"] and offered[-1] == "table" and len(set(offered)) == len(offered), name
+
+
+@pytest.mark.parametrize("branches", [6, 11, 16])
+def test_a_mind_map_never_lays_one_box_over_another(qapp, page, branches):
+    """0.59's first gallery had eleven branches, and five of its boxes overlapped: the ring kept its size."""
+    host, log = page
+    names = ["Diagrams", "Globe and maps", "Calendars and timelines", "3D scenes", "Tables and figures", "Live labs"]
+    nodes = [{"id": f"n{i}", "label": f"{names[i % 6]} {i}", "detail": "A branch."} for i in range(branches)]
+    show(qapp, host, log, checked_proposal({
+        "version": 2, "kind": "graph", "layout": "radial", "title": "Branches", "summary": "One idea and its parts.",
+        "nodes": [{"id": "root", "label": "The idea", "detail": "The middle."}] + nodes,
+        "edges": [{"source": "root", "target": n["id"]} for n in nodes]}))
+    boxes = ask(qapp, page, """document.querySelector('.av-body .av-fill')._cyreg.cy.nodes().map(function (n) {
+        var b = n.boundingBox({includeLabels: false, includeOverlays: false}); return [n.id(), b.x1, b.y1, b.x2, b.y2]; })""")
+    assert len(boxes) == branches + 1
+    over = [(a[0], b[0]) for i, a in enumerate(boxes) for b in boxes[i + 1:]
+            if a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4]]
+    assert not over, over
+
+
+def test_a_lab_answers_its_controls_and_reports_its_settings(qapp, page):
+    host, log = page
+    show(qapp, host, log, labs.spec_for("double_pendulum"))
+    assert wait_until(qapp, lambda: ask(qapp, page, "!!AV.activePanel() && !!AV.activePanel().inst"), 5)
+    before = ask(qapp, page, "AV.activePanel().inst.snapshot()")
+    assert before["lab"] == "double_pendulum" and before["values"]["damping"] == 0
+    assert ask(qapp, page, "document.querySelectorAll('.av-panel input[type=range]').length") >= 3
+    moved = ask(qapp, page, """(function () {
+        var s = Array.prototype.find.call(document.querySelectorAll('.av-panel input[type=range]'), function (x) { return parseFloat(x.max) === 180; });
+        s.value = 30; s.dispatchEvent(new Event('input', {bubbles: true})); s.dispatchEvent(new Event('change', {bubbles: true}));
+        return AV.activePanel().inst.snapshot().values; })()""")
+    assert 30 in moved.values() and set(moved) == set(before["values"])
+
+
+@pytest.mark.parametrize("name", ["lab", "dynamics", "math", "lesson", "logic", "sheet", "calendar", "motion", "timeline_lanes"])
+def test_the_side_panel_explains_and_shows_the_code(qapp, page, name):
+    host, log = page
+    show(qapp, host, log, labs.spec_for("epicycles") if name == "lab" else fixture(name))
+    for button, least in (("av-b-about", 40), ("av-b-code", 40)):
+        js(qapp, host, f"document.getElementById('{button}').click(); true")
+        assert wait_until(qapp, lambda: js(qapp, host, "document.getElementById('av-side').innerText.length") > least, 5), (name, button)
+        js(qapp, host, f"document.getElementById('{button}').click(); true")
+    assert js(qapp, host, "document.querySelectorAll('#av-side script, #av-side iframe, #av-side a[href]').length") == 0
+    assert ask(qapp, page, "window.__errors") == []
+
+
+def test_reduced_motion_is_respected(qapp, page):
+    host, log = page
+    host.set_reduced_motion(True)
+    show(qapp, host, log, fixture("motion"))
+    assert wait_until(qapp, lambda: js(qapp, host, "AV.quiet()") is True, 5)
+    host.set_reduced_motion(False)
+    assert wait_until(qapp, lambda: js(qapp, host, "AV.quiet()") is False, 5)

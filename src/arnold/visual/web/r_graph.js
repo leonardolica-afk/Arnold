@@ -1,19 +1,42 @@
 /* Node graphs: flowcharts, process diagrams, trees, mind maps, cycles and networks, drawn with
  * Cytoscape.js on positions computed here (layered for flows, wrapped when a chain is long,
  * radial for mind maps). The layout adapts to the panel's shape and is recomputed when the
- * panel changes shape enough to matter. */
+ * panel changes shape enough to matter. A node may carry a picture (one of the pixels the host sent,
+ * AV.images): it becomes a small card with the picture over its name. */
 (function () {
   "use strict";
   var AV = window.AV;
-  var NODE_H = 42;
+  var NODE_H = 42, INK_PX = 13, PIC_W = 164, PIC_H = 96;
 
+  function pictureOf(n) { return (n.image && (AV.images || {})[n.image.ref]) || ""; }
+  /* The narrowest width that holds a label on two lines, broken at a space. */
+  function twoLines(label) {
+    var words = label.split(" "), best = AV.textWidth(label, INK_PX, 500);
+    for (var i = 1; i < words.length; i++) best = Math.min(best, Math.max(AV.textWidth(words.slice(0, i).join(" "), INK_PX, 500), AV.textWidth(words.slice(i).join(" "), INK_PX, 500)));
+    return best;
+  }
   function nodeSize(n) {
-    var label = n.label, lines = label.length > 16 ? 2 : 1;
-    var chars = lines === 2 ? Math.ceil(label.length / 2) + 2 : label.length;
-    var w = Math.max(88, Math.min(190, chars * 7.4 + 34)), h = lines === 2 ? 56 : NODE_H;
+    var one = AV.textWidth(n.label, INK_PX, 500);
+    if (pictureOf(n)) { var foot = one > PIC_W - 22 ? 50 : 36; return {w: PIC_W, h: PIC_H + foot, tw: PIC_W - 18, foot: foot}; }
+    var lines = one > 132 && / /.test(n.label) ? 2 : 1, tw = Math.min(196, Math.ceil(lines === 2 ? twoLines(n.label) : one) + 4);
+    var w = Math.max(88, tw + 30), h = lines === 2 ? 58 : NODE_H;
     if (n.shape === "decision") { w = Math.max(120, w * 1.35); h = Math.max(70, h * 1.5); }
     if (n.shape === "start" || n.shape === "end") w += 14;
-    return {w: w, h: h, tw: w - 22};
+    return {w: w, h: h, tw: tw};
+  }
+  /* A picture cut to the card's own proportions (twice the size, for sharp screens), as a data: URI. */
+  function cropped(uri) {
+    return new Promise(function (res) {
+      var im = new Image();
+      im.onerror = function () { res(""); };
+      im.onload = function () {
+        var c = document.createElement("canvas"), k = Math.max(PIC_W * 2 / im.width, PIC_H * 2 / im.height), w = im.width * k, h = im.height * k;
+        c.width = PIC_W * 2; c.height = PIC_H * 2;
+        c.getContext("2d").drawImage(im, (c.width - w) / 2, (c.height - h) * 0.32, w, h);       // faces and roofs stand high in a picture
+        res(c.toDataURL("image/jpeg", 0.88));
+      };
+      im.src = uri;
+    });
   }
 
   /* Directed structure helpers -------------------------------------------------------------- */
@@ -206,12 +229,15 @@
     });
     return pos;
   }
-  function radialPositions(spec, adj, kx, ky) {
-    var degree = {};
+  /* The node a mind map is built around: the best connected of those nothing leads to. */
+  function centreOf(spec, adj) {
+    var degree = {}, root = spec.nodes[0].id;
     spec.nodes.forEach(function (n) { degree[n.id] = adj.out[n.id].length + adj.inn[n.id].length; });
-    var root = spec.nodes[0].id;
     spec.nodes.forEach(function (n) { if (adj.inn[n.id].length === 0 && degree[n.id] > degree[root]) root = n.id; });
     if (adj.inn[root].length) spec.nodes.forEach(function (n) { if (degree[n.id] > degree[root]) root = n.id; });
+    return root;
+  }
+  function radialPositions(spec, adj, root, kx, ky) {
     var parent = {}, children = {}, seen = {}, queue = [root];
     seen[root] = 1;
     spec.nodes.forEach(function (n) { children[n.id] = []; });
@@ -316,12 +342,33 @@
     }
     return false;
   }
+  /* Pushes boxes that overlap (a mind map of eleven branches) apart, along the shorter way out of each other, until
+     every one stands clear; the node in the middle stays. The same graph always ends the same way. */
+  function apart(pos, sizes, middle) {
+    var ids = Object.keys(pos), padX = 24, padY = 20;
+    for (var pass = 0; pass < 120; pass++) {
+      var moved = false;
+      for (var i = 0; i < ids.length; i++) {
+        for (var j = i + 1; j < ids.length; j++) {
+          var a = pos[ids[i]], b = pos[ids[j]], sa = sizes[ids[i]], sb = sizes[ids[j]], dx = b.x - a.x, dy = b.y - a.y;
+          var ox = (sa.w + sb.w) / 2 + padX - Math.abs(dx), oy = (sa.h + sb.h) / 2 + padY - Math.abs(dy);
+          if (ox <= 0.5 || oy <= 0.5) continue;
+          var axis = ox < oy ? "x" : "y", push = (axis === "x" ? ox : oy) * ((axis === "x" ? dx : dy) < 0 ? -1 : 1);
+          var share = ids[i] === middle ? 0 : ids[j] === middle ? 1 : 0.5;
+          a[axis] -= push * share; b[axis] += push * (1 - share);
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+  }
   /* Radial and circular layouts come in a few proportions: the one drawn largest in this panel wins
      (a wide board cell gets a wide, flat ellipse) as long as no two nodes overlap; ties keep the usual. */
-  function bestShape(make, sizes, W, H) {
+  function bestShape(make, sizes, W, H, middle) {
     var best = null;
     [[1.05, 0.78], [1.2, 0.62], [1.35, 0.5], [1.5, 0.42], [0.92, 0.95]].forEach(function (k, i) {
       var pos = make(k[0], k[1]);
+      if (overlaps(pos, sizes)) apart(pos, sizes, middle);
       if (i > 0 && overlaps(pos, sizes)) return;
       var score = Math.min(1, fitScale(bbox(pos, sizes), W, H)) - i * 0.002;
       if (!best || score > best.score) best = {pos: pos, score: score};
@@ -356,7 +403,8 @@
   function computePositions(spec, sizes, W, H) {
     var adj = adjacency(spec), acyc = acyclicEdges(spec, adj), kind = inferLayout(spec, adj, acyc.cyclic);
     if (kind === "radial") {
-      return {pos: bestShape(function (kx, ky) { return radialPositions(spec, adj, kx, ky); }, sizes, W, H), kind: kind, curve: "bezier"};
+      var root = centreOf(spec, adj);
+      return {pos: bestShape(function (kx, ky) { return radialPositions(spec, adj, root, kx, ky); }, sizes, W, H, root), kind: kind, curve: "bezier"};
     }
     if (kind === "cycle") {
       return {pos: bestShape(function (kx, ky) { return cyclePositions(spec, kx, ky); }, sizes, W, H), kind: kind, curve: "bezier"};
@@ -392,26 +440,31 @@
     return {pos: best.pos, via: best.via || null, kind: kind, dir: best.dir, curve: best.dir === "TB" ? "taxi" : "bezier"};
   }
 
-  function style(spec) {
+  function groupsOf(spec) {
     var groups = [];
     spec.nodes.forEach(function (n) { if (n.group && groups.indexOf(n.group) < 0) groups.push(n.group); });
+    return groups;
+  }
+  function hue(i) { return i < AV.PALETTE.length ? AV.color(i) : "#66727e"; }
+  function style(spec) {
+    var groups = groupsOf(spec);
     var s = [
       {selector: "node", style: {"shape": "round-rectangle", "background-color": "#10161d", "background-opacity": 0.96,
-        "border-width": 1.3, "border-color": "#3a4654", "label": "data(label)", "color": "#e6eef6", "font-size": 13,
-        "font-family": '"Segoe UI", Inter, system-ui, sans-serif', "text-wrap": "wrap", "text-max-width": "data(tw)",
+        "border-width": 1.2, "border-color": "#33404c", "label": "data(label)", "color": "#eef4f9", "font-size": INK_PX, "font-weight": 500,
+        "corner-radius": 10, "line-height": 1.18, "font-family": AV.FONT, "text-wrap": "wrap", "text-max-width": "data(tw)",
         "text-valign": "center", "text-halign": "center", "width": "data(w)", "height": "data(h)",
         "transition-property": "border-color, border-width, background-color, opacity", "transition-duration": 180}},
       {selector: "node[shape = 'decision']", style: {"shape": "diamond", "background-color": "#141c26"}},
       {selector: "node[shape = 'start'], node[shape = 'end']", style: {"shape": "round-rectangle", "background-color": "#12202a",
-        "border-color": "#4b7a96"}},
+        "border-color": "#4b7a96", "corner-radius": 21}},
       {selector: "node[shape = 'data']", style: {"shape": "rhomboid"}},
       {selector: "node[shape = 'note']", style: {"shape": "cut-rectangle", "border-style": "dashed", "color": "#c7d2dc"}},
-      {selector: "edge", style: {"width": 1.6, "line-color": "#556373", "target-arrow-color": "#7a8a9a", "target-arrow-shape": "triangle",
-        "arrow-scale": 0.9, "curve-style": "bezier",
-        "label": "data(label)", "font-size": 10.5, "color": "#a9b8c6", "text-background-color": "#0b0f13",
-        "text-background-opacity": 0.85, "text-background-padding": 2, "text-rotation": "autorotate",
+      {selector: "edge", style: {"width": 1.5, "line-color": "#4a5866", "target-arrow-color": "#7a8a9a", "target-arrow-shape": "triangle",
+        "arrow-scale": 0.85, "curve-style": "bezier", "line-cap": "round",
+        "label": "data(label)", "font-size": 11, "color": "#a9b8c6", "text-background-color": "#080b0f",
+        "text-background-opacity": 0.9, "text-background-padding": 3, "text-background-shape": "round-rectangle", "text-rotation": "autorotate",
         "transition-property": "line-color, width, opacity", "transition-duration": 180}},
-      {selector: "edge[curve = 'taxi']", style: {"curve-style": "taxi", "taxi-direction": "downward", "taxi-turn": "50%"}},
+      {selector: "edge[curve = 'taxi']", style: {"curve-style": "round-taxi", "taxi-direction": "downward", "taxi-turn": "50%", "taxi-radius": 12}},
       {selector: "node.sel", style: {"border-color": AV.ACCENT, "border-width": 2.6, "background-color": "#132230",
         "underlay-color": AV.ACCENT, "underlay-opacity": 0.14, "underlay-padding": 7}},
       {selector: "edge.near", style: {"line-color": AV.ACCENT, "target-arrow-color": AV.ACCENT, "width": 2.4}},
@@ -419,17 +472,23 @@
       {selector: "node:active", style: {"overlay-opacity": 0}}
     ];
     groups.forEach(function (g, i) {
-      s.push({selector: "node[group = " + JSON.stringify(g) + "]", style: {"border-color": AV.color(i) + "aa"}});
+      s.splice(5 + i, 0, {selector: "node[group = " + JSON.stringify(g) + "]", style: {"border-color": AV.mix(hue(i), "#10161d", 0.25), "background-color": AV.mix(hue(i), "#10161d", 0.86)}});
     });
+    // the picture fills the upper part of its card, the name stands under it
+    s.splice(5 + groups.length, 0, {selector: "node[pic]", style: {"shape": "round-rectangle", "corner-radius": 12, "background-image": "data(pic)", "background-fit": "none",
+      "background-width": PIC_W, "background-height": PIC_H, "background-position-x": "50%", "background-position-y": 0, "background-clip": "node", "background-image-crossorigin": "null",
+      "text-valign": "center", "text-margin-y": PIC_H / 2}});
     return s;
   }
 
   function render(body, spec, ctx) {
-    var holder = AV.el("div", "av-fill");
+    var holder = AV.el("div", "av-fill"), groups = groupsOf(spec), key = null;
     body.appendChild(holder);
+    if (groups.length > 1) { key = AV.legend(body, groups.map(function (g, i) { return [hue(i), g]; })); holder.style.top = key.offsetHeight + 10 + "px"; }
     var sizes = {};
     spec.nodes.forEach(function (n) { sizes[n.id] = nodeSize(n); });
-    var W = Math.max(200, body.clientWidth), H = Math.max(160, body.clientHeight);
+    function room() { return [Math.max(200, holder.clientWidth), Math.max(160, holder.clientHeight)]; }
+    var W = room()[0], H = room()[1];
     var plan = computePositions(spec, sizes, W, H);
     var elements = spec.nodes.map(function (n) {
       var s = sizes[n.id];
@@ -455,27 +514,36 @@
             ws.push(((px * vx + py * vy) / l2).toFixed(4));
             ds.push(((vx * py - vy * px) / Math.sqrt(l2)).toFixed(2));
           });
-          e.style({"curve-style": "segments", "edge-distances": "node-position", "segment-weights": ws.join(" "),
+          e.style({"curve-style": "round-segments", "segment-radii": 14, "edge-distances": "node-position", "segment-weights": ws.join(" "),
                    "segment-distances": ds.join(" ")});
         });
       });
     }
     route();
     fit();
+    /* The diagram is told in its own order: a node appears once the nodes that lead to it are there, and a link
+       as soon as both its ends are. */
     if (!AV.quiet()) {
-      var order = spec.nodes.map(function (n) { return n.id; });
-      cy.nodes().style("opacity", 0);
-      cy.edges().style("opacity", 0);
-      order.forEach(function (id, i) { cy.getElementById(id).delay(60 * i).animate({style: {opacity: 1}}, {duration: 260}); });
-      cy.edges().delay(60 * order.length).animate({style: {opacity: 1}}, {duration: 300});
+      var when = {}, waits = {}, adj = adjacency(spec), dag = acyclicEdges(spec, adj).edges, line = layers(spec, dag);
+      dag.forEach(function (e) { (waits[e[1]] = waits[e[1]] || []).push(e[0]); });
+      var beat = Math.min(150, 1300 / spec.nodes.length), tick = 0;
+      line.forEach(function (r) { r.forEach(function (id) { when[id] = Math.max(tick, 0); tick += beat * 0.55; }); tick += beat * 0.45; });
+      cy.elements().style("opacity", 0);
+      cy.nodes().forEach(function (n) { n.delay(when[n.id()] || 0).animate({style: {opacity: 1}}, {duration: 300, easing: "ease-out"}); });
+      cy.edges().forEach(function (e) { e.delay(Math.max(when[e.source().id()] || 0, when[e.target().id()] || 0) + 120).animate({style: {opacity: 1}}, {duration: 340, easing: "ease-out"}); });
     }
-    var items = spec.nodes.map(function (n) { return {id: n.id, label: n.label, detail: n.detail}; });
+    var drawn = spec.nodes.filter(pictureOf).map(function (n) {
+      return cropped(pictureOf(n)).then(function (uri) { if (uri && !cy.destroyed()) cy.getElementById(n.id).data("pic", uri); });
+    });
+    var credits = spec.nodes.filter(function (n) { return n.image && n.image.credit && pictureOf(n); });
+    var items = spec.nodes.map(function (n) { return {id: n.id, label: n.label, detail: n.detail + (n.image && n.image.credit && pictureOf(n) ? " (picture: " + n.image.credit + ")" : "")}; });
     cy.on("tap", "node", function (e) { ctx.select(e.target.id()); });
     var lastShape = W / H;
     return {
       items: items,
       hint: "Select a step for details. Drag nodes to rearrange. Scroll to zoom.",
-      ready: new Promise(function (res) { requestAnimationFrame(function () { res(); }); }),
+      ready: Promise.all(drawn).then(function () { return new Promise(function (res) { requestAnimationFrame(function () { res(); }); }); }),
+      about: {credits: credits.map(function (n) { return n.label + ": " + n.image.credit; })},
       focus: function (id) {
         cy.elements().removeClass("sel near dim");
         var node = cy.getElementById(id);
@@ -483,6 +551,8 @@
         node.addClass("sel");
         node.connectedEdges().addClass("near");
         cy.nodes().difference(node.closedNeighborhood().nodes()).addClass("dim");
+        var b = node.renderedBoundingBox();                  // move the view only when the node is not all in it
+        if (b.x1 > 4 && b.y1 > 4 && b.x2 < holder.clientWidth - 4 && b.y2 < holder.clientHeight - 4) return;
         if (!AV.quiet()) cy.animate({center: {eles: node}}, {duration: 300}); else cy.center(node);
       },
       reset: function () {
@@ -491,7 +561,8 @@
         fit();
       },
       resize: function () {
-        var w = Math.max(200, body.clientWidth), h = Math.max(160, body.clientHeight);
+        if (key) holder.style.top = key.offsetHeight + 10 + "px";
+        var w = room()[0], h = room()[1];
         if (Math.abs(Math.log((w / h) / lastShape)) > 0.35 && plan.pos) {    // the panel changed shape: lay out again
           lastShape = w / h;
           plan = computePositions(spec, sizes, w, h);

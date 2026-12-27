@@ -1,6 +1,9 @@
 """Draw every visual fixture in the real page and report what happened (development aid).
 
-    .venv\\Scripts\\python.exe -I scripts\\visual_smoke.py [--gpu] [--shots <folder>] [names...]
+    .venv\\Scripts\\python.exe -I scripts\\visual_smoke.py [--gpu] [--shots <folder>] [--fps] [names...]
+
+A name is a fixture (tests/fixtures/visual/<name>.json) or ``lab:<id>`` / ``lab:<id>:<preset>``; ``labs`` is every
+lab and ``presets`` every preset of every lab. --fps watches the page for one second and prints its frame times.
 
 Offscreen by default (software rendering, WebGL off: the 2D fallbacks are used). With --gpu the
 window is shown on the real platform (WebGL on). Prints, per fixture: rendered or failed, time
@@ -19,6 +22,31 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 FIX = ROOT / "tests" / "fixtures" / "visual"
+WATCH = """(function(){var a=[],l=performance.now(),e=l+1000;window.__fps=null;(function f(t){a.push(t-l);l=t;
+if(t<e)requestAnimationFrame(f);else{a.shift();a.sort(function(x,y){return x-y});window.__fps=[a.length,a[Math.floor(a.length*.95)],a[a.length-1]]}})(l)})()"""
+
+
+def load(name: str) -> dict:
+    if not name.startswith("lab:"):
+        return json.loads((FIX / f"{name}.json").read_text(encoding="utf-8"))
+    from arnold.visual import labs
+
+    _, lab_id, *preset = name.split(":")
+    return labs.spec_for(lab_id, preset=preset[0] if preset else None)
+
+
+def expand(names: list[str]) -> list[str]:
+    from arnold.visual.lab_catalog import LABS
+
+    out: list[str] = []
+    for n in names or sorted(p.stem for p in FIX.glob("*.json")):
+        if n == "labs":
+            out += [f"lab:{x['id']}" for x in LABS]
+        elif n == "presets":
+            out += [f"lab:{x['id']}:{p['id']}" for x in LABS for p in x["presets"]]
+        else:
+            out.append(n)
+    return out
 
 
 def main() -> int:
@@ -26,6 +54,8 @@ def main() -> int:
     ap.add_argument("--gpu", action="store_true")
     ap.add_argument("--shots", type=Path)
     ap.add_argument("--size", default="1100x700")
+    ap.add_argument("--fps", action="store_true")
+    ap.add_argument("--wait", type=float, default=1.4)
     ap.add_argument("names", nargs="*")
     args = ap.parse_args()
     if not args.gpu:
@@ -40,7 +70,7 @@ def main() -> int:
 
     logging.getLogger("arnold.ui.visual_host").addHandler(Grab())
     logging.getLogger("arnold.ui.visual_host").setLevel(logging.DEBUG)
-    from PySide6.QtCore import QCoreApplication, Qt
+    from PySide6.QtCore import QCoreApplication, QEventLoop, Qt, QTimer
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     from PySide6.QtWidgets import QApplication, QWidget
 
@@ -57,34 +87,48 @@ def main() -> int:
     host.rendered.connect(lambda r: log["rendered"].append(r))
     host.failed.connect(lambda r, m: log["failed"].append((r, m)))
 
-    def pump(seconds):
-        end = time.time() + seconds
-        while time.time() < end:
-            app.processEvents()
-            time.sleep(0.01)
+    def pump(seconds, until=None):
+        # a real event loop: polling with sleeps would drop the page's frames and spoil --fps
+        loop, limit = QEventLoop(), QTimer()
+        limit.setSingleShot(True)
+        limit.timeout.connect(loop.quit)
+        limit.start(int(seconds * 1000))
+        tick = QTimer()
+        if until is not None:
+            tick.timeout.connect(lambda: until() and loop.quit())
+            tick.start(15)
+        loop.exec()
+        tick.stop()
 
-    names = args.names or sorted(p.stem for p in FIX.glob("*.json"))
+    names = expand(args.names)
     if args.shots:
         args.shots.mkdir(parents=True, exist_ok=True)
     bad = 0
     for name in names:
-        spec = json.loads((FIX / f"{name}.json").read_text(encoding="utf-8"))
+        spec = load(name)
         console.clear()
         t0 = time.time()
         rev = host.present(spec)
-        while time.time() - t0 < 30 and rev not in log["rendered"] and not any(r == rev for r, _ in log["failed"]):
-            app.processEvents()
-            time.sleep(0.01)
+        settled = lambda: rev in log["rendered"] or any(r == rev for r, _ in log["failed"])  # noqa: E731
+        if not settled():
+            pump(30, settled)
         dt = time.time() - t0
         host.set_opacity(1.0)
-        pump(1.4)
+        pump(args.wait)
+        speed: list = []
+        if args.fps:
+            host.view.page().runJavaScript(WATCH)
+            pump(1.1)
+            host.view.page().runJavaScript("JSON.stringify(window.__fps)", 0, lambda v: speed.append(json.loads(v or "null")))
+            pump(2, lambda: bool(speed))
         errs = [c for c in console if "rror" in c or "ncaught" in c or "fail" in c.lower()]
         ok = rev in log["rendered"]
         fails = [m for r, m in log["failed"] if r == rev]
         bad += (not ok) or bool(errs)
-        print(f"{'OK  ' if ok and not errs else 'FAIL'} {name:22s} {dt:5.2f}s {fails} {errs[:3]}", flush=True)
+        pace = "  {:5.1f} fps, p95 {:4.1f} ms, worst {:5.1f} ms".format(*speed[0]) if speed and speed[0] else ""
+        print(f"{'OK  ' if ok and not errs else 'FAIL'} {name:34s} {dt:5.2f}s{pace} {fails} {errs[:3]}", flush=True)
         if args.shots:
-            host.view.grab().save(str(args.shots / f"{name}.png"))
+            host.view.grab().save(str(args.shots / f"{name.replace(':', '_')}.png"))
     host.shutdown()
     parent.close()
     pump(0.3)

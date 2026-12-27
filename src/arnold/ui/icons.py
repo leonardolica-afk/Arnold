@@ -414,6 +414,14 @@ def _path_arrow(p: QPainterPath) -> None:
     p.lineTo(14, 17)
 
 
+def _path_open(p: QPainterPath) -> None:
+    p.moveTo(6.5, 17.5)
+    p.lineTo(17.5, 6.5)
+    p.moveTo(9, 6.5)
+    p.lineTo(17.5, 6.5)
+    p.lineTo(17.5, 15)
+
+
 def _path_reset(p: QPainterPath) -> None:
     p.arcMoveTo(QRectF(5, 5, 14, 14), 120)
     p.arcTo(QRectF(5, 5, 14, 14), 120, 300)
@@ -455,7 +463,7 @@ _PATHS = {"bell": _path_bell, "lock": _path_lock, "folder": _path_folder, "globe
           "muted": _path_muted, "overview": _path_overview, "regen": _path_regen, "debug": _path_debug,
           "filter": _path_filter, "search": _path_search, "warn": _path_warn, "grip": _path_grip,
           "wave": _path_wave, "image": _path_image, "code": _path_code, "chip": _path_chip, "cube": _path_cube,
-          "arrow": _path_arrow, "reset": _path_reset, "cursor": _path_cursor, "star": _path_star}
+          "arrow": _path_arrow, "open": _path_open, "reset": _path_reset, "cursor": _path_cursor, "star": _path_star}
 
 
 def paint(painter: QPainter, name: str, rect: QRectF, color: QColor, stroke: float = 1.5,

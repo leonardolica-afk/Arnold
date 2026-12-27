@@ -471,9 +471,9 @@ def test_a_scatter_axis_ends_on_its_own_ticks(qapp, env):
 
 
 def test_a_combo_chart_names_its_line_once(qapp, env):
-    """Revenue bars and a margin line: the legend and the second axis already name the line, so no end
-    label repeats it on top of the last bar (0.35 drew "Margin %" over Q5). A plain multi-line chart keeps
-    its end labels."""
+    """Revenue bars and a margin line: the legend and the line's own plot (0.59: its own axis under the bars,
+    never a second scale on the same plot) already name it, so no end label repeats it on top of the last bar
+    (0.35 drew "Margin %" over Q5). A plain multi-line chart keeps its end labels."""
     from arnold.visual.spec import checked_proposal
 
     host, log = env

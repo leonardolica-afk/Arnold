@@ -18,16 +18,21 @@
 Each plan may carry ``note``: context for the model that is never shown in the transcript, and
 ``focus``: the item to highlight while the answer is given.
 
+A plan may also carry ``extras``: visuals that are ready now and stand beside the main one (the simulation of
+the thing a "how does it work?" question asks about, next to its flowchart), and ``pictures`` when the user wants
+photographs in the diagram.
+
 ``current`` is the verified state of the visual on screen (see ``ChatSession``).
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Optional
 
 from ..core import about, learn
-from . import catalog, choose, claims, data, fit, gallery, geo, intent, normalize
+from . import builders, catalog, choose, claims, data, fit, gallery, geo, images, intent, kinds, labs, normalize
 from .spec import VisualError, checked_proposal, describe, format_number, item_label, items
 
 MODES = ("off", "request", "auto")
@@ -64,6 +69,16 @@ INSTANT = ("double_slit", "pendulum", "projectile", "vectorscope", "harmonics", 
 WHAT = {"globe": "3D globe", "solar_system": "3D model of the solar system", "atom": "3D model of the atom",
         "shapes": "3D view of the shapes", "function": "plot of the function", "orbit": "orbit simulation",
         "molecule": "3D model of the molecule", "surface": "3D surface plot"}
+HEAVY = ("lesson", "motion")
+# The answer that comes with a lesson or an animation: the words lead in, the visual teaches. No promise is made in
+# it (a visual may fail; small models then describe a picture that never came).
+HEAVY_NOTE = note("Answer briefly: the main idea in a few sentences a beginner can follow, without exercises, quizzes or "
+                  "numbered steps of your own. Do not mention this note.")
+LAB_NOTE = "An interactive simulation runs on screen beside your answer: {desc} In a few short sentences say what it shows " \
+           "and why it behaves that way, then suggest one control to try. Do not list the controls, do not promise to " \
+           "draw anything more and do not mention this note."
+# An older simulation that a lab does better: the lab takes its place.
+BETTER_LAB = {"epicycles": "harmonics", "epicycle_draw": "harmonics", "gravity": "orbit"}
 MY_DATA = re.compile(r"\b(my|our|mine|ours|meu|minha|meus|minhas|nosso|nossa|nossos|nossas)\b", re.I)
 
 
@@ -84,6 +99,13 @@ class Plan:
     family: Optional[str] = None       # the form asked for ("chart", "3d", "sim"): ``fit.FAMILIES``
     question: str = ""                 # the request with its subject, when it borrowed one ("draw it in 3D")
     web_query: str = ""                # search the web for this first and draw from what it finds
+    extras: list = field(default_factory=list)  # further visuals that are ready now, shown beside the main one
+    pictures: bool = False             # "... with photos": pictures are looked up for its items afterwards
+
+    @property
+    def heavy(self) -> bool:
+        """Too long to write before the answer (a lesson, an animation): built after it, in the background."""
+        return self.action == "pass" and not self.revise and any(t in HEAVY for t, _ in self.panels or ())
 
 
 _SCENE_WHAT = {"solar_system": "3D model of the solar system", "atom": "3D model of the atom",
@@ -110,7 +132,9 @@ def what_is(spec: dict) -> str:
         return f"set of {len(spec.get('panels', []))} visuals"
     return {"graph": "diagram", "chart": "chart", "orbit": "orbit simulation", "globe": "3D globe",
             "map": "world map", "sim": "simulation", "stats": "set of key figures", "timeline": "timeline",
-            "compare": "comparison table", "proportion": "proportion chart", "code": "code listing"}.get(kind, "visual")
+            "compare": "comparison table", "proportion": "proportion chart", "code": "code listing", "lab": "simulation",
+            "dynamics": "simulation", "math": "worked derivation", "motion": "animated explanation", "lesson": "lesson",
+            "logic": "logic circuit with its truth table", "sheet": "table of figures", "calendar": "calendar"}.get(kind, "visual")
 
 
 # An explicit pass is drawn before the answer (ChatSession._draw_first), so this note is not sent with
@@ -118,10 +142,12 @@ def what_is(spec: dict) -> str:
 EXAMPLE_NOTE = note("An illustrative example chart is labelled as illustrative. Keep the answer short.")
 
 
-def shown_note(spec: dict) -> str:
-    """For the answer after an explicit visual was drawn: what is really on screen, with its figures."""
+def shown_note(spec: dict, beside: list | tuple = ()) -> str:
+    """For the answer after an explicit visual was drawn: what is really on screen, with its figures, and what else
+    the reply shows (``beside``)."""
     return note(SHOWN_NOTE.format(what=what_is(spec), desc=describe(spec)[:900]),
-                "If you mention figures, use the ones shown.")
+                "If you mention figures, use the ones shown.",
+                *(f"The reply also has an interactive {what_is(s)}, one click away: {describe(s)[:300]}" for s in beside))
 
 
 def unavailable_note(reason: str = "") -> str:
@@ -149,7 +175,7 @@ def type_of(spec: dict) -> Optional[str]:
     if kind == "graph":
         return {"flow": "flowchart", "flow_down": "flowchart", "tree": "hierarchy", "radial": "mind_map",
                 "cycle": "cycle", "network": "network"}.get(spec.get("layout"), "flowchart")
-    if kind in ("globe", "map", "stats", "timeline", "compare", "proportion"):
+    if kind in ("globe", "map", "stats", "timeline", "compare", "proportion", "lab", *fit.OWN_KINDS):
         return kind
     return None
 
@@ -282,6 +308,11 @@ def _edit(text: str, it: intent.Intent, current: dict, pt: bool) -> Optional[Pla
             parts = ", ".join(f"{k} {format_number(v)}" for k, v in params.items() if k in changes)
             return Plan("edit", kind, dict(spec, params=params), reply=(parts or "Ok").capitalize() + ".",
                         edit_of=True)
+    own = _own_edit(text, spec, current, pt)
+    if own is not None:
+        return own
+    if images.wants_illustrated(text) and (kind == "graph" or kind == "timeline") and len(text) < 140 and not _own_subject(text, spec):
+        return Plan("edit", kind, spec, reply="Vou procurar as imagens." if pt else "Let me find the pictures.", edit_of=True, pictures=True)
     change = it.graph_edit or refers == "change"
     if change and _asks_new_visual(text, type_of(spec)):
         return None                                   # "add a bar chart of ..." asks for a new visual
@@ -303,9 +334,102 @@ def _edit(text: str, it: intent.Intent, current: dict, pt: bool) -> Optional[Pla
     return None
 
 
+_MORE = re.compile(r"\b(?:increase|raise|more|higher|faster|bigger|larger|stronger|double|aumente|aumenta|suba|mais|dobre|maior)\b", re.I)
+_LESS = re.compile(r"\b(?:decrease|reduce|lower|less|slower|smaller|weaker|halve|diminua|diminui|reduza|abaixe|menos|menor)\b", re.I)
+
+
+def _own_edit(text: str, spec: dict, current: dict, pt: bool) -> Optional[Plan]:
+    """A change to one of the newer kinds that needs no model: a control of a lab or a simulation ("set the gravity
+    to 3"), another month, another chart over a table."""
+    kind = spec["kind"]
+    if kind == "lab":
+        live = labs.changed(spec, _live(spec, current))
+        params = labs.changes(live, text)
+        if not params and len(text.split()) <= 9 and not intent.QUESTION.search(text):
+            preset, params = labs.settings_for(spec["lab"], text)      # "now on the moon", "try the spiral"
+            if preset and preset != spec.get("preset"):
+                label = next(p["label"] for p in labs.get(spec["lab"])["presets"] if p["id"] == preset)
+                return Plan("edit", kind, labs.spec_for(spec["lab"], spec.get("lang", "en"), preset), reply=f"{labs.tr(label, 'pt' if pt else 'en')}.", edit_of=True)
+        if not params:
+            return None
+        names = {c["id"]: labs.tr(c["label"], "pt" if pt else "en") for c in labs.get(spec["lab"])["controls"] if "label" in c}
+        said = ", ".join(f"{names.get(k, k)} {_said(spec, k, v, pt)}" for k, v in params.items())
+        return Plan("edit", kind, labs.changed(live, params), reply=f"{said[:1].upper()}{said[1:]}.", edit_of=True)
+    if kind == "dynamics" and len(text) < 120:
+        folded, rows = labs.fold(text), []
+        for p in spec.get("parameters", []):
+            name = next((n for n in sorted({labs.fold(p["label"]), labs.fold(p["id"])}, key=len, reverse=True)
+                         if len(n) > 1 and re.search(rf"(?<!\w){re.escape(n)}(?!\w)", folded)), None)
+            if name is None:
+                continue
+            now = _live(spec, current).get(p["id"], p["value"])
+            m = re.search(rf"(?<!\w){re.escape(name)}(?:\s+(?:to|at|of|is|em|para|de|a))*\s*[:=]?\s*(-?\d+(?:[.,]\d+)?)", folded)
+            value = float(m[1].replace(",", ".")) if m else now * 1.5 if _MORE.search(text) else now / 1.5 if _LESS.search(text) else None
+            if value is not None:
+                rows.append((p, float(f"{min(p['max'], max(p['min'], value)):.6g}")))
+        if not rows:
+            return None
+        new = dict(spec, parameters=[dict(p, value=next((v for q, v in rows if q["id"] == p["id"]), p["value"])) for p in spec["parameters"]])
+        said = ", ".join(f"{p['label']} {format_number(v)}{' ' + p['unit'] if p.get('unit') else ''}" for p, v in rows)
+        return Plan("edit", kind, new, reply=f"{said[:1].upper()}{said[1:]}.", edit_of=True)
+    if kind == "calendar" and len(text.split()) <= 8:
+        month = builders.month_in(text, date(int(spec["month"][:4]), int(spec["month"][5:7]), 1))
+        if month and not re.search(r"\b(?:add|remove|delete|event|move|adicion\w+|remov\w+|evento)\b", text, re.I) and f"{month[0]:04d}-{month[1]:02d}" != spec["month"]:
+            name = labs.tr(builders.MONTH_NAMES[month[1] - 1], "pt" if pt else "en")
+            title = f"{name[0].upper()}{name[1:]} {month[0]}"
+            return Plan("edit", kind, dict(spec, month=f"{month[0]:04d}-{month[1]:02d}", **({} if spec["events"] else {"title": title})), reply=f"{title}.", edit_of=True)
+    if kind == "sheet" and len(text) < 80:
+        m = re.search(r"\b(?:as|in|with|como|em|com)\s+(?:a\s+|an\s+|um\s+|uma\s+)?(bars?|lines?|scatter|points?|barras?|linhas?|dispers[aã]o|pontos)\b", text, re.I)
+        if m:
+            word = labs.fold(m[1])
+            chart = "bar" if word.startswith(("bar",)) else "line" if word.startswith(("line", "linh")) else "scatter"
+            if chart != spec.get("chart"):
+                return Plan("edit", kind, dict(spec, chart=chart), reply={"bar": "Em barras." if pt else "Bars.", "line": "Em linha." if pt else "As a line.", "scatter": "Em pontos." if pt else "As points."}[chart], edit_of=True)
+    return None
+
+
+def own_edit(text: str, spec: dict) -> bool:
+    """Would ``text`` change this visual directly, without a model? (the window sends its live state then)"""
+    return _own_edit(text, spec, {}, False) is not None
+
+
+def _live(spec: dict, current: dict) -> dict:
+    """What the user set on the page since the visual was opened (only what the visual itself allows)."""
+    values = current.get("values")
+    if not isinstance(values, dict):
+        return {}
+    if spec["kind"] == "lab":
+        allowed = labs.controls(labs.get(spec["lab"]))
+        kept = {k: v for k, v in values.items() if k in allowed}
+        try:
+            labs.check(labs.changed(spec, kept))
+        except labs.LabError:
+            return {}
+        return kept
+    out = {}
+    for p in spec.get("parameters", []):
+        v = values.get(f"p_{p['id']}")                # (the page names a parameter's slider p_<id>)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and p["min"] <= v <= p["max"]:
+            out[p["id"]] = float(v)
+    return out
+
+
+def _said(spec: dict, key: str, value, pt: bool) -> str:
+    control = labs.controls(labs.get(spec["lab"])).get(key, {})
+    for option in control.get("options", []):
+        if option[0] == value:
+            return labs.tr(str(option[1]), "pt" if pt else "en")
+    return format_number(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else str(value)
+
+
 def _on_screen(current: dict, earlier: bool = False) -> str:
     """``earlier``: for a change or a question about the visual, also what its earlier versions showed."""
     text = f"On screen now: {describe(current['spec'])}"
+    set_, figures = _live(current["spec"], current), current.get("figures")
+    if set_:                                          # what the user moved, and what the simulation reads just now
+        text += " Set to: " + ", ".join(f"{k} {format_number(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v}" for k, v in list(set_.items())[:8]) + "."
+    if isinstance(figures, dict) and figures:
+        text += " Live figures: " + ", ".join(f"{normalize.clean(k, 40)} {format_number(v)}" for k, v in list(figures.items())[:6] if isinstance(v, (int, float))) + "."
     return f"{text} {current['earlier']}" if earlier and current.get("earlier") else text
 
 
@@ -427,7 +551,8 @@ _TYPE_PHRASE = {"line": "a line chart", "area": "an area chart", "bar": "a bar c
                 "sankey": "a sankey diagram", "funnel": "a funnel chart", "waterfall": "a waterfall chart",
                 "flowchart": "a flowchart", "mind_map": "a mind map", "cycle": "a cycle diagram",
                 "hierarchy": "a tree diagram", "network": "a network diagram", "timeline": "a timeline",
-                "compare": "a comparison table", "stats": "key figures"}
+                "compare": "a comparison table", "stats": "key figures", "dynamics": "a simulation", "motion": "an animation",
+                "sheet": "a spreadsheet"}
 
 
 def _follow_up(text: str, recent: Optional[dict]) -> Optional[str]:
@@ -450,8 +575,16 @@ def _follow_up(text: str, recent: Optional[dict]) -> Optional[str]:
         return f"where is {rest}? show it on a globe"
     if kind == "map":
         return f"show {rest} on a map"
-    if kind in ("sim", "orbit"):
+    if kind in ("sim", "orbit", "dynamics"):
         return f"simulate {rest}"
+    if kind == "lab":
+        return f"show me {rest}" if labs.match(f"show me {rest}") else None
+    if kind == "lesson":
+        return f"teach me {rest}"
+    if kind == "motion":
+        return f"animate {rest}"
+    if kind == "logic":
+        return f"truth table of {rest}"
     type_id = type_of(recent)
     phrase = _TYPE_PHRASE.get(type_id or "", "a chart" if kind == "plot" else "")
     if not phrase:
@@ -460,7 +593,7 @@ def _follow_up(text: str, recent: Optional[dict]) -> Optional[str]:
     return f"show {rest} as {phrase}" + (f" (like the one before: {title})" if title else "")
 
 
-MAX_PANELS = 3
+MAX_PANELS = 4
 # "make / give me / faça … a timeline and a map": asking for named visuals is a request, whatever the verb
 _MAKE = re.compile(r"\b(?:make|build|create|give me|i want|i'd like|generate|put together|fa[cç]a|fazer|crie|criar|"
                    r"monte|montar|gere|gerar|quero|me d[eê])\b", re.I)
@@ -507,20 +640,23 @@ def web_improve(text: str, spec: Optional[dict]) -> Optional[str]:
 
 
 def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: str = "local",
-         previous: str = "", recent: Optional[dict] = None) -> Plan:
+         previous: str = "", recent: Optional[dict] = None, shown: tuple = ()) -> Plan:
     """``previous``: the user's earlier message, the subject of a follow-up that names none ("now in 3D").
-    ``recent``: the conversation's last visual (its spec), whether or not the window sent it as on screen."""
+    ``recent``: the conversation's last visual (its spec), whether or not the window sent it as on screen.
+    ``shown``: the labs this conversation has already opened, oldest first ("another one" is a new one)."""
     if mode not in MODES or mode == "off":
         return Plan()
     rest = learn.without_rules(text)
     if rest != text:
         # a standing rule ("always when I tell you … do not draw a different graph type") is for the memory, not a
         # request to draw: what is left of the message is planned, and drawn only if it asks for a visual
-        p = plan(rest, mode, current, endpoint_kind, previous, recent) if rest else Plan()
+        p = plan(rest, mode, current, endpoint_kind, previous, recent, shown) if rest else Plan()
         return p if p.explicit or p.action == "edit" else Plan()
     text = intent.fix_typos(text)                   # "a bar chat" is a bar chart (analysis only)
     it = intent.read(text)
     pt = data.looks_portuguese(text)
+    if images.wants_illustrated(text) and fit.named_type(text):
+        it.explicit = True                          # "a timeline of the space race with photos"
     if (it.explicit or _SHOW_SELF.search(text)) and not gallery.wants_gallery(text):   # a demo is the gallery
         # "show me your milestones": drawn from Arnold's own record; "show me more about those updates"
         # borrows its subject from the earlier message
@@ -562,10 +698,13 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
                 return Plan("none", current["spec"]["kind"], focus=selected, note=note(
                     _on_screen(current), f"The user selected \"{label}\": {detail} Answer about that item, briefly."))
             return Plan("none", note=note(_on_screen(current), "Nothing is selected in it."))
+    ready = _ready(text, mode, it, on_screen, shown, pt)
+    if ready is not None:
+        return ready
     rewritten = _follow_up(text, current["spec"] if current is not None else recent)
     if rewritten and not it.deictic:
         # "now a tetrahedron" after a 3D cube: drawn like the last one, and asked for (the user is mid-sequence)
-        p = plan(rewritten, mode, None, endpoint_kind)
+        p = plan(rewritten, mode, None, endpoint_kind, shown=shown)
         p.explicit = p.explicit or p.action in ("show", "pass")
         p.question = p.question or rewritten
         return p
@@ -583,8 +722,92 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
             text = f"{text} ({subject[:200]})"
     question = text if text != asked else ""
     p = _plan(text, mode, current, endpoint_kind, it, pt, series)
+    p = _with_lab(p, text, mode, it, pt)
     p.question = question
+    p.pictures = p.action in ("show", "pass", "maybe") and images.wants_illustrated(text)
+    if p.heavy and not p.note:
+        p.note = HEAVY_NOTE
     return p
+
+
+# -- visuals that need no model -------------------------------------------------------------------------------------
+_TABLE_ASKED = re.compile(r"\b(?:tables?|sheets?|spread ?sheets?|analy[sz]\w*|statistics|csv|tabelas?|planilhas?|analis\w*|estat[ií]sticas?)\b", re.I)
+
+
+def _lab_plan(lab_id: str, text: str, pt: bool, explicit: bool) -> Plan:
+    spec = checked_proposal(labs.open_for(lab_id, text, "pt" if pt else "en"))
+    return Plan("show", "lab", spec, explicit=explicit, types=["lab"], note=note(LAB_NOTE.format(desc=describe(spec)[:600])))
+
+
+def _ready(text: str, mode: str, it: intent.Intent, on_screen: Optional[dict], shown: tuple, pt: bool) -> Optional[Plan]:
+    """A visual the message asks for in so many words, or holds itself, built now and exactly: "show me something
+    cool", "another one", a circuit from its formula, a month, an equation solved line by line, a pasted table."""
+    lab_on_screen = on_screen is not None and on_screen.get("kind") == "lab"
+    if (lab_on_screen and labs.wants_another(text)) or labs.wants_any(text):
+        seen = [*shown] + ([on_screen["lab"]] if lab_on_screen and on_screen["lab"] not in shown[-1:] else [])
+        return _lab_plan(labs.pick(text, seen), text, pt, True)
+    if not (it.explicit or (mode == "auto" and choose.gate(text))):
+        return None
+    table = builders.sheet(text, pt)
+    if table is not None and (len(table["columns"]) >= 3 or (it.explicit and data.series(text) is None) or _TABLE_ASKED.search(re.sub(r"(?m)^.*[;,|\t].*$", " ", text))):
+        named = fit.named_type(text)
+        if named in ("bar", "line", "scatter") and table.get("chart"):
+            table["chart"] = named
+        spec = checked_proposal(table)
+        return Plan("show", "sheet", spec, explicit=True, types=["sheet"], note=note(
+            f"The user's own table is on screen, with totals, statistics and a chart: {describe(spec)[:900]} Say what stands out "
+            "in it in a few sentences; every figure you mention must be in the table or follow from it. Do not repeat the table."))
+    if it.process and not re.search(r"\bsolv|\bresolv", text, re.I):
+        return None                                   # "how does a half adder work?": explained, with the circuit beside it
+    spec = builders.build(text, pt)
+    if spec is None:
+        return None
+    spec = checked_proposal(spec)
+    extra = {"math": "Arnold solved it exactly; your answer must agree with these lines. Give the result first, then the idea of the "
+                     "method in a sentence or two; do not repeat every line.",
+             "calendar": "Answer in one short sentence."}.get(spec["kind"], "Say in a few sentences what it does and when its output is on.")
+    return Plan("show", spec["kind"], spec, explicit=it.explicit, types=[spec["kind"]], note=note(
+        SHOWN_NOTE.format(what=what_is(spec), desc=describe(spec)[:900]), extra))
+
+
+def _with_lab(p: Plan, text: str, mode: str, it: intent.Intent, pt: bool) -> Plan:
+    """The plan with one of Arnold's labs in it, when the message is about one: alone when it asks to see it or to
+    play with it, or when nothing else would be drawn; otherwise beside the main visual."""
+    if not (it.explicit or (mode == "auto" and choose.gate(text))) or (p.action == "none" and p.explicit):
+        return p
+    hit = labs.match(text)
+    spec = labs.open_for(hit[0], text, "pt" if pt else "en") if hit else builders.logic(text, pt) if it.process else None
+    if spec is None:
+        return p
+    named, family = fit.named_type(text), fit.requested_family(text)
+    outright = hit is not None and hit[1] and not it.process and family != "chart" and named in (None, "lab", "motion")
+    if named and named not in ("lab", "motion") and p.action == "show":
+        return p                                      # exactly what was asked for is there
+    replaced = hit is not None and p.action == "show" and type_of_plan(p) == BETTER_LAB.get(hit[0])
+    if hit is not None and (outright or replaced or p.action in ("none", "maybe")):
+        alone = _lab_plan(hit[0], text, pt, p.explicit or it.explicit)
+        alone.types = ["lab", *p.types]
+        return alone
+    spec = checked_proposal(spec)
+    p.extras.append(spec)
+    p.panels = [q for q in p.panels or [] if q[0] != spec["kind"]] or None      # (it is there already)
+    if p.action in ("pass", "maybe"):                 # (a shown visual has its own note)
+        p.note = note(SHOWN_NOTE.format(what=what_is(spec), desc=describe(spec)[:500]))
+    return p
+
+
+def type_of_plan(p: Plan) -> str:
+    """The template a ready plan shows ("harmonics", "orbit", "atom"...)."""
+    spec = p.spec or {}
+    return str(spec.get("sim") or spec.get("scene") or spec.get("kind") or "")
+
+
+def being_drawn(p: Plan) -> str:
+    """The catalogue type a plan asks a model for; "" while the model still chooses, "board" for several views."""
+    if p.revise is not None:
+        return str(p.revise[0])
+    panels = p.panels or []
+    return "board" if len(panels) > 1 else str(panels[0][0]) if panels else type_of_plan(p)
 
 
 def _plan(text: str, mode: str, current: Optional[dict], endpoint_kind: str, it: intent.Intent, pt: bool,
@@ -688,6 +911,8 @@ def _panels(sug: choose.Suggestion, sig: Optional["fit.Signals"] = None, explici
         return [("model", "")] if family == "3d" else None
     if family == "3d" and not types:
         return [("model", "")]
+    if family == "sim" and not types and sig is not None and fit.fits("dynamics", sig, explicit):
+        return [("dynamics", "")]                     # "simulate a rabbit population": a rule of change
     if not types or sug.scores[types[0]] < 2:
         return None
     best = types[0]

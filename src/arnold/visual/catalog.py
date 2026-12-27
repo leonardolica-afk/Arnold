@@ -13,6 +13,8 @@ import re
 import unicodedata
 from typing import Optional
 
+from . import kind_catalog
+
 
 def _s(n: int) -> dict:
     return {"type": "string", "maxLength": n}
@@ -253,6 +255,7 @@ CATALOG: dict[str, dict] = {
                      "Values are percentages from 0 to 100."),
 }
 
+CATALOG.update(kind_catalog.ENTRIES)     # labs, dynamics, maths, motion, lessons, logic, sheets, calendars
 TYPE_IDS = tuple(CATALOG)
 DATA_TYPES = tuple(t for t, e in CATALOG.items() if e["kind"] in ("plot", "stats", "proportion", "map")
                    and t != "function")
@@ -267,7 +270,7 @@ DECIDE_RULES = """You choose the visual that best explains an answer on Arnold's
 Return exactly one compact JSON object (one line, no indentation): {"visual": true or false, "title": "...", "panels": [{"type": "...", "focus": "..."}]}
 - "visual": false when a picture adds nothing: greetings, small talk, a single fact or number (a price, a date,
   a name, a definition), translations, code, jokes, opinions, or a short answer.
-- otherwise "visual": true and 1 panel. Use 2 or 3 panels only when the answer covers clearly different things
+- otherwise "visual": true and 1 panel. Use 2 to 4 panels when the answer covers clearly different things
   one after the other (for example where a country is, then how its population changed); list them in the order
   the answer talks about them: they are shown in that order while Arnold speaks.
 - "type" is one id from the catalog below (only the types that fit this answer are listed); pick the one whose
@@ -275,7 +278,9 @@ Return exactly one compact JSON object (one line, no indentation): {"visual": tr
   where something comes from and where it goes (energy, money, materials) -> sankey;
   shares of a whole -> donut; ranking -> bar_horizontal; dated events -> timeline; X vs Y in words -> compare;
   causes, factors or aspects of a topic -> mind_map; kinds of something -> hierarchy; a procedure with steps or
-  decisions -> flowchart; a physical phenomenon with a simulation in the catalog -> that simulation.
+  decisions -> flowchart; a physical phenomenon with a simulation in the catalog -> that simulation; quantities that
+  change by a rule (growth, cooling, savings) -> dynamics; a derivation or a worked solution -> math; an idea that is
+  best seen moving -> motion; figures to compute with -> sheet; a plan with dates -> calendar.
 - Never use a flowchart for something that is not a procedure: not for a place, a history, a list of facts, or
   the reasoning behind your answer.
 - "focus": a few words saying what this panel shows.
@@ -385,6 +390,9 @@ COMPOSE_EXAMPLE = {
 }
 
 
+COMPOSE_EXAMPLE.update(kind_catalog.EXAMPLES)
+
+
 def _example_numbers() -> set:
     found = set()
     for text in COMPOSE_EXAMPLE.values():
@@ -420,7 +428,7 @@ def copies_example(spec: dict, question: str = "") -> bool:
     """Did the reply repeat a format example instead of answering? (numbers, the example's own steps, or for a
     3D model, which has neither, the example's title kept word for word). The steps of an example whose own
     subject the ``question`` is about do not count."""
-    if spec.get("parts") and "pattern only" in str(spec.get("title", "")).lower():
+    if (spec.get("parts") or spec.get("kind") in kind_catalog.ENTRIES) and "pattern only" in str(spec.get("title", "")).lower():
         return True
     seqs = [tuple(float(v) for v in s.get("values", [])) for s in spec.get("series") or []]
     if spec.get("items"):
@@ -457,6 +465,8 @@ def decide_prompt(types: Optional[list[str]] = None) -> str:
 def compose_prompt(type_id: str) -> str:
     entry = CATALOG[type_id]
     text = COMPOSE_RULES.replace("@TYPE@", type_id).replace("@USE@", entry["use"]).replace("@HINT@", entry["hint"])
+    if entry.get("tex"):
+        text = text.replace("- Plain text only (no markdown,", "- Plain text and TeX only (mathematics between $ signs; no markdown,")
     example = example_for(type_id)
     if example:
         text += f"\nExample of the format (a different subject; do not copy its content):\n{example}"
@@ -466,5 +476,5 @@ def compose_prompt(type_id: str) -> str:
 def decide_schema(types: Optional[list[str]] = None) -> dict:
     return _obj({"visual": {"type": "boolean"}, "title": _s(72),
                  "panels": _arr(_obj({"type": {"enum": list(types or TYPE_IDS)}, "focus": _s(120)}, ["type", "focus"]),
-                                0, 3)},
+                                0, 4)},
                 ["visual", "title", "panels"])

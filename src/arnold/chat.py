@@ -31,7 +31,7 @@ from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
 from .llm.thinking import EFFORTS, no_thinking
-from .visual import claims, grounding, planner
+from .visual import claims, grounding, planner, records
 from .visual.composer import VisualComposer
 from .visual.spec import VisualError, checked_proposal, describe, item_ids
 
@@ -78,10 +78,7 @@ def _hosts(found) -> list:
                                                                          (r.data and r.text)) if r.url))
 
 
-def _visual_record(spec: dict, origin: str, visual_id: str = "", rev: int = 1) -> dict:
-    import uuid
-
-    return {"id": visual_id or uuid.uuid4().hex[:10], "rev": rev, "spec": spec, "origin": origin}
+_visual_record = records.new
 
 
 def _found_summary(found, full: bool = False) -> str:
@@ -118,6 +115,8 @@ class ChatSession(QObject):
     busy_changed = Signal(bool)
     phase = Signal()                       # a meaningful new phase (reasoning finished, answer begins)
     visual_ready = Signal(str, str, bool)  # conversation id, message id, open it now (explicit request)
+    visual_more = Signal(str, str, str)    # conversation id, message id, visual id: one more visual on a reply that
+                                           # already shows one (it never covers what the user is looking at)
     visual_busy = Signal(bool)             # the structured visual pass is running
     searching = Signal(str)                # the query being searched on the web ("" = done)
     memory_learned = Signal(list)          # memories / standing rules learned from a message (core.learn)
@@ -156,6 +155,7 @@ class ChatSession(QObject):
         self.composer.drawing.connect(self._on_visual_drawing)
         self._turn_plan: Optional[tuple] = None          # (plan, question, current, endpoint) of the running turn
         self._visual_job: Optional[dict] = None
+        self._illustrating = ""                           # the reply whose visual is getting its pictures
         self._visual_retry = False                        # the next visual pass retries a skipped draw-first
         self._skip_web_check = False                      # "Answer without searching": no web prompt this turn
         self._turn_ctx: Optional[dict] = None             # what a search needs to ask the model again
@@ -413,16 +413,15 @@ class ChatSession(QObject):
     def verified_visual(self, context: Optional[dict]) -> Optional[dict]:
         """The visual on screen as reported by the UI, checked against what this conversation stored.
 
-        ``context`` = {conversation_id, message_id, visual_id, rev, selected, speed, gravity}. A
+        ``context`` = {conversation_id, message_id, visual_id, rev, selected, speed, gravity, values, figures}. A
         context from another conversation, a message without that visual revision, or a selection
         that is not an item of that spec is discarded (never reinterpreted against a newer visual).
         """
         if not isinstance(context, dict) or context.get("conversation_id") != self.conversation.id:
             return None
         message = self.conversation.find(str(context.get("message_id", "")))
-        record = (message or {}).get("visual")
-        if not isinstance(record, dict) or record.get("id") != context.get("visual_id") or \
-                record.get("rev") != context.get("rev"):
+        record = records.find(message, str(context.get("visual_id", "")))
+        if record is None or record.get("rev") != context.get("rev"):
             return None
         try:
             spec = checked_proposal(record.get("spec"))
@@ -437,17 +436,16 @@ class ChatSession(QObject):
                 v = context.get(key)
                 ok = isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi
                 current[key] = float(v) if ok else None
+        if spec["kind"] in ("lab", "dynamics"):           # what the user set on it, and what it reads just now
+            for key in ("values", "figures"):
+                current[key] = context.get(key) if isinstance(context.get(key), dict) else {}
         return current
 
     def _history_of(self, current: dict, record: dict) -> None:
         """The sites the visual's figures came from, what its earlier versions showed (for the reply), and
         the figures they held (for the source line of an edit)."""
-        older = []
-        for m in reversed(self.conversation.messages):
-            r = m.get("visual")
-            if isinstance(r, dict) and r.get("id") == record["id"] and isinstance(r.get("rev"), int) and \
-                    r["rev"] < record["rev"] and isinstance(r.get("spec"), dict):
-                older.append(r)
+        older = [r for _, r in reversed(list(records.walk(self.conversation.messages)))
+                 if r.get("id") == record["id"] and isinstance(r.get("rev"), int) and r["rev"] < record["rev"]]
         hosts = [h for h in record.get("hosts") or [] if isinstance(h, str)]
         current["hosts"] = hosts
         current["earlier"] = planner.earlier_note(current["spec"], [r["spec"] for r in older]) if older else ""
@@ -456,10 +454,8 @@ class ChatSession(QObject):
 
     def latest_visual(self) -> Optional[tuple[dict, dict]]:
         """(message, record) of the newest visual in this conversation."""
-        for message in reversed(self.conversation.messages):
-            if isinstance(message.get("visual"), dict):
-                return message, message["visual"]
-        return None
+        found = list(records.walk(self.conversation.messages))
+        return found[-1] if found else None
 
     def _local_turn(self, text: str, plan, current: Optional[dict], extra: dict) -> bool:
         """A visual edit or a visual without a model: answered here, no inference at all."""
@@ -471,7 +467,7 @@ class ChatSession(QObject):
             if plan.edit_of and current is not None:
                 meta["visual"] = _visual_record(plan.spec, "edit", current["visual_id"], current["rev"] + 1)
             else:
-                meta["visual"] = _visual_record(plan.spec, "your values" if plan.kind == "chart" else "template")
+                meta["visual"] = _visual_record(plan.spec, "your values" if plan.kind in ("chart", "sheet") else "template")
         assistant = self.conversation.add("assistant", reply, status="ok", backend="Arnold (local)",
                                           kind="visual_edit" if plan.edit_of else "visual", **meta)
         self.message_added.emit(assistant)
@@ -480,6 +476,8 @@ class ChatSession(QObject):
         self._save()
         if "visual" in meta:
             self.visual_ready.emit(self.conversation.id, assistant["id"], True)
+            if plan.pictures:
+                self._illustrate(self.conversation.id, assistant["id"], meta["visual"]["id"], asked=True)
         return True
 
     def send(self, text: str, via: str = "", visual: Optional[dict] = None) -> bool:
@@ -515,7 +513,7 @@ class ChatSession(QObject):
         picture = images.wants_picture(text) if self.visual_mode != "off" else None
         person = not picture and self.visual_mode != "off" and images.wants_person(text)
         plan = planner.plan(text, self.visual_mode, current, endpoint.kind if endpoint else "none", previous,
-                            self._recent_visual())
+                            self._recent_visual(), records.labs_shown(self.conversation.messages))
         if self.visual_mode != "off" and self.memory is not None and learn.wants_memory_visual(text):
             # "show me what you remember": the memory store drawn on the stage (local, no model, nothing sent)
             spec = checked_proposal(learn.memory_visual(self.memory, looks_portuguese_text(text)))
@@ -535,6 +533,10 @@ class ChatSession(QObject):
                              "show pictures.]")
             else:
                 picture = person = None
+        if plan.pictures and not self._may_fetch_pictures():
+            if getattr(self.s, "web_search", None) is False and not self._skip_web_check:
+                return self._ask_for_web(text, extra)  # pictures come from the web
+            plan.pictures = False
         if plan.action in ("edit", "reject"):
             return self._local_turn(text, plan, current, extra)
         if endpoint is None:
@@ -615,7 +617,9 @@ class ChatSession(QObject):
         if quick:
             meta["by"] = "cortex"
         if plan.action == "show":
-            meta["visual"] = _visual_record(plan.spec, "your values" if plan.kind == "chart" else "template")
+            meta["visual"] = _visual_record(plan.spec, "your values" if plan.kind in ("chart", "sheet") else "template")
+        for spec in plan.extras:
+            records.add(meta, _visual_record(spec, "template"))
         if plan.focus and current is not None:
             meta["visual_focus"] = {"message_id": current["message_id"], "visual_id": current["visual_id"],
                                     "rev": current["rev"], "item": plan.focus}
@@ -660,9 +664,71 @@ class ChatSession(QObject):
         if "visual" in meta:                         # complete and validated: it may appear while Arnold talks
             # A new subject replaces what is on screen; a turn about the visual on screen never covers it.
             self.visual_ready.emit(self.conversation.id, assistant["id"], plan.explicit or current is None)
+            if plan.pictures and plan.action == "show":
+                self._illustrate(self.conversation.id, assistant["id"], meta["visual"]["id"], asked=True)
         return True
 
     # -- pictures (visual.images) --------------------------------------------------------------
+    def _may_fetch_pictures(self) -> bool:
+        """Pictures from the web need both opt-ins: Web search on and "Web images" in Settings."""
+        return bool(self.s.config.get("visual.web_images", True)) and self._search_mode() != "off"
+
+    def _illustrate(self, conv_id: str, message_id: str, visual_id: str, asked: bool = False) -> None:
+        """Photographs from Wikimedia for the items of a diagram or timeline, looked up in the background; the
+        visual then gets them in place, as a new version of itself. ``asked``: the user is told when none is found."""
+        from .visual import images
+
+        message = self.conversation.find(message_id) if conv_id == self.conversation.id else None
+        record = records.find(message, visual_id)
+        if record is None or not self._may_fetch_pictures():
+            return
+        spec, rev = record["spec"], record["rev"]
+        lang = str(self.s.config.get("search.language", "en") or "en")
+
+        def working(on: bool) -> None:
+            self._illustrating = message_id if on else ""
+            if self._visual_job is None:             # a visual being drawn keeps its own indicator
+                self.visual_busy.emit(on)
+
+        working(True)
+
+        def done(result) -> None:
+            working(False)
+            fresh, _added, _error = result
+            if fresh is None:
+                if asked and conv_id == self.conversation.id:
+                    self._notice("I found no pictures on Wikimedia Commons that clearly show these items, so the visual "
+                                 "stays without them.")
+                return
+            self._replace_visual(conv_id, message_id, visual_id, rev, fresh, "with web pictures")
+
+        def failed(err) -> None:
+            working(False)
+            log.warning("pictures for a visual failed: %s", err)
+
+        run_in_background(lambda: images.illustrate(spec, lang), done, failed)
+
+    def _replace_visual(self, conv_id: str, message_id: str, visual_id: str, rev: int, spec: dict, origin: str) -> bool:
+        """A better version of a visual that is already on a message (pictures added), wherever the conversation is
+        now. Dropped when the visual was edited in between."""
+        current = conv_id == self.conversation.id
+        conv = self.conversation if current else self.store.load(conv_id)
+        message = conv.find(message_id) if conv is not None else None
+        record = records.find(message, visual_id)
+        if record is None or record.get("rev") != rev:
+            return False
+        try:
+            spec = checked_proposal(spec)
+        except VisualError as exc:
+            log.warning("a completed visual did not validate: %s", exc)
+            return False
+        records.add(message, dict(record, spec=spec, rev=rev + 1, origin=origin))
+        self.store.save(conv)
+        if current:
+            self.message_updated.emit(message_id)
+            self.visual_more.emit(conv_id, message_id, visual_id)
+        return True
+
     def _attach_picture(self, conv_id: str, message_id: str, spec: dict, content: Optional[str] = None) -> None:
         """Put an image visual on a reply (validated), in whichever conversation it belongs to."""
         try:
@@ -675,8 +741,8 @@ class ChatSession(QObject):
         message = conv.find(message_id) if conv is not None else None
         if message is None:
             return
-        message["visual"] = _visual_record(spec, "web pictures" if spec.get("source", "").startswith("Wikimedia")
-                                           else "generated")
+        records.add(message, _visual_record(spec, "web pictures" if spec.get("source", "").startswith("Wikimedia")
+                                            else "generated"))
         if content is not None:
             message["content"] = content
         if current:
@@ -924,7 +990,7 @@ class ChatSession(QObject):
     @staticmethod
     def _visual_first(plan, current: Optional[dict]) -> bool:
         """Explicit new visuals are drawn before the answer; edits of the visual on screen keep their order."""
-        return plan.action == "pass" and plan.explicit and not plan.edit_of and plan.revise is None
+        return plan.action == "pass" and plan.explicit and not plan.edit_of and plan.revise is None and not plan.heavy
 
     def _draw_first(self, plan, text: str, current: Optional[dict], endpoint, assistant: dict,
                     material: str = "", sources: Optional[list] = None) -> None:
@@ -966,6 +1032,15 @@ class ChatSession(QObject):
             return
         message["dropped_context"] = dropped
         self._start_request(endpoint, messages, ctx["max_tokens"])
+
+    def visual_work(self) -> tuple[str, str]:
+        """(message id, what) of the visual work under way: a catalogue type being drawn, "" while the model still
+        chooses one, or "pictures"."""
+        job = self._visual_job
+        if job is None:
+            return self._illustrating, "pictures"
+        plan = job.get("plan")
+        return job["message_id"], planner.being_drawn(plan) if plan is not None else ""
 
     def _end_visual_job(self) -> Optional[dict]:
         job, self._visual_job = self._visual_job, None
@@ -1020,20 +1095,32 @@ class ChatSession(QObject):
                 estimates = (f"\n[Only {found} of the {total} values on screen are stated in the web pages; the "
                              "others are estimates. If you give figures, say which are estimates.]")
         if plan.edit_of and current is not None:
-            message["visual"] = _visual_record(spec, "edit", current["visual_id"], current["rev"] + 1)
+            record = _visual_record(spec, "edit", current["visual_id"], current["rev"] + 1)
         else:
-            message["visual"] = _visual_record(spec, "illustrative" if plan.illustrative else "model")
+            record = _visual_record(spec, "illustrative" if plan.illustrative else "model")
         if hosts and grounding.figures(spec):
-            message["visual"]["hosts"] = hosts            # where its figures came from, for later edits
+            record["hosts"] = hosts                       # where its figures came from, for later edits
+        beside = bool(records.of(message))                # the reply shows one already (the simulation of its subject)
+        records.add(message, record)
+        others = [_visual_record(extra, "model") for extra in self.composer.rest]
+        for extra in others:
+            records.add(message, extra)
         self.store.save(conv)
         if conv is self.conversation:
             self.message_updated.emit(message["id"])
-            self.visual_ready.emit(conv.id, message["id"], plan.explicit or current is None)
+            if beside:
+                self.visual_more.emit(conv.id, message["id"], record["id"])
+            else:
+                self.visual_ready.emit(conv.id, message["id"], plan.explicit or current is None)
+            for extra in others:
+                self.visual_more.emit(conv.id, message["id"], extra["id"])
+            if plan.pictures:
+                self._illustrate(conv.id, message["id"], record["id"], asked=plan.explicit)
             op = self._opener
             if job.get("first") and op is not None and op["message_id"] == message["id"]:
                 op["news"] = ("visual", narration.visual_material(planner.what_is(spec), spec))
             if job.get("first"):
-                self._answer_after_visual(planner.shown_note(message["visual"]["spec"]) + estimates)
+                self._answer_after_visual(planner.shown_note(record["spec"], plan.extras) + estimates)
 
     def _on_visual_skipped(self, token: str) -> None:
         job = self._visual_job
@@ -1050,7 +1137,7 @@ class ChatSession(QObject):
                 self._visual_retry = True
                 self._answer_after_visual("")
             elif job.get("first"):
-                self._answer_after_visual(planner.unavailable_note(""))
+                self._answer_after_visual(plan.note if plan.extras else planner.unavailable_note(""))
             elif job.get("retry") and job["conversation_id"] == self.conversation.id:
                 note = self.conversation.add("notice", "Nothing here to draw: this answer stays in words.",
                                              status="info")
@@ -1068,9 +1155,11 @@ class ChatSession(QObject):
             return
         self._end_visual_job()
         log.info("visual not shown: %s", reason)
-        if job.get("first"):
-            self._answer_after_visual(planner.unavailable_note(reason))   # the answer itself says so
+        if job.get("first"):                          # the answer itself says so, or speaks of what is there instead
+            self._answer_after_visual(job["plan"].note if job["plan"].extras else planner.unavailable_note(reason))
             return
+        if records.of(self.conversation.find(token)):
+            return                                   # the reply shows another visual; nothing had promised this one
         # the answer was told a diagram would follow ("pass"), so its absence is always explained
         if (job["plan"].explicit or job["plan"].action == "pass" or job.get("promised")) and \
                 job["conversation_id"] == self.conversation.id:

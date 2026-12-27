@@ -1,0 +1,117 @@
+{
+ "version": 2,
+ "title": "A small bakery's year",
+ "summary": "What came in, what went out, and what was left, month by month.",
+ "kind": "sheet",
+ "illustrative": true,
+ "columns": [
+  {
+   "name": "Month"
+  },
+  {
+   "name": "Income",
+   "unit": "€"
+  },
+  {
+   "name": "Costs",
+   "unit": "€"
+  },
+  {
+   "name": "Profit",
+   "unit": "€",
+   "formula": "B - C"
+  },
+  {
+   "name": "Margin",
+   "unit": "%",
+   "formula": "100*D/B"
+  }
+ ],
+ "rows": [
+  [
+   "Jan",
+   8441,
+   7410,
+   null,
+   null
+  ],
+  [
+   "Feb",
+   9551,
+   7595,
+   null,
+   null
+  ],
+  [
+   "Mar",
+   10877,
+   7438,
+   null,
+   null
+  ],
+  [
+   "Apr",
+   10885,
+   7438,
+   null,
+   null
+  ],
+  [
+   "May",
+   10584,
+   7871,
+   null,
+   null
+  ],
+  [
+   "Jun",
+   10318,
+   7846,
+   null,
+   null
+  ],
+  [
+   "Jul",
+   9385,
+   7700,
+   null,
+   null
+  ],
+  [
+   "Aug",
+   7515,
+   8262,
+   null,
+   null
+  ],
+  [
+   "Sep",
+   6782,
+   8188,
+   null,
+   null
+  ],
+  [
+   "Oct",
+   5942,
+   8086,
+   null,
+   null
+  ],
+  [
+   "Nov",
+   6553,
+   8108,
+   null,
+   null
+  ],
+  [
+   "Dec",
+   6634,
+   8309,
+   null,
+   null
+  ]
+ ],
+ "chart": "bar"
+}

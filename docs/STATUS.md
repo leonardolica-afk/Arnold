@@ -1,5 +1,25 @@
 # Status
 
+## Checkpoint 2026-12-27 (bd): 0.59 pre-alpha — live labs, eight new kinds of visual, several visuals in one reply
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and in the real window.**
+
+| item | result |
+|---|---|
+| Asked by the owner | the visual engine as the main goal: more ways to show things, two or more visuals in a reply, physics, presets, data sheets, calendars, timelines, web pictures inside diagrams, a better page (more room, drop-downs, side panels, the code underneath), maths, lessons like Brilliant's, animation like 3Blue1Brown's, light transport; free to download and to write new code, kept apart from the original |
+| New kinds (15 to 23) | `lab`, `dynamics` (a model of change over time: written equations solved in the page), `math` (worked steps, KaTeX), `motion` (an animation described as objects and steps), `lesson` (explain, choose, enter a number, order, explore), `logic` (circuit and truth table), `sheet` (formulas, sorting, a chart), `calendar` (month, week, agenda); `timeline` redrawn (scale, lanes, pictures). Each has its schema, checks, request, tolerant reader, renderer, code listing and fixtures |
+| 39 labs, 204 presets | written in `visual/lab_catalog.py` (what a lab is, its controls and its texts) and `visual/web/labs_*.js` (its engine); the page computes them as they run, on the GPU where it helps |
+| Several visuals | `message["visual"]` and `message["visuals"]` (up to 6, `visual/records.py`); a card per visual under the reply (`ui/visual_cards.py`), its miniature drawn from the visual's own data (`ui/visual_sketch.py`); a late visual never covers what is on screen |
+| The page | new modules `expr`, `tex`, `type`, `kit`, `gl` and one renderer file per new kind; controls beside or under the visual; side panels (how it works, code, data); a chart-form menu that offers only what the data suits |
+| Fonts | Hubot Sans and JetBrains Mono, registered in the page from bytes inside its own hashed script: the CSP is unchanged (no `font-src`) |
+| Chart colours | the old palette failed a colour-blindness check; the new eight pass it. A ninth series is grey, never a new hue. One scale per plot: bars and a line in two units are two plots under each other |
+| Pictures | nodes and events can carry one from Wikimedia Commons, only with Web search on and web pictures allowed; the lookup has run against fakes only |
+| Fixed on the way | a globe's turn and its wait for the detailed drawing ran on capped frame times, so a busy machine took twice as long (the cause of a test that failed under load); boxes of a mind map with eleven branches overlapped; formulas in single cells of a sheet were dropped |
+| Tests changed on purpose | the "Show visual" chip is now a card, and "drawing a visual" is said on a card, not in the footer (`test_visual_ui.py`, 2 tests); "explain fourier series" now shows the lab (`test_visual_engine.py`); the list of kinds (`test_visual_spec.py`) |
+| Tests added | `test_expr.py`, `test_labs.py`, `test_visual_kinds.py`, `test_visual_many.py`, `test_visual_cards.py`, `test_visual_page.py` (the real page, offscreen) |
+| Tests | full suite 2416 passed, 0 failed (1914 before; in 8 parallel parts, the longest 91 s), no crash dump in the logs; offscreen smoke of every fixture and every lab preset: 268 of 268 without an error |
+| Not checked | a real model filling the new kinds; the web picture lookup on the real web; frame times of the new kinds on the GPU (only the 13 heaviest labs: 60 fps at 60 Hz) |
+
 ## Checkpoint 2026-12-27 (bc): 0.58 pre-alpha — a handoff for Claude Opus 5.6
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.57 was pushed on 2026-12-27.**

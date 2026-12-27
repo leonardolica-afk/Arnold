@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -118,6 +119,23 @@ def _finite(value, lo: float, hi: float) -> Optional[float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
     return float(value) if lo <= value <= hi else None
+
+
+def _settings(raw, figures: bool = False) -> dict:
+    """The control values (or the live figures) a simulation reports: short names, finite numbers, switches and option
+    ids only. The planner checks them again against the visual's own controls before it uses any."""
+    out: dict = {}
+    for key, value in list(raw.items())[:24] if isinstance(raw, dict) else []:
+        if not isinstance(key, str) or not re.fullmatch(r"[^<>\x00-\x1f]{1,40}" if figures else r"[A-Za-z][A-Za-z0-9_]{0,23}", key):
+            continue
+        number = _finite(value, -1e15, 1e15)
+        if number is not None:
+            out[key] = number
+        elif isinstance(value, bool) and not figures:
+            out[key] = value
+        elif isinstance(value, str) and not figures and re.fullmatch(r"[A-Za-z0-9_]{1,24}", value):
+            out[key] = value
+    return out
 
 
 class _Bridge(QObject):
@@ -543,6 +561,8 @@ class VisualHost(QObject):
             out["speed"] = _finite(snap.get("speed"), 0.65, 1.35)
             out["gravity"] = _finite(snap.get("gravity"), 0.65, 1.5)
             out["playing"] = bool(snap.get("playing"))
+        if spec.get("kind") in ("lab", "dynamics"):
+            out["values"], out["figures"] = _settings(snap.get("values")), _settings(snap.get("figures"), figures=True)
         self.snapshot_ready.emit(request, out)
 
     def _on_terminated(self, status, code) -> None:

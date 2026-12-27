@@ -1,0 +1,77 @@
+{
+ "version": 2,
+ "title": "Three centuries of composers",
+ "summary": "Who was alive at the same time.",
+ "kind": "timeline",
+ "events": [
+  {
+   "date": "1685",
+   "end": "1750",
+   "label": "J. S. Bach",
+   "detail": "Fugues, cantatas, the Well-Tempered Clavier.",
+   "group": "Baroque"
+  },
+  {
+   "date": "1685",
+   "end": "1759",
+   "label": "Handel",
+   "detail": "Messiah and Water Music.",
+   "group": "Baroque"
+  },
+  {
+   "date": "1678",
+   "end": "1741",
+   "label": "Vivaldi",
+   "detail": "The Four Seasons.",
+   "group": "Baroque"
+  },
+  {
+   "date": "1732",
+   "end": "1809",
+   "label": "Haydn",
+   "detail": "Over a hundred symphonies.",
+   "group": "Classical"
+  },
+  {
+   "date": "1756",
+   "end": "1791",
+   "label": "Mozart",
+   "detail": "Operas, concertos, the Requiem.",
+   "group": "Classical"
+  },
+  {
+   "date": "1770",
+   "end": "1827",
+   "label": "Beethoven",
+   "detail": "Bridges two eras.",
+   "group": "Classical"
+  },
+  {
+   "date": "1810",
+   "end": "1849",
+   "label": "Chopin",
+   "detail": "Almost everything for the piano.",
+   "group": "Romantic"
+  },
+  {
+   "date": "1833",
+   "end": "1897",
+   "label": "Brahms",
+   "detail": "Four symphonies.",
+   "group": "Romantic"
+  },
+  {
+   "date": "1840",
+   "end": "1893",
+   "label": "Tchaikovsky",
+   "detail": "Swan Lake.",
+   "group": "Romantic"
+  },
+  {
+   "date": "1824",
+   "label": "Ninth Symphony",
+   "detail": "First performed in Vienna.",
+   "group": "Classical"
+  }
+ ]
+}

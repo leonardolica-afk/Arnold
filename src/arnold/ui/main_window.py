@@ -290,8 +290,8 @@ class MainWindow(QMainWindow):
         self.browser.show_task(task_id)
         self.show_page("browser")
 
-    def _show_visual(self, message_id: str) -> None:
-        self.visuals.open_message(message_id)
+    def _show_visual(self, message_id: str, visual_id: str = "", panel: int = -1) -> None:
+        self.visuals.open_message(message_id, visual_id, panel)
 
     def _on_visual_shown(self, _owner: dict) -> None:
         if self.home.compact and self.home.chat_open:

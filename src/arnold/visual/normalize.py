@@ -1306,6 +1306,9 @@ def normalize_function(obj: dict, *, pt: bool = False, question: str = "") -> Op
     return spec
 
 
+_OWN_KINDS = ("dynamics", "math", "motion", "lesson", "logic", "sheet", "calendar")
+
+
 def normalize(type_id: str, obj: Any, *, pt: bool = False, question: str = "", title: str = "",
               summary: str = "", source: Optional[str] = None, illustrative: bool = False) -> Optional[dict]:
     """Dispatch on the catalog type. Returns a candidate spec (to be validated) or None."""
@@ -1317,6 +1320,9 @@ def normalize(type_id: str, obj: Any, *, pt: bool = False, question: str = "", t
     if entry is None:
         return None
     kind = entry["kind"]
+    if kind in _OWN_KINDS:
+        from . import kind_normalize
+        return kind_normalize.normalize(kind, obj, pt=pt, question=question, title=title, summary=summary, source=source, illustrative=illustrative)
     if kind == "graph":
         return normalize_graph(obj, type_id, question=question, pt=pt, title=title, summary=summary)
     if kind == "plot":

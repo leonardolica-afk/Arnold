@@ -39,8 +39,10 @@ Each step must end with:
   `voice/` (speech worker in `runtimes/venv-voice`, segmenter, playback clock, `SpeechDirector`),
   `visual/` (visual answers: schema + validator `spec.py`, intent, `choose.py` + `fit.py` (type choice), `chem.py` (molecules),
   `planner.py`, `catalog.py` (narrow per-type requests), `lenient.py` (tolerant JSON), `normalize.py`,
-  `templates.py` (model-free visuals), `geo.py`, `composer.py`; page source in `visual/web/`, built page
-  in `visual/assets/`),
+  `templates.py` (model-free visuals), `geo.py`, `composer.py`; since 0.59 `lab_catalog.py` + `labs.py` (the live
+  labs), `kinds.py` / `kind_catalog.py` / `kind_normalize.py` / `builders.py` (the eight newer kinds), `expr.py` +
+  `logic_expr.py` (formulas), `records.py` (several visuals in one reply); page source in `visual/web/` (one file
+  per kind, `labs_*.js` for the labs' engines), built page in `visual/assets/`),
   `ui/` (since the redesign: `motion.py`, `tuning.py`, `eye/` (`gaze.py`: organic gaze), `stage.py`,
   `layout_host.py`, `activity.py`, `chrome.py` (header, bell + notifications panel), `polish.py`
   (scrollbar style, wheel guard), `winframe.py`, `visual_host.py`, `visual_controller.py`, pages incl.
@@ -89,7 +91,8 @@ Each step must end with:
   `QT_QPA_PLATFORM=windows` for the real GPU path)
 - Visual page: `scripts\fetch_visual_libs.py` (once; pinned npm tarballs, sha512-checked) then
   `scripts\build_visual_stage.py` (from `visual/web/`; never edit `visual/assets/stage.html` by hand);
-  `scripts\visual_smoke.py [--gpu] [--shots <dir>]` renders every fixture; real models:
+  `scripts\visual_smoke.py [--gpu] [--shots <dir>] [names]` renders every fixture (`labs`, `presets`,
+  `lab:<id>[:<preset>]` for the labs); real models:
   `scripts\visual_acceptance.py --mode auto --suite v2 [--model <gguf fragment>]`
 
 ### Invariants (do not break)

@@ -17,6 +17,7 @@ SOFT_CENTER = "#0C131B"
 RAIL = "#0C1015"
 HEADER = "#080B0F"
 CHAT = "#101419"
+CARD = "#141A20"                  # a card on the chat's surface
 INPUT = "#171C22"
 RAISED = "#1A2027"
 HAIRLINE = "#262D35"

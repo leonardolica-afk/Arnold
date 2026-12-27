@@ -1,6 +1,6 @@
-/* Infographics in plain HTML/CSS: stat tiles (count-up), a timeline (horizontal when wide,
- * vertical when narrow), a comparison table and proportion waffles. All text is set with
- * textContent; nothing from a spec is parsed as markup. */
+/* Infographics in plain HTML/CSS: stat tiles (count-up), pictures, a comparison table, proportion waffles
+ * and code listings (the timeline is in r_time.js). All text is set with textContent; nothing from a spec is
+ * parsed as markup. */
 (function () {
   "use strict";
   var AV = window.AV;
@@ -72,65 +72,10 @@
             focus: function (id) { markSel(nodes, id); }, reset: function () { markSel(nodes, null); }};
   };
 
-  AV.renderers.timeline = function (body, spec, ctx) {
-    var holder = AV.el("div", "av-fill"), nodes = [], sel = null;
-    body.appendChild(holder);
-    var items = spec.events.map(function (e, i) { return {id: "event-" + i, label: e.date + " · " + e.label, detail: e.detail}; });
-    function draw() {
-      holder.textContent = "";
-      nodes = [];
-      var W = body.clientWidth, H = body.clientHeight, n = spec.events.length;
-      var horizontal = W / Math.max(1, n) >= 92 && H >= 200;
-      var line = AV.el("div");
-      holder.style.overflow = horizontal ? "hidden" : "auto";
-      line.style.cssText = horizontal ? "position:absolute;left:6%;right:6%;top:50%;height:2px;background:linear-gradient(90deg,#7cc4ff,#b39dff)"
-                                      : "position:absolute;top:8px;bottom:8px;left:22px;width:2px;background:linear-gradient(#7cc4ff,#b39dff)";
-      line.style.transformOrigin = horizontal ? "left" : "top";
-      if (!AV.quiet()) line.animate([{transform: horizontal ? "scaleX(0)" : "scaleY(0)"}, {transform: "none"}], {duration: 700, easing: "ease-out"});
-      holder.appendChild(line);
-      spec.events.forEach(function (e, i) {
-        var box = AV.el("div"), dot = AV.el("div"), date = AV.el("div", null, e.date), lab = AV.el("div", null, e.label);
-        dot.style.cssText = "position:absolute;width:12px;height:12px;border-radius:50%;background:#0b0f13;border:2px solid " + AV.color(i % 2 ? 1 : 0);
-        date.style.cssText = "font-size:12px;color:#8fd6ff;font-weight:600;white-space:nowrap";
-        lab.style.cssText = "font-size:13px;color:#dce8f3;line-height:1.3";
-        if (horizontal) {
-          var x = 6 + 88 * (n === 1 ? 0.5 : i / (n - 1)), up = i % 2 === 0, edge = i === 0 ? "translateX(-12%)" : i === n - 1 ? "translateX(-88%)" : "translateX(-50%)";
-          dot.style.left = "calc(" + x + "% - 6px)"; dot.style.top = "calc(50% - 6px)";
-          box.style.cssText = "position:absolute;width:" + Math.min(170, W / n * 1.7) + "px;transform:" + edge + ";text-align:" + (i === 0 ? "left" : i === n - 1 ? "right" : "center") + ";cursor:pointer;" +
-                              "left:" + x + "%;" + (up ? "bottom:calc(50% + 14px)" : "top:calc(50% + 14px)");
-        } else {
-          dot.style.left = "17px"; dot.style.top = (14 + i * 58) + "px";
-          box.style.cssText = "position:absolute;left:44px;right:6px;cursor:pointer;top:" + (8 + i * 58) + "px";
-        }
-        box.appendChild(date); box.appendChild(lab);
-        holder.appendChild(dot); holder.appendChild(box);
-        if (!AV.quiet()) {
-          [dot, box].forEach(function (el) { el.animate([{opacity: 0}, {opacity: 1}], {duration: 400, delay: 120 + i * 90, fill: "backwards"}); });
-        }
-        clickable(box, ctx, "event-" + i);
-        nodes.push({id: "event-" + i, el: box, dot: dot});
-      });
-      focus(sel);
-    }
-    function focus(id) {
-      sel = id;
-      nodes.forEach(function (nd) {
-        var on = nd.id === id;
-        nd.dot.style.background = on ? "#8fd6ff" : "#0b0f13";
-        nd.el.style.filter = id && !on ? "opacity(.55)" : "none";
-      });
-    }
-    draw();
-    var lastW = body.clientWidth;
-    return {items: items, hint: "Select an event for details.", ready: Promise.resolve(), focus: focus,
-            reset: function () { focus(null); },
-            resize: function () { if (Math.abs(body.clientWidth - lastW) > 40) { lastW = body.clientWidth; draw(); } }};
-  };
-
   AV.renderers.compare = function (body, spec, ctx) {
     var holder = AV.el("div", "av-table"), table = AV.el("table"), thead = AV.el("thead"), tbody = AV.el("tbody"), hr = AV.el("tr"), nodes = [];
     hr.appendChild(AV.el("th", null, ""));
-    spec.columns.forEach(function (c, i) { var th = AV.el("th", null, c); th.style.color = AV.color(i); hr.appendChild(th); });
+    spec.columns.forEach(function (c) { hr.appendChild(AV.el("th", null, c)); });
     thead.appendChild(hr); table.appendChild(thead); table.appendChild(tbody); holder.appendChild(table); body.appendChild(holder);
     var items = spec.rows.map(function (r, i) {
       var tr = AV.el("tr");
@@ -170,39 +115,10 @@
             focus: function (id) { markSel(nodes, id); }, reset: function () { markSel(nodes, null); }};
   };
 
-  /* A code listing: the lines as written, with line numbers and light colouring. Shown as text only
-     (every piece is a text node); nothing in it is run, parsed as markup or opened as a link. */
-  var KEYWORDS = /^(?:and|as|async|await|break|case|catch|class|const|continue|def|default|del|do|elif|else|enum|except|export|extends|false|False|finally|fn|for|from|func|function|if|impl|import|in|interface|is|let|match|mut|new|nil|none|None|not|null|or|package|pass|pub|raise|return|self|static|struct|super|switch|this|throw|true|True|try|type|typeof|use|var|void|while|with|yield)$/;
-  var TOKEN = /(\/\/.*$|#.*$|--.*$)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?)|(\b\d[\d_.]*(?:e[+-]?\d+)?\b)|([A-Za-z_]\w*)/g;
-  function colourLine(row, text, language) {
-    var hashComments = !/^(?:c|cpp|c\+\+|cs|csharp|java|javascript|js|ts|typescript|go|rust|swift|kotlin|php|css)$/i.test(language || "");
-    var pos = 0, m;
-    TOKEN.lastIndex = 0;
-    while ((m = TOKEN.exec(text)) !== null) {
-      if (m[1] && m[1][0] === "#" && !hashComments) { TOKEN.lastIndex = m.index + 1; continue; }
-      if (m[1] && m[1].slice(0, 2) === "--" && !/^(?:sql|lua|haskell)$/i.test(language || "")) { TOKEN.lastIndex = m.index + 2; continue; }
-      if (m.index > pos) row.appendChild(document.createTextNode(text.slice(pos, m.index)));
-      var cls = m[1] ? "c" : m[2] ? "s" : m[3] ? "n" : KEYWORDS.test(m[4]) ? "k" : null;
-      if (cls) row.appendChild(AV.el("span", "tk-" + cls, m[0])); else row.appendChild(document.createTextNode(m[0]));
-      pos = m.index + m[0].length;
-      if (m[0].length === 0) TOKEN.lastIndex++;
-    }
-    if (pos < text.length) row.appendChild(document.createTextNode(text.slice(pos)));
-  }
+  /* A code listing: the lines as written, numbered and lightly coloured (AV.listing). Shown as text only;
+     nothing in it is run, parsed as markup or opened as a link. */
   AV.renderers.code = function (body, spec) {
-    var wrap = AV.el("div", "av-code"), table = AV.el("div", "av-code-lines");
-    if (spec.language) wrap.appendChild(AV.el("div", "av-code-lang", spec.language));
-    spec.lines.forEach(function (line, i) {
-      var row = AV.el("div", "av-code-row");
-      row.appendChild(AV.el("span", "av-code-no", i + 1));
-      var text = AV.el("span", "av-code-text");
-      colourLine(text, line.replace(/\t/g, "    "), spec.language);
-      if (!line) text.textContent = "\u00a0";
-      row.appendChild(text);
-      table.appendChild(row);
-    });
-    wrap.appendChild(table);
-    body.appendChild(wrap);
+    body.appendChild(AV.listing(spec.lines, spec.language, spec.language));
     return {items: [], hint: spec.lines.length + " lines" + (spec.language ? " of " + spec.language : "") +
             ". Shown as text: select to copy.", ready: Promise.resolve()};
   };

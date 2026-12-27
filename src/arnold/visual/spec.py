@@ -4,7 +4,8 @@ A visual is data, as defined by ``visual.schema.json`` next to this file (the sa
 page validates again before drawing). Version 1 kinds: ``graph``, ``chart``, ``orbit``. Version 2
 adds ``plot`` (28 chart types), ``globe``, ``map``, ``scene`` (solar system, 3D shapes, atom),
 ``sim`` (interactive physics), ``stats``, ``timeline``, ``compare``, ``proportion`` and ``board``
-(2 to 4 of those panels shown together).
+(2 to 4 of those panels shown together). The newer kinds (``lab``, ``dynamics``, ``math``, ``motion``,
+``lesson``, ``logic``, ``sheet``, ``calendar``) keep their rules in ``kinds.py``.
 
 ``checked_proposal`` is the only way a spec reaches the screen. It rejects, rather than repairs:
 unknown keys, wrong types, out-of-range or non-finite numbers, markup and control characters,
@@ -23,17 +24,26 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from . import kinds
+
 SCHEMA_PATH = Path(__file__).with_name("visual.schema.json")
 COUNTRIES_PATH = Path(__file__).with_name("countries.json")
 MAX_BYTES = 65536
 MAX_BOARD_BYTES = 196608
 KINDS = ("graph", "chart", "orbit", "plot", "globe", "map", "scene", "sim", "stats", "timeline", "compare",
-         "proportion", "code", "image", "board")
-PANEL_KINDS = tuple(k for k in KINDS if k not in ("board", "image"))
+         "proportion", "code", "image", *kinds.KINDS, "board")
+PANEL_KINDS = tuple(k for k in KINDS if k not in ("board", "image", *kinds.SINGLE))
 _URLISH = re.compile(r"\b[a-z][a-z0-9+.-]{1,15}://|\bjavascript:|\bdata:[a-z]+/", re.I)
 # A line of a code panel ("x-verbatim" in the schema) is shown as written, as text (the page never runs or
 # links it): indentation, "<" and URLs in strings are kept; control characters other than a tab are not.
 _CONTROL = re.compile(r"[\x00-\x08\x0A-\x1F\x7F]")
+# The page typesets TeX with KaTeX (links and HTML off); commands that define, load or link are refused here too.
+_NOT_PLAIN = re.compile(r"[<>\x00-\x1F\x7F]")
+_ANY_CONTROL = re.compile(r"[\x00-\x1F\x7F]")
+_TEX_BAD = re.compile(r"\\(?:href|url|html\w*|includegraphics|def|gdef|edef|xdef|let|futurelet|global|newcommand|renewcommand|"
+                      r"providecommand|csname|char|input|write|require)(?![A-Za-z])")
+_FORMULA = re.compile(r"[A-Za-z0-9_ .,+\-*/^()|<>=!&~'²³·×÷√−–≤≥≠¬∧∨⊕→↔⇒⇔\u0370-\u03ff]*")
+_VALUE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,23}")
 
 # Plot types by the data they need (mirrors r_chart.js).
 CATEGORICAL = ("bar", "bar_horizontal", "bar_grouped", "bar_stacked", "line", "area", "area_stacked", "combo",
@@ -105,6 +115,62 @@ def model_schema(kind: str) -> dict:
     return strip(branch(kind))
 
 
+def _plain(node: str, path: str) -> None:
+    if _NOT_PLAIN.search(node) or _URLISH.search(node):
+        raise VisualError(f"{path} contains characters that are not allowed.")
+
+
+def _tex(node: str, path: str) -> None:
+    if _ANY_CONTROL.search(node) or _TEX_BAD.search(node) or _URLISH.search(node):
+        raise VisualError(f"{path} contains a command that is not allowed.")
+
+
+def _values(node: Any, rule: dict, path: str) -> None:
+    """Named settings with one plain value each; what they mean is checked per kind."""
+    if not isinstance(node, dict):
+        raise VisualError(f"{path} must be an object.")
+    if len(node) > rule.get("maxProperties", 32):
+        raise VisualError(f"{path} has too many fields.")
+    for key, value in node.items():
+        if not isinstance(key, str) or not _VALUE_NAME.fullmatch(key):
+            raise VisualError(f"{path} has a bad field name.")
+        if isinstance(value, str):
+            if len(value) > 160:
+                raise VisualError(f"{path}.{key} is too long.")
+            _plain(value, f"{path}.{key}")
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            if not math.isfinite(value):
+                raise VisualError(f"{path}.{key} must be a finite number.")
+        elif not isinstance(value, bool):
+            raise VisualError(f"{path}.{key} must be a number, a word or true/false.")
+
+
+def _written(node: Any, rule: dict, path: str) -> None:
+    """Arnold's own kinds of text: TeX, text with $TeX$, and formulas."""
+    if not isinstance(node, str) or not node.strip():
+        raise VisualError(f"{path} must be text.")
+    if len(node) > rule.get("maxLength", 1 << 30):
+        raise VisualError(f"{path} must be at most {rule.get('maxLength')} characters.")
+    if rule.get("x-tex"):
+        _tex(node, path)
+    elif rule.get("x-rich"):
+        for i, part in enumerate(node.split("$")):
+            (_tex if i % 2 else _plain)(part, path)
+    elif not _FORMULA.fullmatch(node):
+        raise VisualError(f"{path} contains characters that are not allowed.")
+
+
+def _cell(node: Any, rule: dict, path: str) -> None:
+    if node is None:
+        return
+    if isinstance(node, str):
+        if len(node) > rule.get("maxLength", 1 << 30):
+            raise VisualError(f"{path} is too long.")
+        _plain(node, path)
+    elif isinstance(node, bool) or not isinstance(node, (int, float)) or not math.isfinite(node):
+        raise VisualError(f"{path} must be a number or a text.")
+
+
 def _check(node: Any, rule: dict, path: str) -> None:
     if "const" in rule:
         if node != rule["const"] or isinstance(node, bool) != isinstance(rule["const"], bool):
@@ -115,7 +181,13 @@ def _check(node: Any, rule: dict, path: str) -> None:
             raise VisualError(f"{path} must be one of {', '.join(map(str, rule['enum']))}.")
         return
     kind = rule.get("type")
-    if kind == "object":
+    if isinstance(kind, list):
+        _cell(node, rule, path)
+    elif rule.get("x-values"):
+        _values(node, rule, path)
+    elif rule.get("x-tex") or rule.get("x-rich") or rule.get("x-formula"):
+        _written(node, rule, path)
+    elif kind == "object":
         if not isinstance(node, dict):
             raise VisualError(f"{path} must be an object.")
         props = rule.get("properties", {})
@@ -280,7 +352,12 @@ def _semantic_plot(spec: dict) -> None:
 
 def _semantic(spec: dict) -> None:
     kind = spec["kind"]
-    if kind == "graph":
+    if kind in kinds.KINDS:
+        try:
+            kinds.semantic(spec)
+        except kinds.KindError as exc:
+            raise VisualError(str(exc)) from None
+    elif kind == "graph":
         ids = [n["id"] for n in spec["nodes"]]
         if len(set(ids)) != len(ids):
             raise VisualError("The diagram repeats a node id.")
@@ -440,7 +517,7 @@ def checked_proposal(proposal: Any) -> dict:
         size = len(json.dumps(spec, ensure_ascii=False, allow_nan=False).encode("utf-8"))
     except (TypeError, ValueError):
         raise VisualError("The visual contains values that are not plain data.") from None
-    if size > (MAX_BOARD_BYTES if kind == "board" else MAX_BYTES):
+    if size > (MAX_BOARD_BYTES if kind in ("board", "sheet") else MAX_BYTES):
         raise VisualError("The visual is too large.")
     _check(spec, branch(kind), "visual")
     if kind == "board":
@@ -505,6 +582,8 @@ def _plot_items(spec: dict) -> list[tuple[str, str, str]]:
 def _items(spec: dict) -> list[tuple[str, str, str]]:
     """(id, label, detail) of every selectable item, in the page's order."""
     kind = spec.get("kind")
+    if kind in kinds.KINDS:
+        return kinds.items(spec)
     if kind == "graph":
         return [(n["id"], n["label"], n["detail"]) for n in spec["nodes"]]
     if kind == "chart":
@@ -601,6 +680,8 @@ def _describe_plot(spec: dict) -> str:
 def describe(spec: dict) -> str:
     """Plain-text description (accessibility and the model's context)."""
     kind = spec.get("kind")
+    if kind in kinds.KINDS:
+        return kinds.describe(spec)
     head = f"{spec.get('title', '')}. {spec.get('summary', '')}".strip()
     if kind == "graph":
         names = {n["id"]: n["label"] for n in spec["nodes"]}

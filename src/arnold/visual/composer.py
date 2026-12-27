@@ -26,13 +26,14 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
 
 from ..llm.protocol import json_schema_format
 from ..llm.thinking import no_thinking
-from . import catalog, chem, choose, claims, extract, fit, geo, intent, lenient, normalize, templates
+from . import builders, catalog, chem, choose, claims, extract, fit, geo, intent, kind_normalize, kinds, labs, lenient, normalize, templates
 from .spec import VisualError, checked_proposal, model_schema
 
 log = logging.getLogger(__name__)
@@ -164,8 +165,8 @@ def finish_panel(type_id: str, raw: str, *, question: str = "", answer: str = ""
                  keep: bool = False, source: str = "") -> dict:
     """One reply for one catalog type -> a validated, data-checked spec (raises VisualError).
     ``keep``: the user named this chart type, so the data check keeps it whenever it can be drawn."""
-    obj = _read(raw)
     entry = catalog.CATALOG[type_id]
+    obj = _read(kind_normalize.tex_escapes(raw) if entry.get("tex") else raw)     # "\\frac" with one backslash is a form feed
     source = normalize.EXAMPLE_SOURCE[pt] if illustrative else (source or None)
     spec = normalize.normalize(type_id, obj, pt=pt, question=question, title=title, summary=focus, source=source,
                                illustrative=illustrative)
@@ -208,6 +209,12 @@ def local_panel(type_id: str, question: str, answer: str, pt: bool) -> Optional[
         return None
     if entry["kind"] == "sim":
         return templates.simulation(entry["sim"], {}, pt)
+    if type_id == "lab":
+        hit = labs.match(question)
+        return labs.open_for(hit[0], question, "pt" if pt else "en") if hit else None
+    if type_id in ("logic", "calendar", "sheet", "math"):      # what the message itself holds needs no model
+        build = {"logic": builders.logic, "calendar": builders.calendar, "sheet": builders.sheet, "math": builders.equation}[type_id]
+        return build(question, pt)
     if entry["kind"] == "orbit":
         from .planner import orbit_spec
         return orbit_spec(portuguese=pt)
@@ -287,6 +294,8 @@ class VisualComposer(QObject):
         self._endpoint = None
         self._messages: list = []
         self._format = None
+        self._tokens = MAX_TOKENS
+        self.rest: list = []          # further visuals of the finished job (a lesson fills the stage: never on a board)
         self.requests_made = 0        # observable for tests and logs
 
     @property
@@ -311,6 +320,7 @@ class VisualComposer(QObject):
 
     def run(self, token: str, endpoint, job: Job) -> None:
         self.cancel()
+        self.rest = []
         self._token, self._endpoint, self._job = token, endpoint, job
         job.answer = claims.strip(job.answer or "")      # never draw from an imaginary "[Screen shows …]"
         job.signals = fit.signals(intent.fix_typos(job.question), job.answer)
@@ -324,11 +334,11 @@ class VisualComposer(QObject):
                       model_schema("graph"), "edit")
         elif job.revise is not None:
             type_id, current = job.revise
-            schema = catalog.CATALOG[type_id]["schema"]
+            entry = catalog.CATALOG[type_id]
             self._ask(REVISE_RULES + "\n" + catalog.compose_prompt(type_id),
-                      f"Current panel:\n{json.dumps(current, ensure_ascii=False)[:6000]}\n\nRequested change: "
-                      f"{job.question}{announced(job.answer)}\n\nReturn the updated JSON object now.", schema,
-                      "revise")
+                      f"Current panel:\n{json.dumps(current, ensure_ascii=False)[:14000 if entry.get('tokens') else 6000]}\n\nRequested change: "
+                      f"{job.question}{announced(job.answer)}{_today_line(type_id)}\n\nReturn the updated JSON object now.", entry["schema"],
+                      "revise", entry.get("tokens", MAX_TOKENS))
         elif job.panels is None:
             # Only the types that fit this question and answer are offered (a location never gets a
             # flowchart, a story without figures never gets a chart); none fit: no request at all.
@@ -354,8 +364,9 @@ class VisualComposer(QObject):
         self.skipped.emit(token)
 
     # -- requests ----------------------------------------------------------------------------------
-    def _ask(self, system: str, user: str, schema: Optional[dict], stage: str) -> None:
+    def _ask(self, system: str, user: str, schema: Optional[dict], stage: str, tokens: int = MAX_TOKENS) -> None:
         job = self._job
+        self._tokens = tokens
         if job.requests >= MAX_REQUESTS:
             self._finish()
             return
@@ -371,7 +382,7 @@ class VisualComposer(QObject):
         job.requests += 1
         self.requests_made += 1
         fmt = None if job.plain else self._format
-        req = self.client.send(self._endpoint, self._messages, stream=False, temperature=0.2, max_tokens=MAX_TOKENS,
+        req = self.client.send(self._endpoint, self._messages, stream=False, temperature=0.2, max_tokens=self._tokens,
                                response_format=fmt, extra=structured_extra(self._endpoint))
         self._request = req
         token = self._token
@@ -460,7 +471,7 @@ class VisualComposer(QObject):
                 self._skip()                               # nothing fits: no visual rather than a wrong one
                 return
             panels = [(best, "")]
-        job.panels = panels[:3]
+        job.panels = panels[:4]
         self._next_panel()
 
     def _next_panel(self) -> None:
@@ -486,8 +497,8 @@ class VisualComposer(QObject):
             job.repaired = False
             focus_line = f"\nThis panel shows: {focus}" if focus else ""
             self._ask(catalog.compose_prompt(type_id),
-                      f"{context_text(job.question, job.answer, 3000, job.screen)}{focus_line}\n\n"
-                      "Return the JSON object now.", entry["schema"], "panel")
+                      f"{context_text(job.question, job.answer, 3000, job.screen)}{focus_line}{_today_line(type_id)}\n\n"
+                      "Return the JSON object now.", entry["schema"], "panel", entry.get("tokens", MAX_TOKENS))
             return
         self._finish()
 
@@ -564,19 +575,44 @@ class VisualComposer(QObject):
             reason = job.errors[-1] if job.errors else "The model could not draw it."
             self.failed.emit(token, reason)
             return
+        alone = [p for p in job.built if p["kind"] in kinds.SINGLE]
+        if alone and len(job.built) > 1:              # a lesson needs the whole stage: a visual of its own beside the rest
+            others = [p for p in job.built if p["kind"] not in kinds.SINGLE]
+            first, self.rest = (alone[0], others) if job.built[0] is alone[0] else (others, alone[:1])
+            if isinstance(first, dict):
+                self.rest = [self._together(job, others)]
+                self.done.emit(token, first)
+                return
+            job.built = first
         if len(job.built) == 1:
             self.done.emit(token, job.built[0])
             return
+        self.done.emit(token, self._together(job, job.built))
+
+    @staticmethod
+    def _together(job: "Job", panels: list) -> dict:
+        """One panel as it is, several as a board."""
+        if len(panels) == 1:
+            return panels[0]
+        job.built = panels
         job.built = fill_map_values(job.built)
         title = job.title or job.built[0]["title"]
         board = {"version": 2, "kind": "board", "title": normalize.clean(title, 72),
                  "summary": normalize.clean(" · ".join(p["title"] for p in job.built), 210),
                  "panels": job.built[:4]}
         try:
-            self.done.emit(token, checked_proposal(board))
+            return checked_proposal(board)
         except VisualError as exc:                    # e.g. too large together: show the first panel
             log.info("board not shown (%s); showing its first panel", exc)
-            self.done.emit(token, job.built[0])
+            return job.built[0]
+
+
+def _today_line(type_id: str) -> str:
+    """A plan needs to know what day it is; nothing else does."""
+    if type_id != "calendar":
+        return ""
+    now = date.today()
+    return f"\n\nToday is {now.isoformat()} ({now:%A})."
 
 
 def fill_map_values(panels: list) -> list:
@@ -626,6 +662,13 @@ _TYPE_ALIASES["function"] = ["function", "function plot", "curve", "equation", "
 _TYPE_ALIASES["molecule"] += ["molecular model", "ball and stick", "chemical structure", "molecula", "3d molecule"]
 _TYPE_ALIASES["surface"] += ["3d surface", "surface plot", "3d plot", "3d function", "superficie"]
 _TYPE_ALIASES["model"] += ["3d model", "3d object", "object", "sculpture", "modelo 3d"]
+_TYPE_ALIASES["dynamics"] += ["system dynamics", "differential equation", "ode", "time simulation", "dynamic system", "simulation"]
+_TYPE_ALIASES["math"] += ["derivation", "proof", "worked solution", "mathematics", "latex", "steps of a solution"]
+_TYPE_ALIASES["motion"] += ["animation", "animated explanation", "manim", "animated scene"]
+_TYPE_ALIASES["lesson"] += ["quiz", "exercise", "interactive lesson", "practice"]
+_TYPE_ALIASES["logic"] += ["truth table", "logic circuit", "logic gate", "boolean"]
+_TYPE_ALIASES["sheet"] += ["spreadsheet", "data sheet", "data table", "planilha"]
+_TYPE_ALIASES["calendar"] += ["schedule", "agenda", "planner", "calendario", "study plan"]
 
 
 def _catalog_type(value) -> Optional[str]:

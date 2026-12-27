@@ -232,8 +232,8 @@ TIME_TYPES = ("line", "area", "area_stacked", "bar_race")
 FAMILIES = {
     # a surface plot is a plot too ("plot z = sin(x)*cos(y)")
     "chart": tuple(t for t, e in catalog.CATALOG.items() if e["kind"] == "plot") + ("stats", "proportion", "surface"),
-    "3d": ("model", "molecule", "surface", "solar_system", "atom", "shapes", "globe"),
-    "sim": tuple(t for t, e in catalog.CATALOG.items() if e["kind"] in ("sim", "orbit")),
+    "3d": ("model", "molecule", "surface", "solar_system", "atom", "shapes", "globe", "lab"),
+    "sim": tuple(t for t, e in catalog.CATALOG.items() if e["kind"] in ("sim", "orbit")) + ("lab", "dynamics"),
 }
 # a map of the same figures may accompany a chart, never stand in for it
 COMPANIONS = {"chart": ("map",)}
@@ -308,7 +308,20 @@ class Signals:
         return self.location and bool(self.regions or self.answer_places)
 
 
+# What a rule of change can simulate ("simulate a bank account", "a simulation of two species"): written as rates.
+CHANGES = re.compile(r"\b(populations?|species|rabbits?|foxes|wolves|bacteria|growth|grows?|decay\w*|cool(?:s|ing)|heat(?:s|ing)|savings?|interest|debts?|loans?|bank account|"
+                     r"drugs?|doses?|medicine|caffeine|blood|reactions?|reactants?|tanks?|reservoirs?|lakes?|predators?|prey|ecosystems?|supply and demand|"
+                     r"popula[cç](?:[aã]o|[oõ]es)|esp[eé]cies?|coelhos?|raposas?|lobos?|bact[eé]rias?|cresc\w+|deca\w+|resfria\w*|esfria\w*|aquec\w+|poupan[cç]a|juros|d[ií]vidas?|"
+                     r"empr[eé]stimos?|rem[eé]dios?|cafe[ií]na|sangue|rea[cç](?:[aã]o|[oõ]es)|tanques?|reservat[oó]rios?|predador\w*|presas?|ecossistemas?|oferta e demanda)\b", _F)
+OWN_KINDS = ("dynamics", "math", "motion", "lesson", "logic", "sheet", "calendar")      # kind_catalog.py: asked for by name or by subject
+
 _NAMED = [
+    ("logic", r"truth[- ]tables?|tabelas?[- ]verdade|logic(?:al)? circuits?|circuitos? l[oó]gicos?"),
+    ("calendar", r"(?:as|in|on|into|to) (?:a |the |my )?calendar|calendar (?:of|for|with|view)|(?:no|num|em|como)(?: um)? calend[aá]rio|calend[aá]rio (?:de|com|para)"),
+    ("sheet", r"spread ?sheets?|planilhas?|data sheets?"),
+    ("lesson", r"quiz(?:zes)?|(?:interactive |short |quick )?lessons? (?:on|about|for)|aulas? sobre"),
+    ("motion", r"animated (?:explanations?|proofs?|diagrams?|videos?)|manim|3blue1brown|(?:explica[cç][aã]o|prova|demonstra[cç][aã]o) animada"),
+    ("math", r"derivations?|(?:mathematical|formal|geometric) proofs?|worked solutions?|dedu[cç][aã]o matem[aá]tica|demonstra[cç][aã]o matem[aá]tica"),
     ("mind_map", r"mind ?maps?|mapa mental|concept map|mapa conceitual"),
     ("flowchart", r"flow ?charts?|fluxogramas?|process diagram|diagrama de processo|decision tree"),
     ("timeline", r"time ?lines?|linha do tempo|cronologia"),
@@ -469,6 +482,8 @@ def _fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
         return True
     kind = entry["kind"]
     cue = s.cues.get(type_id, 0)
+    if type_id in OWN_KINDS:
+        return cue >= 3 or (type_id == "dynamics" and s.family == "sim" and explicit and bool(CHANGES.search(s.question)))
     if type_id == "model" and s.family == "3d":
         return True                                   # "a 3D visualization of X": built from solids, whatever X is
     if type_id in TEMPLATES or kind == "scene" or type_id == "function":
@@ -637,4 +652,4 @@ def check_panels(panels: list, s: Signals, explicit: bool = False) -> list:
             next(((t, "") for t in order if t in FAMILIES[s.family]), None)
         if lead:                                      # the form asked for comes first; a companion map after it
             out = [lead] + [p for p in out if p[0] != lead[0]]
-    return out[:3]
+    return out[:4]

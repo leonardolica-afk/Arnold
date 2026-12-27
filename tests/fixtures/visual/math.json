@@ -1,0 +1,32 @@
+{
+ "version": 2,
+ "title": "Where the quadratic formula comes from",
+ "summary": "Complete the square and the two solutions fall out.",
+ "kind": "math",
+ "steps": [
+  {
+   "tex": "ax^2 + bx + c = 0",
+   "note": "Start with any quadratic, with $a \\neq 0$."
+  },
+  {
+   "tex": "x^2 + \\frac{b}{a}x = -\\frac{c}{a}",
+   "note": "Divide by $a$ and move the constant across."
+  },
+  {
+   "tex": "x^2 + \\frac{b}{a}x + \\frac{b^2}{4a^2} = \\frac{b^2}{4a^2} - \\frac{c}{a}",
+   "note": "Add the square of half the middle coefficient to both sides."
+  },
+  {
+   "tex": "\\left(x + \\frac{b}{2a}\\right)^2 = \\frac{b^2 - 4ac}{4a^2}",
+   "note": "The left side is now a perfect square."
+  },
+  {
+   "tex": "x + \\frac{b}{2a} = \\pm\\frac{\\sqrt{b^2 - 4ac}}{2a}",
+   "note": "Take the root of both sides: two signs, two answers."
+  },
+  {
+   "tex": "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}",
+   "note": "Move the last piece across. Done."
+  }
+ ]
+}

@@ -23,12 +23,14 @@ from ..core import tasks as TS
 from ..models.choices import choose, core_choices
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
-from ..visual import claims
+from ..visual import claims, planner, records
 from ..visual.planner import CODE_VIEW_LINES
-from . import mdlite, motion, theme
+from ..visual.spec import VisualError, from_legacy_diagram
+from . import mdlite, motion, theme, visual_sketch
 from .animated import driver, ms, reduced_motion
 from .chrome import IconButton
 from .tuning import T
+from .visual_cards import VisualStrip
 from .widgets import Pill, ScrollColumn, button, clear_layout, label
 
 SENDER_NAMES = {"notice": "Notice", "task": "Browser task"}
@@ -150,7 +152,7 @@ class _ComposerFrame(QFrame):
 
 
 class _Chip(QLabel):
-    """A quiet clickable chip ("Show diagram")."""
+    """A quiet clickable chip ("Jump to latest")."""
 
     clicked = Signal()
 
@@ -182,7 +184,7 @@ class MessageBubble(QFrame):
     authorize = Signal(str)
     reject = Signal(str)
     watch = Signal(str)
-    show_diagram = Signal(str)       # message id
+    show_visual = Signal(str, str, int)   # message id, visual id, board view (-1: as a whole)
     repeat = Signal(str)             # message id: speak this reply again
     regenerate = Signal(str)         # message id: ask the question of this reply again
     debug_copy = Signal(str)         # message id: copy the whole conversation with a debug header
@@ -196,7 +198,7 @@ class MessageBubble(QFrame):
         self._assistant_name = assistant_name
         self._buttons: list = []
         self._rendered = None
-        self.drawing = False             # a visual for this answer is being prepared
+        self._legacy = ("", None)        # an older ```diagram block of this reply, read once
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -217,9 +219,8 @@ class MessageBubble(QFrame):
         self.body.setOpenExternalLinks(False)
         self.body.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self.footer = label("", "faint")
-        self.chip = _Chip("Show visual")
-        self.chip.hide()
-        self.chip.clicked.connect(lambda: self.show_diagram.emit(self.message_id))
+        self.visuals = VisualStrip()
+        self.visuals.opened.connect(lambda vid, panel: self.show_visual.emit(self.message_id, vid, panel))
         self.sources = QLabel("")
         self.sources.setWordWrap(True)
         self.sources.setTextFormat(Qt.TextFormat.RichText)
@@ -232,7 +233,7 @@ class MessageBubble(QFrame):
         box.addWidget(self.opener)
         box.addWidget(self.body)
         box.addWidget(self.sources)
-        box.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignLeft)
+        box.addWidget(self.visuals)
         box.addWidget(self.footer)
         self.actions = QHBoxLayout()
         self.actions.setSpacing(6)
@@ -295,7 +296,6 @@ class MessageBubble(QFrame):
         backend = message.get("backend", "")
         content = message.get("content", "")
         self._content = content
-        has_visual = False
         if role == "assistant":
             name = self._assistant_name
             bits = [name, when] + ([backend] if backend else [])
@@ -315,7 +315,7 @@ class MessageBubble(QFrame):
                     self.body.setText(mdlite.render(claims.mask(content), heard, theme.TEXT, T.text.unspoken_alpha,
                                                     code_preview=CODE_VIEW_LINES if code_view else 0,
                                                     code_note="the whole code is in the view"))
-            has_visual = isinstance(message.get("visual"), dict) or bool(mdlite.extract_diagrams(content))
+            self.visuals.set_visuals(self._shown_visuals(message, status))    # reopening one asks no model
             self._set_sources(message.get("sources") or [])
             lines = [str(x) for x in (message.get("opener_lines") or []) if str(x).strip()]
             opener = "\n".join(lines) or str(message.get("opener") or "")     # one line each, as they were said
@@ -340,9 +340,7 @@ class MessageBubble(QFrame):
                 footer.append("writing…")
             if message.get("search_error"):
                 footer.append(f"web search failed: {message['search_error']}")
-            if self.drawing:
-                footer.append("drawing a visual…")
-            elif status == "stopped":
+            if status == "stopped":
                 footer.append("stopped by you (partial answer, not used as context)")
             elif status == "error":
                 footer.append(f"request failed ({message.get('error_kind') or 'error'})")
@@ -376,7 +374,6 @@ class MessageBubble(QFrame):
             footer.append(f"status: {status}")
         self.footer.setText("  ·  ".join(footer))
         self.footer.setVisible(bool(footer))
-        self.chip.setVisible(has_visual and status not in ("streaming", "error"))   # "Show visual": reopen, no model
         if role == "user":
             self.footer.setAlignment(Qt.AlignmentFlag.AlignRight)
         actions = message.get("actions") if role == "assistant" else None
@@ -398,6 +395,20 @@ class MessageBubble(QFrame):
 
         if role == "user":
             self._fit_bubble()
+
+    def _shown_visuals(self, message: dict, status: str) -> list[dict]:
+        """The reply's visuals for its cards, in order; an older reply's ```diagram block counts as one."""
+        found = records.of(message)
+        content = message.get("content", "")
+        if found or status == "streaming" or "```diagram" not in content:
+            return found
+        if self._legacy[0] != content:
+            blocks = mdlite.extract_diagrams(content)
+            try:
+                self._legacy = (content, from_legacy_diagram(blocks[-1]) if blocks else None)
+            except VisualError:
+                self._legacy = (content, None)
+        return [{"id": "legacy", "rev": 1, "spec": self._legacy[1]}] if self._legacy[1] else []
 
     def _set_sources(self, sources: list) -> None:
         from html import escape
@@ -463,7 +474,7 @@ class ChatPage(QWidget):
     open_browser = Signal(str)   # task id
     open_models = Signal()
     close_requested = Signal()
-    visual_requested = Signal(str)           # message id ("Show visual")
+    visual_requested = Signal(str, str, int)  # message id, visual id, board view: a card was clicked
     mic_requested = Signal()
 
     def __init__(self, services) -> None:
@@ -484,7 +495,8 @@ class ChatPage(QWidget):
         self._heard_timer.timeout.connect(self._update_heard)
         self._heard_last: dict[str, Optional[int]] = {}
         self.submit = self.session.send      # replaced by the VisualController (adds visual context)
-        self._drawing = ""
+        self._drawing = ""                   # the reply a visual is being drawn for
+        self._on_screen = ("", "", -1)       # message id, visual id, board view of the visual on the stage
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(20, 14, 18, 16)
@@ -737,7 +749,7 @@ class ChatPage(QWidget):
         bubble.authorize.connect(self._authorize_task)
         bubble.reject.connect(self._reject_task)
         bubble.watch.connect(self.open_browser.emit)
-        bubble.show_diagram.connect(self._request_diagram)
+        bubble.show_visual.connect(self._request_visual)
         bubble.repeat.connect(self.repeat_requested.emit)
         bubble.regenerate.connect(self._regenerate)
         bubble.debug_copy.connect(self._copy_debug)
@@ -747,6 +759,8 @@ class ChatPage(QWidget):
             if heard is not None:
                 bubble.update_from(message, heard)
         self._bubbles[message["id"]] = bubble
+        if message["id"] == self._on_screen[0]:
+            bubble.visuals.set_on_screen(*self._on_screen[1:])
         bubble.fit_to(self._transcript_width())
         self.transcript.add(bubble)
         if animate and self.isVisible():
@@ -816,11 +830,17 @@ class ChatPage(QWidget):
         bar = self.transcript.verticalScrollBar()
         bar.setValue(self._latest_value(bar.maximum()))
 
-    def _request_diagram(self, message_id: str) -> None:
-        message = self.session.conversation.find(message_id)
-        if message is None:
-            return
-        self.visual_requested.emit(message_id)
+    def _request_visual(self, message_id: str, visual_id: str, panel: int) -> None:
+        if self.session.conversation.find(message_id) is not None:
+            self.visual_requested.emit(message_id, visual_id, panel)
+
+    def set_on_screen(self, message_id: str, visual_id: str = "", panel: int = -1) -> None:
+        """Which visual the stage shows: its card is lit (none with an empty id)."""
+        before, self._on_screen = self._on_screen, (message_id, visual_id, panel)
+        for mid in {before[0], message_id}:
+            bubble = self._bubbles.get(mid)
+            if bubble is not None:
+                bubble.visuals.set_on_screen(*((visual_id, panel) if mid == message_id else ("", -1)))
 
     # -- actions ------------------------------------------------------------------------------------------
     def _send(self) -> None:
@@ -856,14 +876,20 @@ class ChatPage(QWidget):
             self.jump.hide()
 
     def _on_drawing(self, busy: bool) -> None:
-        job = getattr(self.session, "_visual_job", None)
-        message_id = job["message_id"] if busy and job else self._drawing
+        """A visual for a reply is being drawn (or its pictures looked up): it has a card already."""
+        message_id, type_id = self.session.visual_work() if busy else (self._drawing, "")
+        if busy and self._drawing not in ("", message_id) and self._drawing in self._bubbles:
+            self._bubbles[self._drawing].visuals.set_pending()
         self._drawing = message_id if busy else ""
         bubble = self._bubbles.get(message_id)
-        if bubble is not None:
-            bubble.drawing = busy
-            self._mark_dirty(message_id)
-            bubble._rendered = None
+        if bubble is None:
+            return
+        if not busy:
+            bubble.visuals.set_pending()
+        elif type_id == "pictures":
+            bubble.visuals.set_pending("Looking for pictures…", "Wikimedia Commons")
+        else:
+            bubble.visuals.set_pending("Drawing a visual…", visual_sketch.type_name(type_id) or "Choosing the best form")
 
     def _on_search_toggle(self, on: bool) -> None:
         self.session.search_next = bool(on)
