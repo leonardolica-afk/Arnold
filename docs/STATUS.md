@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-27 (bc): 0.58 pre-alpha — a handoff for Claude Opus 5.6
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.57 was pushed on 2026-12-27.**
+
+| item | result |
+|---|---|
+| Asked by the owner | a more detailed HANDOFF.md for Claude Opus 5.6 at a very high effort setting: a way to improve the visual engine from open-source repositories and data sets or with new code, kept apart from the shipped engine until tests prove it; and a bug-fix turn for smoothness before the next stages |
+| Written | `HANDOFF.md` by the `handoff` skill: a brief for the next model; Phase A (proposed targets, how to measure, eight leads with file and line, each marked measured or hypothesis, the bug-fix sweep); Phase B (the engine today, the owner's look, a lab under `labs/visual/` with rules of separation, how to take from open source, candidates with licences marked as not checked, an eight-step promotion gate, experiments E0-E5). The previous handoff is `docs/history/HANDOFF-2026-12-24.md` |
+| Read for it | git, `about.py`, STATUS (ac)-(bb), the previous handoff, `docs/LESSONS.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/UPSTREAMS.md`, the visual page's build and CSP, the renderer contract (`core.js`), the tests that drive the real page, the owner's `Visualization Kit/CLAUDE_START.md`; the machine from Windows: 96 GB of RAM, the monitor at 3840x2160 and 119 Hz on the RTX 4070 Ti |
+| Found while reading, not measured, not changed | the Overview's inspector glass is grabbed and scaled again at 15 fps while it is open; the open inspector is rebuilt on every refresh; a chat bubble renders its whole reply again on each chunk and each step of the spoken highlight. Each is a lead in HANDOFF 3.1.3, labelled a hypothesis |
+| Records corrected | `docs/ARCHITECTURE.md` said 13 visual kinds (the schema has 15: `code` and `image` were missing), three event types from the page (five: select, close, change, page, history) and 614 tests |
+| Also | `docs/LESSONS.md`: an entry for 0.28-0.57 (eleven mistakes and their rules, four ways that worked); the `handoff` skill: extra parts the owner asks for go before section 0 or inside section 3, and the owner's request for detail overrides the length guide |
+| Not done | no model was run and nothing was downloaded; no source code changed apart from the version |
+| Tests | full suite 1914 passed, 0 failed, in 7 min 4 s, no crash dump in its log (no test was added or changed) |
+
 ## Checkpoint 2026-12-27 (bb): 0.57 pre-alpha — every turn ends its route
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.56 was pushed on 2026-12-26.**

@@ -3,6 +3,29 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-24 to 27: 0.28 to 0.58, the bug hunt and the bicameral mind's stages 1 and 2
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| A check that a word stays out of the prompt failed because of the version's own changelog line ("Portuguese" in 0.49, "Web search" in 0.57) | Since 0.41 every prompt quotes the newest changelog notes | Check `helpers.instructions(system)`, never the whole prompt; write changelog notes knowing every prompt quotes them |
+| A test found "Conversational Cortex" in the summary only because one changelog line held those words (0.57) | The summary quotes the newest notes, which change every version | Test the record's structure (the newest milestone, `about_me`, `details`), not words a note happens to contain |
+| "Show me your milestones" broke when stage 2 became the 17th milestone (0.52) | A timeline holds at most 16 events | A visual built from a growing list says what it leaves out; test it with one item past the limit |
+| The live route said "Now:" after a turn that needed no model (0.57); the greeting joined the last turn (0.56); the turn's learning was wiped (0.53) | The route is built from the chat's signals, and some turns never emit them, or emit them in another order | Before building on a producer's signals, list every path through it, early returns included, and test each |
+| A native crash dump was lost (0.54) | The suite's output went through `tail` | Keep the whole log in a file and grep it for `Fatal Python error` and `Windows fatal exception` |
+| The Cortex beside the 27B took 2.3 s for a prompt it does alone in 0.1 s (0.34) | `--n-gpu-layers 0` still sends prompt batches to the GPU (op offload), where they wait behind the 27B | `--device none` means CPU only; measure two servers side by side before blaming threads |
+| Beside a thinking model, every turn counted as slow and no small talk reached the Cortex (0.34) | Fixture models never think, so the path was never run before the real window | A path gated on a real model's behaviour (thinking, timing) needs one real-window run |
+| The 1.5B Cortex, told to react to the question, answered it, often wrongly (0.35) | A small model asked about the subject states facts | Ground a small model's lines in what the big model is doing (its thinking, the search results, the drawn visual) |
+| The globe-label test failed only in full runs (0.37, 0.39) | Under load frames come late, and a race between labels shows | Reproduce a load-only flake by adding a 15-25 ms busy loop to each frame |
+| Tracebacks showed `???` and the old machine's paths (0.50) | `__pycache__` copied from the old machine kept its timestamps | Delete stale caches after moving a checkout |
+| An edit script stopped half-way on `tests/test_visual_chat.py` (0.57) | The file has mixed line endings in the index | Check `git ls-files --eol` before scripting an edit; on a mixed file, edit only the line itself |
+
+### What worked (keep doing it)
+
+* Re-reading the newest versions for their exit paths found three bugs no run showed (0.56, 0.57).
+* Prompt variants scored on the real small model (30 replies per variant in 0.34; 18-24 lines in 0.35) decided the Cortex's prompts.
+* Contact sheets of every page (0.38) and every visual fixture (0.36), read one by one, found the layout defects.
+* Two raw model servers side by side isolated the Cortex's slowdown in one experiment (0.34).
+
 ## 2026-12-23 (g): 0.10, data files and follow-up searches
 
 | What went wrong | Why | Rule |

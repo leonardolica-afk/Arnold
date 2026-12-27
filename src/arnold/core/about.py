@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.57"
+VERSION = "0.58"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-27"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.58", "2026-12-27", [
+        "A handoff for the next development session: a smoothness and bug-fix pass first, then a lab for the "
+        "visual engine whose changes stay apart from the shipped page until tests, measured speed and the owner "
+        "approve them",
+        "Records only: how Arnold works is unchanged",
+    ]),
     ("0.57", "2026-12-27", [
         "Overview: a turn answered without a model request (the question to turn Web search on, a visual edit, "
         "no model loaded) ends its live route at once; it said \"Now:\" until the next turn",

@@ -64,6 +64,9 @@ Run and read, in this order:
   nothing from the user's private data dir.
 - Link, do not duplicate: details live in `docs/STATUS.md`, `docs/ARCHITECTURE.md`, `docs/LESSONS.md`;
   HANDOFF.md says where. Keep it readable in about ten minutes (roughly 300-450 lines).
+- When the owner asks for more detail or for extra parts (a brief for the model that will read it, a
+  programme of work), the request wins: put a brief before section 0 and each programme inside section 3 as
+  its own subsections, keep the fixed order, and say in section 11 why the file is longer.
 - Write plainly: short sentences, terms defined once, tables for lists of facts.
 
 ## 4. Finish

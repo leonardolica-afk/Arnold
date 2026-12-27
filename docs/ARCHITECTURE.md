@@ -208,11 +208,13 @@ working guide with every tunable is `docs/UI.md`.
 
 ## Visual answers (`visual/`, `ui/visual_host.py`, `ui/visual_controller.py`)
 
-Arnold can answer with an interactive visual beside its words. Spec v2 has 13 kinds: `graph`
+Arnold can answer with an interactive visual beside its words. Spec v2 has 15 kinds: `graph`
 (flowchart, cycle, tree, mind map, network), `chart` and `orbit` (v1, kept), `plot` (28 chart
 types on ECharts), `globe` and `map` (Natural Earth countries, capitals, arcs), `scene` (solar
 system, basic 3D shapes, atoms, molecules, models built from solids, surfaces z = f(x, y)), `sim` (double slit, pendulum, projectile, vectorscope,
-harmonics, spring, wave), `stats`, `timeline`, `compare`, `proportion`, and `board` (2–4 panels
+harmonics, spring, wave), `stats`, `timeline`, `compare`, `proportion`, `code` (a code listing, shown
+as text), `image` (web pictures and generated images: the spec carries content references only, the bytes
+go through `VisualHost._send_images`), and `board` (2–4 panels
 shown side by side, in a grid or as pages, re-laid out with an animation when the window size
 changes). Setting `visual.mode`: `auto` (default since v2: a visual when it helps, not for prices,
 single facts, greetings, arithmetic or code), `request` (only when asked or for process
@@ -258,7 +260,7 @@ to a model is counted (an API request is billed).
   examples "Illustrative example". More than 20 graph nodes is repaired, and cut only on the
   last attempt.
 * **Validation** (`spec.checked_proposal`, also re-run on every stored visual before it is shown):
-  the schema (`visual/visual.schema.json`, 13 branches) plus per-kind semantics (series lengths,
+  the schema (`visual/visual.schema.json`, 15 branches) plus per-kind semantics (series lengths,
   unique labels, parts ≥ 0, boxplot order, gauge range, acyclic sankey, existing country ids,
   electrons = protons, ...), unknown keys, duplicate ids, dangling edges, non-finite numbers,
   markup, control characters, URLs, 64 KB per visual (192 KB per board). The page checks again.
@@ -271,7 +273,7 @@ to a model is counted (an API request is billed).
   downloads, permissions, clipboard, storage or audio, a CSP with one SHA-256 per script and
   `connect-src 'none'`, and Chromium's normal sandbox. A web view is not a security boundary by
   itself; the boundary is that the page receives only validated data and can send back only
-  three event types, each type-, size- and revision-checked by the host (item ids are checked
+  five event types (select, close, change, page, history), each type-, size- and revision-checked by the host (item ids are checked
   against `spec.item_ids`, which mirrors the page's ids for every kind).
 * **Window**: the web view makes Qt recreate the native window; a hidden composition anchor
   created before `show()` (`winframe.prepare_composition`) and re-installing the frame on
@@ -287,7 +289,7 @@ to a model is counted (an API request is billed).
 
 ## Tests
 
-`tests/` (614 tests) run against temporary data dirs, an empty HF cache, no
+`tests/` (1914 tests at 0.57) run against temporary data dirs, an empty HF cache, no
 runtimes and fake child processes (`tests/fakes/`, including a fake voice worker and a fake
 audio output), plus a real-browser integration test on the local fixture site
 (`tests/fixtures/site`) when the browser runtime is installed. Motion, eye and layout tests
