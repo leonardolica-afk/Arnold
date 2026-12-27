@@ -238,7 +238,7 @@ def test_mode_off_and_auto_with_an_api_make_no_extra_requests(qapp, world):
     world.server.script = [ANSWER]
     posts = turn(qapp, world, "Show me how voice input becomes an answer.")
     assert len(posts) == 1 and "[" not in posts[0]["payload"]["messages"][-1]["content"]
-    assert "Never write JSON" not in posts[0]["payload"]["messages"][0]["content"]
+    assert "Never write JSON" not in instructions(posts[0]["payload"]["messages"][0]["content"])
     world.s.config.set("visual.mode", "auto")
     long = "First, the mic records.\n1. Record\n2. Transcribe\n3. Reason\n4. Speak\nThen it is done. " * 4
     world.server.script = [long, json.dumps(GRAPH)]

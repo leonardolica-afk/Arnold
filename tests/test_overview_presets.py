@@ -100,3 +100,21 @@ def test_the_presets_menu_lists_them_and_saves_by_name(services, page, monkeypat
     assert [p["name"] for p in services.config.get("overview.presets")] == ["Quiet", "Focus"]
     delete = next(a for a in menu.actions() if a.text() == "Delete").menu()
     assert [a.text() for a in delete.actions()] == ["Quiet"]
+
+def test_a_preset_that_turns_the_cortex_on_loads_its_own_model_first(services, page, monkeypatch):
+    """0.57: the links were set before the Cortex's model, so a preset connecting the Cortex started the model it had
+    before, then restarted it with the preset's."""
+    from arnold.ui import overview_page as O
+
+    cfg = services.config
+    cfg.set("cortex.model", "small-model-key")
+    O.set_link(services, "cortex", True)
+    assert page.save_preset("Chatty")
+    O.set_link(services, "cortex", False)
+    cfg.set("cortex.model", "other-model-key")
+    started = []
+    monkeypatch.setattr(services.cortex, "start", lambda: started.append(cfg.get("cortex.model")) or (True, ""))
+    monkeypatch.setattr(services.cortex, "restart",
+                        lambda: started.append(cfg.get("cortex.model")) if cfg.get("cortex.enabled") else None)
+    assert page.load_preset("Chatty")[0]
+    assert started == ["small-model-key"] and cfg.get("cortex.enabled") is True

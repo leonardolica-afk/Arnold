@@ -21,7 +21,12 @@ def test_the_summary_names_every_milestone_from_the_record():
     brief = about.brief()
     for _date, label, _detail, state in about.MILESTONES:
         assert label in brief, label
-    assert "Bicameral mind, stage 1" in brief and "Conversational Cortex" in brief
+    newest = next(detail for _d, _label, detail, state in reversed(about.MILESTONES) if state == "done")
+    assert "Bicameral mind, stage 1" in brief and newest in brief          # the newest, with what it brought
+    # 0.57: "Conversational Cortex" was checked in the summary; since stage 2 is the newest milestone only a changelog
+    # line held it. A question about it gets the record (chat._system: about_me, then details), which names it.
+    asked = "what is your conversational cortex?"
+    assert about.about_me(asked) and "Conversational Cortex" in about.details(asked)
 
 
 def test_the_summary_carries_the_newest_changes():

@@ -17,14 +17,20 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.56"
+VERSION = "0.57"
 STAGE = "pre-alpha"
-RELEASED = "2026-12-26"
+RELEASED = "2026-12-27"
 
 TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 events
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.57", "2026-12-27", [
+        "Overview: a turn answered without a model request (the question to turn Web search on, a visual edit, "
+        "no model loaded) ends its live route at once; it said \"Now:\" until the next turn",
+        "Overview: when the Cortex fails at small talk and the CORE answers instead, the Cortex's step ends there",
+        "Overview: a preset that connects the Cortex loads the preset's model at once, not the one before first",
+    ]),
     ("0.56", "2026-12-26", [
         "Overview: the live route leaves out a model request made between turns (the greeting, when a model "
         "finishes loading after the first message); the voice still reading a reply stays in its turn",

@@ -17,7 +17,7 @@ from arnold.core.config import ConfigStore
 from arnold.core.conversations import ConversationStore
 from arnold.core.credentials import CredentialStore
 from arnold.core.identity import Brain
-from helpers import FakeRuntime, pump, wait_until
+from helpers import FakeRuntime, instructions, pump, wait_until
 
 API_KEY = "sk-remote-abcdefghijklmnop"
 
@@ -99,7 +99,7 @@ def test_api_mode_keeps_the_private_profile_unless_allowed(qapp, world):
     send_and_wait(qapp, world, "hi")
     request = world.server.posts()[-1]
     assert request["headers"]["Authorization"] == f"Bearer {API_KEY}"
-    assert "Sam" not in request["payload"]["messages"][0]["content"]
+    assert "Sam" not in instructions(request["payload"]["messages"][0]["content"])     # (the record may say "Same")
     world.s.config.set("privacy.share_profile_with_api", True)
     send_and_wait(qapp, world, "hi again")
     assert "Sam" in world.server.posts()[-1]["payload"]["messages"][0]["content"]

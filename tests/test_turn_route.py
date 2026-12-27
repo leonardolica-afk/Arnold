@@ -272,3 +272,53 @@ def test_a_real_turn_shows_the_core_answering(qapp, fake_openai, keyring_backend
     route = watcher.route
     assert route.done and route.order() == ["core"] and route.active() == set()
     assert [s.what for s in route.steps][-1] == "answering"
+
+def _chat_world(qapp, fake_openai, keyring_backend, **extra):
+    """A real ChatSession over tests/helpers.FakeOpenAI with a RouteWatcher on it."""
+    from types import SimpleNamespace
+
+    from arnold.chat import ChatSession
+    from arnold.core import tasks as T
+    from arnold.core.config import ConfigStore
+    from arnold.core.conversations import ConversationStore
+    from arnold.core.credentials import CredentialStore
+    from arnold.core.identity import Brain
+    from arnold.core.turn_route import RouteWatcher
+    from helpers import FakeRuntime
+
+    cfg = ConfigStore()
+    cfg.set("reasoning.mode", extra.pop("mode", "local"))
+    cfg.set("visual.mode", "off")
+    s = SimpleNamespace(config=cfg, credentials=CredentialStore(backend=keyring_backend), brain=Brain(),
+                        conversations=ConversationStore(), tasks=T.TaskStore(), memory=None,
+                        runtime=FakeRuntime(fake_openai.url, ready=True), **extra)
+    chat = ChatSession(s)
+    return chat, RouteWatcher(chat)
+
+
+def test_a_turn_answered_without_a_model_request_ends_its_route(qapp, fake_openai, keyring_backend):
+    """0.57: the question to turn Web search on is answered at once, with no request and no busy signal; its route
+    used to stay "Now:" until the next turn."""
+    chat, watcher = _chat_world(qapp, fake_openai, keyring_backend, web_search=False)
+    assert chat.send("what is the latest python version?", via="voice")
+    assert chat.conversation.messages[-1]["kind"] == "web_prompt" and not chat.busy
+    route = watcher.route
+    assert route.done and route.order() == ["auditory"] and route.active() == set()
+
+
+def test_a_turn_without_a_model_ends_its_route(qapp, fake_openai, keyring_backend):
+    chat, watcher = _chat_world(qapp, fake_openai, keyring_backend, mode="disabled")
+    assert not chat.send("hello there", via="voice")    # no model: the message stays unsent, with a notice
+    assert watcher.route.done and watcher.route.order() == ["auditory"]
+
+
+def test_the_cortex_handing_small_talk_to_the_core_stops_its_step(services):
+    """0.57: when the Cortex fails at small talk the reasoning model answers instead (chat._on_finished); the
+    Cortex's step ends there instead of counting the CORE's time as its own."""
+    route = services.route.route
+    chat = services.chat
+    _turn(chat, "hi")
+    chat.request_started.emit("cortex")
+    chat.request_started.emit("core")                 # the fallback
+    assert route.active() == {"core"}
+    assert [(s.node, s.what) for s in route.steps] == [("cortex", "small talk"), ("core", "working")]

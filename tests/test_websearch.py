@@ -15,7 +15,7 @@ from arnold.core.config import ConfigStore
 from arnold.core.conversations import ConversationStore
 from arnold.core.credentials import CredentialStore
 from arnold.core.identity import Brain
-from helpers import FakeRuntime, pump, wait_until
+from helpers import FakeRuntime, instructions, pump, wait_until
 
 WIKI_SEARCH = json.dumps({"query": {"search": [
     {"title": "Python (programming language)", "snippet": 'Python is a <span class="searchmatch">high-level</span> language'},
@@ -138,7 +138,9 @@ def test_search_off_never_searches(qapp, world):
     world.chat.search_next = True
     world.chat.send("latest python version?")
     finish(qapp, world)
-    assert world.calls == [] and "search" not in world.server.posts()[-1]["payload"]["messages"][0]["content"].lower()
+    # 0.57: the record in every prompt quoted a change about "Web search": a word kept out is kept out of the instructions
+    system = world.server.posts()[-1]["payload"]["messages"][0]["content"]
+    assert world.calls == [] and "search" not in instructions(system).lower()
 
 
 def test_the_globe_searches_once_and_the_reply_lists_its_sources(qapp, world):

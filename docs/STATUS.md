@@ -1,5 +1,18 @@
 # Status
 
+## Checkpoint 2026-12-27 (bb): 0.57 pre-alpha — every turn ends its route
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.56 was pushed on 2026-12-26.**
+
+| item | result |
+|---|---|
+| Found re-reading 0.51–0.56 (no run showed them) | (1) a turn answered without a model request (the question to turn Web search on, a visual edit done locally, a message with no model loaded, image generation) never sent a busy signal, so its route was never finished and the Overview's strip said "Now:" until the next turn; (2) when the Cortex fails at small talk and the reasoning model answers instead (`chat._on_finished`), the Cortex's step kept running, counting the CORE's time as its own; (3) loading a preset that connects the Cortex set the link before the Cortex's model, so the model it had before was started, then restarted with the preset's |
+| Fixes | (1) `ChatSession.send` emits the new `turn_ended` when it returns with nothing running (its body is now `_send`); `RouteWatcher` ends the turn on it; (2) a CORE request ends a running "small talk" step; (3) `load_preset` sets the Cortex's model before the links |
+| Checked | each fix has a test that failed before it: a real "turn Web search on?" turn and a real turn with no model (both through a real `ChatSession`; neither sends a request), the fallback's signals, and the order the Cortex is started in by a preset |
+| Also read, nothing found | the model lists and picks (`models/choices.py`), stopping a turn, the speech director's start/finish pairs, the Overview's menus, link switches and inspector |
+| The first full run: 2 failed, 1912 passed | both from the 0.57 changelog line, which the summary in every prompt quotes: `test_websearch.py::test_search_off_never_searches` checked that "search" is absent from the whole system prompt (the line says "turn Web search on"), and `test_self_knowledge.py` checked "Conversational Cortex" in the summary, which only a changelog line held since stage 2 became the newest milestone (0.55's line had it). The first now checks the instructions (`helpers.instructions`, the 0.49 rule), as do three more checks of a word kept out of a prompt ("Sam", "Garden", "Never write JSON"); the second checks the newest milestone's text in the summary, and that a question about the Conversational Cortex gets the record that names it (`about_me`, `details`) |
+| Tests | `test_turn_route.py` (+3), `test_overview_presets.py` (+1), the checks above; full suite 1914 passed, 0 failed, no crash dump in its log |
+
 ## Checkpoint 2026-12-26 (ba): 0.56 pre-alpha — the route keeps to its turn
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). 0.55 was pushed on 2026-12-26.**

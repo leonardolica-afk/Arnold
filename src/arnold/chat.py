@@ -126,6 +126,8 @@ class ChatSession(QObject):
     recalled = Signal(list, list)          # the standing rules and facts the turn's reply was given (core.learn)
     request_started = Signal(str)          # who was asked: "core" (the reasoning model), "cortex" (small talk
                                            # alone) or "opener" (the Cortex's line on a slow turn): the live route
+    turn_ended = Signal()                  # send() returned with nothing still running (a visual edit, the question
+                                           # to turn Web search on, no model): no busy signal will end the turn
 
     def __init__(self, services, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -485,6 +487,13 @@ class ChatSession(QObject):
         if not text or self.busy:
             return False
         self.turn_started.emit(via)
+        try:
+            return self._send(text, via, visual)
+        finally:
+            if not self.busy:                        # answered at once: no request, no search, no first drawing
+                self.turn_ended.emit()
+
+    def _send(self, text: str, via: str, visual: Optional[dict]) -> bool:
         self._recall = ([], [])                      # filled by _system when memories reach the prompt
         self.composer.cancel()                       # a new turn supersedes a visual still being drawn
         self._end_visual_job()

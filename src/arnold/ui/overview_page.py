@@ -1212,10 +1212,10 @@ class OverviewPage(QWidget):
             return False, f"There is no preset named \u201c{name}\u201d."
         cfg = self.s.config
         cfg.set("overview.layout", list(preset.get("layout", []) or []))
-        for nid, on in (preset.get("links") or {}).items():
+        cfg.set("cortex.model", str(preset.get("cortex_model", "") or ""))    # before its link: connecting the
+        for nid, on in (preset.get("links") or {}).items():                    # Cortex loads this model, not the last
             if nid in PRESET_LINKS and isinstance(on, bool) and link_on(self.s, nid) != on:
                 set_link(self.s, nid, on)
-        cfg.set("cortex.model", str(preset.get("cortex_model", "") or ""))
         self.refresh()
         return True, f"Loaded \u201c{preset['name']}\u201d."
 

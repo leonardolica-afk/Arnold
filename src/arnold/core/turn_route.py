@@ -7,16 +7,17 @@ from the signals the chat and the speech director already emit, so the route is 
 * a turn begins when a message is sent (``turn_started``: before what it teaches is learned; a voice turn first
   notes the Auditory Cortex: "heard"); the Hippocampus notes the rules and facts the reply was given
   (``recalled``: "2 facts, 1 rule"), and the watcher keeps them for its node (``given``, ``learned``);
-* the Conversational Cortex: "small talk" when it answers alone, "talking" for its opener and progress lines,
-  until the reasoning model's first word;
+* the Conversational Cortex: "small talk" when it answers alone (until the reasoning model takes over, if it
+  fails), "talking" for its opener and progress lines, until the reasoning model's first word;
 * the CORE: "working" from its request, "thinking" once it turns out it thought (``phase``), "answering" from
   its first word;
 * Prefrontal Execution: "web search" while the search runs; the Visual Cortex: "drawing" while a visual is built;
 * the Auditory Cortex: "speaking" while the reply is heard; the Hippocampus: "learned N" (or "forgot N") when
   the turn taught it memories or rules, or made it forget some.
 
-A step that starts after the turn ended (the voice still reading the reply) joins the same route, but a model
-request between turns (the greeting) does not; nothing is recorded before the first turn.
+A turn ends when the chat is no longer busy, or at once when it was answered without a model request
+(``turn_ended``). A step that starts after the turn ended (the voice still reading the reply) joins the same route,
+but a model request between turns (the greeting) does not; nothing is recorded before the first turn.
 """
 from __future__ import annotations
 
@@ -153,6 +154,7 @@ class RouteWatcher(QObject):
         chat.phase.connect(self._on_phase)
         chat.memory_learned.connect(self._on_learned)
         chat.busy_changed.connect(self._on_busy)
+        chat.turn_ended.connect(lambda: self._on_busy(False))      # a turn answered at once: never busy
         if speech is not None:
             speech.speech_started.connect(lambda _pid, _levels: self._step("enter", "auditory", "speaking"))
             speech.speech_finished.connect(lambda _pid: self._step("leave", "auditory"))
@@ -186,6 +188,8 @@ class RouteWatcher(QObject):
         if self.route.done:                        # between turns (the greeting): not part of the last route
             return
         if who == "core":
+            if self.route.doing("cortex") == "small talk":
+                self.route.leave("cortex")         # the Cortex failed at small talk: the CORE answers instead
             self._step("enter", "core", "working")
         elif who == "cortex":
             self._step("enter", "cortex", "small talk")
