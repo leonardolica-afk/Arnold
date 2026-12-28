@@ -64,7 +64,7 @@ def test_a_replys_timings_are_written_alike(qapp):
            "opener": " ".join(LINES), "opener_lines": LINES, "opener_s": 0.9, "first_token_s": 5.2,
            "elapsed_s": 7.94}
     footer = MessageBubble(msg, "Arnold").footer.text()
-    assert "3 lines by the Conversational Cortex \u00b7 first 0.9 s" in footer
+    assert "first take by the Conversational Cortex \u00b7 0.9 s" in footer
     assert "first token 5.2 s" in footer and "total 7.9 s" in footer
 
 

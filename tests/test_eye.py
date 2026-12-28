@@ -559,3 +559,74 @@ def test_spiralled_rays_stay_straight_strokes(qapp):
     for (x0, y0, x1, y1), (m0, n0, m1, n1) in zip(twisted, moved):
         assert (m0 - x0, n0 - y0) == pytest.approx((0.1 * dims.R * w_in, -0.05 * dims.R * w_in), abs=1e-6)
         assert (m1, n1) == pytest.approx((x1, y1), abs=0.5)
+
+
+# -- at work: the ring ---------------------------------------------------------------------------
+
+def test_the_ring_runs_for_as_long_as_a_model_works_in_silence():
+    eye = _turn()
+    assert eye.sample(0.0).work == 0.0
+    eye.sample(1.0)
+    assert eye.sample(1.0).work == pytest.approx(1.0)
+    for t in (30.0, 300.0, 644.0):                                          # ten minutes of thinking: still at work
+        pose = eye.sample(t)
+        assert pose.work == pytest.approx(1.0) and pose.activity == THINKING
+        assert eye.animating(t) and not eye.calm(t)
+    assert abs(eye.sample(300.4).orbit - eye.sample(300.0).orbit) > 0.2     # and it moves
+    eye.on_generation_done(645.0)
+    assert eye.sample(646.0).work == 0.0
+
+
+def test_the_ring_gives_way_to_the_voice_and_comes_back_when_it_pauses():
+    eye = _turn()
+    eye.sample(1.0)
+    eye.on_speech_start(1.0)                                                # the small model's first take is heard
+    said = eye.sample(1.6)
+    assert said.work == 0.0 and said.red == 0.0                             # the usual white of a voice, no blue
+    eye.on_speech_end(4.0)                                                  # heard; the big model still thinks
+    back = eye.sample(5.0)
+    assert back.work == pytest.approx(1.0) and back.red == pytest.approx(1.0)
+    assert back.intensity == pytest.approx(T.light.thinking, abs=1e-6)
+
+
+def test_the_ring_is_the_same_at_any_frame_rate_and_still_with_reduced_motion():
+    a, b = _turn(), _turn()
+    for k in range(120):
+        a.sample(k / 60)
+    assert a.sample(2.0).orbit == b.sample(2.0).orbit
+    still = EyeController(seed=3, reduced_motion=True)
+    still.on_usable(-5.0)
+    still.on_turn(0.0, "t")
+    still.sample(0.5)
+    assert still.sample(1.0).work == pytest.approx(1.0)                     # it shows, it does not move
+    assert still.sample(1.0).orbit == still.sample(1.7).orbit
+
+
+def test_the_ring_is_painted_inside_the_opening(qapp):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QImage, QPainter
+
+    from arnold.ui.eye.renderer import EyeRenderer
+
+    eye = _turn()
+    eye.sample(1.0)
+    pose = eye.sample(2.0)
+
+    def paint(work: float) -> QImage:
+        img = QImage(400, 400, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(0xFF06080B)
+        p = QPainter(img)
+        pose.work = work
+        EyeRenderer().paint_eye(p, QPointF(200, 200), DIMS, pose, 1.0)
+        p.end()
+        return img
+
+    from arnold.ui.eye import geometry as EG
+
+    DIMS = EG.dimensions(400, 400, T.eye)
+    without, with_ring = paint(0.0), paint(1.0)
+    limit = DIMS.opening(pose.focus) + 3
+    changed = [(x, y) for y in range(400) for x in range(400) if without.pixel(x, y) != with_ring.pixel(x, y)]
+    assert len(changed) > 100
+    cx, cy = 200 + pose.hx * DIMS.R, 200 + pose.hy * DIMS.R
+    assert max(math.hypot(x - cx, y - cy) for x, y in changed) <= limit

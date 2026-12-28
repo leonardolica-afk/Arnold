@@ -7,6 +7,7 @@ Layers (ARNOLD_UI.md section 04), back to front:
     shell        the point field: one cached unit polygon per weight bin, drawn per row
                  under a transform (radius, aperture offset and the speaking twist change;
                  identities don't)
+    orbit        while a model works, two comets run round the opening (additive)
     ripples      while speaking, thin rings travel from the light to the opening (additive)
     spill        localized warm light around a red point (additive)
     light        halo, body and a tiny sharp heart (additive halo); above intensity 1 a loud
@@ -22,8 +23,8 @@ from functools import lru_cache
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import (QBrush, QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient,
-                           QTransform)
+from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QImage, QPainter, QPainterPath, QPen, QPolygonF,
+                           QRadialGradient, QTransform)
 
 from ..motion import clamp, smoothstep
 from ..tuning import T
@@ -238,6 +239,9 @@ class EyeRenderer:
                 p.setOpacity(1.0)
             self._paint_shell(p, center, dims, pose, shell_alpha)
         if point_alpha > 0.002 and pose.point_alpha > 0.002:
+            if pose.work > 0.002:
+                self.paint_orbit(p, QPointF(center.x() + pose.hx * R, center.y() + pose.hy * R),
+                                 dims.opening(pose.focus) * 0.88, pose, point_alpha * pose.point_alpha)
             if pose.ripples:
                 self.paint_ripples(p, self.light_position(center, dims, pose), dims, pose,
                                    point_alpha * pose.point_alpha)
@@ -382,6 +386,39 @@ class EyeRenderer:
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             p.strokePath(path, pen)
+
+    def paint_orbit(self, p: QPainter, pos: QPointF, r: float, pose: EyePose, alpha: float) -> None:
+        """The working ring: a bright comet and a fainter one across from it, each with a long tail. ``orbit`` is the
+        head's place (clockwise from three o'clock)."""
+        strength = pose.work * alpha
+        if strength <= 0.002 or r < 2.0:
+            return
+        L = T.light
+        head, tail = linear(L.red_center), linear(L.red_inner)
+        width = max(1.1, r * 0.022)
+        rect = QRectF(pos.x() - r, pos.y() - r, 2 * r, 2 * r)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for turn, length, share in ((0.0, 0.60, 1.0), (math.pi, 0.30, 0.38)):
+            # Qt measures counter-clockwise: the tail lies behind a clockwise head, so it runs along rising angles
+            angle = -math.degrees(pose.orbit + turn)
+            for wide, glow in ((3.4, 0.16), (1.0, 0.95)):
+                a = strength * share * glow
+                g = QConicalGradient(pos, angle)
+                g.setColorAt(0.0, qcolor(head, a))
+                g.setColorAt(length * 0.12, qcolor(mix(head, tail, 0.55), a * 0.80))
+                g.setColorAt(length * 0.45, qcolor(tail, a * 0.34))
+                g.setColorAt(length, qcolor(tail, 0.0))
+                g.setColorAt(0.95, qcolor(tail, 0.0))
+                g.setColorAt(0.951, qcolor(head, a))          # under the round end of the stroke
+                g.setColorAt(1.0, qcolor(head, a))
+                pen = QPen(QBrush(g), width * wide)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                p.setPen(pen)
+                p.drawArc(rect, round(angle * 16), round(360 * length * 16))
+        p.restore()
 
     def paint_ripples(self, p: QPainter, pos: QPointF, dims: G.Dimensions, pose: EyePose, alpha: float) -> None:
         """Rings leaving the light at the voice's onsets, fading as they reach the opening's edge."""

@@ -88,6 +88,8 @@ DEFAULTS: dict[str, Any] = {
         # A thinking model's effort (Qwen3.8, Muse Glimmer): low | medium | xhigh, or "" for the model's own default
         # (both: xhigh). Model checks, 0.35: medium scored as xhigh, and Muse answered in 8.4 s instead of 14.6 s.
         "effort": "medium",
+        # A local model that thinks longer than this is told to answer from what it has so far (0 = no limit)
+        "think_limit_s": 45,
         "local": {
             "model_key": "",
             "runtime_path": "",          # blank = bundled llama-server
@@ -103,8 +105,9 @@ DEFAULTS: dict[str, Any] = {
         "model": "",                      # a registry key; empty = the smallest chat model on disk (<= 4 B)
         "device": "auto",                 # auto (GPU only with 3 GB left over) | cpu | gpu
         "small_talk": True,               # it answers small talk alone
-        "openers": True,                  # it says one line at once on a slow turn
-        "narrate": True,                  # and keeps talking (its progress lines) until the answer begins
+        "openers": True,                  # it gives its first take at once on a slow turn
+        "narrate": True,                  # and one second thought when the answer takes long
+        "answers": True,                  # it answers simple questions alone when it is sure (sums and the time need no model)
         "ctx_size": 4096,
         "threads": 6,
     },

@@ -350,6 +350,13 @@ class SettingsPage(QWidget):
         form.addRow("Thinking effort", self._bind_combo(QComboBox(), "reasoning.effort",
                                                         [("low", "Low (quickest)"), ("medium", "Medium"),
                                                          ("xhigh", "Highest (slowest)"), ("", "The model's own default")]))
+        limit = QSpinBox()
+        limit.setRange(0, 1800)
+        limit.setSingleStep(15)
+        limit.setSuffix(" s")
+        limit.setSpecialValueText("No limit")
+        limit.setToolTip("A local model that thinks longer is asked to answer with what it has so far")
+        form.addRow("Think for at most", self._bind_spin(limit, "reasoning.think_limit_s"))
         page.add(box)
 
         box, form = _group("Local runtime (llama.cpp)")
@@ -457,9 +464,11 @@ class SettingsPage(QWidget):
                                                [("auto", "Automatic (GPU only when 3 GB stay free)"), ("cpu", "CPU"),
                                                 ("gpu", "GPU")]))
         form.addRow("", self._bind_check(QCheckBox("Answer small talk alone"), "cortex.small_talk"))
-        form.addRow("", self._bind_check(QCheckBox("Say a short opener while a slow answer is prepared"),
+        form.addRow("", self._bind_check(QCheckBox("Answer simple questions alone (the big model is not called)"),
+                                         "cortex.answers"))
+        form.addRow("", self._bind_check(QCheckBox("Give a quick first take while the big model thinks"),
                                          "cortex.openers"))
-        form.addRow("", self._bind_check(QCheckBox("Keep talking until the answer begins"), "cortex.narrate"))
+        form.addRow("", self._bind_check(QCheckBox("Say what the big model is on when it takes long"), "cortex.narrate"))
         self.cx_state = label("", "faint", selectable=True)
         form.addRow("Status", self.cx_state)
         self.s.cortex.state_changed.connect(lambda _s: self._cortex_refresh())

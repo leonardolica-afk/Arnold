@@ -133,6 +133,9 @@ class Choreo:                         # milliseconds, see ARNOLD_UI.md section 0
     phase_contract_ms: float = 230
     phase_release_ms: float = 440
     phase_spacing_ms: float = 2500
+    work_in_ms: float = 420           # the working ring appears once the light has turned
+    work_out_ms: float = 320
+    work_period_s: float = 2.6        # one turn of the ring
 
 
 @dataclass

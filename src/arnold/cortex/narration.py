@@ -1,13 +1,15 @@
-"""The Conversational Cortex keeps talking on a slow turn: after the opener, up to three progress lines, each
-grounded in what is really happening (the reasoning model's thinking so far, the search results' titles), paced
-so that each is ready as the one before it ends, until the reasoning model's first word.
+"""The Conversational Cortex on a slow turn, after its first take: at most one second thought, grounded in what is really
+happening (the search results' titles, or a long thinking so far), until the reasoning model's first word. Up to 0.60 it
+kept talking, up to four lines: a commentary nobody had asked for.
 
 Pure pacing and material; the chat (ChatSession._narrate) asks for the lines and the guard checks each one.
 Measured on this PC (0.35): Kokoro speaks about 2.8 words a second at speed 1.0, a short line is synthesized in
 0.4-0.9 s, and the 1.5B Cortex writes one in 0.4-1.3 s on the CPU."""
 from __future__ import annotations
 
-MAX_LINES = 4          # the opener and three progress lines
+MAX_LINES = 2          # the first take and one second thought
+PAUSE_S = 4.0          # at least this long after the first take
+LONG_S = 12.0          # thinking shorter than this gets no comment
 WORDS_PER_S = 2.8      # Kokoro's speaking rate at speed 1.0
 VOICE_S = 0.7          # from a line's text to its first sound (synthesis of a short line)
 LEAD_S = 1.6           # a line is asked for this long before the one being said ends (written, then synthesized)

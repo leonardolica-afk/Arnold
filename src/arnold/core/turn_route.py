@@ -158,6 +158,8 @@ class RouteWatcher(QObject):
         if speech is not None:
             speech.speech_started.connect(lambda _pid, _levels: self._step("enter", "auditory", "speaking"))
             speech.speech_finished.connect(lambda _pid: self._step("leave", "auditory"))
+            speech.speech_paused.connect(lambda _pid: self._step("leave", "auditory"))
+            speech.speech_resumed.connect(lambda _pid: self._step("enter", "auditory", "speaking"))
 
     def _step(self, how: str, node: str, what: str = "") -> None:
         r = self.route

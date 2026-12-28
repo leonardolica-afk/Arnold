@@ -42,6 +42,8 @@ class EyePose:
     spin: float = 0.0      # radians the inner mesh has turned while speaking (the rim never turns)
     ripples: tuple = ()    # phases 0..1 of the rings travelling out from the light (voice onsets)
     shell: float = 1.0     # shell opacity (0.5 while no model is loaded: the eye is off)
+    work: float = 0.0      # 0..1 how much of the working ring shows (a model is thinking or writing)
+    orbit: float = 0.0     # radians the working ring has travelled (clockwise on the screen)
 
 
 class EyeController:
@@ -82,6 +84,7 @@ class EyeController:
         self.gaze = Gaze(seed)
         self.awake = True                     # a reasoning model is ready (False: no light, no motion)
         self.shell = GestureTrack(1.0)
+        self.work = GestureTrack(0.0)         # the working ring: on for as long as Arnold thinks
         self.pointing = False                 # the user is pressing in the empty stage
         self._side = 1.0                      # the side a thinking turn favours
 
@@ -181,6 +184,22 @@ class EyeController:
     def _set_activity(self, now: float) -> None:
         self.activity = self._activity()
         self._sync_gaze(now)
+        self._sync_work(now)
+
+    def _sync_work(self, now: float) -> None:
+        """The ring runs exactly while a model works in silence: thinking can take minutes, and a colour alone
+        settles into something that looks like rest."""
+        c = T.choreo
+        want = 1.0 if self.activity == THINKING and self.awake else 0.0
+        if want != self.work.target:
+            self.work.go(now, want, self._ms(c.work_in_ms if want else c.work_out_ms), LIGHT)
+
+    def _orbit(self, now: float) -> float:
+        """A pure function of time (the same at any frame rate); it breathes a little instead of ticking round."""
+        if self.reduced:
+            return -math.pi / 2                          # still, its bright end on top
+        turn = 2.0 * math.pi * (now % T.choreo.work_period_s) / T.choreo.work_period_s
+        return turn + 0.45 * math.sin(turn)
 
     def _sync_gaze(self, now: float) -> None:
         """Gaze changes happen at the event's time (not at the next frame): frame-rate independent."""
@@ -330,7 +349,7 @@ class EyeController:
             for track in (self.gx, self.gy):
                 track.set(0.0)
             self.focus.set(1.0)
-            for track in (self.red, self.base, self.voice_weight, self.reveal):
+            for track in (self.red, self.base, self.voice_weight, self.reveal, self.work):
                 track.set(track.target)
             self.hx.reset(0.0, now)
             self.hy.reset(0.0, now)
@@ -440,18 +459,23 @@ class EyeController:
         return EyePose(focus=focus, gx=gx, gy=gy, hx=hx, hy=hy,
                        intensity=max(0.0, min(L.max_intensity, intensity)), red=max(0.0, min(1.0, self.red.value(now))),
                        point_alpha=self.reveal.value(now), activity=self.activity, spin=self.spin,
-                       ripples=ripples if vw > 0.01 else (), shell=self.shell.value(now))
+                       ripples=ripples if vw > 0.01 else (), shell=self.shell.value(now),
+                       work=max(0.0, min(1.0, self.work.value(now))), orbit=self._orbit(now))
 
     def calm(self, now: float) -> bool:
         """Only the idle drift and breathing move (no gesture, voice, ripple or pointer)."""
         tracks = (self.focus, self.red, self.base, self.voice_weight, self.reveal, self.gx, self.gy, self.shell)
-        return not (self.speaking or self.pointing or self.envelope > 0.002 or self._ripples or self.spin != 0.0
+        return not (self.speaking or self._working(now) or self.pointing or self.envelope > 0.002 or self._ripples or self.spin != 0.0
                     or any(t.active(now) for t in tracks))
+
+    def _working(self, now: float) -> bool:
+        return not self.reduced and self.work.value(now) > 0.002
 
     def animating(self, now: float) -> bool:
         """True while anything visible is still changing (frames needed)."""
-        tracks = (self.focus, self.red, self.base, self.voice_weight, self.reveal, self.gx, self.gy, self.shell)
-        if any(t.active(now) for t in tracks):
+        tracks = (self.focus, self.red, self.base, self.voice_weight, self.reveal, self.gx, self.gy, self.shell,
+                  self.work)
+        if any(t.active(now) for t in tracks) or self._working(now):
             return True
         if self.eye_visible and not self.gaze.still and self._gaze_mode() != "off":
             return True                                            # alive: never perfectly still

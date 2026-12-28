@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect, 
                                QPushButton, QVBoxLayout, QWidget)
 
 from ..visual import claims
-from . import icons, mdlite, motion, theme
+from . import at_work, icons, mdlite, motion, theme
 from .animated import driver, reduced_motion
 from .chrome import IconButton
 from .widgets import ScrollColumn, label
@@ -128,6 +128,10 @@ class FloatingChat(QFrame):
         chat.message_updated.connect(self._updated)
         chat.conversation_changed.connect(self._changed)
         chat.busy_changed.connect(lambda busy: self.btn_send.setEnabled(not busy))
+        self._seconds = QTimer(self)                 # "Thinking · 14 s": only while a turn runs
+        self._seconds.setInterval(1000)
+        self._seconds.timeout.connect(self._count)
+        chat.busy_changed.connect(lambda busy: self._seconds.start() if busy else self._seconds.stop())
         self.hide()
 
     # -- content -------------------------------------------------------------------------------------
@@ -146,6 +150,11 @@ class FloatingChat(QFrame):
             lab.setText(self._html(msg))
             QTimer.singleShot(0, self.list.scroll_to_bottom)
 
+    def _count(self) -> None:
+        last = self.s.chat.conversation.messages[-1] if self.s.chat.conversation.messages else {}
+        if self.isVisible() and last.get("status") == "streaming" and not last.get("content") and last["id"] in self._rendered:
+            self._rendered[last["id"]].setText(self._html(last))
+
     def _html(self, m: dict) -> str:
         from html import escape
 
@@ -156,7 +165,9 @@ class FloatingChat(QFrame):
                     ([str(m["opener"])] if m.get("opener") else [])
             head = f'<i style="color:{theme.MUTED}">{"<br>".join(escape(x) for x in lines)}</i><br>' if lines else ""
             if m.get("status") == "streaming" and not content:
-                return head or f'<span style="color:{theme.MUTED}">…</span>'
+                doing = self.s.chat.doing()
+                now = at_work.line(*doing) if doing[0] else "Thinking"
+                return head + f'<span style="color:{theme.MUTED}">{escape(now)}</span>'
             return head + mdlite.render(claims.mask(content), None, theme.TEXT)
         return escape(content).replace("\n", "<br>")
 

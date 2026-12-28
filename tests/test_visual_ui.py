@@ -279,7 +279,7 @@ def test_highlights_follow_real_playback_only(qapp, win, monkeypatch):
                      status="ok")
     heard = {"at": 0}
     d = win.ctl.director
-    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True))
+    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True, paused=False))
     monkeypatch.setattr(d, "heard_until", lambda mid: heard["at"] if mid == reply["id"] else None)
     win.ctl._on_message_added(reply)
     win.ctl._advance_cues()
@@ -324,7 +324,7 @@ def _speaking_reply(win, monkeypatch, spec, text):
     reply = conv.add("assistant", text, status="ok", visual={"id": "v1", "rev": 1, "spec": spec, "origin": "model"})
     heard = {"at": 0}
     d = win.ctl.director
-    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True))
+    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True, paused=False))
     monkeypatch.setattr(d, "heard_until", lambda mid: heard["at"] if mid == reply["id"] else None)
     return reply, heard
 

@@ -1,6 +1,6 @@
-"""The Conversational Cortex keeps talking on a slow turn: after its opener, a few progress lines grounded in what
-is really happening (the reasoning model's thinking so far, the search results' titles), until the reasoning
-model's first word. Every line passes the guard; a refused progress line is simply not said.
+"""The Conversational Cortex on a slow turn: after its first take, one second thought at most, grounded in what is really
+happening (a long thinking so far, the search results' titles), until the reasoning model's first word. The line passes
+the guard; a refused one is simply not said.
 
 Fixture evidence only: both "models" are tests/helpers.FakeOpenAI servers replaying scripted replies."""
 from __future__ import annotations
@@ -11,7 +11,7 @@ from arnold.cortex import narration
 from helpers import pump, wait_until
 from test_cortex_chat import FakeCortex, cortex_server, turn, world  # noqa: F401  (shared fixtures)
 
-OPENER = "Ice floating, good one."
+OPENER = "I think ice is just roomier than water, like a badly packed suitcase. Let me check."
 THOUGHTS = ["The user asks why ice floats. Key idea: density, because hydrogen bonds hold the molecules apart. ",
             "In ice the molecules lock into a hexagonal lattice, more open than liquid water. ",
             "So the solid is less dense and floats. Mention the lattice and the bonds. "]
@@ -24,6 +24,8 @@ def quick(monkeypatch):
     monkeypatch.setattr(narration, "LEAD_S", 0.0)
     monkeypatch.setattr(narration, "POLL_S", 0.05)
     monkeypatch.setattr(narration, "MIN_NEW", 20)
+    monkeypatch.setattr(narration, "PAUSE_S", 0.0)
+    monkeypatch.setattr(narration, "LONG_S", 0.0)
 
 
 def thinking(world, monkeypatch):
@@ -43,7 +45,7 @@ def test_the_cortex_talks_from_the_models_thinking_until_its_first_word(qapp, wo
     reply = turn(qapp, world, "why does ice float on water?")
     assert reply["content"] == "Ice floats because it is less dense than water."
     lines = reply["opener_lines"]
-    assert lines[0] == OPENER and len(lines) >= 2
+    assert lines[0] == OPENER and len(lines) == 2
     assert "hydrogen bonds" in lines[1]
     assert reply["opener"] == " ".join(lines)
     times = reply["opener_times"]                                         # when each was said (debug copy)
@@ -69,7 +71,7 @@ def test_no_cortex_line_is_asked_for_after_the_first_word(qapp, world, quick, mo
     assert reply["content"] == "Because it is less dense."
 
 
-def test_at_most_four_lines_are_said(qapp, world, quick, monkeypatch):
+def test_one_second_thought_is_the_most(qapp, world, quick, monkeypatch):
     thinking(world, monkeypatch)
     world.cortex.script = [OPENER] + [f"I'm looking at the {w} part now." for w in
                                       ("bonds", "lattice", "density", "molecules", "water", "solid")]
@@ -77,7 +79,16 @@ def test_at_most_four_lines_are_said(qapp, world, quick, monkeypatch):
              ("bonds", "lattice", "density", "molecules", "water", "solid", "liquid", "heat")]
     world.model.script = [("think_slow", parts, 0.3, "Because it is less dense.")]
     reply = turn(qapp, world, "why does ice float on water?")
-    assert len(reply["opener_lines"]) == narration.MAX_LINES
+    assert len(reply["opener_lines"]) == narration.MAX_LINES == 2
+
+
+def test_an_ordinary_while_of_thinking_gets_no_comment(qapp, world, quick, monkeypatch):
+    thinking(world, monkeypatch)
+    monkeypatch.setattr(narration, "LONG_S", 30.0)
+    world.cortex.script = [OPENER, "I'm working through the hydrogen bonds."]
+    world.model.script = [("think_slow", THOUGHTS, 0.3, "Because it is less dense.")]
+    reply = turn(qapp, world, "why does ice float on water?")
+    assert reply["opener_lines"] == [OPENER] and len(world.cortex.posts()) == 1
 
 
 def test_a_progress_line_with_a_number_from_the_thinking_is_not_said(qapp, world, quick, monkeypatch):
@@ -101,16 +112,17 @@ def test_a_refused_progress_line_gets_no_fixed_line(qapp, world, quick, monkeypa
 
 def test_search_results_give_the_cortex_its_next_line(qapp, world, quick):
     world.cortex.reply = "Argentina, I think."
-    world.cortex.script = ["Brazil's president, coming up.", "I found a page on Wikipedia and I'm reading it."]
+    guess = "I think it is Lula, but my newspaper may be old. Let me check."
+    world.cortex.script = [guess, "I found a page on Wikipedia and I'm reading it."]
     world.search["delay"] = 0.3
     world.model.script = [("delay", 1.5, "The president is Lula.")]
     reply = turn(qapp, world, "who is the president of brazil?", search=True)
-    assert reply["opener_lines"] == ["Brazil's president, coming up.", "I found a page on Wikipedia and I'm reading it."]
+    assert reply["opener_lines"] == [guess, "I found a page on Wikipedia and I'm reading it."]
     progress = world.cortex.posts()[1]["payload"]["messages"][-1]["content"]
     assert "Brazil" in progress and "example.org" in progress               # the result's title and site
 
 
-def test_the_progress_lines_never_reach_a_model_or_the_memory(qapp, world, quick, monkeypatch):
+def test_a_second_thought_never_reaches_a_model_or_the_memory(qapp, world, quick, monkeypatch):
     thinking(world, monkeypatch)
     line = "I'm working through how the hydrogen bonds hold the molecules apart."
     world.cortex.script = [OPENER, line]
@@ -119,8 +131,7 @@ def test_the_progress_lines_never_reach_a_model_or_the_memory(qapp, world, quick
     assert line in world.chat.conversation.messages[-1]["opener_lines"]
     turn(qapp, world, "and why is that?")
     for post in world.model.posts():
-        assert all(line not in str(m.get("content")) and OPENER not in str(m.get("content"))
-                   for m in post["payload"]["messages"])
+        assert all(line not in str(m.get("content")) for m in post["payload"]["messages"])
     events = world.memory.events(conversation_id=world.chat.conversation.id)
     assert events and all(line not in (e.get("text") or "") for e in events)
 
@@ -169,9 +180,10 @@ def test_a_visual_drawn_first_gives_the_cortex_its_next_line(qapp, world, quick)
     from test_visual_chat import GRAPH
 
     world.cortex.reply = "Argentina, I think."
-    world.cortex.script = ["Drawing that for you now.", "The diagram is up, and I'm explaining it now."]
+    guess = "I think it listens, turns sound into words and passes the note along. Let me sketch it."
+    world.cortex.script = [guess, "The diagram is up, and I'm explaining it now."]
     world.model.script = [("delay", 0.5, json.dumps(GRAPH)), ("delay", 1.5, "Here is how it works.")]
     reply = turn(qapp, world, "Show me how voice input becomes an answer.")
-    assert reply["opener_lines"] == ["Drawing that for you now.", "The diagram is up, and I'm explaining it now."]
+    assert reply["opener_lines"] == [guess, "The diagram is up, and I'm explaining it now."]
     progress = world.cortex.posts()[1]["payload"]["messages"][-1]["content"]
     assert GRAPH["title"] in progress and "on screen" in progress

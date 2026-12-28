@@ -88,9 +88,7 @@ def test_the_prompts_speak_as_arnold_in_the_first_person():
     for slow, query, kind in (("search", "president of brazil", ""), ("visual", "", "globe"), ("thinking", "", "")):
         action = prompts.action_line(slow, query, kind, False)
         assert "Arnold" not in action and "mind" not in action and "you are" in action.lower(), action
-    msgs = prompts.opener_messages(system, "who is the president of brazil?",
-                                   prompts.action_line("search", "president of brazil", "", False))
-    assert "first person" in msgs[1]["content"]
+    assert "first person" in prompts.voice("Arnold", 50, "", "", []).lower()
 
 
 def test_portuguese_small_talk_is_answered_in_portuguese():
@@ -107,8 +105,8 @@ def test_fallbacks_speak_the_users_language():
     pt = guard.fallback("search", True)
     assert pt != guard.fallback("search", False) and "pesquis" in pt.lower()
     assert "draw" in guard.fallback("visual", False).lower()
-    assert guard.fallback("thinking", False)
-    assert guard.fallback("anything else", False)                    # never empty
+    assert len({guard.fallback("search", False, n) for n in range(3)}) == 3      # another one each time
+    assert guard.fallback("thinking", False) == ""                   # the screen shows that it thinks: no announcement
 
 
 def test_the_opener_prompt_gives_only_the_message_and_the_action():
@@ -119,9 +117,14 @@ def test_the_opener_prompt_gives_only_the_message_and_the_action():
     assert "facts" in low and "numbers" in low and "dates" in low and "names" in low
     action = prompts.action_line("search", "president of brazil", "", False)
     assert "president of brazil" in action and "search" in action.lower()
-    msgs = prompts.opener_messages(system, "who is the president of brazil?", action)
-    assert [m["role"] for m in msgs] == ["system", "user"]
-    assert "who is the president of brazil?" in msgs[1]["content"] and action in msgs[1]["content"]
+    voice = prompts.voice("Arnold", 60, "Sam", "Portuguese", ["never use emojis"])
+    for needed in ("Arnold", "Sam", "Portuguese", "never use emojis", "British"):
+        assert needed in voice, needed
+    msgs = prompts.take_messages(voice, "and in winter?", "search", earlier=("why is the sky blue?", "Scattered light."))
+    assert [m["role"] for m in msgs] == ["system"] + ["user", "assistant"] * 3 + ["user"]       # three examples, then the message
+    assert "why is the sky blue?" in msgs[-1]["content"] and "Scattered light." in msgs[-1]["content"]
+    assert "and in winter?" in msgs[-1]["content"] and "look it up on the web" in msgs[-1]["content"]
+    assert prompts.take_messages(voice, "hi", "thinking")[-1]["content"] == "hi"
     history = [{"role": "user", "content": "earlier question"}, {"role": "assistant", "content": "earlier answer"}]
     talk = prompts.small_talk_messages(system, history * 5, "thanks!")
     assert talk[0]["role"] == "system" and talk[-1] == {"role": "user", "content": "thanks!"}

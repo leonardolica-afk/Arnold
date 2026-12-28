@@ -18,7 +18,7 @@ _OPEN = re.compile(
     r"(?m)^[ \t]*[*_]*\[[ \t]*(?:on[ \t]+)?(?:the[ \t]+|a[ \t]+|an[ \t]+)?"
     r"(?:screen|display|diagram|image|picture|illustration|visual|figure|chart|graph|animation|"
     r"tela|diagrama|imagem|figura|gr[aá]fico|ilustra\w*|anima\w*)\b"
-    r"|[*_]*\[[ \t]*screen[ \t]+note[ \t]*:", re.I)      # the app's own note echoed back: anywhere in a line
+    r"|[*_]*\[[ \t]*(?:screen[ \t]+note[ \t]*:|your quick first take)", re.I)   # the app's own notes echoed back: anywhere in a line
 MAX_CLAIM = 800
 
 

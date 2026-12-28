@@ -48,6 +48,7 @@ class Route:
     by: str            # "cortex" | "model"
     why: str
     opener: bool = False
+    solo: bool = False  # the Cortex tries to answer by itself; the reasoning model takes over when it is not sure
 
 
 def _words(text: str) -> list[str]:
@@ -93,12 +94,14 @@ SLOW_WHY = {"search": "searching the web", "visual": "drawing first", "thinking"
 
 
 def route(text: str, *, last_reply: str = "", planned: bool = False, slow: str = "", small_talk: bool = True,
-          openers: bool = True, name: str = "") -> Route:
-    """``planned``: the turn has more to do than talk (a visual, a search, a picture, a rule to learn, a task).
+          openers: bool = True, name: str = "", simple: bool = False) -> Route:
+    """``simple``: a question the Cortex may answer alone (cortex/triage.py). ``planned``: the turn has more to do than talk (a visual, a search, a picture, a rule to learn, a task).
     ``slow``: why the reasoning model will take a while ("search" | "visual" | "thinking" | ""). A thinking model
     is no reason to keep small talk from the Cortex: it is the reason the Cortex answers it."""
     if small_talk and not planned and slow in ("", "thinking") and not asked(last_reply) and is_small_talk(text, name):
         return Route("cortex", "small talk")
+    if simple and slow in ("", "thinking"):
+        return Route("cortex", "a simple question", solo=True)
     if slow and openers:
         return Route("model", f"a slow turn ({SLOW_WHY.get(slow, slow)}): the Cortex opens", True)
     return Route("model", "for the reasoning model")

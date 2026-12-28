@@ -342,16 +342,16 @@ def _cortex_node(services) -> Node:
     running = cx.state in ("starting", "loading", "ready")
     return Node("cortex", "Conversational Cortex",
                 f"{name} · {cx.device_note.split(' (')[0] if cx.device_note else where}", status, state, "chat", "",
-                ["A small, quick model beside the CORE: it answers greetings and thanks alone, and talks at once "
-                 "while a slow answer (a web search, a drawing, a thinking model) is prepared: a short opener, then "
-                 "what the CORE is working through, until the answer begins.",
-                 "It never states facts, numbers or names, and its words never become context or memory. "
-                 "It runs on this computer only."],
+                ["A small, quick model beside the CORE: it answers greetings and simple questions alone, and gives its "
+                 "own first take while a slower answer (a web search, a drawing, a thinking model) is prepared.",
+                 "The CORE reads that first take beside your message and builds on it, or corrects it. It is a guess, "
+                 "never kept as a memory. It runs on this computer only."],
                 {"page": "settings", "section": "Reasoning", "setting": "cortex", "action": "Change model"},
                 facts=facts,
                 toggles=[("Answer small talk alone", "cortex.small_talk", True, False),
-                         ("Say an opener on slow turns", "cortex.openers", True, False),
-                         ("Keep talking until the answer begins", "cortex.narrate", True, False)],
+                         ("Answer simple questions alone", "cortex.answers", True, False),
+                         ("Give a first take on slow turns", "cortex.openers", True, False),
+                         ("Say what the CORE is on", "cortex.narrate", True, False)],
                 actions=[("Unload", unload) if running else ("Load", load),
                          ("Find small models", {"page": "models", "find": "cortex"})],
                 model=shown)

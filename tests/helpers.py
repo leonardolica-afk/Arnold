@@ -120,6 +120,9 @@ def make_gguf(path: Path, arch: str = "llama", ctx: int = 4096, layers: int = 2,
 class FakeOpenAI:
     """In-process OpenAI-compatible server on 127.0.0.1 recording every request.
 
+    ``logprob`` is given to every word when a request asks for them. ``/control`` ends a "think_slow" reply's thinking
+    when ``control`` is set, as llama-server does.
+
     ``behaviour`` (settable per test): "ok" | "stream" | "http401" | "http404" | "http500" |
     "malformed" | "empty_stream" | "slow_stream" | "server_error_event".
     """
@@ -129,6 +132,9 @@ class FakeOpenAI:
         self.behaviour = "ok"
         self.reply = "Hello from the fake model."
         self.script: list = []        # optional per-request replies (see do_POST)
+        self.logprob = -0.01
+        self.control = True
+        self.over = threading.Event()  # "end the thinking" was asked for
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -153,6 +159,11 @@ class FakeOpenAI:
                 payload = json.loads(self.rfile.read(length) or b"{}")
                 outer.requests.append({"method": "POST", "path": self.path, "headers": dict(self.headers),
                                        "payload": payload})
+                if self.path.endswith("/control"):
+                    if outer.control:
+                        outer.over.set()
+                    return self._send(200, json.dumps({"success": outer.control}).encode())
+                outer.over.clear()
                 mode = outer.behaviour
                 reply = outer.reply
                 if outer.script:                     # per-request replies: text, or an HTTP status code
@@ -183,8 +194,10 @@ class FakeOpenAI:
                         return self._send(200, b'{"choices": []}')
                     if payload.get("stream"):
                         return self._stream(mode, reply)
+                    held = {"logprobs": {"content": [{"token": w, "logprob": outer.logprob} for w in reply.split()]}} \
+                        if payload.get("logprobs") else {}
                     body = {"choices": [{"message": {"role": "assistant", "content": reply},
-                                         "finish_reason": "stop"}],
+                                         "finish_reason": "stop", **held}],
                             "usage": {"completion_tokens": 7, "total_tokens": 20}}
                     self._send(200, json.dumps(body).encode())
                 except (ConnectionError, OSError):
@@ -212,10 +225,11 @@ class FakeOpenAI:
                 self.end_headers()
                 try:
                     for part in parts:
-                        delta = {"choices": [{"delta": {"reasoning_content": part}}]}
+                        delta = {"id": "chatcmpl-1", "choices": [{"delta": {"reasoning_content": part}}]}
                         self.wfile.write(f"data: {json.dumps(delta)}\n\n".encode())
                         self.wfile.flush()
-                        time.sleep(gap)
+                        if outer.over.wait(gap):
+                            break
                     delta = {"choices": [{"delta": {"content": reply}}]}
                     final = {"choices": [{"delta": {}, "finish_reason": "stop"}]}
                     self.wfile.write(f"data: {json.dumps(delta)}\n\ndata: {json.dumps(final)}\n\n"
@@ -267,7 +281,7 @@ class FakeOpenAI:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def posts(self) -> list[dict]:
-        return [r for r in self.requests if r["method"] == "POST"]
+        return [r for r in self.requests if r["method"] == "POST" and not r["path"].endswith("/control")]
 
     def close(self) -> None:
         self.server.shutdown()

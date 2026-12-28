@@ -1,9 +1,12 @@
-"""The opener guard: the Cortex never states a number, a link or a name it was not given (rule 2), and never
-answers (rule 1: an opener that begins "yes" or "no" is an answer).
+"""What the Cortex may say before the reasoning model has answered.
 
-An opener that breaks the rule is refused (``clean`` returns ""), and the turn uses a fixed line instead
-(``fallback``): a guess said aloud and then corrected by the reasoning model is the contradiction this stage
-must not produce."""
+``take`` (since 0.61) checks a *first take*, a guess at the answer that the reasoning model will be told about: it must
+hold a real thought, be marked as a guess and end with the promise of a proper look; what is missing of the last two is
+added in words from here. It is refused when it only announces ("let me think about it"), quotes its examples, talks about
+itself or about "the user", or holds a link, or a number before a web search.
+
+``clean`` checks a later line, which reaches nobody but the user: no number, link or name it was not given, and no
+answer. ``fallback`` is what is said when a line was refused."""
 from __future__ import annotations
 
 import re
@@ -40,12 +43,14 @@ comecando primeiro depois tambem lendo comparando analisando escrevendo montando
 conferindo juntando revisando quase encontrei achei descobri the
 """.split())
 
+# Said when the small model's own line was refused, and only where it says what is being done; while the reasoning model
+# thinks, nothing is said (the screen shows that it does).
 FALLBACKS = {
-    "search": ("Let me look that up.", "Deixa eu pesquisar isso."),
-    "visual": ("Let me draw that for you.", "Deixa eu desenhar isso pra você."),
-    "thinking": ("Let me think about that for a moment.", "Deixa eu pensar um pouco nisso."),
+    "search": (("Let me look that up.", "Off to the web I go, back in a moment.", "I'd rather check that than guess: looking it up now."),
+               ("Deixa eu pesquisar isso.", "Vou ali na web e já volto.", "Prefiro conferir a chutar: pesquisando agora.")),
+    "visual": (("Let me draw that for you.", "Pencils out, I'm sketching it now.", "This one is better seen than said: drawing it now."),
+               ("Deixa eu desenhar isso pra você.", "Lápis na mão, já estou desenhando.", "Isso é melhor ver do que ouvir: desenhando agora.")),
 }
-GENERAL = ("One moment.", "Só um momento.")
 
 
 def _fold(word: str) -> str:
@@ -113,7 +118,89 @@ def greetings(text: str) -> str:
     return text
 
 
-def fallback(action: str, portuguese: bool) -> str:
-    """A fixed line that says what Arnold is doing, in the user's language."""
-    pair = FALLBACKS.get(action, GENERAL)
-    return pair[1] if portuguese else pair[0]
+def fallback(action: str, portuguese: bool, turn: int = 0) -> str:
+    """A fixed line that says what Arnold is doing, in the user's language, another one each time; "" while it only
+    thinks."""
+    lines = FALLBACKS.get(action)
+    return lines[1 if portuguese else 0][turn % len(lines[0])] if lines else ""
+
+
+# -- the first take ------------------------------------------------------------------------------------------------
+TAKE_WORDS = 46
+_HANDOFF = re.compile(
+    r"(?i)^(?:but |though |still,? |now,? |so,? |right,? |ok(?:ay)?,? |anyway,? |mas |s\u00f3 que |ent\u00e3o,? |bom,? )*"
+    r"(?:let me|let's|lemme|i'll|i will|i'm going to|i am going to|give me|hold on|hang on|one (?:moment|sec|second)|just a (?:moment|sec|second)|"
+    r"bear with me|i should|i'd better|i need to|deixa? eu|deixe-me|vou |me d\u00e1|s\u00f3 um|um (?:momento|segundo|instante)|j\u00e1 (?:volto|confiro|vejo)|espera|preciso)")
+_WORKS = re.compile(r"(?i)\b(?:look|check|think|see|dig|weigh|work|verify|confirm|double|research|consider|find|explore|get back|moment|sec(?:ond)?|proper|"
+                    r"draw|sketch|search|ver|conferir|pensar|olhar|pesar|pesquisar|verificar|confirmar|desenhar|momento|segundo|instante|direit\w*|calma)\b")
+_HEDGE = re.compile(
+    r"(?i)\b(?:i (?:think|reckon|suspect|believe|guess|imagine|fancy|suppose)|i'd (?:say|wager|guess|bet|start|go|lean|expect|put|pick)|i would (?:say|guess|bet)|"
+    r"my (?:gut|guess|hunch|money|first|bet|instinct)|probably|possibly|perhaps|maybe|might|may be|could (?:be|well)|likely|sounds like|"
+    r"if (?:memory|i)|off the top|seems|presumably|surely|thinking it's|acho|creio|talvez|provavelmente|possivelmente|deve(?:m)?|meu palpite|chuto|chutaria|suspeito|"
+    r"aposto|apostaria|imagino|parece|diria|pode ser|se n\u00e3o me engano|de cabe\u00e7a)\b")
+# "I'm considering your question carefully": an announcement, unless it goes on to say something ("I'm thinking it's the wings")
+_BUSY = re.compile(r"(?i)^(?:so,? |well,? |hmm,? |ok(?:ay)?,? |right,? )*(?:i'm|i am|i\u2019m|estou|t\u00f4|to)\s+(?:still |now |ainda |agora )?"
+                   r"(?:consider|ponder|contemplat|think|look|work|analy[sz]|process|search|draw|check|explor|pens|analis|procur|pesquis|desenh|verific)\w*\b"
+                   r"(?!.*\b(?:it's|it is|that's|that it|because|probably|maybe|might|\u00e9|que|porque|talvez)\b)")
+_LEAK = re.compile(r"(?i)\b(?:as an ai|language model|my instructions?|the prompt|first guess at the answer|short sentences?|modelo de linguagem|"
+                   r"minhas instru\w+|frases? curtas?|british humou?r)\b")
+_GREETS = re.compile(r"(?i)^(?:hi|hello|hey|oi|ol\u00e1|good (?:morning|afternoon|evening)|bom dia|boa (?:tarde|noite))\b[^.!?]{0,30}[.!?,]\s*")
+HEDGES = (("My first guess: ", "Off the top of my head: ", "If I had to bet: "), ("Meu primeiro palpite: ", "Assim, de cabe\u00e7a: ", "Se eu tivesse que apostar: "))
+HANDOFFS = (("But let me have a proper look.", "Let me check that before you quote me.", "Give me a moment to do it justice.",
+             "Let me think it through properly.", "Don't print that on a mug yet, let me check."),
+            ("Mas deixa eu ver isso direito.", "Deixa eu conferir antes que voc\u00ea me cite.", "Me d\u00e1 um momento para fazer jus a isso.",
+             "Mas deixa eu pensar com calma.", "S\u00f3 n\u00e3o estampa isso numa caneca ainda, deixa eu conferir."))
+
+
+def solo(text: str, own: str = "") -> str:
+    """A short answer of its own to a simple question, tidied; "" when it cannot be used."""
+    out = re.sub(r"\s+", " ", _MARKUP.sub("", text or "")).strip().strip("\u201c\u201d").strip()
+    if not out or _LINK.search(out) or _NARRATION.search(out) or _LEAK.search(out) or len(out.split()) > TAKE_WORDS:
+        return ""
+    return "" if {_fold(w) for w in _TOKEN.findall(own or "") if w[:1].isupper()} & {_fold(w) for w in _TOKEN.findall(out)} else out
+
+
+def _runs(text: str, n: int = 5) -> set[tuple[str, ...]]:
+    words = [_fold(w) for w in _TOKEN.findall(text)]
+    return {tuple(words[i:i + n]) for i in range(len(words) - n + 1)}
+
+
+def take(text: str, given: str, own: str = "", slow: str = "thinking", portuguese: bool = False, turn: int = 0) -> str:
+    """The first take, ready to be said, or "" when there is no usable thought in it."""
+    from .prompts import EXAMPLES
+
+    out = re.sub(r"\s+", " ", _MARKUP.sub("", text or "")).strip().strip("\"'\u201c\u201d").strip()
+    out = _GREETS.sub("", out)
+    if not out or _LINK.search(out) or _NARRATION.search(out) or _LEAK.search(out):
+        return ""
+    words = {_fold(w) for w in _TOKEN.findall(out)}
+    if ({_fold(w) for w in _TOKEN.findall(own or "") if w[:1].isupper()} - STARTERS) & words:
+        return ""                                    # it calls the user by its own name, or talks about itself
+    known = {_fold(w) for w in _TOKEN.findall(given or "")}
+    if slow == "search" and any(re.search(r"\d", w) and _fold(w) not in known for w in _TOKEN.findall(out)):
+        return ""                                    # a figure, just before looking it up
+    said = [s.strip() for s in _SENTENCE.split(out) if s.strip()]
+    if len(said) > 1 and not re.search(r"[.!?\u2026][\"'\u201d)]*$", said[-1]):
+        said.pop()                                   # cut off by the token limit
+    end = next((s for s in reversed(said) if _HANDOFF.search(s) and _WORKS.search(s) and len(s.split()) <= 16), "")
+    body = [s for s in said if not (_HANDOFF.search(s) and _WORKS.search(s)) and not _BUSY.search(s) and not s.endswith("?")]
+    kept: list[str] = []
+    for sentence in body[:3]:
+        if sum(len(s.split()) for s in kept) + len(sentence.split()) > TAKE_WORDS:
+            break
+        kept.append(sentence)
+    thought = " ".join(kept)
+    fresh = {_fold(w) for w in _TOKEN.findall(thought)} - known - STARTERS
+    if len(thought.split()) < 4 or len(fresh) < 2:
+        return ""                                    # it repeats the question or only says that it is working on it
+    shown = set().union(*(_runs(answer.rsplit(". ", 1)[0]) for pairs in EXAMPLES.values() for _asked, answer in pairs))
+    if _runs(thought) & shown:
+        return ""
+    if not re.search(r"[.!?\u2026][\"'\u201d)]*$", thought):
+        thought += "."
+    lang = 1 if portuguese else 0
+    if not _HEDGE.search(thought):
+        thought = HEDGES[lang][turn % len(HEDGES[lang])] + thought
+    if not end:
+        end = HANDOFFS[lang][turn % len(HANDOFFS[lang])]
+    return greetings(f"{thought} {end}")

@@ -21,7 +21,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import models as M
 from .segmenter import Chunk, SpeechSegmenter, looks_portuguese, speakable
@@ -44,12 +44,19 @@ class Utterance:
     started: bool = False
     finished: bool = False
     text_len: int = 0
+    paused: bool = False                            # nothing to say yet: the rest is still being thought or written
     opener_said: int = 0                            # the Conversational Cortex's lines spoken (or skipped)
     reply_begun: bool = False                       # the reply's first words arrived: no more Cortex lines
 
 
+# Silence this long inside an unfinished utterance is a pause (shorter gaps are ordinary breaths between sentences)
+PAUSE_GRACE_MS = 350
+
+
 class SpeechDirector(QObject):
     speech_started = Signal(int, bool)       # playback id, levels available
+    speech_paused = Signal(int)              # playback id: all of it so far is heard, more is still being written
+    speech_resumed = Signal(int)             # playback id: the next words are heard
     speech_finished = Signal(int)            # playback id
     listening_changed = Signal(bool)
     transcribing_changed = Signal(bool)
@@ -81,6 +88,11 @@ class SpeechDirector(QObject):
         self.voice.transcript_ready.connect(self._on_transcript)
         self.player.started.connect(self._on_player_started)
         self.player.drained.connect(self._on_player_drained)
+        self.player.chunk_started.connect(self._on_chunk_started)
+        self._pause_timer = QTimer(self)
+        self._pause_timer.setSingleShot(True)
+        self._pause_timer.setInterval(PAUSE_GRACE_MS)
+        self._pause_timer.timeout.connect(self._pause)
         rec = self.voice.recorder
         rec.finished.connect(self._on_recording)
         rec.cancelled.connect(lambda: self.listening_changed.emit(False))
@@ -89,8 +101,9 @@ class SpeechDirector(QObject):
     # -- speaking ----------------------------------------------------------------------------
     @property
     def speaking(self) -> bool:
+        """Words are being heard (not: an utterance waits for the model to write more)."""
         u = self.utterance
-        return u is not None and u.started and not u.finished
+        return u is not None and u.started and not u.finished and not u.paused
 
     @property
     def active(self) -> bool:
@@ -225,7 +238,25 @@ class SpeechDirector(QObject):
         u = self.utterance
         if u is not None and not u.finished and playback_id == u.playback_id:
             self._flush_ready(u)                    # a Cortex line held while the one before it was heard
+            if u.started and not u.generation_done and not self.player.busy:
+                self._pause_timer.start()
         self._maybe_finish()
+
+    def _pause(self) -> None:
+        """The first take is said and the big model still thinks: Arnold is not speaking, it is at work. Without
+        this the eye stayed in its speaking pose, silent and dim, until the whole reply had been heard."""
+        u = self.utterance
+        if u is None or u.finished or u.paused or not u.started or u.generation_done or self.player.busy:
+            return
+        u.paused = True
+        self.speech_paused.emit(u.playback_id)
+
+    def _on_chunk_started(self, _key: str) -> None:
+        self._pause_timer.stop()
+        u = self.utterance
+        if u is not None and u.paused and not u.finished:
+            u.paused = False
+            self.speech_resumed.emit(u.playback_id)
 
     def _maybe_finish(self) -> None:
         u = self.utterance
@@ -237,7 +268,8 @@ class SpeechDirector(QObject):
             self._finish(u)
 
     def _finish(self, u: Utterance) -> None:
-        u.finished = True
+        self._pause_timer.stop()
+        u.finished, u.paused = True, False
         self._done_messages.add(u.message_id)
         self.heard_changed.emit(u.message_id)
         if u.started:

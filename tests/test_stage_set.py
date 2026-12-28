@@ -24,7 +24,7 @@ def reply_with(win, tour, status="ok"):  # noqa: F811
 
 
 def voice(win, monkeypatch, message):  # noqa: F811
-    heard = {"at": 0, "utterance": SimpleNamespace(message_id=message["id"], finished=False, started=True)}
+    heard = {"at": 0, "utterance": SimpleNamespace(message_id=message["id"], finished=False, started=True, paused=False)}
     director = win.ctl.director
     monkeypatch.setattr(director, "utterance", heard["utterance"])
     monkeypatch.setattr(director, "heard_until", lambda mid: heard["at"] if mid == message["id"] and not heard["utterance"].finished else None)

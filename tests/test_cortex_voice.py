@@ -136,3 +136,39 @@ def test_a_reply_answered_again_is_spoken_from_its_first_word(qapp, talk):
     update(s, message, content="Good evening, Sam. How can I help tonight?", status="ok")
     assert " ".join(talk.spoken[before:]) == "Good evening, Sam. How can I help tonight?"   # 0.37: "Sam. How ..."
     assert wait_until(qapp, lambda: not s.speech.active, 10)
+
+
+def test_speech_pauses_while_the_big_model_still_thinks(qapp, talk):
+    """The first take is heard, nothing follows for a while: Arnold is at work, not speaking (the eye kept its
+    speaking pose, silent, for as long as the big model thought)."""
+    s = talk.s
+    seen = []
+    s.speech.speech_started.connect(lambda *_: seen.append("started"))
+    s.speech.speech_paused.connect(lambda *_: seen.append("paused"))
+    s.speech.speech_resumed.connect(lambda *_: seen.append("resumed"))
+    s.speech.speech_finished.connect(lambda *_: seen.append("finished"))
+    message = reply(s)
+    update(s, message, opener=FIRST, opener_lines=[FIRST])
+    assert wait_until(qapp, lambda: "paused" in seen, 10)
+    assert not s.speech.speaking and s.speech.active                 # stoppable, but not talking
+    assert s.speech.level_at(0.0) is None
+    update(s, message, content="Ice floats because it is less dense than water. ")
+    assert wait_until(qapp, lambda: "resumed" in seen, 10) and s.speech.speaking
+    update(s, message, content="Ice floats because it is less dense than water. That is all.", status="ok")
+    assert wait_until(qapp, lambda: "finished" in seen, 10)
+    assert seen[0] == "started" and seen.count("started") == 1 and seen[-1] == "finished"
+    assert seen.index("paused") < seen.index("resumed")
+
+
+def test_a_stop_during_the_pause_ends_the_speech_once(qapp, talk):
+    s = talk.s
+    seen = []
+    s.speech.speech_paused.connect(lambda *_: seen.append("paused"))
+    s.speech.speech_resumed.connect(lambda *_: seen.append("resumed"))
+    s.speech.speech_finished.connect(lambda *_: seen.append("finished"))
+    message = reply(s)
+    update(s, message, opener=FIRST, opener_lines=[FIRST])
+    assert wait_until(qapp, lambda: "paused" in seen, 10)
+    s.speech.stop_speaking()
+    pump(qapp, 0.6)
+    assert seen == ["paused", "finished"] and not s.speech.active

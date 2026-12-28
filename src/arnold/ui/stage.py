@@ -37,6 +37,7 @@ from .visual_host import VisualHost
 
 
 CALM_FRAME_S = 1.0 / 30.0
+WORK_FRAME_S = 1.0 / 75.0              # at work: every frame of a 60 Hz screen, every second one at 120 Hz
 COVERED_CALM_S = 1.0 / 12.0
 COVERED_BUSY_S = 1.0 / 30.0
 
@@ -129,8 +130,9 @@ class Stage(QWidget):
             # and the visual keeps the rest (it stuttered while both ran at 60).
             if busy and now - self._last_paint < (COVERED_CALM_S if calm else COVERED_BUSY_S):
                 return True
-        elif busy and calm and not self.p.active(now) and now - self._last_paint < CALM_FRAME_S:
-            return True                             # only the idle drift moves: 30 frames a second is plenty
+        elif busy and not self.p.active(now) and now - self._last_paint < (
+                CALM_FRAME_S if calm else WORK_FRAME_S if self.eye.activity == "thinking" else 0.0):
+            return True                             # the idle drift: 30 frames a second is plenty; at work: 60
         if self.isVisible():
             self._last_paint = now
             self.update(self._dirty_rect(now))
@@ -352,6 +354,9 @@ class Stage(QWidget):
                                     point_alpha=ch["eye_point"])
         if ch["corner"] > 0.002:
             g = T.graphic
+            if pose.work > 0.002:
+                self.renderer.paint_orbit(painter, self.corner(), g.corner_core * 1.9, pose,
+                                          ch["corner"] * max(pose.point_alpha, 0.0))
             self.renderer.paint_light(painter, self.corner(), None, pose.intensity, pose.red,
                                       ch["corner"] * max(pose.point_alpha, 0.0), g.corner_halo, g.corner_halo * 1.2,
                                       g.corner_core, spill=0.35)

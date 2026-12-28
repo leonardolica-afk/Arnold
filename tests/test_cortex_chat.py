@@ -1,5 +1,5 @@
-"""The Conversational Cortex in the chat: small talk answered by it alone, one guarded opener on a slow turn,
-and nothing it says reaching a model or the memory.
+"""The Conversational Cortex in the chat: small talk and simple questions answered by it alone, and on a slow turn its first
+take, which the reasoning model is told about (and nobody else: not the memory, not a later turn).
 
 Fixture evidence only: both "models" are tests/helpers.FakeOpenAI servers replaying scripted replies."""
 from __future__ import annotations
@@ -21,7 +21,7 @@ from arnold.cortex import guard
 from arnold.llm.endpoints import Endpoint, chat_endpoint
 from helpers import FakeOpenAI, FakeRuntime, pump, wait_until
 
-OPENER = "Let me look that up for you!"
+OPENER = "I reckon it's still Lula, unless somebody moved the furniture. Let me check."
 
 
 class FakeCortex:
@@ -119,18 +119,30 @@ def test_a_slow_turn_gets_the_openers_line_before_the_reply(qapp, world):
     assert reply["route"]["by"] == "model" and reply["route"]["opener_s"] is not None
     assert reply["route"]["first_word_s"] >= reply["route"]["opener_s"]
     sent = world.cortex.posts()[0]["payload"]["messages"]
-    assert [m["role"] for m in sent] == ["system", "user"]                 # the opener sees no history
-    assert "who is the president of brazil?" in sent[1]["content"] and "searching the web" in sent[1]["content"]
+    assert sent[-1]["content"].startswith("who is the president of brazil?") and "look it up on the web" in sent[-1]["content"]
+    assert "first guess" in sent[0]["content"]
 
 
-def test_the_opener_never_reaches_a_model_or_the_memory(qapp, world):
+def test_the_reasoning_model_gets_the_first_take_beside_the_message(qapp, world, monkeypatch):
+    """The owner: "the big model gets my prompt alongside the small model reply, and elaborate on it"."""
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
+    take = "I think the wings push air down and the air politely pushes back. Let me weigh that up."
+    world.cortex.script = [("delay", 0.4, take)]                           # the model waits for it
+    reply = turn(qapp, world, "how does a plane stay in the air?")
+    told = world.model.posts()[0]["payload"]["messages"][-1]["content"]
+    assert told.startswith("how does a plane stay in the air?\n\n[Your quick first take") and take in told
+    assert reply["opener"] == take and world.chat.conversation.messages[-2]["content"] == "how does a plane stay in the air?"
+
+
+def test_a_first_take_reaches_only_its_own_turn(qapp, world):
     world.cortex.reply = OPENER
-    world.model.script = [("delay", 1.0, "The president is Lula."), "He took office in 2023."]
+    world.model.script = [("delay", 0.5, "The president is Lula."), "He took office in 2023."]
     turn(qapp, world, "who is the president of brazil?", search=True)
     assert world.chat.conversation.messages[-1]["opener"] == OPENER
+    told = ["\n".join(m["content"] for m in p["payload"]["messages"]) for p in world.model.posts()]
+    assert sum(OPENER in t for t in told) == 1                             # beside the message, with the web's results
     turn(qapp, world, "since when has he been in office?")
-    for post in world.model.posts():
-        assert all(OPENER not in str(m.get("content")) for m in post["payload"]["messages"])
+    assert all(OPENER not in m["content"] for m in world.model.posts()[-1]["payload"]["messages"])
     events = world.memory.events(conversation_id=world.chat.conversation.id)
     assert events and all(OPENER not in (e.get("text") or "") for e in events)
 
@@ -140,6 +152,15 @@ def test_a_guarded_opener_falls_back_to_a_fixed_line(qapp, world):
     world.model.script = [("delay", 1.0, "Lula.")]
     reply = turn(qapp, world, "who is the president of brazil?", search=True)
     assert reply["opener"] == guard.fallback("search", False)
+    assert "[Your quick first take" not in str(world.model.posts()[0]["payload"]["messages"])      # a fixed line is no guess
+
+
+def test_a_line_that_only_announces_is_not_said(qapp, world, monkeypatch):
+    # the owner, 0.59: "a countdown that makes it reply 'I will think about it...' kind of replies"
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
+    world.cortex.reply = "I'm considering your question carefully. Let me think about that for a moment."
+    reply = turn(qapp, world, "how does a plane stay in the air?")
+    assert not reply.get("opener") and "[Your quick first take" not in str(world.model.posts()[0]["payload"]["messages"])
 
 
 def test_a_portuguese_turn_falls_back_in_portuguese(qapp, world):
@@ -149,12 +170,168 @@ def test_a_portuguese_turn_falls_back_in_portuguese(qapp, world):
     assert reply["opener"] == guard.fallback("search", True)
 
 
-def test_a_late_opener_is_dropped(qapp, world):
+@pytest.mark.parametrize("thinks", [True, False])
+def test_the_model_waits_only_so_long_for_the_first_take(qapp, world, monkeypatch, thinks):
+    from arnold import chat as chat_module
+
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: thinks)
+    monkeypatch.setattr(chat_module, "TAKE_WAIT_MS" if thinks else "TAKE_WAIT_FAST_MS", 300)
     world.cortex.script = [("delay", 1.5, OPENER)]
     world.model.reply = "Lula."
     reply = turn(qapp, world, "who is the president of brazil?", search=True)
-    pump(qapp, 2.0)                                                        # the opener arrives after the reply
+    pump(qapp, 2.0)                                                        # the take arrives after the reply
     assert reply["content"] == "Lula." and not reply.get("opener")
+    assert "[Your quick first take" not in str(world.model.posts()[0]["payload"]["messages"])
+
+
+def test_stop_while_the_model_waits_for_the_first_take(qapp, world, monkeypatch):
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
+    world.cortex.script = [("delay", 1.0, OPENER)]
+    assert world.chat.send("how does a plane stay in the air?")
+    assert world.chat.busy and world.chat.doing()[0] == "guessing"
+    world.chat.stop()
+    assert not world.chat.busy and world.chat.conversation.messages[-1]["status"] == "stopped"
+    pump(qapp, 1.5)
+    assert world.model.posts() == [] and not world.chat.conversation.messages[-1].get("opener")
+
+
+# -- simple questions -------------------------------------------------------------------------------------------------
+def test_a_simple_question_never_reaches_the_big_model(qapp, world):
+    world.cortex.reply = "Paris, and it rarely lets anyone forget it."
+    reply = turn(qapp, world, "what is the capital of France?")
+    assert world.model.posts() == [] and reply["by"] == "cortex" and reply["status"] == "ok"
+    assert reply["content"] == "Paris, and it rarely lets anyone forget it."
+    asked = world.cortex.posts()[0]["payload"]
+    assert asked["logprobs"] is True and asked["temperature"] == 0.0
+
+
+def test_when_the_small_model_was_not_sure_its_answer_becomes_the_first_take(qapp, world):
+    world.cortex.reply = "The capital of Australia is Sydney, by the look of its opera house."
+    world.cortex.logprob = -1.2
+    world.model.reply = "Canberra, in fact."
+    reply = turn(qapp, world, "what is the capital of Australia?")
+    assert reply["content"] == "Canberra, in fact." and reply.get("by") != "cortex"
+    assert reply["opener"].startswith("My first guess: The capital of Australia is Sydney")
+    assert reply["opener"] in world.model.posts()[0]["payload"]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("trouble", ["http500", "Not sure."])
+def test_the_big_model_answers_when_the_small_one_cannot(qapp, world, trouble):
+    if trouble == "http500":
+        world.cortex.behaviour = "http500"
+    else:
+        world.cortex.reply = trouble
+    world.model.reply = "Paris."
+    reply = turn(qapp, world, "what is the capital of France?")
+    assert reply["content"] == "Paris." and reply["status"] == "ok" and not reply.get("opener")
+
+
+def test_sums_and_the_time_need_no_model(qapp, world):
+    for text, answer in (("what's 15% of 80?", "That's 12."), ("convert 5 miles to km", "5 miles is about 8.05 km."),
+                         ("quanto \u00e9 7 vezes 8?", "D\u00e1 56.")):
+        assert turn(qapp, world, text)["content"] == answer
+    assert world.model.posts() == [] and world.cortex.posts() == []
+    world.s.config.set("cortex.answers", False)
+    turn(qapp, world, "what's 15% of 80?")
+    assert len(world.model.posts()) == 1
+
+
+def test_regenerate_asks_the_big_model(qapp, world):
+    world.cortex.reply = "Paris."
+    reply = turn(qapp, world, "what is the capital of France?")
+    assert reply["by"] == "cortex"
+    again = world.chat.prepare_regenerate(reply["id"])
+    reply = turn(qapp, world, again)
+    assert reply.get("by") != "cortex" and len(world.model.posts()) == 1
+    assert turn(qapp, world, "what is the capital of France?")["by"] == "cortex"       # only that once
+
+
+# -- limits on thinking -----------------------------------------------------------------------------------------------
+THINKING = ["First the lift. ", "Then the drag. "] * 20
+
+
+def test_answer_now_ends_the_thinking_and_keeps_the_turn(qapp, world, monkeypatch):
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
+    world.s.config.set("cortex.openers", False)
+    world.model.script = [("think_slow", THINKING, 0.2, "Because of the wings.")]
+    assert world.chat.send("how does a plane stay in the air?")
+    assert not world.chat.can_answer_now                                   # nothing was thought yet
+    assert wait_until(qapp, lambda: world.chat.can_answer_now, 10) and world.chat.doing()[0] == "thinking"
+    assert world.chat.answer_now() and not world.chat.can_answer_now
+    assert wait_until(qapp, lambda: not world.chat.busy, 3)                # eight seconds of thinking were left
+    reply = world.chat.conversation.messages[-1]
+    assert reply["content"] == "Because of the wings." and reply["thinking_cut"] and reply["thought_s"] < 3
+    asked = world.model.posts()[0]["payload"]
+    assert asked["reasoning_control"] is True and asked["return_progress"] is True and asked["thinking_budget_tokens"] == 512
+
+
+def test_a_server_that_cannot_end_the_thinking_is_asked_again_without_it(qapp, world, monkeypatch):
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
+    world.s.config.set("cortex.openers", False)
+    world.model.control = False
+    world.model.script = [("think_slow", THINKING, 0.2, "Too late."), "Because of the wings."]
+    assert world.chat.send("how does a plane stay in the air?")
+    assert wait_until(qapp, lambda: world.chat.answer_now(), 10)
+    assert wait_until(qapp, lambda: not world.chat.busy, 4)
+    assert world.chat.conversation.messages[-1]["content"] == "Because of the wings."
+    assert world.model.posts()[1]["payload"]["chat_template_kwargs"]["enable_thinking"] is False
+
+
+def test_thinking_ends_by_itself_after_the_limit(qapp, world, monkeypatch):
+    # the owner, 0.59: 644 s of thinking about "show me a cool diagram", stopped by hand
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
+    world.s.config.set("cortex.openers", False)
+    world.s.config.set("reasoning.think_limit_s", 0.6)
+    world.model.script = [("think_slow", THINKING, 0.2, "Because of the wings.")]
+    started = time.monotonic()
+    reply = turn(qapp, world, "how does a plane stay in the air?")
+    assert reply["content"] == "Because of the wings." and time.monotonic() - started < 4
+
+
+def test_an_overfull_card_makes_the_model_load_again_and_answer(qapp, world, monkeypatch):
+    # the owner, 0.59: "Arnold got thinking forever": 505 s without a first word, the graphics card overfull
+    from PySide6.QtCore import QObject, QTimer, Signal
+
+    from arnold import chat as chat_module
+
+    class Runtime(QObject, FakeRuntime):
+        state_changed = Signal(str)
+
+        def __init__(self, url):
+            QObject.__init__(self)
+            FakeRuntime.__init__(self, url, ready=True)
+
+    monkeypatch.setattr(chat_module, "STALL_MS", 200)
+    runtime = world.s.runtime = Runtime(world.model.url)
+    reloads = []
+
+    def reload() -> None:
+        reloads.append(world.chat.doing()[0])
+        runtime.state = "loading"
+
+        def ready() -> None:
+            runtime.state = "ready"
+            runtime.state_changed.emit("ready")
+
+        QTimer.singleShot(200, runtime, ready)
+
+    world.s.card_is_overfull, world.s.reload_local_model = (lambda: True), reload
+    world.model.script = [("delay", 6.0, "Too late."), ("delay", 0.6, "Here I am.")]
+    started = time.monotonic()
+    reply = turn(qapp, world, "tell me about the history of paper")
+    assert reply["content"] == "Here I am." and reloads == ["room"] and time.monotonic() - started < 5
+    assert len(world.model.posts()) == 2                                   # once: it does not loop
+
+
+def test_the_chat_says_what_it_is_doing(qapp, world):
+    world.model.script = [("think", "", "Fine.", "stop")]
+    assert world.chat.doing() == ("", 0.0, "") or world.chat.doing()[0] == ""
+    world.search["delay"] = 0.4
+    world.chat.search_next = True
+    world.chat.send("who is the president of brazil?")
+    what, seconds, detail = world.chat.doing()
+    assert what == "searching" and seconds < 1 and "brazil" in detail
+    assert wait_until(qapp, lambda: not world.chat.busy, 10) and world.chat.doing()[0] == ""
 
 
 @pytest.mark.parametrize("trouble", ["http500", "not_ready"])

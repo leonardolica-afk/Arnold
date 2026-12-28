@@ -8,6 +8,8 @@ why, and the rule that prevents it. Add to it at the end of every work session.
 | What went wrong | Why | Rule |
 |---|---|---|
 | A model wrote nothing for eight minutes and the whole screen crawled | llama.cpp counts 90 % of the card as free whatever other programs hold; Windows then swaps graphics memory all the time | Set the margin from the driver's own count of free memory, and watch the shared memory of the process |
+| The eye looked idle while the big model thought | Speech was one long state from the first word to the last; the silence in between still counted as speaking | Give every state that can fall silent a pause of its own, and show work as movement, not as a colour that settles |
+| Two constants in a long module were defined a second time under the same name, and an unrelated function broke | New code was added at the end of a 1,200-line file without looking for the names | Search the module for each new top-level name before adding it; run the module's whole test file |
 | A small white window flashed at every model load | `setVisible(True)` on a widget that had no window yet makes it a window of its own | Put a widget in its layout first; a test fixture now catches any stray window |
 | "Cool, another one" drew nothing and the model described a simulation that was not there | Praise and requests were read as one sentence with a subject | Cut a message into clauses, drop the comments, then look for the request; use the owner's own messages as the test cases |
 | The stage showed another view than the one asked for | `scrollIntoView` scrolls every box around the element, `overflow: hidden` ones too | Scroll the one container that should move, and use `overflow: clip` |

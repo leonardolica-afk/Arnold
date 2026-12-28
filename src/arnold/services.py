@@ -357,6 +357,24 @@ class Services(QObject):
         self._pending_load = None
         self.runtime.stop()
 
+    def reload_local_model(self) -> None:
+        """Load the running model again: how much of it goes on the graphics card is worked out from what is free now."""
+        if self.runtime.model_key:
+            self._pending_load = self.runtime.model_key
+            self.runtime.stop()
+
+    def card_is_overfull(self) -> bool:
+        """Is the graphics card so full that Windows moves memory in and out all the time? (blocking: not on the GUI thread)"""
+        from .core import governor, monitor
+
+        reader = monitor.Reader()
+        try:
+            shot = reader.read()
+        finally:
+            reader.close()
+        spilled = sum(p.shared_mb for p in shot.procs if p.pid == self.runtime.pid)
+        return shot.gpu is not None and governor.overfull(shot.gpu.free_mb, spilled)
+
     def _on_runtime_stopped(self) -> None:
         if self._pending_load:                  # the next model, once the last one's graphics memory is really free
             self.governor.when_settled(self._load_pending)

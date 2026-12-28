@@ -21,16 +21,19 @@ from .core.about import FOLLOW_UP as _FOLLOW_UP
 from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
 from .core.projects import project_prompt
+from .core.quick import answer as quick_answer
 from .core.vault import vault_prompt
 from .cortex import guard as cortex_guard
 from .cortex import narration
 from .cortex import prompts as cortex_prompts
 from .cortex import route as cortex_route
+from .cortex import triage
 from .cortex.runtime import ALIAS as CORTEX_ALIAS
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
 from .llm.thinking import EFFORTS, no_thinking
+from .llm.thinking import budget as thinking_budget
 from .visual import asks, claims, ensemble, grounding, labs, onstage, planner, records, sets, tours
 from .visual.composer import VisualComposer
 from .visual.spec import VisualError, checked_proposal, describe, item_ids
@@ -38,7 +41,10 @@ from .visual.spec import VisualError, checked_proposal, describe, item_ids
 log = logging.getLogger(__name__)
 
 
-THINK_ALLOWANCE = 3072      # tokens a local reasoning model may think on top of the answer's "Max tokens"
+TAKE_WAIT_MS = 6000         # a model that thinks waits this long for the small model's first take (it is told about it)
+TAKE_WAIT_FAST_MS = 2500    # one that answers at once waits less
+REMOTE_WAIT_S = 2.5         # an API model slower than this to its first word gets a first take too
+STALL_MS = 20_000           # no word from the local model for this long: look whether the graphics card is overfull
 _THINKS: dict[str, bool] = {}
 
 
@@ -147,6 +153,16 @@ class ChatSession(QObject):
         self._narration_timer.setSingleShot(True)
         self._narration_timer.timeout.connect(self._narrate)
         self._turn_t0 = 0.0                               # when the running turn was sent (time to first word)
+        self._holding = None                              # the reasoning model's request, waiting for the first take
+        self._hold_timer = self._timer(self._stop_waiting)
+        self._think_timer = self._timer(self.answer_now)   # reasoning.think_limit_s after the thinking began
+        self._stall_timer = self._timer(self._look_into)   # no word yet: is the graphics card overfull?
+        self._answering = False                           # the thinking was asked to end
+        self._making_room = False                         # the model is loaded again with a smaller share of the card
+        self._harder = False                              # regenerate: the next message goes to the reasoning model
+        self._read = 0.0                                  # how much of the prompt the local model has read
+        self._thought_t0 = 0.0
+        self._did: tuple = ("", 0.0)
         self._user_id = ""
         self.composer = VisualComposer(self.client, self)
         self.composer.done.connect(self._on_visual_done)
@@ -161,6 +177,10 @@ class ChatSession(QObject):
         self._turn_ctx: Optional[dict] = None             # what a search needs to ask the model again
         self._search_token: Optional[object] = None
         self.search_next = False                          # the composer's globe: search for the next message
+        # The globe while Web search is on: True: this message may use the web, and does when that can help (its default);
+        # False: it stays off the web. None: there is no globe (a session without a window), the setting alone decides.
+        self.globe: Optional[bool] = None
+        self._globe_now: Optional[bool] = None            # the same for the running turn
         self.search_fn = websearch.search                 # replaced in tests (no network)
         self._sources = None                              # the data files that answered a subject (datasources)
         self.on_stage = lambda: None                      # the visual the user can see (the window sets it)
@@ -171,10 +191,78 @@ class ChatSession(QObject):
             self.conversation.project = ""            # its project was deleted
         services.tasks.changed.connect(self._on_task_changed)
 
+    def _timer(self, then) -> QTimer:
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+        timer.timeout.connect(then)
+        return timer
+
     # -- conversations -----------------------------------------------------
     @property
     def busy(self) -> bool:
-        return self._request is not None or self._search_token is not None or self.drawing_first
+        return self._request is not None or self._search_token is not None or self.drawing_first or self._holding is not None
+
+    def doing(self) -> tuple[str, float, str]:
+        """(what the running turn is doing, for how many seconds, a detail): "guessing" (the small model forms its first
+        take), "searching", "drawing", "room" (the model is loaded again, smaller), "reading" (the message, with the share
+        read so far), "thinking", "writing", "talking" (the small model answers alone); "" at rest."""
+        message = self.conversation.find(self._assistant_id) if self.busy else None
+        detail = ""
+        if message is None:
+            what = ""
+        elif self._making_room:
+            what = "room"
+        elif self._search_token is not None:
+            what, detail = "searching", str(message.get("searching") or "")
+        elif self.drawing_first:
+            what, detail = "drawing", self.visual_work()[1]
+        elif message.get("content"):
+            what = "talking" if message.get("by") == "cortex" else "writing"
+        elif self._holding is not None or (self._last_send is None and self._request is not None):
+            what = "guessing"
+        elif self._reasoned:
+            what = "thinking"
+        else:
+            what = "talking" if message.get("by") == "cortex" else "reading"
+            detail = f"{round(100 * self._read)} %" if 0 < self._read < 1 else ""
+        if what != self._did[0]:
+            self._did = (what, time.monotonic())
+        return what, time.monotonic() - self._did[1], detail
+
+    @property
+    def can_answer_now(self) -> bool:
+        """A local model is thinking and may be asked to stop and answer."""
+        return self._request is not None and self._reasoned and not self._answering and self._last_send is not None \
+            and self._last_send[0].kind == "local" and self.doing()[0] == "thinking"
+
+    def answer_now(self) -> bool:
+        """End the thinking of the running reply: the answer follows, from the thoughts so far."""
+        request = self._request
+        if not self.can_answer_now:
+            return False
+        self._answering = True
+        self._think_timer.stop()
+        message = self.conversation.find(self._assistant_id)
+        if message is not None:
+            message["thinking_cut"] = True
+
+        def heard(done: bool) -> None:
+            if done or request is not self._request or (message or {}).get("content"):
+                return
+            log.info("the server cannot end the thinking; asking again without it")    # one that knows no control
+            last = self._last_send
+            self._leave(request)
+            self._start_request(last[0], last[1], last[2], think=False)
+
+        if not request.end_thinking(heard):
+            heard(False)
+        return True
+
+    def _leave(self, request: ChatRequest) -> None:
+        """Give up a running request without ending the turn."""
+        self._request = None                         # its finish finds another request, or none, and is ignored
+        request.cancel()
+        request.release()
 
     @property
     def drawing_first(self) -> bool:
@@ -236,7 +324,7 @@ class ChatSession(QObject):
             # "what version are you?", "the bicameral mind stage": the full development record, with the entries
             # about what was asked and the versions the brain remembers running as
             parts.append(about.details(asked, lived=self._lived()))
-        if self._search_mode() == "auto":
+        if self._turn_search_mode() == "auto":
             parts.append(websearch.MODEL_HINT)
         if local:
             parts.append(self._vault_section())
@@ -344,6 +432,7 @@ class ChatSession(QObject):
             return ""
         text = msgs[start].get("content", "")
         del msgs[start:]
+        self._harder = True                          # asked again: not for the small model, not by a rule
         self._save()
         self.conversation_changed.emit()
         return text
@@ -358,6 +447,10 @@ class ChatSession(QObject):
         if on is None:
             return mode
         return ("ask" if mode == "ask" else "auto") if on else "off"
+
+    def _turn_search_mode(self) -> str:
+        """The same for the running turn: "off" when its globe was switched off."""
+        return "off" if self._globe_now is False else self._search_mode()
 
     def _ask_for_web(self, text: str, extra: dict) -> bool:
         """The question needs live information and Web search is off: say so, with one-click actions,
@@ -521,12 +614,14 @@ class ChatSession(QObject):
         self._say_at_once(plan.reply, _visual_record(record["spec"], record.get("origin", "template"), record["id"], int(record["rev"]) + 1), user)
         return True
 
-    def _say_at_once(self, words: str, record: dict, user: dict) -> None:
+    def _say_at_once(self, words: str, record: Optional[dict], user: dict) -> None:
         """A reply that is complete already. It is added empty and then filled, as a streamed one is: the voice speaks
         what is written while it listens."""
-        assistant = self.conversation.add("assistant", "", status="streaming", backend="Arnold (local)", kind="visual", visual=record)
+        meta = {"kind": "visual", "visual": record} if record is not None else {}
+        assistant = self.conversation.add("assistant", "", status="streaming", backend="Arnold (local)", **meta)
         self.message_added.emit(assistant)
-        self.visual_ready.emit(self.conversation.id, assistant["id"], True)
+        if record is not None:
+            self.visual_ready.emit(self.conversation.id, assistant["id"], True)
         assistant["content"], assistant["status"] = words, "ok"
         self.message_updated.emit(assistant["id"])
         self._remember(user)
@@ -572,6 +667,7 @@ class ChatSession(QObject):
 
     def _send(self, text: str, via: str, visual: Optional[dict]) -> bool:
         self._recall = ([], [])                      # filled by _system when memories reach the prompt
+        self._globe_now = self.globe
         self.composer.cancel()                       # a new turn supersedes a visual still being drawn
         self._end_visual_job()
         self._drop_opener()
@@ -601,7 +697,7 @@ class ChatSession(QObject):
         if (picture or person) and endpoint is not None:
             if getattr(self.s, "web_search", None) is False and not self._skip_web_check:
                 return self._ask_for_web(text, extra)  # a photo comes from the web
-            if self.s.config.get("visual.web_images", True) and self._search_mode() != "off":
+            if self.s.config.get("visual.web_images", True) and self._turn_search_mode() != "off":
                 plan = planner.Plan()                 # pictures of it, not a drawing
                 # the model is told: a real 4B model answered "I can't show pictures" beside the photos
                 plan.note = (f"[Arnold is showing photos of {picture} from Wikimedia Commons beside this reply. "
@@ -625,6 +721,15 @@ class ChatSession(QObject):
             plan = planner.without_model(plan, text, records.labs_shown(self.conversation.messages)) or plan
         if plan.says:
             return self._tour_turn(text, plan, extra)
+        harder, self._harder = self._harder, False
+        easy = not (harder or picture or person or self.search_next or plan.note) and plan.action in ("none", "maybe") \
+            and bool(self.s.config.get("cortex.answers", True))
+        exact = quick_answer(text, looks_portuguese_text(text)) if easy else None
+        if exact:                                    # a sum, a conversion, the time: no model at all
+            user = self.conversation.add("user", text, status="ok", **extra)
+            self.message_added.emit(user)
+            self._say_at_once(exact, None, user)
+            return True
         if endpoint is None:
             if plan.action == "show":                # a visual built from the user's values needs no model
                 plan.reply = ("Here it is. Reasoning is off, so that's all I can add." if plan.kind == "chart"
@@ -641,13 +746,16 @@ class ChatSession(QObject):
                 plan.web_query or websearch.needs_web(text)):
             return self._ask_for_web(text, extra)      # live facts with Web search off: ask, never guess
         self._skip_web_check = False
-        mode = self._search_mode()
+        mode = self._turn_search_mode()
         query = text if mode != "off" and (self.search_next or (mode == "auto" and websearch.wants_search(text))) \
             else None
         if mode != "off" and plan.web_query:
             query = plan.web_query                   # "improve the chart with web data": its subject
         elif mode == "auto" and query is None and self._data_visual(plan):
             query = plan.question or text            # web search on: charts are drawn from real figures
+        elif mode == "auto" and query is None and self._globe_now and plan.action in ("none", "maybe", "pass") \
+                and not (easy and triage.simple(text)) and websearch.worth_searching(text):
+            query = text                             # the globe is on: a real question is looked up
         if query and not plan.web_query:
             # "try again", "search harder to put the productivity rates in the graph": the last search, not
             # those words (a user's session searched "try again" and found songs)
@@ -690,8 +798,8 @@ class ChatSession(QObject):
         # guarded line at once while the reasoning model works (cortex/route.py).
         cortex_ep, route, slow = self._cortex_endpoint(), None, ""
         if cortex_ep is not None:
-            slow = ("search" if query else "visual" if self._visual_first(plan, current)
-                    else "thinking" if endpoint.kind == "local" and self._local_thinks() else "")
+            waits = self._local_thinks() if endpoint.kind == "local" else self._remote_waits(endpoint)
+            slow = "search" if query else "visual" if self._visual_first(plan, current) else "thinking" if waits else ""
             # "ok" after the model's "Want me to draw it?" is a yes the model must hear; thanks after the Cortex's
             # own "What brings you by?" is still small talk
             last_reply = next((m.get("content", "") if m.get("by") != "cortex" else ""
@@ -699,9 +807,10 @@ class ChatSession(QObject):
             cfg = self.s.config
             route = cortex_route.route(text, last_reply=last_reply, slow=slow,
                                        planned=plan.action != "none" or bool(plan.note or picture or person or memo),
+                                       simple=easy and not (query or memo) and triage.simple(text),
                                        small_talk=bool(cfg.get("cortex.small_talk", True)),
                                        openers=bool(cfg.get("cortex.openers", True)), name=self.s.brain.name)
-        quick = route is not None and route.by == "cortex"
+        quick = route is not None and route.by == "cortex" and not route.solo
         user = self.conversation.add("user", text, status="pending", **extra)
         self.message_added.emit(user)
         self.recalled.emit(*self._recall)
@@ -730,7 +839,16 @@ class ChatSession(QObject):
         self._turn_plan = (plan, plan.question or text, current, endpoint)
         self._turn_ctx = {"endpoint": endpoint, "system": system, "prompt": prompt, "max_tokens": max_tokens,
                           "reserve": reserve, "searched": False, "query": query}
-        if quick:
+        if route is not None and route.opener:
+            self._start_opener(cortex_ep, text, slow, query or "", plan, assistant)     # its first take
+
+        def answer() -> None:
+            self._ask_big(prompt, max_tokens, messages)
+
+        if route is not None and route.solo:
+            self._turn_ctx["answer"] = answer        # if the small model did not know after all
+            self._ask_solo(cortex_ep, text)
+        elif quick:
             # small talk: the Cortex answers alone; if it fails, the reasoning model answers instead
             self._turn_plan = None
             self._turn_ctx.update(searched=True, fallback=(endpoint, messages, max_tokens))
@@ -752,9 +870,7 @@ class ChatSession(QObject):
         elif query:
             self._run_search(query)
         else:
-            self._start_request(endpoint, messages, max_tokens)
-        if route is not None and route.opener:
-            self._start_opener(cortex_ep, text, slow, query or "", plan, assistant)
+            self._when_taken(answer)
         if "visual" in meta:                         # complete and validated: it may appear while Arnold talks
             # A new subject replaces what is on screen; a turn about the visual on screen never covers it.
             self.visual_ready.emit(self.conversation.id, assistant["id"], plan.explicit or current is None)
@@ -765,7 +881,7 @@ class ChatSession(QObject):
     # -- pictures (visual.images) --------------------------------------------------------------
     def _may_fetch_pictures(self) -> bool:
         """Pictures from the web need both opt-ins: Web search on and "Web images" in Settings."""
-        return bool(self.s.config.get("visual.web_images", True)) and self._search_mode() != "off"
+        return bool(self.s.config.get("visual.web_images", True)) and self._turn_search_mode() != "off"
 
     def _illustrate(self, conv_id: str, message_id: str, visual_id: str, asked: bool = False) -> None:
         """Photographs from Wikimedia for the items of a diagram or timeline, looked up in the background; the
@@ -1137,16 +1253,7 @@ class ChatSession(QObject):
         if ctx.get("query"):
             self._run_search(ctx["query"])                    # the search continues with the same prompt
             return
-        endpoint = ctx["endpoint"]
-        try:
-            messages, dropped = fit_messages(ctx["system"], self.conversation.context_messages(), ctx["prompt"],
-                                             endpoint.context_tokens, ctx["reserve"])
-        except ContextTooSmall as exc:
-            message["content"] = str(exc)
-            self._finish_without_request("error")
-            return
-        message["dropped_context"] = dropped
-        self._start_request(endpoint, messages, ctx["max_tokens"])
+        self._when_taken(lambda: self._ask_big(ctx["prompt"], ctx["max_tokens"]))
 
     def visual_work(self) -> tuple[str, str]:
         """(message id, what) of the visual work under way: a catalogue type being drawn, "" while the model still
@@ -1303,12 +1410,113 @@ class ChatSession(QObject):
             log.exception("the Conversational Cortex has no endpoint")
             return None
 
-    def _cortex_system(self) -> str:
+    def _who(self) -> tuple:
+        """(name, humour, the user's name, their language, the standing rules): who the Cortex speaks as, and to."""
         brain = self.s.brain
         persona, user = brain.get("persona"), brain.get("user")
         rules = learn.standing_rules(self.memory) if self.memory is not None else []
-        return cortex_prompts.system(brain.name, int(persona.get("humor", 50) or 0), str(user.get("name") or ""),
-                                     str(user.get("preferred_language") or ""), rules)
+        return (brain.name, int(persona.get("humor", 50) or 0), str(user.get("name") or ""),
+                str(user.get("preferred_language") or ""), rules)
+
+    def _cortex_system(self) -> str:
+        return cortex_prompts.system(*self._who())
+
+    # -- the first take: the small model guesses, the reasoning model hears the guess and answers ------------------
+    def _when_taken(self, go) -> None:
+        """Ask the reasoning model once the first take is there, so that it is told what was already said. It waits a few
+        seconds at most: then the guess is dropped, never said unknown to the answer."""
+        op = self._opener
+        if op is None or op["lines"] or op["request"] is None:
+            go()
+            return
+        self._holding = go
+        self._hold_timer.start(TAKE_WAIT_MS if self._local_thinks() else TAKE_WAIT_FAST_MS)
+        self.busy_changed.emit(True)
+
+    def _stop_waiting(self) -> None:
+        log.info("the first take took too long; the reasoning model answers without it")
+        self._drop_opener()
+        self._let_go()
+
+    def _let_go(self) -> None:
+        go, self._holding = self._holding, None
+        self._hold_timer.stop()
+        if go is not None:
+            go()
+
+    def _ask_big(self, prompt: str, max_tokens: int, ready: Optional[list] = None) -> None:
+        """The reasoning model gets the user's words, what the turn added to them, and the first take beside them.
+        ``ready``: the messages without a first take, already fitted."""
+        ctx, message = self._turn_ctx, self.conversation.find(self._assistant_id)
+        if ctx is None or message is None:
+            self.busy_changed.emit(False)
+            return
+        endpoint, messages, take = ctx["endpoint"], ready, ctx.get("take")
+        if take or messages is None:
+            told = f"{prompt}\n\n{cortex_prompts.take_note(take)}" if take else prompt
+            try:
+                messages, dropped = fit_messages(ctx["system"], self.conversation.context_messages(), told,
+                                                 endpoint.context_tokens, ctx["reserve"])
+                message["dropped_context"] = dropped
+            except ContextTooSmall as exc:
+                if ready is None:
+                    message["content"] = str(exc)
+                    self._finish_without_request("error")
+                    return
+                messages = ready                     # no room for the note: the answer matters more
+        self._start_request(endpoint, messages, max_tokens)
+
+    def _ask_solo(self, endpoint, text: str) -> None:
+        """A simple question (cortex/triage.py): the small model answers it, and how sure it was of each word decides
+        whether that stands or becomes the first take of the reasoning model's answer."""
+        pt = looks_portuguese_text(text)
+        messages = cortex_prompts.solo_messages(cortex_prompts.voice(*self._who(), portuguese=pt), text, pt)
+        request = self.client.send(endpoint, messages, stream=False, temperature=0.0, max_tokens=64,
+                                   extra={**no_thinking(), "logprobs": True, "top_logprobs": 1})
+        self._request, self._last_send = request, None
+        self._turn_ctx["solo"] = (endpoint, text, pt)
+        request.finished.connect(lambda result, r=request: self._on_solo(r, result))
+        self.request_started.emit("cortex")
+        self.busy_changed.emit(True)
+
+    def _on_solo(self, request: ChatRequest, result: dict) -> None:
+        message, ctx = self.conversation.find(self._assistant_id), self._turn_ctx
+        if request is not self._request or message is None or ctx is None:
+            return
+        if result.get("cancelled"):
+            self._on_finished(request, result)
+            return
+        endpoint, text, pt = ctx["solo"]
+        said = cortex_guard.solo(result.get("text", ""), self.s.brain.name) if result.get("ok") else ""
+        if said and triage.sure(result.get("logprobs") or [], said):
+            message.update(by="cortex", backend=endpoint.label)
+            self._turn_plan = None
+            self._last_send = (endpoint, [], 0, False)
+            self._on_finished(request, dict(result, text=said))
+            return
+        route = message.get("route")
+        if isinstance(route, dict):
+            route.update(by="model", why="the small model was not sure")
+        self._request = None
+        request.release()
+        guess = cortex_guard.take(said, text, self.s.brain.name, "thinking", pt, self._takes()) if said else ""
+        if guess:
+            op = self._new_opener(endpoint, text, "thinking", "", "", message)
+            ctx["take"] = guess
+            self._say_line(op, message, guess, True)
+            self._next_line()
+        ctx["answer"]()
+
+    def _takes(self) -> int:
+        """How many first takes this conversation has heard: the wording around them takes turns."""
+        return sum(1 for m in self.conversation.messages if m.get("opener"))
+
+    def _remote_waits(self, endpoint) -> bool:
+        """Does this API model make the user wait for its first word? By its own last replies here."""
+        waits = [float(m["first_token_s"]) for m in self.conversation.messages[-12:]
+                 if m.get("role") == "assistant" and m.get("endpoint_kind") == "api" and m.get("backend") == endpoint.label
+                 and isinstance(m.get("first_token_s"), (int, float))][-3:]
+        return bool(waits) and sorted(waits)[len(waits) // 2] > REMOTE_WAIT_S
 
     def _first_word(self, message: dict) -> None:
         route = message.get("route")
@@ -1317,22 +1525,32 @@ class ChatSession(QObject):
         self._drop_opener(only=message["id"])        # the reply has begun: an opener now would interrupt it
 
     def _start_opener(self, endpoint, text: str, slow: str, query: str, plan, message: dict) -> None:
-        """The Cortex's lines on a slow turn: one at once, then (cortex.narrate) up to three progress lines from what
-        is really happening, each asked for as the one before it ends, until the reasoning model's first word
-        (cortex/narration.py). The opener sees only the user's words and what is being done; a progress line also
-        the reasoning model's thinking so far or the search results' titles. The guard refuses numbers, links and
-        names it was not given (a number from the thinking or the pages included: drafts can be wrong)."""
-        portuguese = looks_portuguese_text(text)
-        action = cortex_prompts.action_line(slow, query, str(plan.kind or ""), portuguese)
-        self._opener = {"request": None, "message_id": message["id"], "conversation_id": self.conversation.id,
-                        "given": f"{text} {query} {action}", "text": text, "slow": slow, "pt": portuguese,
-                        "t0": self._turn_t0, "endpoint": endpoint, "lines": [], "free_at": 0.0, "due": 0.0,
-                        "seen": 0, "news": None, "material": ""}
-        self._ask_cortex(cortex_prompts.opener_messages(self._cortex_system(), text, action))
+        """The Cortex's lines on a slow turn: its first take at once (a guess at the answer, which the reasoning model is
+        told about), then (cortex.narrate) at most one more line, when the search brought something or the thinking takes
+        long (cortex/narration.py). The later line reaches only the user, so the guard refuses in it every number, link
+        and name it was not given (those of the thinking or the pages included: drafts can be wrong)."""
+        op = self._new_opener(endpoint, text, slow, query, str(plan.kind or ""), message)
+        said, asked = "", ""
+        for m in reversed(self.conversation.messages[:-2]):
+            if m.get("role") == "assistant" and not said:
+                said = str(m.get("content") or "")
+            elif m.get("role") == "user":
+                asked = str(m.get("content") or "")
+                break
+        self._ask_cortex(cortex_prompts.take_messages(cortex_prompts.voice(*self._who(), portuguese=op["pt"]), text, slow,
+                                                      str(plan.kind or ""), (asked, said) if said else None, op["pt"]), tokens=96)
 
-    def _ask_cortex(self, messages: list[dict], material: str = "") -> None:
+    def _new_opener(self, endpoint, text: str, slow: str, query: str, kind: str, message: dict) -> dict:
+        pt = looks_portuguese_text(text)
+        self._opener = {"request": None, "message_id": message["id"], "conversation_id": self.conversation.id,
+                        "given": f"{text} {query} {cortex_prompts.action_line(slow, query, kind, pt)}", "text": text, "slow": slow,
+                        "pt": pt, "t0": self._turn_t0, "endpoint": endpoint, "lines": [], "free_at": 0.0, "due": 0.0,
+                        "seen": 0, "news": None, "material": ""}
+        return self._opener
+
+    def _ask_cortex(self, messages: list[dict], material: str = "", tokens: int = 48) -> None:
         op = self._opener
-        request = self.client.send(op["endpoint"], messages, stream=False, temperature=0.7, max_tokens=48,
+        request = self.client.send(op["endpoint"], messages, stream=False, temperature=0.7, max_tokens=tokens,
                                    extra=no_thinking())
         op["request"], op["material"] = request, material
         request.finished.connect(lambda result, r=request: self._on_opener(r, result))
@@ -1363,24 +1581,34 @@ class ChatSession(QObject):
         message = self._narrated(op)
         if message is None:
             self._drop_opener()
+            self._let_go()
             return
-        first = not op["lines"]
+        first = op["material"] == ""
         given = f"{op['given']} {' '.join(op['lines'])} {re.sub(r'[0-9]', '', op['material'])}"
-        line = cortex_guard.clean(result.get("text", ""), given, own=self.s.brain.name) if result.get("ok") \
-            else ""
+        if not result.get("ok"):
+            line = ""
+        elif first:
+            line = cortex_guard.take(result.get("text", ""), f"{op['text']} {message.get('searching') or ''}", self.s.brain.name, op["slow"],
+                                     op["pt"], self._takes())
+            if line and self._turn_ctx is not None:
+                self._turn_ctx["take"] = line        # the reasoning model is told: it goes on from here
+        else:
+            line = cortex_guard.clean(result.get("text", ""), given, own=self.s.brain.name)
         if line and _plain(line) in {_plain(said) for said in op["lines"]}:
             line = ""                                # said already
         if not line:
             if result.get("ok"):
                 log.info("a line of the Cortex was refused by the guard: %r", (result.get("text") or "")[:120])
             if first:
-                line = cortex_guard.fallback(op["slow"], op["pt"])
+                line = cortex_guard.fallback(op["slow"], op["pt"], self._takes())
             elif not result.get("ok"):
                 self._drop_opener()                  # a failing Cortex says nothing more this turn
                 return
         if line:
             self._say_line(op, message, line, first)
         self._next_line()
+        if first:
+            self._let_go()
 
     def _say_line(self, op: dict, message: dict, line: str, first: bool) -> None:
         op["lines"].append(line)
@@ -1401,6 +1629,7 @@ class ChatSession(QObject):
         if len(op["lines"]) >= narration.MAX_LINES or not self.s.config.get("cortex.narrate", True):
             self._opener = None                      # nothing more to say this turn
             return
+        op["due"] = max(op["due"], time.monotonic() + narration.PAUSE_S)       # a pause: it is a second thought, not a chatter
         self._narration_timer.start(int(max(0.0, op["due"] - time.monotonic()) * 1000))
 
     def _narrate(self) -> None:
@@ -1415,9 +1644,11 @@ class ChatSession(QObject):
             return
         if op["news"]:
             (kind, material), op["news"] = op["news"], None
-        else:
+        elif self._thought_t0 and time.monotonic() - self._thought_t0 >= narration.LONG_S:
             material, op["seen"] = narration.new_thinking(self._thoughts, op["seen"])
             kind = "thinking"
+        else:
+            material = ""                            # an ordinary while of thinking needs no comment
         if not material:
             self._narration_timer.start(int(narration.POLL_S * 1000))
             return
@@ -1438,24 +1669,37 @@ class ChatSession(QObject):
     def _start_request(self, endpoint, messages: list[dict], max_tokens: int, think: bool = True) -> None:
         stream = bool(self.s.config.get("reasoning.stream", True))
         self._last_send = (endpoint, messages, max_tokens, think)
-        extra = None
+        extra: dict = {}
         budget = max_tokens
+        small = endpoint.model == CORTEX_ALIAS
         if endpoint.kind == "local":
             if not think:
                 extra = no_thinking()
             elif self._local_thinks():
-                # The token limit counts the thinking too: "Max tokens" is the answer's budget, so a
-                # reasoning model gets room to think on top (local inference costs nothing but time).
-                budget = max_tokens + THINK_ALLOWANCE
+                # The token limit counts the thinking too: "Max tokens" is the answer's budget, so a reasoning model gets
+                # room to think on top. How much, and for how long: thinking.budget and reasoning.think_limit_s.
                 effort = str(self.s.config.get("reasoning.effort", "") or "")
+                asked = str((self.conversation.find(self._user_id) or {}).get("content") or "")
+                thoughts = thinking_budget(effort, asked, self._speed(), self._think_limit())
+                budget = max_tokens + thoughts
+                extra = {"thinking_budget_tokens": thoughts, "reasoning_control": True}
                 if effort in EFFORTS:               # else the template's own default (Qwen3.8 and Muse: "xhigh")
-                    extra = {"chat_template_kwargs": {"reasoning_effort": effort}}
+                    extra["chat_template_kwargs"] = {"reasoning_effort": effort}
+            if stream and not small:
+                extra["return_progress"] = True
+                woken = getattr(self.s.runtime, "woken", None)
+                if woken is not None:
+                    woken()                          # a model that left the graphics card comes back by itself
         request = self.client.send(endpoint, messages, stream=stream,
                                    temperature=float(self.s.config.get("reasoning.temperature", 0.7)),
-                                   max_tokens=budget, extra=extra)
+                                   max_tokens=budget, extra=extra or None)
         self._request = request
-        self._reasoned = False
-        self._thoughts = ""
+        self._reasoned = self._answering = False
+        self._thoughts, self._read, self._thought_t0 = "", 0.0, 0.0
+        self._think_timer.stop()
+        if endpoint.kind == "local" and not small:
+            self._stall_timer.start(STALL_MS)
+        request.progress.connect(lambda share, r=request: self._on_progress(r, share))
         request.delta.connect(lambda chunk, r=request: self._on_delta(r, chunk))
         request.reasoning.connect(lambda chunk, r=request: self._on_reasoning(r, chunk))
         request.finished.connect(lambda result, r=request: self._on_finished(r, result))
@@ -1464,8 +1708,76 @@ class ChatSession(QObject):
 
     def _on_reasoning(self, request: ChatRequest, chunk: str = "") -> None:
         if request is self._request:
-            self._reasoned = True
+            if not self._reasoned:
+                self._reasoned, self._thought_t0 = True, time.monotonic()
+                self._stall_timer.stop()
+                if self._think_limit() and self._last_send[0].kind == "local":
+                    self._think_timer.start(int(self._think_limit() * 1000))
             self._thoughts += chunk                  # what the Cortex's next progress line may talk about
+
+    def _on_progress(self, request: ChatRequest, share: float) -> None:
+        if request is self._request:
+            self._read = share
+
+    def _think_limit(self) -> float:
+        return max(0.0, float(self.s.config.get("reasoning.think_limit_s", 45) or 0))
+
+    def _speed(self) -> Optional[float]:
+        """How many tokens a second the loaded model wrote last time, if it was measured."""
+        key = getattr(self.s.runtime, "model_key", "")
+        return next((e.get("tok_s") for e in self.s.config.get("models.speed", []) or [] if e.get("key") == key), None) if key else None
+
+    # -- a model that says nothing ---------------------------------------------------------------------------------
+    def _look_into(self) -> None:
+        """No word for a while. If the graphics card is overfull (another program took memory the model counts on), the
+        model is loaded again with a smaller share and asked again, once: waiting would not end."""
+        request, look = self._request, getattr(self.s, "card_is_overfull", None)
+        if request is None or self._reasoned or look is None or (self._turn_ctx or {}).get("rescued"):
+            return
+
+        def seen(full: bool) -> None:
+            message = self.conversation.find(self._assistant_id)
+            if request is not self._request or self._reasoned or message is None or message.get("content"):
+                return
+            if full:
+                self._make_room(request)
+            else:
+                self._stall_timer.start(STALL_MS // 2)
+
+        run_in_background(look, seen, lambda err: log.warning("could not look at the graphics card: %s", err))
+
+    def _make_room(self, request: ChatRequest) -> None:
+        log.warning("the graphics card is overfull and the model writes nothing: loading it again with a smaller share")
+        _endpoint, messages, max_tokens, think = self._last_send
+        self._turn_ctx["rescued"] = self._making_room = True
+        self._drop_opener()
+
+        def again() -> None:
+            self._making_room = False
+            try:
+                endpoint = resolve(self.s.config, self.s.credentials, self.s.runtime)
+            except EndpointUnavailable as exc:
+                message = self.conversation.find(self._assistant_id)
+                if message is not None:
+                    message["content"] = exc.message
+                self._finish_without_request("error")
+                return
+            self._turn_ctx["endpoint"] = endpoint
+            self._start_request(endpoint, messages, max_tokens, think)
+
+        self._holding = again
+        self._leave(request)
+        self.busy_changed.emit(True)
+        runtime = self.s.runtime
+
+        def follow(state: str) -> None:
+            if state in ("ready", "failed"):
+                runtime.state_changed.disconnect(follow)
+                if self._making_room:
+                    self._let_go()
+
+        runtime.state_changed.connect(follow)
+        self.s.reload_local_model()
 
     # -- greeting ----------------------------------------------------------------
     def greet(self, now_text: str = "") -> bool:
@@ -1553,6 +1865,10 @@ class ChatSession(QObject):
     def stop(self) -> None:
         self._drop_opener()
         drawing = self.drawing_first
+        if self._holding is not None:
+            self._holding, self._making_room = None, False
+            self._hold_timer.stop()
+            self._finish_without_request("stopped")
         if self._search_token is not None:
             self._search_token = None
             self._finish_without_request("stopped")
@@ -1571,7 +1887,10 @@ class ChatSession(QObject):
             if not message["content"]:
                 self._first_word(message)
             if self._reasoned and not message["content"]:
+                message["thought_s"] = round(time.monotonic() - self._thought_t0, 1)
                 self.phase.emit()          # the model finished thinking and starts the answer
+            self._stall_timer.stop()
+            self._think_timer.stop()
             message["content"] += chunk
             if message.get("by") == "cortex":           # small talk streams unguarded: same-length fixes only
                 message["content"] = cortex_guard.greetings(message["content"])
@@ -1584,6 +1903,8 @@ class ChatSession(QObject):
         if request is not self._request:
             return
         self._request = None
+        self._stall_timer.stop()
+        self._think_timer.stop()
         request.release()
         user = self.conversation.find(self._user_id)
         message = self.conversation.find(self._assistant_id)
@@ -1676,7 +1997,7 @@ class ChatSession(QObject):
     # -- web search ---------------------------------------------------------------
     def _may_request_search(self) -> bool:
         ctx = self._turn_ctx
-        return bool(ctx and not ctx["searched"] and self._search_mode() == "auto")
+        return bool(ctx and not ctx["searched"] and self._turn_search_mode() == "auto")
 
     def _run_search(self, query: str) -> None:
         ctx = self._turn_ctx
@@ -1763,21 +2084,12 @@ class ChatSession(QObject):
             return                          # the answer follows the visual, with the results in its prompt
         prompt = f"{ctx['prompt']}\n\n{extra}"
         try:
-            messages, dropped = fit_messages(ctx["system"], self.conversation.context_messages(), prompt,
-                                             endpoint.context_tokens, ctx["reserve"])
-        except ContextTooSmall:
-            try:                            # results too long for this context: snippets only
-                found.results = [websearch.Result(r.title, r.url, r.snippet) for r in found.results]
-                messages, dropped = fit_messages(ctx["system"], self.conversation.context_messages(),
-                                                 f"{ctx['prompt']}\n\n{websearch.prompt_block(found)}",
-                                                 endpoint.context_tokens, ctx["reserve"])
-            except ContextTooSmall as exc:
-                message["content"] = str(exc)
-                self._finish_without_request("error")
-                return
-        message["dropped_context"] = dropped
+            fit_messages(ctx["system"], self.conversation.context_messages(), prompt, endpoint.context_tokens, ctx["reserve"])
+        except ContextTooSmall:             # results too long for this context: snippets only
+            found.results = [websearch.Result(r.title, r.url, r.snippet) for r in found.results]
+            prompt = f"{ctx['prompt']}\n\n{websearch.prompt_block(found)}"
         self.message_updated.emit(message["id"])
-        self._start_request(endpoint, messages, ctx["max_tokens"])
+        self._when_taken(lambda: self._ask_big(prompt, ctx["max_tokens"]))
 
     def _finish_without_request(self, status: str) -> None:
         """End the turn while no model request runs (stopped or failed during a search)."""

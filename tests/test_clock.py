@@ -82,5 +82,5 @@ def _ask(qapp, world, text: str) -> str:
 def test_every_turn_knows_the_date_and_only_a_clock_question_the_minute(qapp, world):
     plain = _ask(qapp, world, "tell me a joke")
     assert "Friday 25 December 2026" in plain and "13:42" not in plain
-    timed = _ask(qapp, world, "what time is it?")
+    timed = _ask(qapp, world, "what time is it in Tokyo?")
     assert "13:42" in timed

@@ -1,5 +1,22 @@
 # Status
 
+## Checkpoint 2026-12-27 (bf): 0.61 pre-alpha — first takes, an end to thinking, an eye that looks busy
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models.**
+
+| item | result |
+|---|---|
+| Asked by the owner | the small model must really try to understand and answer first, with wit, while the big model gets its reply beside the message and elaborates; no big model for simple questions; an eye that looks busy while the big model thinks; the usual talking colour for the small model's words; make it obvious that Arnold still thinks; the web search button on by default |
+| First take (`cortex/prompts.py`, `cortex/guard.py`) | the small model answers in one to three sentences with its best guess; code refuses filler, links, figures before a search and copied examples, and marks the rest as a guess. The big model reads it beside the message, for that turn only. This replaces the old rule that its words never reach the big model |
+| Who answers (`cortex/triage.py`, `core/quick.py`) | exact sums, conversions, time and date by code; simple questions by the small model alone when its word probabilities are high; everything else by the big model. Settings: `cortex.answers` |
+| Thinking ends (`llm/thinking.py`, `ChatSession.answer_now`) | a token budget from effort, question length and measured speed; 45 s by default (`reasoning.think_limit_s`, 0 = no limit); *Answer now* in the reply. A silent model on an overfull graphics card is loaded again with a smaller share, once |
+| The eye (`ui/eye/`, `voice/director.py`) | speech has real pauses (`speech_paused`, `speech_resumed`): when the first take is heard and nothing follows, the eye goes back to work. A comet runs round the opening for as long as a model works |
+| The light blue while the small model talks | not reproduced: in every trace the light is white while words are heard. The likely cause is the same missing pause (the light sank to its dim floor, where the pale blue halo is what is left). To be confirmed by the owner |
+| Words for it (`ui/at_work.py`) | the header, the reply and the floating chat say what is happening and for how long |
+| Web search button | on for every message while Web search is on; a question about the world is looked up (`websearch.worth_searching`); off keeps that message off the web. In "only with the globe" it works as before |
+| Not checked | a real model: the quality of first takes, the two confidence thresholds (a first setting, uncalibrated), the thinking limit with the owner's 27B. Checked with the bundled llama-server and a model of random weights: the budget, the early end and the progress of the prompt |
+| Tests | 2819 passed, 0 failed, 0 aborts, in 16 processes at once (55 s); new: `test_first_take.py`, `test_at_work.py`, and cases in `test_eye.py`, `test_cortex_voice.py`, `test_cortex_chat.py`. Tests of the old rule (fixed fillers, the opener kept from the big model) were rewritten to the new one |
+
 ## Checkpoint 2026-12-27 (be): 0.60 pre-alpha — sets of views that move with the words, tours without a model, room for the computer
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and in the real window.**

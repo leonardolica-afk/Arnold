@@ -1207,6 +1207,30 @@ def wants_search(text: str) -> bool:
     return needs_web(text)
 
 
+_LEAD_IN = re.compile(r"^(?:(?:hey|hi|hello|ok|okay|so|and|please|arnold|oi|ol\u00e1|ola|por favor)[\s,!:.]+)*"
+                     r"(?:(?:can|could|would) you (?:please )?|(?:please )?tell me (?:more )?(?:about )?|i(?:'d like| want) to know "
+                     r"(?:about )?|do you know |explain (?:to me )?|(?:voc\u00ea |voce )?(?:pode|poderia) (?:me )?(?:explicar |dizer )?|"
+                     r"me (?:explica|explique|diga|conte|fala|fale) (?:sobre )?|(?:explique|explica) )*", re.I)
+_ASKED_ABOUT = re.compile(r"(?i)\b(?:tell me (?:more )?about|explain|what do you know about|me (?:conte|fale|fala) (?:mais )?sobre|expli(?:que|ca))\b")
+_QUESTION_WORD = re.compile(r"(?i)^(?:in|on|at|from|to|with|for|during|since|em|no|na|de|desde|para)?\s*(?:what|which|who|whom|whose|when|where|why|how|"
+                            r"is|are|was|were|did|does|do|has|have|will|o que|que|qual|quais|quem|quando|onde|por que|porque|como|quant[oa]s?|"
+                            r"\u00e9|foi|existe[m]?)\b")
+_OURS = re.compile(r"(?i)\b(?:i|me|my|mine|you|your|yours|yourself|we|us|our|arnold|this|that|these|those|it|"
+                   r"eu|meu|minha|mim|voc\u00ea|voce|seu|sua|n\u00f3s|nosso|nossa|isso|isto|aquilo|este|esta|esse|essa)\b")
+_TO_MAKE = re.compile(r"(?i)^(?:write|draw|make|create|build|show|plot|chart|sketch|translate|rewrite|summari[sz]e|fix|code|generate|compose|imagine|"
+                   r"calculate|compute|solve|simulate|escreva|desenhe|fa\u00e7a|crie|mostre|traduza|resuma|calcule|resolva)\b")
+
+
+def worth_searching(text: str) -> bool:
+    """With the globe on: is this a question about the world that pages could answer better? Not small talk, not about
+    Arnold, the user or what was just said, and not something to make, draw or work out."""
+    plain = _LEAD_IN.sub("", (text or "").strip(), count=1).strip()
+    about = bool(_ASKED_ABOUT.search(text or ""))              # "tell me about Brazil": one word is a subject
+    if len(plain.split()) < (1 if about else 3) or len(plain) > 400 or _TO_MAKE.match(plain) or _OURS.search(plain):
+        return False
+    return about or bool(_QUESTION_WORD.match(plain)) or plain.endswith("?")
+
+
 def requested_query(reply: str) -> Optional[str]:
     """The query when the model answered only ``[search: …]``."""
     m = SEARCH_REQUEST.match(reply or "")

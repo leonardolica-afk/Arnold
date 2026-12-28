@@ -105,6 +105,30 @@ model becomes usable Arnold greets once (`general.greet_on_start`): a local mode
 greeting itself (and it is not replayed as context); with an API profile or reasoning disabled the
 greeting is a fixed line, so no paid request is made just to say hello.
 
+## The bicameral mind (`cortex/`, `core/quick.py`)
+
+A small model (the Conversational Cortex, on the processor) sits beside the big one. Each message takes one of four ways,
+decided by code before any model is asked:
+
+| the message | who answers |
+|---|---|
+| a sum, a percentage, a conversion, the time or the date (`core/quick.py`) | code, at once |
+| small talk (`cortex/route.py`) or a simple question of a known form (`cortex/triage.py`) | the small model alone. For a question its own word probabilities decide afterwards whether it knew; when it guessed, its words become the first take and the big model answers |
+| anything else, when the big model needs a while (it thinks, a search runs, a visual is drawn first) | the small model gives a **first take** at once; the big model gets the message with that take beside it, elaborates or corrects it |
+| anything else, when the big model is quick | the big model alone |
+
+The first take passes `cortex/guard.py`: no announcement ("let me think about it"), no link, no figure before a search, no
+copied example, always marked as a guess. It reaches the big model for its own turn only (`prompts.take_note`) and never
+becomes context or memory. The thresholds of `triage.sure` are a first setting, not calibrated with a real model.
+
+**Thinking has an end** (`llm/thinking.py`): the budget in tokens comes from the effort setting, the length of the question and
+the model's measured speed, and goes to llama-server as `thinking_budget_tokens`; `reasoning.think_limit_s` (45 s) and the
+reply's *Answer now* end it with the server's `reasoning_end`. A model that has not said a word for 20 s is looked into: when the
+graphics card is overfull it is loaded again with a smaller share and asked again, once.
+
+`ChatSession.doing()` is the one account of what a running turn does; `ui/at_work.py` gives it the words that the header, the
+reply and the floating chat show.
+
 ## Room for the computer
 
 `core/governor.py` holds one setting with five levels (`performance.level`). A level is above all a reserve of graphics

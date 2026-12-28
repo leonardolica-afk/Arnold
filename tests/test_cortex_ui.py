@@ -37,12 +37,12 @@ def test_the_bubble_shows_the_opener_apart_from_the_reply(qapp):
     bubble.update_from(msg)
     assert "Lula" in bubble.body.text() and "look that up" not in bubble.body.text()
     assert not bubble.opener.isHidden()                       # it stays, apart, above the reply
-    assert "opener by the Conversational Cortex · 0.7 s" in bubble.footer.text()
+    assert "first take by the Conversational Cortex · 0.7 s" in bubble.footer.text()
     plain = MessageBubble({"id": "a2", "role": "assistant", "content": "Hi.", "status": "ok", "ts": TS}, "Arnold")
     assert plain.opener.isHidden() and "Conversational Cortex" not in plain.footer.text()
 
 
-def test_the_bubble_counts_the_cortexs_lines(qapp):
+def test_the_bubble_keeps_the_cortexs_lines_apart(qapp):
     from arnold.ui.chat_page import MessageBubble
 
     lines = ["Ice floating, good one.", "I'm on the hydrogen bonds now.", "Now the open lattice."]
@@ -50,7 +50,7 @@ def test_the_bubble_counts_the_cortexs_lines(qapp):
            "opener": " ".join(lines), "opener_lines": lines, "opener_s": 0.7}
     bubble = MessageBubble(msg, "Arnold")
     assert bubble.opener.text() == "\n".join(lines)                # one line each, as they were said
-    assert "3 lines by the Conversational Cortex · first 0.7 s" in bubble.footer.text()
+    assert "first take by the Conversational Cortex · 0.7 s" in bubble.footer.text()
 
 
 def test_the_opener_is_plain_text_never_markup(qapp):
@@ -99,7 +99,7 @@ def test_the_overview_has_a_conversational_cortex_node(qapp, services, monkeypat
     node = {n.id: n for n in O.subsystems(services)}["cortex"]
     assert node.title == "Conversational Cortex" and node.pos == O.DEFAULT_POS["cortex"]
     assert node.status == "No model" and node.state == "warn" and node.color == O.STATE_COLORS["warn"]
-    assert [t[1] for t in node.toggles] == ["cortex.small_talk", "cortex.openers", "cortex.narrate"]
+    assert [t[1] for t in node.toggles] == ["cortex.small_talk", "cortex.answers", "cortex.openers", "cortex.narrate"]
     acts = dict(node.actions)
     assert {"page": "models", "find": "cortex"} in acts.values()
 
@@ -167,11 +167,14 @@ def test_settings_has_a_conversational_cortex_group(qapp, services, monkeypatch)
     assert section == "Reasoning" and box.title() == "Conversational Cortex"
     checks = {c.text(): c for c in box.findChildren(QCheckBox)}
     assert {"Enable the Conversational Cortex", "Answer small talk alone",
-            "Say a short opener while a slow answer is prepared",
-            "Keep talking until the answer begins"} <= set(checks)
+            "Answer simple questions alone (the big model is not called)",
+            "Give a quick first take while the big model thinks",
+            "Say what the big model is on when it takes long"} <= set(checks)
+    checks["Answer simple questions alone (the big model is not called)"].setChecked(False)
+    assert services.config.get("cortex.answers") is False
     checks["Answer small talk alone"].setChecked(False)
     assert services.config.get("cortex.small_talk") is False
-    checks["Keep talking until the answer begins"].setChecked(False)
+    checks["Say what the big model is on when it takes long"].setChecked(False)
     assert services.config.get("cortex.narrate") is False
     combos = box.findChildren(QComboBox)
     device = next(c for c in combos if c.findData("cpu") >= 0)

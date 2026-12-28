@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 LOCAL_IDLE_TIMEOUT_MS = 180_000   # prompt processing on CPU can be slow
 API_IDLE_TIMEOUT_MS = 90_000
+CONTROL_TIMEOUT_MS = 5_000
 
 
 def describe_http_error(status: int, body: bytes) -> tuple[str, str]:
@@ -55,9 +56,21 @@ def describe_http_error(status: int, body: bytes) -> tuple[str, str]:
     return "protocol", f"Unexpected HTTP {status}: {excerpt}"
 
 
+def word_logprobs(choice: dict) -> list[float]:
+    """The log-probability of each token of an answer, when they were asked for (``logprobs``); the end mark left out."""
+    held = choice.get("logprobs")
+    out = []
+    for token in (held.get("content") or []) if isinstance(held, dict) else []:
+        value = token.get("logprob") if isinstance(token, dict) else None
+        if isinstance(value, (int, float)) and str(token.get("token", "")).strip() and not str(token["token"]).startswith("<|"):
+            out.append(float(value))
+    return out
+
+
 class ChatRequest(QObject):
     delta = Signal(str)
     reasoning = Signal(str)
+    progress = Signal(float)               # how much of the prompt a local model has read (0..1)
     finished = Signal(dict)
 
     def __init__(self, manager: QNetworkAccessManager, endpoint: Endpoint, payload: dict,
@@ -74,6 +87,7 @@ class ChatRequest(QObject):
         self._first_token: Optional[float] = None
         self._status = 0
         self._stream_error = ""
+        self._manager = manager
         req = QNetworkRequest(QUrl(endpoint.url))
         req.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
         req.setRawHeader(b"Accept", b"text/event-stream" if self.stream else b"application/json")
@@ -93,6 +107,32 @@ class ChatRequest(QObject):
     @property
     def active(self) -> bool:
         return not self._done
+
+    def end_thinking(self, then: Optional[Callable[[bool], None]] = None) -> bool:
+        """Ask a local llama-server to end this request's thinking now; the answer follows, from the thoughts so far.
+        False when there is nothing to ask yet (no word came back). ``then`` hears whether the server did it: only one
+        that was asked with ``reasoning_control`` does."""
+        if self._done or not self._parser.id or self.endpoint.kind != "local":
+            return False
+        req = QNetworkRequest(QUrl(self.endpoint.url.rstrip("/") + "/control"))
+        req.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
+        for name, value in self.endpoint.headers.items():
+            req.setRawHeader(name.encode(), value.encode())
+        req.setTransferTimeout(CONTROL_TIMEOUT_MS)
+        reply = self._manager.post(req, json.dumps({"id": self._parser.id, "action": "reasoning_end"}).encode("utf-8"))
+
+        def heard() -> None:
+            try:
+                body = json.loads(bytes(reply.readAll()).decode("utf-8") or "{}")
+                done = reply.error() == QNetworkReply.NetworkError.NoError and body.get("success") is True
+            except (ValueError, AttributeError):
+                done = False
+            reply.deleteLater()
+            if then is not None:
+                then(done)
+
+        reply.finished.connect(heard)
+        return True
 
     def cancel(self) -> None:
         if self._done:
@@ -133,6 +173,8 @@ class ChatRequest(QObject):
                     self._first_token = time.monotonic() - self._started
                 self._reasoning.append(value)
                 self.reasoning.emit(value)
+            elif kind == "progress":
+                self.progress.emit(float(value))
             elif kind == "error":
                 self._stream_error = value
 
@@ -181,7 +223,7 @@ class ChatRequest(QObject):
                 self._first_token = time.monotonic() - self._started
                 choice = (parsed.get("choices") or [{}])[0]
                 result.update(ok=True, finish_reason=choice.get("finish_reason"), usage=parsed.get("usage"),
-                              timings=parsed.get("timings"))
+                              timings=parsed.get("timings"), logprobs=word_logprobs(choice))
         result["text"] = self.text
         result["reasoning"] = "".join(self._reasoning)
         result["elapsed_s"] = round(time.monotonic() - self._started, 3)

@@ -26,8 +26,9 @@ from ..models.runtime import describe_placement
 from ..visual import claims, planner, records
 from ..visual.planner import CODE_VIEW_LINES
 from ..visual.spec import VisualError, from_legacy_diagram
-from . import mdlite, motion, theme, visual_sketch
+from . import at_work, mdlite, motion, theme, visual_sketch
 from .animated import driver, ms, reduced_motion
+from .at_work import AtWork
 from .chrome import IconButton
 from .tuning import T
 from .visual_cards import VisualStrip
@@ -218,6 +219,8 @@ class MessageBubble(QFrame):
                                           Qt.TextInteractionFlag.LinksAccessibleByMouse)
         self.body.setOpenExternalLinks(False)
         self.body.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        self.at_work = AtWork()          # until the first word: what Arnold is doing, for how long
+        self.at_work.hide()
         self.footer = label("", "faint")
         self.visuals = VisualStrip()
         self.visuals.opened.connect(lambda vid, panel: self.show_visual.emit(self.message_id, vid, panel))
@@ -231,6 +234,7 @@ class MessageBubble(QFrame):
         self.sources.hide()
         box.addWidget(self.header)
         box.addWidget(self.opener)
+        box.addWidget(self.at_work)
         box.addWidget(self.body)
         box.addWidget(self.sources)
         box.addWidget(self.visuals)
@@ -305,8 +309,12 @@ class MessageBubble(QFrame):
             key = (content, heard, status, code_view)
             if key != self._rendered:
                 self._rendered = key
-                if status == "streaming" and not content:
-                    self.body.setText(f'<span style="color:{theme.MUTED}">…</span>')
+                waiting = status == "streaming" and not content
+                self.at_work.setVisible(waiting)
+                self.body.setVisible(not waiting)
+                if waiting:
+                    self.body.setText("")
+                    self.at_work.refresh()
                 elif status == "error":
                     self.body.setText(f'<span style="color:{theme.ERROR_TEXT}">'
                                       f'{mdlite.render(content, None, theme.ERROR_TEXT)}</span>')
@@ -348,13 +356,11 @@ class MessageBubble(QFrame):
                 footer.append("quick reply · Conversational Cortex")
             elif message.get("opener"):
                 took = message.get("opener_s")
-                said = len(message.get("opener_lines") or [])
-                if said > 1:
-                    footer.append(f"{said} lines by the Conversational Cortex"
-                                  + (f" · first {took:.1f} s" if took is not None else ""))
-                else:
-                    footer.append("opener by the Conversational Cortex"
-                                  + (f" · {took:.1f} s" if took is not None else ""))
+                footer.append("first take by the Conversational Cortex"
+                              + (f" · {took:.1f} s" if took is not None else ""))
+            if (message.get("thought_s") or 0) >= 1 and status != "error":
+                footer.append(f"thought for {at_work.clock(max(2, message['thought_s']))}"
+                              + (", then asked to answer" if message.get("thinking_cut") else ""))
             if message.get("first_token_s") is not None and status != "error":
                 footer.append(f"first token {message['first_token_s']:.1f} s")
             if message.get("elapsed_s") is not None and status != "error":
@@ -496,6 +502,7 @@ class ChatPage(QWidget):
         self._heard_last: dict[str, Optional[int]] = {}
         self.submit = self.session.send      # replaced by the VisualController (adds visual context)
         self._drawing = ""                   # the reply a visual is being drawn for
+        self._globe_mode = "off"             # the web search mode the globe was last set for
         self._on_screen = ("", "", -1)       # message id, visual id, board view of the visual on the stage
 
         outer = QVBoxLayout(self)
@@ -598,6 +605,7 @@ class ChatPage(QWidget):
         self.session.message_updated.connect(self._mark_dirty)
         self.session.busy_changed.connect(self._on_busy)
         self.session.visual_busy.connect(self._on_drawing)
+        self.session.turn_ended.connect(self._reset_globe)      # also a turn answered at once, which is never busy
         self.s.runtime.state_changed.connect(lambda _s: self.refresh_backend())
         self.s.registry.changed.connect(self.refresh_backend)
         self.s.config.subscribe(self._on_config)
@@ -758,6 +766,9 @@ class ChatPage(QWidget):
             heard = self._heard(message["id"])
             if heard is not None:
                 bubble.update_from(message, heard)
+            bubble.at_work.doing = self.session.doing
+            bubble.at_work.can_answer = lambda: self.session.can_answer_now
+            bubble.at_work.answer_now.connect(self.session.answer_now)
         self._bubbles[message["id"]] = bubble
         if message["id"] == self._on_screen[0]:
             bubble.visuals.set_on_screen(*self._on_screen[1:])
@@ -865,8 +876,8 @@ class ChatPage(QWidget):
             self.close_requested.emit()
 
     def _on_busy(self, busy: bool) -> None:
-        if busy and self.btn_search.isChecked():
-            self.btn_search.setChecked(False)      # the globe applies to one message
+        if busy:
+            self._reset_globe()
         self.btn_send.setVisible(not busy)
         self.btn_stop.setVisible(busy)
         self.btn_browse.setEnabled(not busy)
@@ -892,7 +903,7 @@ class ChatPage(QWidget):
             bubble.visuals.set_pending("Drawing a visual…", visual_sketch.type_name(type_id) or "Choosing the best form")
 
     def _on_search_toggle(self, on: bool) -> None:
-        self.session.search_next = bool(on)
+        self._tell_globe()
         self.btn_search.active_tint = theme.FOCUS if on else None
         self.btn_search.update()
 
@@ -900,9 +911,22 @@ class ChatPage(QWidget):
         mode = self.session._search_mode()          # the header switch, then Settings → Web search
         self.btn_search.setVisible(mode != "off")
         self.btn_search.setToolTip("Search the web for this message" if mode == "ask" else
-                                   "Search the web for this message (Arnold also searches on its own when needed)")
-        if mode == "off" and self.btn_search.isChecked():
-            self.btn_search.setChecked(False)
+                                   "Use web search in this message (on whenever Web search is on)")
+        if mode != self._globe_mode:                # just switched on: the globe is on with it
+            self._globe_mode = mode
+            self.btn_search.setChecked(mode == "auto")
+        self._tell_globe()
+
+    def _reset_globe(self) -> None:
+        """The globe applies to one message; then it is as it was: on with Web search, off when it asks for a search."""
+        self.btn_search.setChecked(self.session._search_mode() == "auto")
+
+    def _tell_globe(self) -> None:
+        """With Web search on, the globe says whether this message may use it; in "only when I press the globe" it asks
+        for a search."""
+        mode, on = self.session._search_mode(), self.btn_search.isChecked()
+        self.session.globe = on if mode == "auto" else None
+        self.session.search_next = on and mode == "ask"
 
     def _new_chat(self, project_id: Optional[str] = None) -> None:
         self.session.new_conversation(project_id)

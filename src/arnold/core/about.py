@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.60"
+VERSION = "0.61"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-27"
 
@@ -25,6 +25,20 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.61", "2026-12-27", [
+        "The small model now answers first with a real guess of its own, playful and honest that it is one; the big model "
+        "reads that first take beside the message and builds on it or corrects it. Filler such as \"let me think\" is gone",
+        "Simple questions (a word's meaning, a capital, a translation) are answered by the small model alone when its own "
+        "word probabilities say it knew; sums, percentages, unit conversions, the time and the date need no model at all",
+        "Thinking has an end: a budget from the question's length and the model's measured speed, 45 seconds by default, "
+        "and \"Answer now\" in the reply; the answer then comes from the thoughts so far",
+        "It shows when Arnold is at work: a ring runs round the eye, and the header and the reply say what is happening and "
+        "for how long (thinking 14 s, reading your message 40 %)",
+        "With Web search on, the globe is on for every message and a question about the world is looked up; switched off, "
+        "that one message stays off the web",
+        "Fixed: after the small model's words were heard, the eye stayed in its speaking pose, silent, while the big model "
+        "thought",
+    ]),
     ("0.60", "2026-12-27", [
         "A reply shows a set of up to four views on one stage, and the stage moves with the words: the view a sentence is "
         "about comes to the front and its simulation changes; without a voice a guided tour goes on at a reading pace",
@@ -586,6 +600,8 @@ MILESTONES = [
      "new kinds of visual, several visuals in one reply (0.59)", "done"),
     ("2026-12-27", "Sets, tours and a light touch", "A reply's views share one stage that moves with the words; guided "
      "tours need no model; the big model leaves room for the rest of the computer (0.60)", "done"),
+    ("2026-12-27", "First takes", "The small model answers first with a guess of its own and alone when the question is "
+     "simple; the big model builds on it, with a limit on thinking (0.61)", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -621,8 +637,9 @@ CAN = [
     "remember facts about the user and the standing rules the user gives (\"never ...\", \"always ...\"), "
     "learned as they talk and reviewable on the Memory page",
     "show pictures from Wikimedia Commons, and generate images when a stable-diffusion.cpp model is set up",
-    "answer small talk at once and keep talking while a slow answer is prepared, about what is being worked "
-    "through, until the answer begins (the Conversational Cortex, a small local model that never states facts)",
+    "answer small talk and simple questions at once with a small local model (the Conversational Cortex), and on a harder "
+    "one give its first take while the big model works on the full answer; sums, conversions and the time need no model",
+    "stop thinking when it takes too long or when the user presses Answer now, and answer with what there is",
     "know its own development: every version's changes, the stage it is at, and when it was last updated",
     "keep its brain (.Brain) under a size limit, 10 GB by default, forgetting the least needed and least used "
     "records first and never the facts and rules the user accepted",
@@ -661,8 +678,8 @@ ARCHITECTURE = [
     ("memory", "Memory", "Event log and SQLite memory store in .Brain, up to 10 GB, the least needed forgotten "
      "first; recall is the next step"),
     ("identity", "Identity", "Name, persona and the user's profile in .Brain"),
-    ("cortex", "Conversational Cortex", "A small local model: small talk alone, guarded lines on slow turns "
-     "until the answer begins; it never states facts"),
+    ("cortex", "Conversational Cortex", "A small local model: small talk and simple questions alone; on slow turns its "
+     "first take, which the big model reads and builds on"),
 ]
 ARCHITECTURE_LINKS = [("window", "chat"), ("chat", "models"), ("chat", "visual"), ("window", "voice"),
                       ("window", "browser"), ("chat", "identity"), ("chat", "memory"), ("browser", "models"),
