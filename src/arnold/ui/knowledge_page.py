@@ -19,6 +19,7 @@ from ..knowledge.files import VaultError
 from . import icons, theme
 from .chrome import IconButton
 from .knowledge_graph import GraphView
+from .knowledge_review import ReviewView
 from .note_editor import NoteView
 from .updates_page import _Tabs
 from .widgets import ScrollColumn, button, label
@@ -149,7 +150,7 @@ class KnowledgePage(QWidget):
         self.about = label("", "muted")
         words.addWidget(self.about)
         head.addLayout(words, 1)
-        self.view = _Tabs([("note", "Notes"), ("map", "Map")])
+        self.view = _Tabs([("note", "Notes"), ("map", "Map"), ("review", "Review")])
         self.view.changed.connect(lambda _v: self._show_view())
         head.addWidget(self.view, 0, Qt.AlignmentFlag.AlignTop)
         self.info_button = IconButton("mind", "What is joined with this note")
@@ -215,7 +216,9 @@ class KnowledgePage(QWidget):
         inner.addStretch(1)
         self.map = GraphView(self.k)
         self.map.opened.connect(self._from_map)
-        for w in (blank, self.note, self.map):
+        self.review = ReviewView(self.k)
+        self.review.opened.connect(self.open_note)
+        for w in (blank, self.note, self.map, self.review):
             self.middle.addWidget(w)
         cols.addWidget(self.middle, 1)
         self.info = ScrollColumn(spacing=4)
@@ -289,6 +292,8 @@ class KnowledgePage(QWidget):
         self.about.setText(f"{len(notes)} note{'s' * (len(notes) != 1)}, {joined} link{'s' * (joined != 1)}, in the folder {index.files.root.name}")
         self._list()
         self.map.refresh()
+        if self.view.current == "review":
+            self.review.refresh()
         self._show_info()
 
     def _list(self) -> None:
@@ -438,8 +443,10 @@ class KnowledgePage(QWidget):
         self.open_note(path) if path else self.offer(name)
 
     def _show_view(self) -> None:
-        on_map = self.view.current == "map"
-        self.middle.setCurrentIndex(2 if on_map else 1 if self.note.path else 0)
+        where = self.view.current
+        self.middle.setCurrentIndex(3 if where == "review" else 2 if where == "map" else 1 if self.note.path else 0)
+        if where == "review":
+            self.review.refresh()
         self.map.choose(self.note.path)
         self._place()
 

@@ -65,7 +65,7 @@ for heavy work, `core/background.run_in_background` for the few blocking calls
 | `browser/` | temporary isolated browser profiles (deleted when a session stops) |
 | `logs/arnold.log` | rotating log, every record passes the redaction filter |
 | `record.db` | Arnold's record of its own development (SQLite with FTS5), copied from the entries in `src/arnold/record/` and rebuilt when they change; holds nothing about the user |
-| `knowledge/` | for the vault of notes: `index.db` (disposable copy), `history/` (the last versions of every note Arnold replaced), `written.jsonl` (what Arnold itself wrote). The notes are in the vault's own folder |
+| `knowledge/` | for the vault of notes: `index.db` (disposable copy), `history/` (the last versions of every note Arnold replaced), `written.jsonl` (what Arnold itself wrote), `proposals.json` (what waits for a yes, and what got a no). The notes are in the vault's own folder |
 | `ui_tuning.json` | optional overrides of the interface tunables (`ui/tuning.py`); absent by default |
 
 API keys live only in memory or, if the user opts in per profile, in the OS
@@ -179,6 +179,20 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
   digest, so its own echo is no news: there is no loop. FTS5 over sections; links are resolved like Obsidian does (path, name, alias).
 * `note.py`: front matter through `yaml.safe_load`; `confidence` as one of six kinds; `stale()` by kind and age or `review:`.
 * `graph.py`: groups are folders, or in a flat vault the headings of its index note; force layout in the background.
+* **In a turn (0.73)**, `turn.py` is the only door between the chat and the vault. `may_read(services, reader, kind)`: the switches
+  `knowledge.core` and `knowledge.cortex`; an API model only with both `privacy.share_profile_with_api` and `knowledge.share_with_api`.
+
+      message -> turn.command (an order about the notes? done here, no model) -> turn.for_prompt -> recall.find -> <note from="..."> in the prompt
+              -> chat.knew (refs) -> route, chain of thought, Overview; message["knowledge"] = refs without words -> "From your notes" under the reply
+
+* `recall.py`: no embedding, no model. A passage needs a name in common with the message, a tag of several words, or a personal question
+  sharing its subject; otherwise nothing is given. A short message that goes on ("and why is that?") borrows the one before. Markup, comments
+  and invisible characters are removed, lines that look like secrets left out; the note of type `interaction-guide` goes with every
+  prompt. "How do you know that?" brings back the passages of the last reply. A slow model or a small context gets less.
+* `gate.py` judges a statement: new, known, against another line, sensitive, refused (passwords, documents, accounts), passing. Only what
+  the owner dictates is written at once; what was learned in the chat becomes a proposal (`proposals.json`), and a no is remembered.
+  Lines go under "Noted by Arnold" with their origin and date, every write is in `written.jsonl` and the text before it in `history/`.
+* `review.py` compares notes with each other and finds the old, the open, the missing and the contradictory. It changes nothing.
 * `ui/note_editor.py` never drops words: autosave off the window's thread, a bar for conflicts, `rescue()` writes beside the note when
   Arnold closes during one. Notes are shown as data: no HTML, pictures only from the vault, only http(s) and mailto links leave it.
 

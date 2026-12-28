@@ -202,6 +202,7 @@ class MessageBubble(QFrame):
     regenerate = Signal(str)         # message id: ask the question of this reply again
     debug_copy = Signal(str)         # message id: copy the whole conversation with a debug header
     act = Signal(str, str)           # message id, action id (a button on a reply: "Enable Web Search")
+    note = Signal(str, str)          # a note of the owner's vault and its heading: open it
     thoughts = Signal(str)           # message id: show the chain of thought behind this reply
 
     def __init__(self, message: dict, assistant_name: str) -> None:
@@ -249,11 +250,20 @@ class MessageBubble(QFrame):
                                              Qt.TextInteractionFlag.TextSelectableByMouse)
         self.sources.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
         self.sources.hide()
+        self.notes = QLabel("")          # the owner's notes this reply was given: a click opens one
+        self.notes.setWordWrap(True)
+        self.notes.setTextFormat(Qt.TextFormat.RichText)
+        self.notes.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.notes.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
+        self.notes.linkActivated.connect(self._open_note)
+        self.notes.hide()
+        self._note_refs: list[dict] = []
         box.addWidget(self.header)
         box.addWidget(self.opener)
         box.addWidget(self.at_work)
         box.addWidget(self.body)
         box.addWidget(self.sources)
+        box.addWidget(self.notes)
         box.addWidget(self.visuals)
         box.addWidget(self.footer)
         self.actions = QHBoxLayout()
@@ -339,6 +349,7 @@ class MessageBubble(QFrame):
                 self.body.set_heard(None if status == "error" else heard)
             self.visuals.set_visuals(self._shown_visuals(message, status))    # reopening one asks no model
             self._set_sources(message.get("sources") or [])
+            self._set_notes(message.get("knowledge") or [] if content else [])
             lines = [str(x) for x in (message.get("opener_lines") or []) if str(x).strip()]
             opener = "\n".join(lines) or str(message.get("opener") or "")     # one line each, as they were said
             self.opener.setText(opener)
@@ -446,6 +457,29 @@ class MessageBubble(QFrame):
         self.sources.setText("Sources<br>" + "<br>".join(rows) if rows else "")
         self.sources.setVisible(bool(rows))
 
+    def _set_notes(self, refs: list) -> None:
+        """"From your notes: Career (Goals), Skills (inferred, may be outdated)": what the reply was given, not a claim that it
+        used every word of it."""
+        from html import escape
+
+        self._note_refs, rows, seen = [], [], set()
+        for ref in refs:
+            path = str(ref.get("path", "")) if isinstance(ref, dict) else ""
+            if not path or path in seen:
+                continue
+            seen.add(path)
+            doubts = [w for w in ({"inferred": "inferred", "dated": "dated", "mixed": "partly inferred"}.get(str(ref.get("sure", "")), ""), "may be outdated" if ref.get("stale") else "") if w]
+            rows.append(f'<a href="{len(self._note_refs)}" style="color:{theme.FOCUS}; text-decoration:none">{escape(str(ref.get("name") or path)[:60])}</a>'
+                        + (f' <span style="color:{theme.FAINT}">({", ".join(doubts)})</span>' if doubts else ""))
+            self._note_refs.append(ref)
+        self.notes.setText("From your notes: " + ", ".join(rows) if rows else "")
+        self.notes.setVisible(bool(rows))
+
+    def _open_note(self, link: str) -> None:
+        if link.isdigit() and int(link) < len(self._note_refs):
+            ref = self._note_refs[int(link)]
+            self.note.emit(str(ref.get("path", "")), str(ref.get("heading", "")))
+
     # -- hover tools (Arnold's replies) -----------------------------------------------------------
     def enterEvent(self, event) -> None:  # noqa: N802
         super().enterEvent(event)
@@ -497,6 +531,7 @@ class ChatPage(QWidget):
     close_requested = Signal()
     visual_requested = Signal(str, str, int)  # message id, visual id, board view: a card was clicked
     mic_requested = Signal()
+    note_requested = Signal(str, str)         # a note this reply was given, its heading
     thoughts_requested = Signal(str)          # message id: show the way to this reply
 
     def __init__(self, services) -> None:
@@ -781,6 +816,7 @@ class ChatPage(QWidget):
         bubble.regenerate.connect(self._regenerate)
         bubble.debug_copy.connect(self._copy_debug)
         bubble.act.connect(self._act)
+        bubble.note.connect(self.note_requested.emit)
         if message.get("role") == "assistant":
             heard = self._heard(message["id"])
             if heard is not None:

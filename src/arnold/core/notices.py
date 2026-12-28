@@ -51,6 +51,7 @@ TARGETS = {
     "download": {"page": "models", "section": "Downloads", "action": "Open Downloads"},
     "browser": {"page": "browser", "action": "Open Browser"},
     "memory": {"page": "memory", "action": "Open Memory"},
+    "knowledge": {"page": "knowledge", "section": "review", "action": "Look at it"},
     "voice_models": {"page": "models", "find": "voice", "action": "Find voice models"},
     "decision_models": {"page": "models", "find": "decision", "action": "Find System 1 models"},
 }

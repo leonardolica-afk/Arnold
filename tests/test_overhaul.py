@@ -148,7 +148,7 @@ def test_overview_is_first_in_the_rail_and_shows_every_real_subsystem(qapp, wind
     win.show_page("overview")
     pump(qapp, 0.05)
     ids = {n.id for n in win.overview.canvas.nodes}
-    assert ids == {"visual", "auditory", "motor", "hippocampus", "brainstem", "prefrontal", "cortex", "record"}
+    assert ids == {"visual", "auditory", "motor", "hippocampus", "brainstem", "prefrontal", "cortex", "record", "knowledge"}
     by_id = {n.id: n for n in win.overview.canvas.nodes}
     assert by_id["auditory"].state in ("off", "warn")              # no voice runtime in tests: never "ok"
     assert re.search(r"^\d+ memor(y|ies) \u00b7 \d+ events?$", by_id["hippocampus"].status)   # 0.53: "1 event"
@@ -159,6 +159,7 @@ def test_links_end_on_the_core_rim_and_follow_a_dragged_node(qapp, window):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
 
+    from arnold.ui import overview_page
     from arnold.ui.overview_page import CORE_R
 
     win, services = window
@@ -179,7 +180,7 @@ def test_links_end_on_the_core_rim_and_follow_a_dragged_node(qapp, window):
     assert any(d["id"] == "motor" for d in saved) and not win.overview.inspector.is_open   # a drag is not a click
     win.overview.reset_layout()
     assert services.config.get("overview.layout") == []
-    assert next(n for n in canvas.nodes if n.id == "motor").pos == (0.81, 0.40)
+    assert next(n for n in canvas.nodes if n.id == "motor").pos == overview_page.DEFAULT_POS["motor"]
 
 
 def test_clicking_a_node_opens_the_inspector_and_its_action_deep_links(qapp, window):

@@ -11,15 +11,18 @@ import logging
 import os
 import re
 import threading
+import uuid
 from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
 
+from ..core import learn
 from ..core.background import run_in_background
 from ..core.paths import data_dir, data_dir_is_default
+from . import gate
 from . import note as N
-from .files import Files, Text, VaultError, clean
+from .files import Conflict, Files, Text, VaultError, clean
 from .index import Changes, Hit, Index
 from .watch import Watcher
 
@@ -43,6 +46,7 @@ class Saving:
 class Knowledge(QObject):
     changed = Signal(object)                            # Changes, whoever made them
     opened = Signal()                                   # another folder, or none
+    proposals_changed = Signal()
     _found = Signal(object)
 
     def __init__(self, config, parent: Optional[QObject] = None, data: Optional[Path] = None) -> None:
@@ -51,6 +55,7 @@ class Knowledge(QObject):
         self.files: Optional[Files] = None
         self.index: Optional[Index] = None
         self.error = ""
+        self._waiting: Optional[dict] = None
         self._watcher: Optional[Watcher] = None
         self._log_lock, self._fresh = threading.Lock(), False
         self._found.connect(self.changed)               # from the watcher's thread into the window's
@@ -244,8 +249,103 @@ class Knowledge(QObject):
         self._told(removed=inside, folders=whole)
         return name
 
+    # -- what Arnold would add -----------------------------------------------------------------------------------------
+    def note_down(self, text: str, path: str, how: str, source: str = "", replace: str = "") -> str:
+        """Write one statement into a note, under Arnold's heading, or in place of the line ``replace``. Asked again of the file as it
+        is when somebody changed it in between. Returns the note."""
+        line = gate.line_for(text, how)
+        for _try in range(4):
+            try:
+                if self._open_files().exists(path):
+                    old = self.read(path)
+                    new = (gate.replace_line(old.text, replace, line) if replace else "") or gate.add_line(old.text, line)
+                    self.write(path, new, old.digest)
+                else:
+                    path = gate.INBOX
+                    if self._open_files().exists(path):
+                        continue
+                    self.write(path, gate.add_line(gate.inbox(), line), None)
+                self.log_write({"note": path, "line": line, "how": how, "source": source, **({"instead_of": replace} if replace else {})})
+                return path
+            except Conflict:
+                continue
+        raise VaultError("The note is being changed by another program. Nothing was written; try again in a moment.")
+
+    def _kept(self) -> dict:
+        if self._waiting is None:
+            try:
+                self._waiting = json.loads((self.data / "proposals.json").read_text(encoding="utf-8"))
+                assert isinstance(self._waiting["open"], list) and isinstance(self._waiting["no"], list)
+            except (OSError, ValueError, KeyError, TypeError, AssertionError):
+                self._waiting = {"open": [], "no": []}
+        return self._waiting
+
+    def _keep(self) -> None:
+        self.data.mkdir(parents=True, exist_ok=True)
+        tmp = self.data / "proposals.tmp"
+        tmp.write_text(json.dumps(self._waiting, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, self.data / "proposals.json")
+        self.proposals_changed.emit()
+
+    def proposals(self) -> list[dict]:
+        """What waits for the owner's word, newest first. It is not in the vault, and no mind is given it."""
+        return list(reversed(self._kept()["open"]))
+
+    def propose(self, found: "gate.Judgement", how: str, source: str = "") -> bool:
+        kept, key = self._kept(), " ".join(sorted(learn._stems(found.text))) or found.text.lower()
+        if key in kept["no"] or any(p["key"] == key for p in kept["open"]):
+            return False                                 # said no once, or waiting already
+        kept["open"].append({"id": uuid.uuid4().hex[:12], "key": key, "text": found.text, "note": found.path, "how": how, "verdict": found.verdict, "why": found.why,
+                             "similar": [list(x) for x in found.similar], "source": source, "when": _dt.datetime.now().isoformat(timespec="minutes")})
+        del kept["open"][:-200]
+        self._keep()
+        return True
+
+    def consider(self, statements: list[str], how: str, source: str = "") -> int:
+        """Statements from a conversation: those that are new, private or against the notes are proposed. Returns how many."""
+        if self.index is None or not self.config.get("knowledge.suggest", True):
+            return 0
+        return self._offer([gate.judge(self.index, s, how) for s in statements], how, source)
+
+    def _offer(self, judged: list, how: str, source: str) -> int:
+        return sum(self.propose(j, how, source) for j in judged if j.verdict in (gate.NEW, gate.SENSITIVE, gate.AGAINST))
+
+    def consider_later(self, statements: list[str], how: str, source: str, then) -> None:
+        """The same with the reading off the window's thread; ``then(how many)`` when something was proposed."""
+        index = self.index
+        if index is None or not statements or not self.config.get("knowledge.suggest", True):
+            return
+
+        def done(judged: list) -> None:
+            n = self._offer(judged, how, source) if self.index is index else 0
+            if n:
+                then(n)
+
+        run_in_background(lambda: [gate.judge(index, s, how) for s in statements], done)
+
+    def accept(self, ident: str, path: str = "", instead: bool = False) -> str:
+        """The owner's yes. ``instead``: in place of the line it contradicts. Returns the note it went to."""
+        kept = self._kept()
+        p = next((x for x in kept["open"] if x["id"] == ident), None)
+        if p is None:
+            raise VaultError("This suggestion is not there any more.")
+        where, old = (p["similar"][0] if p["similar"] else ("", ""))
+        done = self.note_down(p["text"], where if instead else path or p["note"], p["how"], p["source"], old if instead else "")
+        kept["open"].remove(p)
+        self._keep()
+        return done
+
+    def dismiss(self, ident: str) -> None:
+        kept = self._kept()
+        p = next((x for x in kept["open"] if x["id"] == ident), None)
+        if p is not None:
+            kept["open"].remove(p)
+            kept["no"] = (kept["no"] + [p["key"]])[-1000:]
+            self._keep()
+
     # -- what Arnold itself wrote, for the owner to check --------------------------------------------------------------
     def log_write(self, entry: dict) -> None:
+        entry = {"when": _dt.datetime.now().isoformat(timespec="seconds"), **entry}
         with self._log_lock:
             self.data.mkdir(parents=True, exist_ok=True)
             with open(self.data / "written.jsonl", "a", encoding="utf-8", newline="\n") as f:

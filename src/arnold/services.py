@@ -39,6 +39,7 @@ from .models.hub_client import HubClient
 from .models.registry import ModelRegistry, scan_hf_cache
 from .models.runtime import LlamaServer, resolve_server
 from .record.library import Library
+from .knowledge.gate import TOLD
 from .knowledge.service import Knowledge
 
 log = logging.getLogger(__name__)
@@ -187,6 +188,10 @@ class Services(QObject):
         words = {"added": "Remembered", "replaced": "Rule updated", "forgot": "Forgot"}
         lines = [f"{words.get(c['action'], 'Remembered')}: {c['text']}" for c in changes]
         self.notices.post(SUCCESS, "memory", "Memory updated", "\n".join(lines)[:600], target=TARGETS["memory"])
+        facts = [c["text"] for c in changes if c.get("action") == "added" and c.get("kind") == "semantic"]
+        self.knowledge.consider_later(facts, TOLD, self.chat.conversation.id, lambda n: self.notices.post(
+            INFO, "knowledge", "A suggestion for your notes" if n == 1 else f"{n} suggestions for your notes",
+            "Arnold learned something your notes do not say. It writes nothing until you accept it.", target=TARGETS["knowledge"]))
 
     def _notice_chat(self, message: dict) -> None:
         if message.get("role") == "notice" and message.get("status") == "error":

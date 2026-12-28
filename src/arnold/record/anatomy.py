@@ -78,7 +78,7 @@ PARTS = (
     Part("identity", "Identity", "person", "0.0", "keep", (("0.0", "Name, manner and what you chose to tell it, in a file of its own that no model can change."),),
          r"identity|persona|(?<!api )profile"),
     Part("knowledge", "Knowledge", "document", "0.72", "keep",
-         (("0.72", "A folder of Markdown notes to read, write, search and see as a map. Not used for thinking yet."),), r"\bknowledge\b|\bnotes?\b|written word|obsidian"),
+         (("0.72", "A folder of Markdown notes to read, write, search and see as a map. Not used for thinking yet."), ("0.73", "Both minds are given the passages a question is about; a keeper decides what may be written back.")), r"\bknowledge\b|\bnotes?\b|written word|obsidian"),
     Part("vault", "Vault", "lock", "0.01", "keep", (("0.01", "Encrypted personal data. It never reaches an API model."),), r"vault"),
     Part("self", "Self-knowledge", "document", "0.04", "keep",
          (("0.04", "A file with its version, abilities and limits, in every prompt."), ("0.41", "The same, now written from the full list of changes."),
@@ -99,7 +99,7 @@ LINKS = (("window", "chat", "0", "your words", ""), ("voice", "chat", "0.01", "s
          ("cortex", "model", "0.61", "first guess", "control"), ("model", "visual", "0.01", "data", ""), ("model", "voice", "0.01", "answer", ""), ("model", "eye", "0.01", "", "control"),
          ("model", "browser", "0", "plan", ""), ("reflex", "browser", "0.0", "next click", "control"), ("search", "model", "0.01", "pages", ""), ("library", "model", "0", "files", ""),
          ("memory", "chat", "0.07", "facts", ""), ("chat", "memory", "0.0", "events", "back"), ("identity", "chat", "0.0", "who I am", ""), ("vault", "chat", "0.01", "if allowed", "control"),
-         ("knowledge", "window", "0.72", "notes", ""), ("self", "chat", "0.04", "my story", ""), ("map", "chat", "0.05", "", "control"), ("governor", "model", "0.60", "limits", "control"), ("studio", "visual", "0.62", "", "control"),
+         ("knowledge", "window", "0.72", "notes", ""), ("knowledge", "chat", "0.73", "passages", ""), ("self", "chat", "0.04", "my story", ""), ("map", "chat", "0.05", "", "control"), ("governor", "model", "0.60", "limits", "control"), ("studio", "visual", "0.62", "", "control"),
          ("visual", "window", "0.01", "the stage", ""))
 
 

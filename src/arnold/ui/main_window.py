@@ -189,6 +189,7 @@ class MainWindow(QMainWindow):
         self.chat.open_models.connect(lambda: self.show_page("models"))
         self.chat.visual_requested.connect(self._show_visual)
         self.chat.thoughts_requested.connect(self.show_thoughts)
+        self.chat.note_requested.connect(lambda path, heading: self.open_target({"page": "knowledge", "note": path, "heading": heading}))
         self.stage.graphic_failed.connect(lambda msg: self.header.activity.setText(f"Visual not shown: {msg}"))
         self.stage.graphic_shown.connect(self._on_visual_shown)
         self.stage.graphic_closed.connect(self._place_dial)
@@ -271,6 +272,8 @@ class MainWindow(QMainWindow):
         elif page == "models" and target.get("find") in FINDS:
             query, cats = FINDS[target["find"]]
             self.models.find(query, cats)
+        elif page == "knowledge" and target.get("section") == "review":
+            self.knowledge.view.select("review")
         elif page == "knowledge" and target.get("note"):
             return self.knowledge.open_note(target["note"], target.get("heading", ""))
         elif page == "updates" and target.get("entry"):

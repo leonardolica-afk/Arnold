@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.72"
+VERSION = "0.73"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-28"
 
@@ -25,6 +25,16 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.73", "2026-12-28", [
+        "Both minds read the notes on the Knowledge page: a question gets the few passages it is about, and the note on how the owner likes to be helped goes with "
+        "every answer. A question about something else gets none",
+        "A reply names the notes it was given, and a click opens them. \u201cHow do you know that?\u201d is answered with the note, how sure it is and how old",
+        "New facts told in the chat are suggested for the notes and written only after a yes; what contradicts a note is shown beside the old line, and passwords, "
+        "documents and account numbers are never written there",
+        "\u201cAdd to my notes: \u2026\u201d, \u201ccreate a note called \u2026\u201d and \u201creview my notes\u201d work in English and Portuguese without any model. The new "
+        "Review shows open questions, old notes, contradictions, lines said twice and links to nowhere",
+        "The Overview has a Knowledge node with a switch for each mind; API models get no note unless two switches allow it",
+    ]),
     ("0.72", "2026-12-28", [
         "Knowledge, a new page: a folder of Markdown notes, such as an Obsidian vault, becomes a part of Arnold. The files stay where they are and stay "
         "the owner's; a change made in another program is on the page a moment later",
@@ -771,6 +781,8 @@ CAN = [
     "question needs it",
     "open a folder of Markdown notes (an Obsidian vault) on the Knowledge page: browse, write, search, follow links and see them as a "
     "map, in step with every other program that changes the files",
+    "think with those notes: a question gets the passages it is about, with the notes named under the reply; asked how I know something, I name the note, how "
+    "sure it is and how old; new facts are suggested for the notes and written only after a yes",
     "keep an encrypted vault, projects, notifications and an event log on this computer",
     "show its subsystems live on the Overview map, switch the models of its CORE and Conversational Cortex "
     "from their nodes, and judge how well each model fits this computer's GPU and RAM, with measured speed and "

@@ -75,9 +75,9 @@ ZOOM_MIN, ZOOM_MAX = 0.5, 2.2
 ROUTE_COLOR = "#9BDFFF"            # the turn's route: one colour, apart from the state colours (health)
 OUTWARD = {"visual", "cortex", "motor"}          # driven by the CORE; the rest feed it (Auditory: by its step)
 
-DEFAULT_POS = {"visual": (0.19, 0.27), "auditory": (0.56, 0.13), "motor": (0.81, 0.40),
-               "hippocampus": (0.16, 0.60), "brainstem": (0.22, 0.86), "prefrontal": (0.78, 0.83),
-               "cortex": (0.83, 0.61), "record": (0.50, 0.86)}
+DEFAULT_POS = {"visual": (0.19, 0.27), "auditory": (0.56, 0.13), "motor": (0.82, 0.24),
+               "hippocampus": (0.16, 0.51), "brainstem": (0.18, 0.74), "prefrontal": (0.34, 0.90),
+               "cortex": (0.84, 0.48), "record": (0.62, 0.90), "knowledge": (0.83, 0.71)}
 
 
 @dataclass
@@ -103,9 +103,9 @@ class Node:
 
 
 # the links a preset keeps, and the shipped arrangement
-PRESET_LINKS = ("visual", "auditory", "prefrontal", "hippocampus", "cortex", "record")
+PRESET_LINKS = ("visual", "auditory", "prefrontal", "hippocampus", "cortex", "record", "knowledge")
 DEFAULT_PRESET = {"name": "Default", "layout": [], "cortex_model": "",
-                  "links": {"visual": True, "auditory": True, "prefrontal": False, "hippocampus": True, "cortex": True, "record": True}}
+                  "links": {"visual": True, "auditory": True, "prefrontal": False, "hippocampus": True, "cortex": True, "record": True, "knowledge": True}}
 
 # where a drop-down's "find more" entry leads
 FIND_MORE = {"core": ("Open Models \u2192", {"page": "models", "section": "My models"}),
@@ -127,6 +127,8 @@ def link_on(services, node_id: str) -> Optional[bool]:
         return bool(cfg.get("cortex.enabled", True))
     if node_id == "record":
         return bool(cfg.get("record.core", True))
+    if node_id == "knowledge":
+        return bool(cfg.get("knowledge.core", True))
     return None
 
 
@@ -150,6 +152,8 @@ def set_link(services, node_id: str, on: bool) -> None:
         cfg.set("cortex.enabled", bool(on))
     elif node_id == "record":
         cfg.set("record.core", bool(on))
+    elif node_id == "knowledge":
+        cfg.set("knowledge.core", bool(on))
 
 
 def core_info(services) -> dict:
@@ -285,6 +289,7 @@ def subsystems(services) -> list[Node]:
                                ("Find System 1 models", {"page": "models", "find": "decision"})]))
     nodes.append(_cortex_node(services))
     nodes.append(_record_node(services))
+    nodes.append(_knowledge_node(services))
     on = bool(getattr(services, "web_search", False))
     smode = cfg.get("search.mode", "auto") if on else "off"
     nodes.append(Node("prefrontal", "Prefrontal Execution", "Web search · typed tools",
@@ -332,6 +337,28 @@ def _record_node(services) -> Node:
                 facts=[("Read by", readers), ("Versions", str(n["version"])), ("Decisions", str(n["decision"])), ("Parts", str(n["part"])), ("Last turn", f"{len(read)} given" if read else "nothing given")],
                 toggles=[("The big model reads it", "record.core", True, False), ("The small model reads it, for its first take", "record.cortex", True, False)],
                 lists=[("Given to the last turn", read)] if read else [], beside=("cortex", small and bool(cfg.get("cortex.enabled", True))))
+
+
+def _knowledge_node(services) -> Node:
+    """The owner's own notes: the other database both minds can be given."""
+    cfg, vault, watcher = services.config, getattr(services, "knowledge", None), getattr(services, "route", None)
+    big, small = bool(cfg.get("knowledge.core", True)), bool(cfg.get("knowledge.cortex", True))
+    index = vault.index if vault is not None else None
+    given = list(dict.fromkeys(f"{r.get('name', '')}" + (f": {r['heading']}" if r.get("heading") else "") for r in getattr(watcher, "knew", None) or []))
+    readers = {(True, True): "Both minds", (True, False): "The big model", (False, True): "The small model"}.get((big, small), "Nobody")
+    words = ["Your own notes about yourself, your interests, skills and projects. The files are plain Markdown and stay yours; Obsidian can have them open at the same time.",
+             "Each question gets only the passages it is about, with how sure and how old they are. Ask \u201chow do you know that?\u201d, or say \u201cadd to my notes: \u2026\u201d."]
+    if index is None:
+        return Node("knowledge", "Knowledge", "Your notes \u00b7 Markdown", (vault.error if vault is not None else "") or "No folder yet", "warn" if vault is not None and vault.error else "off", "book", "", words,
+                    {"page": "knowledge", "action": "Choose a folder"}, beside=("cortex", False))
+    waiting = len(vault.proposals())
+    return Node("knowledge", "Knowledge", "Your notes \u00b7 Markdown", f"{len(index.notes)} notes" + (f" \u00b7 {waiting} to review" if waiting else ""), "ok" if big or small else "off", "book", "", words,
+                {"page": "knowledge", "action": "Open Knowledge"},
+                facts=[("Read by", readers), ("Folder", index.files.root.name), ("Suggestions", str(waiting) if waiting else "none"), ("Last turn", f"{len(given)} given" if given else "nothing given")],
+                toggles=[("The big model reads it", "knowledge.core", True, False), ("The small model reads it, for its first take", "knowledge.cortex", True, False),
+                         ("Suggest what I say as new notes", "knowledge.suggest", True, False), ("API models too, when I share my profile", "knowledge.share_with_api", True, False)],
+                actions=[("Review", {"page": "knowledge", "section": "review"})], lists=[("Given to the last turn", given)] if given else [],
+                beside=("cortex", small and bool(cfg.get("cortex.enabled", True))))
 
 
 CORTEX_STATUS = {"ready": ("Ready", "ok"), "starting": ("Loading", "warn"), "loading": ("Loading", "warn"),
@@ -702,6 +729,12 @@ class TopologyCanvas(QWidget):
         a, b = self.node_rect(n), self.node_rect(other)
         right = b.center().x() >= a.center().x()
         up = b.center().y() < a.center().y()
+        left, end = max(a.left(), b.left()), min(a.right(), b.right())
+        if end - left > 0.3 * a.width():                   # one above the other: straight from edge to edge
+            x = left + 0.72 * (end - left)
+            path = QPainterPath(QPointF(x, a.top() if up else a.bottom()))
+            path.lineTo(QPointF(x, b.bottom() if up else b.top()))
+            return path
         if self.compact():                                 # a round badge: from its shoulder
             start = QPointF(a.center().x() + (0.36 if right else -0.36) * a.width(), a.center().y() + (-0.36 if up else 0.36) * a.height())
         else:
@@ -1339,13 +1372,17 @@ class OverviewPage(QWidget):
         s.registry.changed.connect(self._refresh_timer.start)
         s.chat.recalled.connect(lambda _r, _f: self._refresh_timer.start())       # the memory node's last turn
         s.chat.consulted.connect(lambda _t: self._refresh_timer.start())
+        s.chat.knew.connect(lambda _p: self._refresh_timer.start())
+        s.knowledge.changed.connect(lambda _c: self._refresh_timer.start())
+        s.knowledge.opened.connect(self._refresh_timer.start)
+        s.knowledge.proposals_changed.connect(self._refresh_timer.start)
         s.chat.memory_learned.connect(lambda _c: self._refresh_timer.start())     # (learning may follow the reply)
         s.hardware_changed.connect(self._refresh_timer.start)
         if hasattr(s, "web_search_changed"):
             s.web_search_changed.connect(lambda _on: self._refresh_timer.start())
         s.config.subscribe(lambda key: self._refresh_timer.start()
                            if key.split(".")[0] in ("reasoning", "voice", "search", "visual", "models", "cortex",
-                                                    "memory", "record")
+                                                    "memory", "record", "knowledge")
                            else None)
         self.refresh()
 

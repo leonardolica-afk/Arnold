@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-28 (br): 0.73 pre-alpha — both minds read the notes
+
+**Status: all phases of the living vault are completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending: a real model answering with the notes, the real window, and Obsidian open beside it.**
+
+| item | result |
+|---|---|
+| Reading (`knowledge/recall.py`, `turn.py`) | the big model gets the passages a message is about and the note on how to help; the small model a few lines for its first take; unrelated questions get none |
+| Where it stands | the notes are named under the reply and open with a click; "how do you know that?" brings the same passages back with how sure and how old they are |
+| Writing (`knowledge/gate.py`) | dictated lines are written at once; what was learned in the chat waits under Knowledge, Review; contradictions are shown side by side; passwords and documents are refused |
+| Overview | a Knowledge node with four switches; the shipped arrangement moved to make room (a saved arrangement stays) |
+| Privacy | an API model gets notes only with two switches on, both off as shipped |
+| Not done | Arnold does not write conclusions of its own; finding is by words, not by meaning; contradictions are found by simple rules |
+| Next | speed: the performance dial on Light leaves a third of the 27B model off the graphics card |
+| Tests | 3446 of 3446 passed |
+
 ## Checkpoint 2026-12-28 (bq): 0.72 pre-alpha — the Knowledge page
 
 **Status: phases 1 to 3 of the living vault are completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending: the real window, and Obsidian open beside it.**

@@ -82,6 +82,7 @@ class MindWatcher(QObject):
         chat.message_added.connect(self._on_message)
         chat.recalled.connect(lambda rules, facts: (rules or facts) and self._add("recall", rules=[_text(r) for r in rules], facts=[_text(f) for f in facts]))
         chat.consulted.connect(lambda titles: titles and self._add("read", titles=list(titles)))
+        chat.knew.connect(lambda refs: refs and self._add("notes", names=[f"{r.get('name', '')}" + (f": {r['heading']}" if r.get("heading") else "") for r in refs]))
         chat.request_started.connect(self._on_request)
         chat.thinking.connect(lambda chunk: self._add("think", text=chunk))
         chat.searching.connect(lambda query: query and self._add("search", query=query))
@@ -320,13 +321,18 @@ class Mind:
             self._node(f"record{k}", "record", title[:30], f"From my own record: {title}", i, words=thoughts.words(title))
             self._link("question", f"record{k}", "gave")
 
+    def _on_notes(self, i: int, d: dict) -> None:
+        for k, name in enumerate(d["names"][:4]):
+            self._node(f"note{k}", "note", name[:30], f"From your notes: {name}", i, words=thoughts.words(name))
+            self._link("question", f"note{k}", "gave")
+
     def _on_call(self, i: int, d: dict) -> None:
         who = d["who"]
         self._node(who, "model" if who == "core" else "small", d.get("name") or ("Big model" if who == "core" else "Small model"),
                    "The model that answers." if who == "core" or d.get("alone") else "It gives a first guess while the big one works.", i, "question")
         self._link("question", who)
         for node in list(self.nodes.values()):
-            if node.kind in ("rule", "memory", "record", "article") and (who == "core" or d.get("alone")):
+            if node.kind in ("rule", "memory", "record", "note", "article") and (who == "core" or d.get("alone")):
                 self._link(node.id, who, "gave")
         if who == "core" and "take" in self.nodes:
             self._link("take", who, "gave")

@@ -42,6 +42,13 @@ def rows(p, kind=None):
     return [(i.data(0, KP.KIND), i.text(0)) for i in p._rows() if kind is None or i.data(0, KP.KIND) == kind]
 
 
+def words_of(path):
+    try:
+        return path.read_text(encoding="utf-8")
+    except PermissionError:                                             # Windows, in the instant the file is replaced
+        return ""
+
+
 def yes(monkeypatch, answer=QMessageBox.StandardButton.Yes):
     asked = []
     monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda _w, _t, words, *a: asked.append(words) or answer))
@@ -83,7 +90,7 @@ def test_words_are_saved_by_themselves(qapp, page):
     page.note.text.moveCursor(page.note.text.textCursor().MoveOperation.End)
     QTest.keyClicks(page.note.text, "Honey")
     assert "Not saved" in page.note.where.text()
-    assert wait_until(qapp, lambda: "Honey" in (page.root / "Food.md").read_text(encoding="utf-8"), 3)
+    assert wait_until(qapp, lambda: "Honey" in words_of(page.root / "Food.md"), 3)
     assert wait_until(qapp, lambda: "Saved" in page.note.where.text(), 3)
     pump(qapp, 0.4)
     assert not page.note.bar.isVisible() and page.k.search("honey")                 # its own echo is no news

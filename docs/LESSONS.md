@@ -330,3 +330,14 @@ why, and the rule that prevents it. Add to it at the end of every work session.
   make. Small models may over- or under-use it; this has not been measured with real models.
 * Qt stylesheets cannot draw true squircles (continuous-curvature corners); radii were raised
   instead. A custom-painted frame would be needed for real squircles.
+
+### A command that eats questions (0.73)
+
+Orders recognised without a model must begin with words nobody uses otherwise. "Note that ..." and "escreva: ..." opened ordinary
+requests and would have been filed as notes instead of answered. Every such pattern now has tests with sentences that are *not* orders.
+In the same way, a short message was at first joined with the one before it by length alone, and a question about rainbows
+received notes about lighting; now it must say that it goes on ("and", "why", "that").
+
+### Parentless popups and QCompleter (0.72)
+
+A `QCompleter`'s popup without a parent was deleted twice and aborted the test process. The editor's list of link names is a child widget.

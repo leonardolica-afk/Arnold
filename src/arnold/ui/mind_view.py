@@ -39,12 +39,12 @@ LOOK = {
     "sum": ("sum", CYAN, 17, "Sum"), "code": ("code", CYAN, 18, "Code"), "turn": ("fork", AMBER, 17, "Another way"),
     "doubt": ("doubt", AMBER, 18, "Second thought"), "result": ("star", GREEN, 21, "Conclusion"), "answer": ("answer", GREEN, 27, "Answer"),
     "web": ("globe", BLUE, 21, "Web search"), "article": ("page", BLUE, 15, "Page"), "memory": ("memory", VIOLET, 16, "Memory"),
-    "rule": ("lock", VIOLET, 16, "Your rule"), "record": ("journal", VIOLET, 17, "Own record"), "visual": ("image", ROSE, 20, "Visual"),
+    "rule": ("lock", VIOLET, 16, "Your rule"), "record": ("journal", VIOLET, 17, "Own record"), "note": ("book", VIOLET, 17, "Your note"), "visual": ("image", ROSE, 20, "Visual"),
     "voice": ("speaker", SILVER, 17, "Voice"),
 }
 # where each kind likes to be along the way from question to answer (-1 to 1) and across it
 HOME = {"question": (-1.0, 0.0), "web": (-0.62, -0.62), "article": (-0.3, -0.95), "memory": (-0.55, 0.75), "rule": (-0.6, 0.9),
-        "record": (-0.45, 0.85), "small": (-0.52, 0.5), "take": (-0.2, 0.62), "model": (-0.3, 0.0), "answer": (0.95, 0.0), "visual": (1.0, 0.7), "voice": (1.05, -0.6),
+        "record": (-0.45, 0.85), "note": (-0.5, 0.8), "small": (-0.52, 0.5), "take": (-0.2, 0.62), "model": (-0.3, 0.0), "answer": (0.95, 0.0), "visual": (1.0, 0.7), "voice": (1.05, -0.6),
         "result": (0.66, 0.0)}
 ROOM = 92.0                     # the side of the square a bubble and its name need
 CALM_S = 7.0                    # a finished thought goes on breathing this long
@@ -438,7 +438,7 @@ class MindView(QWidget):
         if node.thought and node.kind != "result":        # ideas advance as the thought does
             v = ((node.order * 0.618) % 1.0 - 0.5) * 1.8
             u = 0.02 + 0.6 * ((node.order * 0.382) % 1.0)
-        elif node.kind in ("article", "memory", "rule", "record"):
+        elif node.kind in ("article", "memory", "rule", "record", "note"):
             u += ((node.order * 0.618) % 1.0 - 0.5) * 0.5
         return (v * across, u * along) if down else (u * along, v * across)
 

@@ -365,6 +365,21 @@ class Index:
                     break
             return out
 
+    def stems(self, stems: Iterable[str]) -> dict[str, set[tuple[str, int]]]:
+        """Where each word stem stands: (note, number of its section)."""
+        out: dict[str, set[tuple[str, int]]] = {}
+        with self.lock:
+            for s in stems:
+                word = re.sub(r"\W+", "", s)
+                try:
+                    rows = self._db.execute("SELECT path, n FROM sections WHERE sections MATCH ? LIMIT 3000", (f'"{word}"*',)).fetchall() if len(word) > 2 else []
+                except sqlite3.Error:
+                    rows = []
+                found = {(p, int(n)) for p, n in rows if p in self.notes}
+                if found:
+                    out[s] = found
+        return out
+
     def _match(self, terms: Iterable[str], join: str, limit: int) -> list[tuple]:
         try:
             return self._db.execute(f"SELECT path, n, heading, snippet(sections, 6, '\x02', '\x03', '…', 18), -bm25(sections, {WEIGHTS}) AS score "
