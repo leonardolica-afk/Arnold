@@ -87,7 +87,8 @@ Each step must end with:
 ### Commands
 - Run: `.venv\Scripts\python.exe main.py`
 - Tests (fixtures and fakes only, plus the real-browser fixture test when installed):
-  `.venv\Scripts\python.exe -m pytest tests -q`
+  `.venv\Scripts\python.exe scripts\run_tests.py [test_eye ...]` (all of them in about a minute, 16 processes; logs in
+  `%TEMP%\arnold-tests`), or in one process `.venv\Scripts\python.exe -m pytest tests -q`
 - User-triggered, real models: `scripts\benchmark_browser.py`, `scripts\gui_acceptance.py`,
   `scripts\visual_acceptance.py` (`--api-base/--api-model` with `ARNOLD_TEST_API_KEY` is billed),
   `scripts\visual_diagnose.py <gguf fragment> <out.jsonl> @scripts\visual_prompts.txt` (one JSON line

@@ -9,12 +9,18 @@ A local-first personal AI assistant for Windows. Arnold can:
 - talk: local speech recognition (faster-whisper) and speech synthesis (Kokoro-82M), with the
   streamed reply brightening in step with the voice and an animated eye that shows what Arnold
   is doing (`docs/UI.md`);
-- answer with interactive visuals beside its words when a picture helps: charts of many kinds
-  (bar, line, donut, scatter, histogram, box plot, Sankey...), flowcharts and mind maps, a 3D
-  globe and maps, the solar system, atoms, molecules, 3D models and surfaces, physics
-  simulations, timelines, comparisons and multi-panel boards (52 visual types); you can change
-  them by talking to them. Everything is drawn offline from validated data
-  (`docs/ARCHITECTURE.md`, "Visual answers").
+- answer with interactive visuals beside its words when a picture helps, up to four in one set
+  that move with the voice: charts, diagrams of how a thing works, a 3D globe and maps, 3D scenes
+  and molecules, formulas with sliders, data sheets, calendars, lessons, logic circuits (62 types)
+  and 55 live labs from the double pendulum to a neural network, each with a guided tour. You can
+  change them by talking to them and see the code underneath. Everything is drawn offline from
+  validated data (`docs/ARCHITECTURE.md`, "Visual answers");
+- answer first with a small local model that makes a guess of its own, while the big model thinks;
+- show how it reaches an answer: its chain of thought in words and as a living map in 2D or 3D;
+- write formulas, tables and coloured code in the chat, and read formulas aloud as words;
+- leave room for the rest of the computer: a performance dial, and a panel that shows what each
+  part of Arnold takes;
+- explain itself from a record of its own development, in plain words, in depth and in diagrams.
 
 Nothing goes to a remote provider unless you selected it.
 
@@ -76,7 +82,7 @@ computer's Credential Manager.
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements\dev.txt
-.venv\Scripts\python.exe -m pytest tests -q                       # ~840 tests, ~4 min
+.venv\Scripts\python.exe scripts\run_tests.py                    # every test (about 3200), about a minute on 12 cores
 .venv\Scripts\python.exe -I scripts\ui_snapshots.py <out-folder>  # UI states + motion sheets, offscreen
 .venv\Scripts\python.exe -I scripts\build_visual_stage.py         # rebuild the visual page from src/arnold/visual/web
 .venv\Scripts\python.exe main.py --visual-demo globe              # developer only: any tests/fixtures/visual name

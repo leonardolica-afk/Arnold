@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-28 (bn): 0.69 pre-alpha — a handoff, and a test run in a minute
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). No change to what Arnold does.**
+
+| item | result |
+|---|---|
+| Asked by the owner | "continue, and update the HANDOFF.md at the end, commit, push" |
+| `HANDOFF.md` | written anew by the `handoff` skill for the state after 0.59 to 0.68; the one of 0.58 is `docs/history/HANDOFF-2026-12-27.md` |
+| `scripts/run_tests.py` | the whole suite over up to 16 processes: about a minute instead of about seven; names a process that crashed and keeps every log in `%TEMP%\arnold-tests` |
+| README | what Arnold can do since 0.59 |
+| Found on the way | `origin/claude/project-thread-4ryn1l` (`fd180a6`, 2026-12-18) removes the vault's published default password and was never merged: an owner decision (HANDOFF 3.4) |
+| Open | a run with real models: nothing since 0.59 has seen one (HANDOFF 3.1) |
+| Tests | 3285 of 3285 passed |
+
 ## Checkpoint 2026-12-28 (bm): 0.68 pre-alpha — measured in the real window, and lighter
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and the real voice.**

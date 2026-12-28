@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.68"
+VERSION = "0.69"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-28"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.69", "2026-12-28", [
+        "A new handoff for whoever works on Arnold next: what was asked for, what is done and how each part was checked, what only a "
+        "run with real models can show, known limits, dead ends, and the decisions that wait for the owner",
+        "The whole test suite in about a minute instead of seven: the tests are shared over up to 16 processes, and a crash of one "
+        "of them is named with its log",
+    ]),
     ("0.68", "2026-12-28", [
         "Smoother in the real window: the Overview with its glass panel open follows the hand at about 80 pictures a second instead of 50, "
         "because the map is drawn once when a drag begins and then only moved; it breathes on from where it stood",
