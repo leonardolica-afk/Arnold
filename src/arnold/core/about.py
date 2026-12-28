@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.62"
+VERSION = "0.63"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-28"
 
@@ -25,6 +25,20 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.63", "2026-12-28", [
+        "Arnold Updates: a record of Arnold's whole development since the first sketch, written by hand in plain words and in "
+        "technical depth: 12 chapters, 28 decisions with their reasons and costs, every part, every version, what was tried "
+        "and dropped, what comes next and what Arnold would change about itself, with more than 200 diagrams",
+        "Asked about itself, Arnold looks the answer up in that record, as simply or as deeply as the question asks, shows "
+        "its diagrams without a model, discusses its design and ends with a question of its own; \"explain yourself to my "
+        "grandmother\" gives a guided tour, in English or Portuguese",
+        "A new page, Updates: read the record, see how Arnold was built at any version, ask about an entry in the chat, and "
+        "choose which of the two models may read it; the same source is a node on the Overview",
+        "Diagrams use their stage better: long flowcharts go on in rows, a system keeps room for the names of its groups and "
+        "parts, short tables fill the height, and one or two controls stand under a picture instead of beside it",
+        "Fixed: several events on the same day covered each other on a timeline drawn to scale",
+        "Fixed: a question for an opinion about the world was taken for a question about Arnold",
+    ]),
     ("0.62", "2026-12-28", [
         "A dial for how much of the computer Arnold may take, from Background to Full power: in Settings, in the hardware "
         "panel and in a corner of Home; one level lower while another program is in front, the lowest while one fills the screen",
@@ -617,6 +631,10 @@ MILESTONES = [
      "tours need no model; the big model leaves room for the rest of the computer (0.60)", "done"),
     ("2026-12-27", "First takes", "The small model answers first with a guess of its own and alone when the question is "
      "simple; the big model builds on it, with a limit on thinking (0.61)", "done"),
+    ("2026-12-28", "Room and background work", "A performance dial and a hardware panel; each visual written by the smallest "
+     "model that can, richer ones prepared while nobody waits (0.62)", "done"),
+    ("2026-12-28", "Arnold Updates", "A database of its own development, in plain words and in depth, with diagrams, that "
+     "either model can read and Arnold can discuss (0.63)", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -658,7 +676,9 @@ CAN = [
     "answer small talk and simple questions at once with a small local model (the Conversational Cortex), and on a harder "
     "one give its first take while the big model works on the full answer; sums, conversions and the time need no model",
     "stop thinking when it takes too long or when the user presses Answer now, and answer with what there is",
-    "know its own development: every version's changes, the stage it is at, and when it was last updated",
+    "know its own development since the first sketch, from a record it can look things up in: chapters, decisions with "
+    "their reasons, parts, versions, dropped ideas and proposals; explain itself to anybody, in plain words or in technical "
+    "depth, with diagrams of any past version, and discuss what should change",
     "keep its brain (.Brain) under a size limit, 10 GB by default, forgetting the least needed and least used "
     "records first and never the facts and rules the user accepted",
     "know today's date, and the time when asked",
@@ -697,11 +717,13 @@ ARCHITECTURE = [
     ("memory", "Memory", "Event log and SQLite memory store in .Brain, up to 10 GB, the least needed forgotten "
      "first; recall is the next step"),
     ("identity", "Identity", "Name, persona and the user's profile in .Brain"),
+    ("record", "Own record", "Arnold Updates: its development in two depths with diagrams, full-text search, plugged into "
+     "either model"),
     ("cortex", "Conversational Cortex", "A small local model: small talk and simple questions alone; on slow turns its "
      "first take, which the big model reads and builds on"),
 ]
 ARCHITECTURE_LINKS = [("window", "chat"), ("chat", "models"), ("chat", "visual"), ("window", "voice"),
-                      ("window", "browser"), ("chat", "identity"), ("chat", "memory"), ("browser", "models"),
+                      ("window", "browser"), ("chat", "identity"), ("chat", "memory"), ("chat", "record"), ("browser", "models"),
                       ("chat", "cortex")]
 
 
@@ -758,13 +780,16 @@ def _compact(note: str, limit: int) -> str:
 DETAILS_BUDGET = 8500
 
 
-def details(asked: str = "", lived: Sequence[tuple[str, str]] = ()) -> str:
+def details(asked: str = "", lived: Sequence[tuple[str, str]] = (), budget: int = DETAILS_BUDGET) -> str:
     """Added when the user asks about Arnold itself. A question about its history ("the updates since 0.10")
     gets every version from the one named, or a line for each earlier version; other questions only the
     recent changes (small context windows). The entries about what was asked come with them ("the bicameral
     mind stage", "what did you improve in the globe?": ``related``), and ``lived``, the versions the brain
     remembers running as (newest first: ``MemoryStore.versions``), says when this one arrived and answers
-    "what's new since last time?". Never longer than ``DETAILS_BUDGET``: the lines shrink."""
+    "what's new since last time?". Never longer than ``budget``: the lines shrink. A small one (the record's own
+    entries, ``record.speak``, come beside it) keeps the versions, the abilities and the limits."""
+    if budget < DETAILS_BUDGET:
+        return _short_details(list(lived), budget)
     text = ""
     for older, recent, near in ((160, 0, 600), (120, 0, 480), (90, 0, 400), (90, 600, 360), (70, 300, 300),
                                 (50, 160, 240), (30, 90, 160)):
@@ -772,6 +797,20 @@ def details(asked: str = "", lived: Sequence[tuple[str, str]] = ()) -> str:
         if len(text) <= DETAILS_BUDGET:
             break
     return text[:DETAILS_BUDGET]
+
+
+def _short_details(lived: list[tuple[str, str]], budget: int) -> str:
+    head = f"Your development record (Arnold {VERSION} {STAGE}, released {RELEASED})."
+    fixed = [head + (f" {lived_line(lived)}" if lived else ""), "You cannot yet: " + "; ".join(f"{what.lower()} ({when.lower()})" for what, when in CANNOT_SHORT) + ".", "You can: " + "; ".join(CAN_SHORT) + "."]
+    left = budget - sum(len(x) + 1 for x in fixed)
+    recent = []
+    for ver, date, notes in CHANGELOG[:3]:
+        line = f"- {ver} ({date}): {_compact('; '.join(notes), max(60, left // 4))}"
+        if len(line) + 1 > left:
+            break
+        recent.append(line)
+        left -= len(line) + 1
+    return "\n".join([fixed[0], *recent, *fixed[1:]])[:budget]
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -983,9 +1022,37 @@ _SELF_MORE = re.compile(
     r"|\b(?:v|version\s+|vers[aã]o\s+)0\.\d{1,2}\b", re.I)
 
 
+# 0.63: how it works, why it is the way it is, what it would change ("how do you work?", "your weakest part"). "You" in a
+# question about something else stays out ("how do you make bread?", "how do you work out a percentage?").
+_OWN = (r"(?:own\s+)?(?:\w+\s+){0,2}?(?:memory|brain|minds?|eye|hearing|vault|source code|own code|insides?|internals|design|components?|parts?|weak\w*|flaws?|history|origins?|decisions?|first (?:version|sketch|day)|creators?|developers?|"
+        r"router|planner|dial|overview|technolog(?:y|ies)|databases?|record|voice|persona\w*|purpose|past|future|privacy|reasoning|performance)\b")
+_SELF_HOW = re.compile(
+    r"\bhow\s+(?:do|does|did)\s+(?:you|arnold)\s+(?:actually\s+|really\s+|even\s+)?(?:work|function|operate|learn|remember|think|hear|see)\b(?!\s+(?:out|with|on|through|a|an|the|this|that|these|those|to|from|about|for|around|my|it|if|of|against|under|when|while|at)\b)"
+    r"|\bhow\s+(?:do|does)\s+(?:you|arnold)\s+(?:protect|store|keep|handle|use|treat|save|encrypt)\s+my\b"
+    r"|\bhow\s+(?:you|arnold)\s+(?:work|works|function|functions)\b|\bthis\s+(?:next\s+)?(?:part|decision|proposal|step)\s+of\s+yours\b"
+    r"|\bhow\s+(?:big|large|old|complex|smart|fast)\s+(?:are|is)\s+(?:you|arnold)\b"
+    r"|\bwhat\s+(?:is|'s|are|was|were|do you mean by)\s+arnold\b(?!\s+\w)|\bwhat's\s+arnold\b(?!\s+\w)"
+    r"|\b(?:explain|describe|introduce|present|improve|change|fix|redesign)\s+(?:to\s+me\s+)?(?:yourself|arnold)\b|\b(?:about|of|within|inside|in)\s+yourself\b"
+    r"|\bwhat\s+would\s+you\s+(?:\w+\s+)?(?:improve|change|do\s+differently|fix)\b[^.?!]{0,40}\b(?:you|your|yourself)\b"
+    r"|\bwhy\s+(?:did|have)\s+you\s+(?:stop|stopped|abandon|abandoned|drop|dropped|retire|retired|replace|replaced)\b"
+    r"|\bwhy\s+(?:can'?t|cannot|don'?t|won'?t|are|do)\s+you\s+(?:not\s+)?(?:run|write|execute|act|remember|learn|speak|talk|work|live|have\s+(?:two|a|an|no))\b(?!\s+(?:to|me|that|this|it)\b)"
+    r"|\bwhat\s+(?:technolog\w*|ideas?|tools?|parts?|decisions?)\s+(?:have|did|do)\s+you\b"
+    r"|\b(?:tell|explain|describe|discuss|talk|show|draw|how|why|what|what's|which|who|when|where|let's|propose|criticis\w*|criticiz\w*)\b[^.?!]{0,32}?\b(?:your|arnold's)\s+" + _OWN +
+    r"|\bcomo\s+(?:voc[eê]|o\s+arnold)\s+(?:funciona|aprende|se\s+lembra|pensa|foi\s+(?:feito|criado|constru[ií]do))\b(?!\s+(?:o|a|os|as|um|uma|com|em)\b)"
+    r"|\b(?:em|sobre|de)\s+voc[eê]\s+mesmo\b|\bvoc[eê]\s+(?:mudaria|melhoraria)\s+em\s+voc[eê]\b|\b(?:quem|o\s+que)\s+[eé]\s+(?:voc[eê]|o\s+arnold)\b"
+    r"|\bpor\s*qu[eê]\s+voc[eê]\s+(?:parou|deixou|abandonou|trocou|n[aã]o\s+(?:pode|consegue|lembra))\b"
+    r"|\b(?:fale|conte|explique|descreva|como|qual|quais|mostre|desenhe|por\s*qu[eê])\b[^.?!]{0,32}?\b(?:sua|seu|suas|seus)\s+(?:\w+\s+)?(?:mem[oó]ria|c[eé]rebro|mentes?|olho|voz|cofre|hist[oó]ria|partes?|decis[oõ]es|origem|fraquezas?|banco de dados|registro|personalidade|futuro|passado)\b", re.I)
+
+
+# "what is your opinion on climate change?" asks for a view of the world, not for the record
+_VIEW = re.compile(r"\b(?:your|arnold's)\s+(?:\w+\s+)?(?:opinions?|views?|thoughts?|take|advice|guess|favou?rites?)\b(?!\s+(?:on|about|of|for)\s+(?:you|your|yourself|arnold)\b)|"
+                   r"\b(?:sua|seu)\s+(?:opini[aã]o|vis[aã]o|palpite|conselho)\s+(?:sobre|de|do|da)\b(?!\s+(?:voc[eê]|si|sua|seu)\b)", re.I)
+
+
 def about_me(text: str) -> bool:
-    """Is the message about Arnold itself (its version, development, improvements, abilities, parts)?"""
-    return bool(_SELF.search(text or "") or _SELF_MORE.search(text or ""))
+    """Is the message about Arnold itself (its version, development, improvements, abilities, parts, design)?"""
+    text = _VIEW.sub(" ", text or "")
+    return bool(_SELF.search(text) or _SELF_MORE.search(text) or _SELF_HOW.search(text.replace("\u2019", "'")))
 
 
 _VISUAL_UPDATES = re.compile(r"\b(updates?|changes?|changelog|versions?|releases?|vers[aã]o|vers[oõ]es|"

@@ -56,6 +56,11 @@ def walk(messages: list) -> Iterator[tuple[dict, dict]]:
             yield message, record
 
 
+def titles_shown(messages: list) -> set[str]:
+    """The titles of every view a conversation has."""
+    return {str(v.get("title") or "") for _, record in walk(messages) for v in sets.views(record["spec"])}
+
+
 def labs_shown(messages: list) -> tuple[str, ...]:
     """The labs a conversation has opened, oldest first (each once, at its latest showing)."""
     seen: list[str] = []

@@ -115,10 +115,20 @@
   };
 
   function wrapped(s, width, size, weight, most) {
-    var out = [""], words = s.split(" ");
-    words.forEach(function (w) { var last = out[out.length - 1], q = last ? last + " " + w : w; if (!last || AV.textWidth(q, size, weight) <= width) out[out.length - 1] = q; else out.push(w); });
+    var out = [""], words = [];
+    s.split(" ").forEach(function (w) { (AV.textWidth(w, size, weight) > width ? w.split(/(?<=-)/) : [w]).forEach(function (p, i) { words.push([p, i ? "" : " "]); }); });     // a long word may break at its hyphen
+    words.forEach(function (w) { var last = out[out.length - 1], q = last ? last + w[1] + w[0] : w[0]; if (!last || AV.textWidth(q, size, weight) <= width) out[out.length - 1] = q; else out.push(w[0]); });
     if (out.length > most) { out = out.slice(0, most); var l = out[most - 1]; while (l.length > 1 && AV.textWidth(l + "…", size, weight) > width) l = l.slice(0, -1); out[most - 1] = l + "…"; }
     return out;
+  }
+  /* A name inside its box: two lines at the usual size, then a little smaller, and cut only when even that is too wide. */
+  function fitted(s, width, size) {
+    for (var z = size; ; z -= 0.5) {
+      var lines = wrapped(s, width, z, 500, 9), wide = Math.max.apply(null, lines.map(function (l) { return AV.textWidth(l, z, 500); }));
+      if (lines.length <= 2 && wide <= width) return {size: z, lines: lines};
+      if (z <= 9.5) break;
+    }
+    return {size: z, lines: wrapped(s, width, z, 500, 2).map(function (l) { if (AV.textWidth(l, z, 500) <= width) return l; while (l.length > 1 && AV.textWidth(l + "…", z, 500) > width) l = l.slice(0, -1); return l + "…"; })};
   }
 
   function engine(L, spec) {
@@ -128,7 +138,7 @@
     (spec.groups || []).forEach(function (q, i) { ofGroup[q.id] = COLOURS[tones[i % 5]]; });
     var sends = P.map(function (_, i) { return plan.links.some(function (l) { return l.a === i && !l.back; }); });
     var color = P.map(function (p, i) { return p.color ? COLOURS[p.color] : p.group ? ofGroup[p.group] : !sends[i] && N > 2 ? COLOURS.green : COLOURS.blue; });
-    var flip = false, S = 1, box = [], frames = [], curves = [], lit = P.map(function () { return 0; }), warm = P.map(function () { return 0; }), used = plan.links.map(function () { return 0; }), hover = -1, born = null, still = 0;
+    var flip = false, S = 1, strip = 0, box = [], names = [], frames = [], curves = [], lit = P.map(function () { return 0; }), warm = P.map(function () { return 0; }), used = plan.links.map(function () { return 0; }), hover = -1, born = null, still = 0;
     var way = null, dist = 0, long = 0, spot = [0, 0], here = M.length ? at[M[0].steps[0].at] : -1, wait = 0, shownStep = 0, vals = F.map(function () { return 0; }), said = 1, sayNow = "", sayOld = "";
 
     function mode() { return M[Math.min(M.length - 1, +L.p.mode || 0)]; }
@@ -136,19 +146,21 @@
 
     // -- layout in pixels
     function lay() {
-      var foot = M.length ? 46 : 10, head = L.def.legend ? 24 : 0, W = L.w - 20, H = L.h - foot - head - 14, C = plan.cols, R = Math.max(1, plan.rows), CW = 132, CH = 96, best = 0;
-      [false, true].forEach(function (f) { var s = Math.min(W / ((f ? R * 1.14 : C * 1.36) * CW), H / ((f ? C * 1.44 : R * 1.28) * CH)); if (s > best * (f ? 1.12 : 1)) { best = s; flip = f; } });
-      S = AV.clamp(best, 0.36, 1.5);
-      var cw = CW * S, ch = CH * S, alongN = C, stepA = flip ? ch * 1.44 : cw * 1.36, stepB = flip ? cw * 1.14 : ch * 1.28, roomA = flip ? H : W, roomB = flip ? W : H;
+      var foot = M.length ? 46 : 10, head = L.def.legend ? 24 : 0, W = L.w - 20, H = L.h - foot - head - 14, C = plan.cols, R = Math.max(1, plan.rows), CW = 132, CH = 96, best = 0, title = plan.groups.length ? 21 : 0;      // from top to bottom, a group's name needs a line of its own between two rows
+      [false, true].forEach(function (f) { var s = Math.min(W / ((f ? R * 1.14 : C * 1.36) * CW), f ? (H - C * title) / (C * 1.44 * CH) : H / (R * 1.28 * CH)); if (s > best * (f ? 1.12 : 1)) { best = s; flip = f; } });
+      S = AV.clamp(best, 0.36, 1.5); strip = flip ? title : 0;
+      var cw = CW * S, ch = CH * S, alongN = C, stepA = flip ? ch * 1.44 + strip : cw * 1.36, stepB = flip ? cw * 1.14 : ch * 1.28, roomA = flip ? H : W, roomB = flip ? W : H;
       stepA = Math.min(roomA / alongN, stepA * 1.5); stepB = Math.min(roomB / R, stepB * 1.75);
-      if (!flip) ch = Math.max(ch, Math.min(ch * 1.75, stepB * 0.72, cw * 1.12)); else cw = Math.max(cw, Math.min(cw * 1.5, stepB * 0.84));      // room to spare makes the pictures larger, not the gaps
+      // room to spare makes the pictures larger, not the gaps
+      if (!flip) ch = Math.max(ch, Math.min(ch * 1.75, stepB * 0.72, cw * 1.12));
+      else { cw = Math.max(cw, Math.min(cw * 1.5, stepB * 0.86)); ch = Math.max(Math.min(ch, stepA - strip - 16), Math.min(ch * 1.6, stepA - strip - 34, cw * 0.86)); }
       var offA = 10 + (roomA - stepA * alongN) / 2, offB = 10 + (roomB - stepB * R) / 2;
       if (flip) offA += head; else offB += head;
       function pt(a, b) { return flip ? [b, a] : [a, b]; }
-      box = plan.pos.map(function (p) { var c = pt(offA + (p[0] + 0.5) * stepA, offB + p[1] * stepB); return {x: c[0], y: c[1], w: cw, h: ch, a: offA + (p[0] + 0.5) * stepA, b: offB + p[1] * stepB}; });
+      box = plan.pos.map(function (p) { var a = offA + (p[0] + 0.5) * stepA + strip / 2, c = pt(a, offB + p[1] * stepB); return {x: c[0], y: c[1], w: cw, h: ch, a: a, b: offB + p[1] * stepB}; });
+      names = P.map(function (p) { return fitted(p.label, cw - 10, Math.max(11, Math.min(14, 12.5 * S))); });
       frames = plan.groups.map(function (q) {
-        var pad = Math.min(16, 14 * S), a0 = offA + (q.lo + 0.5) * stepA - (flip ? ch : cw) / 2 - pad, a1 = offA + (q.hi + 0.5) * stepA + (flip ? ch : cw) / 2 + pad, b0 = offB + q.y0 * stepB + 2, b1 = offB + q.y1 * stepB - 2;
-        if (flip) a0 -= 14 * S;
+        var pad = Math.min(16, 14 * S), a0 = offA + (q.lo + 0.5) * stepA + strip / 2 - (flip ? ch / 2 + strip : cw / 2 + pad), a1 = offA + (q.hi + 0.5) * stepA + strip / 2 + (flip ? ch / 2 + Math.min(8, pad) : cw / 2 + pad), b0 = offB + q.y0 * stepB + 2, b1 = offB + q.y1 * stepB - 2;
         var p0 = pt(a0, b0), p1 = pt(a1, b1); return {x: p0[0], y: p0[1], w: p1[0] - p0[0], h: p1[1] - p0[1], label: q.label, color: ofGroup[q.id]};
       });
       // links: each side of a part shares its places among the links that use it
@@ -157,12 +169,13 @@
       function slot(list, k, other) { var q = list.slice().sort(function (x, y) { return box[plan.links[x][other]].b - box[plan.links[y][other]].b; }), i = q.indexOf(k); return (i - (q.length - 1) / 2) * Math.min(side * 0.24, side * 0.7 / q.length); }
       function sampled(c) { var o = []; for (var i = 0; i <= 44; i++) { var t = i / 44, u = 1 - t, a = u * u * u * c[0] + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t * t * t * c[6], b = u * u * u * c[1] + 3 * u * u * t * c[3] + 3 * u * t * t * c[5] + t * t * t * c[7], q = pt(a, b); o.push(q[0], q[1]); } return o; }
       function hits(o, l) { var n = 0; for (var i = 4; i < o.length - 4; i += 2) for (var v = 0; v < N; v++) if (v !== l.a && v !== l.b && Math.abs(o[i] - box[v].x) < box[v].w / 2 + 5 && Math.abs(o[i + 1] - box[v].y) < box[v].h / 2 + 5) n++; return n; }
+      function outside(o) { var n = 0, top = (flip ? 6 : 6 + head), end = (flip ? W : head + H) + 8; for (var i = flip ? 0 : 1; i < o.length; i += 2) if (o[i] < top || o[i] > end) n++; return n; }
       var bends = 0, gap = 5;
       curves = plan.links.map(function (l, k) {
         var A = box[l.a], B = box[l.b], c, o, best = null, i;
         if (!l.back && plan.rank[l.a] < plan.rank[l.b]) {
           var a0 = A.a + half + gap, b0 = A.b + slot(outs[l.a], k, "b"), a1 = B.a - half - gap - 3, b1 = B.b + slot(ins[l.b], k, "a"), d = Math.max(16, (a1 - a0) * 0.46);
-          for (i = 0; i < 9 && (best == null || best.n); i++) { var bow = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * side * 0.62; o = sampled([a0, b0, a0 + d, b0 + bow, a1 - d, b1 + bow, a1, b1]); var n = hits(o, l); if (best == null || n < best.n) best = {n: n, o: o}; }
+          for (i = 0; i < 9 && (best == null || best.n); i++) { var bow = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * side * 0.62; o = sampled([a0, b0, a0 + d, b0 + bow, a1 - d, b1 + bow, a1, b1]); var n = hits(o, l) + outside(o); if (best == null || n < best.n) best = {n: n, o: o}; }
           return best.o;
         }
         if (plan.rank[l.a] === plan.rank[l.b] && Math.abs(A.b - B.b) < side * 2.2) {              // neighbours in one column
@@ -177,6 +190,7 @@
       if (here >= 0 && !way) spot = rest(here);
       way = null;
     }
+    function topline() { return strip ? 15 : 8 + 9 * Math.min(1, S); }                      // the baseline of a group's name, under the top of its frame
     function rest(i) { return [box[i].x, box[i].y - box[i].h / 2 + 11 * Math.min(1, S)]; }
     /* The way from one part to another along the links (either direction); a straight line when they are not joined. */
     function route(a, b) {
@@ -215,7 +229,7 @@
       q.addColorStop(0, AV.mix("#121920", c, base + 0.05)); q.addColorStop(1, AV.mix("#0f151b", c, base * 0.62));
       g.beginPath(); g.roundRect(x, y, w, h, 11 * S); g.fillStyle = q; g.fill();
       g.strokeStyle = AV.rgba(c, 0.42 + 0.14 * v + 0.44 * a + (up ? 0.25 : 0)); g.lineWidth = 1 + 0.8 * a; g.stroke();
-      var size = Math.max(11, Math.min(14, 12.5 * S)), lines = wrapped(p.label, w - 12, size, 500, 2), foot = lines.length * size * 1.2 + 7 * S, room = h - foot - 11 * S;
+      var size = names[i].size, lines = names[i].lines, foot = lines.length * size * 1.2 + 7 * S, room = h - foot - 11 * S;
       if (room > 15) { g.save(); g.translate(b.x, y + 5 * S + room / 2); g.globalAlpha *= 0.78 + 0.22 * Math.max(a, v); (LOOKS[p.look] || LOOKS.box)(g, w - 14 * S, room, AV.mix(c, "#ffffff", 0.12 + 0.18 * a), quiet() ? 0 : a, t + i); g.restore(); }
       lines.forEach(function (s, n) { pen.text(s, b.x, y + h - foot + 5 * S + (n + 0.78) * size * 1.2 - 3, {size: size, weight: 500, align: "center", color: a > 0.4 || up ? AV.INK.text : "#cfd9e2", halo: false}); });
       g.restore();
@@ -257,6 +271,7 @@
         if (wait < 1.1 + (s.say || s.do).length / 21 + (last ? 1.6 : 0)) return;
         own = true; if (last) warm = warm.map(function () { return 0; }); L.set("step", last ? 1 : step() + 2); own = false;
       },
+      geometry: function () { return {flip: flip, scale: S, cards: box.map(function (b, i) { var l = names[i]; return {id: P[i].id, x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h, size: l.size, wide: Math.max.apply(null, l.lines.map(function (s) { return AV.textWidth(s, l.size, 500); }))}; }), frames: frames.map(function (f) { return {x: f.x, y: f.y, w: f.w, h: f.h, title: f.y + topline()}; })}; },
       hover: function (x, y) { var h = -1; if (x != null) box.forEach(function (b, i) { if (Math.abs(x - b.x) < b.w / 2 && Math.abs(y - b.y) < b.h / 2) h = i; }); if (h !== hover) { hover = h; L.dirty = true; } },
       cursor: function () { return hover >= 0 ? "pointer" : ""; },
       down: function (x, y) { this.hover(x, y); if (hover >= 0) L.choose(P[hover].id); return false; },
@@ -268,7 +283,7 @@
         var moving = way && way.t < way.time;
         for (i = 0; i < N; i++) { var goal = M.length && i === here && !moving ? 1 : 0; lit[i] += (goal - lit[i]) * late; if (Math.abs(goal - lit[i]) < 0.004) lit[i] = goal; if (goal) warm[i] = 1; }
         for (k = 0; k < used.length; k++) { var on = moving && way.links.indexOf(k) >= 0 ? 1 : 0; used[k] += (on - used[k]) * (on ? late : late * 0.4); if (used[k] < 0.004) used[k] = 0; }
-        frames.forEach(function (f) { g.save(); g.globalAlpha = AV.clamp(age / 0.5, 0, 1); g.beginPath(); g.roundRect(f.x, f.y, f.w, f.h, 14); g.fillStyle = AV.rgba(f.color, 0.055); g.fill(); g.strokeStyle = AV.rgba(f.color, 0.2); g.lineWidth = 1; g.stroke(); pen.text(f.label, f.x + f.w / 2, f.y + 8 + 9 * Math.min(1, S), {size: Math.max(11, Math.min(13, 12 * S)), weight: 500, align: "center", color: AV.mix(f.color, "#dfe8ef", 0.45), halo: false}); g.restore(); });
+        frames.forEach(function (f) { g.save(); g.globalAlpha = AV.clamp(age / 0.5, 0, 1); g.beginPath(); g.roundRect(f.x, f.y, f.w, f.h, 14); g.fillStyle = AV.rgba(f.color, 0.055); g.fill(); g.strokeStyle = AV.rgba(f.color, 0.2); g.lineWidth = 1; g.stroke(); pen.text(f.label, f.x + f.w / 2, f.y + topline(), {size: Math.max(11, Math.min(13, 12 * S)), weight: 500, align: "center", color: AV.mix(f.color, "#dfe8ef", 0.45), halo: false}); g.restore(); });
         curves.forEach(function (o, k) { var gr = AV.clamp((age - 0.25 - plan.rank[plan.links[k].a] * 0.11) / 0.5, 0, 1); if (gr > 0) link(k, AV.ease.out(gr), t); });
         for (i = 0; i < N; i++) { var gr = AV.clamp((age - plan.rank[i] * 0.11) / 0.42, 0, 1); if (gr > 0) card(i, gr, t); }
         if (M.length && age > 0.5) {
@@ -291,14 +306,15 @@
     if (M.length > 1) controls.push({id: "mode", t: M.length > 3 ? "select" : "seg", label: "Way through~Caminho", value: 0, options: M.map(function (m, i) { return [i, m.label]; })});
     if (M.length) controls.push({id: "step", t: "slider", label: "Step~Passo", min: 1, max: Math.max(2, most), step: 1, value: 1});
     var hasBack = spec.links.some(function (l) { return l.kind === "back"; }), hasControl = spec.links.some(function (l) { return l.kind === "control"; }), py = function (s) { return JSON.stringify(s); };
-    var def = {id: "system", controls: controls, stats: (spec.figures || []).map(function (f, i) { return ["f" + i, f.label]; }),
+    var def = {id: "system", controls: controls, wide: true, stats: (spec.figures || []).map(function (f, i) { return ["f" + i, f.label]; }),
       parts: spec.parts.map(function (p) { var to = spec.links.filter(function (l) { return l.from === p.id; }).map(function (l) { return names[l.to]; }); return [p.id, p.label, p.detail || (to.length ? "→ " + to.join(", ") : p.label)]; }),
       how: M.filter(function (m) { return m.steps.some(function (s) { return s.say; }); }).map(function (m) { return "**" + m.label + ".** " + m.steps.map(function (s) { return s.say || s.do; }).join(" "); }).concat(spec.notes || []), look: [], tex: [],
       legend: hasBack || hasControl ? [["#8fd0ff", "What flows on~O que segue", "line"]].concat(hasControl ? [["#ffc46b", "Signals~Sinais", "line"]] : [], hasBack ? [["#ff9b73", "What comes back~O que volta", "line"]] : []) : null,
       code: ["import networkx as nx", "", "G = nx.DiGraph()"].concat(spec.parts.map(function (p) { return "G.add_node(" + py(p.id) + ", label=" + py(p.label) + ")"; }), spec.links.map(function (l) { return "G.add_edge(" + py(l.from) + ", " + py(l.to) + (l.label ? ", label=" + py(l.label) : "") + ")"; }),
         ["", "# every way from a first part to a last one", "first = [n for n in G if G.in_degree(n) == 0]", "last = [n for n in G if G.out_degree(n) == 0]", "for a in first:", "    for b in last:", "        for way in nx.all_simple_paths(G, a, b):", "            print(\" -> \".join(G.nodes[n][\"label\"] for n in way))"]),
       hint: M.length ? "Play it, or take the steps one by one with the slider. Click a part to read about it.~Reproduza, ou siga passo a passo no controle. Clique em uma parte para ler sobre ela." : "Point at a part to see what it is joined to.~Aponte para uma parte para ver com o que ela se liga."};
-    var inst = AV.runLab(body, ctx, def, function (L) { return engine(L, spec); }, {lang: lang, source: engine});
+    var made, inst = AV.runLab(body, ctx, def, function (L) { return (made = engine(L, spec)); }, {lang: lang, source: engine});
+    inst.geometry = function () { return made.geometry(); };
     inst.update = function (next, asked) { return JSON.stringify(next) === JSON.stringify(spec) && (asked || true); };
     var snap = inst.snapshot;
     inst.snapshot = function () { var s = snap(); s.system = true; delete s.lab; if (M.length) { var m = M[Math.min(M.length - 1, +s.values.mode || 0)], k = Math.min(m.steps.length, Math.max(1, Math.round(s.values.step))) - 1; s.at = m.steps[k].at; } return s; };

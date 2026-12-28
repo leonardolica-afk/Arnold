@@ -7,6 +7,7 @@ from the signals the chat and the speech director already emit, so the route is 
 * a turn begins when a message is sent (``turn_started``: before what it teaches is learned; a voice turn first
   notes the Auditory Cortex: "heard"); the Hippocampus notes the rules and facts the reply was given
   (``recalled``: "2 facts, 1 rule"), and the watcher keeps them for its node (``given``, ``learned``);
+* Arnold Updates: the entries of its own record that a question about Arnold is about (``consulted``: "The eye, +1");
 * the Conversational Cortex: "small talk" when it answers alone (until the reasoning model takes over, if it
   fails), "talking" for its opener and progress lines, until the reasoning model's first word;
 * the CORE: "working" from its request, "thinking" once it turns out it thought (``phase``), "answering" from
@@ -28,7 +29,7 @@ from typing import Callable, Optional
 from PySide6.QtCore import QObject, Signal
 
 NAMES = {"core": "CORE", "cortex": "Cortex", "prefrontal": "Web search", "visual": "Visual", "auditory": "Auditory",
-         "hippocampus": "Hippocampus", "motor": "Browser", "brainstem": "System 1"}
+         "hippocampus": "Hippocampus", "record": "Own record", "motor": "Browser", "brainstem": "System 1"}
 
 
 @dataclass
@@ -144,9 +145,11 @@ class RouteWatcher(QObject):
         self.chat = chat
         self.route = TurnRoute(clock)
         self.given: tuple = ([], [])            # (rules, facts) the last turn's reply was given
+        self.read: list = []                    # the entries of its own record the last turn's reply was given
         self.learned: list = []                 # "Remembered: …", "Forgot: …": what the last turn taught
         chat.turn_started.connect(self._on_turn)
         chat.recalled.connect(self._on_recalled)
+        chat.consulted.connect(self._on_consulted)
         chat.message_updated.connect(self._on_updated)
         chat.request_started.connect(self._on_request)
         chat.searching.connect(self._on_searching)
@@ -175,7 +178,7 @@ class RouteWatcher(QObject):
 
     def _on_turn(self, via: str) -> None:
         self.route.begin()
-        self.given, self.learned = ([], []), []
+        self.given, self.learned, self.read = ([], []), [], []
         if via == "voice":
             self.route.note("auditory", "heard")
         self.changed.emit()
@@ -185,6 +188,12 @@ class RouteWatcher(QObject):
         words = [w for w in (_count(len(facts), "fact"), _count(len(rules), "rule")) if w]
         if words:
             self._step("note", "hippocampus", ", ".join(words))
+
+    def _on_consulted(self, titles: list) -> None:
+        self.read = list(titles)
+        if titles:
+            first = titles[0] if len(titles[0]) <= 26 else titles[0][:25].rstrip() + "\u2026"
+            self._step("note", "record", first + (f", +{len(titles) - 1}" if len(titles) > 1 else ""))
 
     def _on_request(self, who: str) -> None:
         if self.route.done:                        # between turns (the greeting): not part of the last route

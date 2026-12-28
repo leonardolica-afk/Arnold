@@ -454,7 +454,22 @@ def _path_star(p: QPainterPath) -> None:
     p.lineTo(9.88, 9.49)
     p.closeSubpath()
 
-_PATHS = {"bell": _path_bell, "lock": _path_lock, "folder": _path_folder, "globe": _path_globe,
+def _path_journal(p: QPainterPath) -> None:
+    """A journal: two open pages, lines on one of them."""
+    p.moveTo(12, 6.5)
+    p.quadTo(8.5, 4.2, 4, 5)
+    p.lineTo(4, 18)
+    p.quadTo(8.5, 17.2, 12, 19.5)
+    p.quadTo(15.5, 17.2, 20, 18)
+    p.lineTo(20, 5)
+    p.quadTo(15.5, 4.2, 12, 6.5)
+    p.lineTo(12, 19.5)
+    for y in (9.2, 12.4):
+        p.moveTo(14.8, y)
+        p.quadTo(16, y - 0.4, 17.3, y - 0.5)
+
+
+_PATHS = {"journal": _path_journal, "bell": _path_bell, "lock": _path_lock, "folder": _path_folder, "globe": _path_globe,
           "copy": _path_copy, "replay": _path_replay, "check": _path_check, "home": _path_home, "memory": _path_memory, "models": _path_models, "browser": _path_browser,
           "settings": _path_settings, "logs": _path_logs, "pulse": _path_pulse, "mic": _path_mic,
           "stop": _path_stop, "chat": _path_chat, "close": _path_close, "minimize": _path_minimize,

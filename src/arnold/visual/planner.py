@@ -115,6 +115,7 @@ class Plan:
     material: str = ""                 # what a visual drawn before the answer is made from (a reply that described it)
     later: bool = False                # asked for "in the background": made by the studio after the answer
     settled: bool = False              # its forms were chosen for this very subject (``composer.Job.settled``)
+    own: bool = False                  # a diagram of Arnold itself, from its own record
 
     @property
     def heavy(self) -> bool:
@@ -731,7 +732,7 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
         own = about.visual_spec(text, previous)
         if own is not None:
             spec = checked_proposal(own)
-            return Plan("show", spec["kind"], spec, explicit=True, note=note(
+            return Plan("show", spec["kind"], spec, explicit=True, own=True, note=note(
                 SHOWN_NOTE.format(what=what_is(spec), desc=describe(spec)[:400]),
                 "It was drawn from your own development record."))
     on_screen = current["spec"] if current is not None else next(iter(sets.views(recent)), None)      # one view of the set

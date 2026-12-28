@@ -194,7 +194,7 @@ win.show_page("settings", animated=False)
 save("7_settings")
 win.show_page("memory", animated=False)
 save("8_memory")
-for i, page in enumerate(("overview", "models", "browser", "vault", "logs"), 9):    # the other pages, as they open
+for i, page in enumerate(("overview", "models", "browser", "vault", "logs", "updates"), 9):    # the other pages, as they open
     win.show_page(page, animated=False)
     save(f"{i}_{page}")
 win.show_page("home", animated=False)

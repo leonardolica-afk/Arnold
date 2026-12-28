@@ -22,6 +22,7 @@
     var w = Math.max(88, tw + 30), h = lines === 2 ? 58 : NODE_H;
     if (n.shape === "decision") { w = Math.max(120, w * 1.35); h = Math.max(70, h * 1.5); }
     if (n.shape === "start" || n.shape === "end") w += 14;
+    if (n.shape === "data") w += 22;                                    // the slanted ends take room from the words
     return {w: w, h: h, tw: tw};
   }
   /* A picture cut to the card's own proportions (twice the size, for sharp screens), as a data: URI. */
@@ -165,10 +166,10 @@
   /* Positions of the nodes, and for each link that skips layers the points it is drawn through (via[i], for
      spec.edges[i], from its source to its target): left to right its lane points; top to bottom right-angle
      bends that go down its lanes and turn in the gaps between layers, as the other links do. */
-  function layeredPositions(spec, sizes, rows, dir, dag) {
+  function layeredPositions(spec, sizes, rows, dir, dag, near) {
     var laned = withLanes(rows, dag);
     rows = laned.rows;
-    var pos = {}, gapMain = 70, gapCross = 26, main = 0, across = {}, extent = {}, at = {}, starts = [], layerOf = {};
+    var pos = {}, gapMain = near || 70, gapCross = 26, main = 0, across = {}, extent = {}, at = {}, starts = [], layerOf = {};
     var dims = rows.map(function (r) {
       var cross = 0, thick = 0;
       r.forEach(function (id) {
@@ -228,6 +229,19 @@
       r.forEach(function (id) { pos[id] = {x: col * colW, y: y + sizes[id].h / 2}; y += sizes[id].h + 18; });
     });
     return pos;
+  }
+  /* True when a link, drawn straight, would run through a node it has nothing to do with. */
+  function crossed(pos, sizes, edges) {
+    var ids = Object.keys(pos);
+    return edges.some(function (e) {
+      var a = pos[e.source], b = pos[e.target];
+      return ids.some(function (id) {
+        if (id === e.source || id === e.target) return false;
+        var c = pos[id], w = sizes[id].w / 2 + 3, h = sizes[id].h / 2 + 3;
+        for (var i = 1; i < 24; i++) if (Math.abs(a.x + (b.x - a.x) * i / 24 - c.x) < w && Math.abs(a.y + (b.y - a.y) * i / 24 - c.y) < h) return true;
+        return false;
+      });
+    });
   }
   /* The node a mind map is built around: the best connected of those nothing leads to. */
   function centreOf(spec, adj) {
@@ -428,15 +442,30 @@
     function readable(pos) { return Math.min(1, fitScale(bbox(pos, sizes), W, H)); }
     options.push({pos: lr, via: lrPlan.via, score: readable(lr) * (preferTB ? 0.85 : 1.1), dir: "LR"});
     options.push({pos: tb, via: tbPlan.via, score: readable(tb) * (preferTB ? 1.1 : 0.9), dir: "TB"});
-    var widest = Math.max.apply(null, rows.map(function (r) { return r.length; }));
-    if (rows.length >= 5 && widest <= 2) {
+    // a flow that would be drawn small: its steps closer together (as close as the names on its links allow), or in rows
+    var widest = Math.max.apply(null, rows.map(function (r) { return r.length; })), depth = {}, name = 0;
+    rows.forEach(function (r, i) { r.forEach(function (id) { depth[id] = i; }); });
+    spec.edges.forEach(function (e) { if (e.label && Math.abs(depth[e.source] - depth[e.target]) < 2) name = Math.max(name, AV.textWidth(e.label, 11, 400)); });
+    ["LR", "TB"].forEach(function (dir) {
+      var down = dir === "TB", near = down ? (name ? 52 : 40) : Math.max(40, name + 38);
+      if (near >= 70) return;
+      var close = layeredPositions(spec, sizes, rows, dir, acyc.edges, near);
+      options.push({pos: close.pos, via: close.via, score: readable(close.pos) * (down === preferTB ? 1.04 : 0.86), dir: dir});
+    });
+    if (rows.length >= 5 && widest <= 3) {
       for (var per = 3; per < rows.length; per++) {
         var wp = wrappedPositions(rows, sizes, per);
-        options.push({pos: wp, score: readable(wp) * 0.72, dir: "WRAP"});    // only when a straight flow gets too small
+        if (!crossed(wp, sizes, spec.edges)) options.push({pos: wp, score: readable(wp) * 0.9, dir: "WRAP"});
       }
     }
     options.sort(function (a, b) { return b.score - a.score; });
     var best = options[0];
+    // a wide, flat flow in a tall panel spreads its branches over the height there is
+    if (best.dir === "LR") {
+      var b = bbox(best.pos, sizes), k = AV.clamp(H * 0.62 / Math.min(1.35, fitScale(b, W, H)) / b.h, 1, 1.8), moved = {};
+      Object.keys(best.pos).forEach(function (id) { moved[id] = {x: best.pos[id].x, y: best.pos[id].y * k}; });
+      best = {pos: moved, dir: "LR", via: best.via && best.via.map(function (pts) { return pts.map(function (q) { return {x: q.x, y: q.y * k}; }); })};
+    }
     return {pos: best.pos, via: best.via || null, kind: kind, dir: best.dir, curve: best.dir === "TB" ? "taxi" : "bezier"};
   }
 
@@ -457,7 +486,7 @@
       {selector: "node[shape = 'decision']", style: {"shape": "diamond", "background-color": "#141c26"}},
       {selector: "node[shape = 'start'], node[shape = 'end']", style: {"shape": "round-rectangle", "background-color": "#12202a",
         "border-color": "#4b7a96", "corner-radius": 21}},
-      {selector: "node[shape = 'data']", style: {"shape": "rhomboid"}},
+      {selector: "node[shape = 'data']", style: {"shape": "polygon", "shape-polygon-points": "-0.8 -1 1 -1 0.8 1 -1 1"}},
       {selector: "node[shape = 'note']", style: {"shape": "cut-rectangle", "border-style": "dashed", "color": "#c7d2dc"}},
       {selector: "edge", style: {"width": 1.5, "line-color": "#4a5866", "target-arrow-color": "#7a8a9a", "target-arrow-shape": "triangle",
         "arrow-scale": 0.85, "curve-style": "bezier", "line-cap": "round",
@@ -578,4 +607,11 @@
     };
   }
   AV.renderers.graph = render;
+  /* Where the nodes of a graph go in a panel of W by H, and how large they are drawn there. */
+  AV.graphPlan = function (spec, W, H) {
+    var sizes = {};
+    spec.nodes.forEach(function (n) { sizes[n.id] = nodeSize(n); });
+    var plan = computePositions(spec, sizes, W, H);
+    return {kind: plan.kind, dir: plan.dir || "", scale: fitScale(bbox(plan.pos, sizes), W, H), pos: plan.pos, sizes: sizes, via: plan.via || []};
+  };
 })();

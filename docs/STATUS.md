@@ -1,5 +1,22 @@
 # Status
 
+## Checkpoint 2026-12-28 (bh): 0.63 pre-alpha — Arnold Updates, a record of its own development
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models.**
+
+| item | result |
+|---|---|
+| Asked by the owner | a database of its own, super detailed, about its development since 0.0.1, that can be plugged into the core or the conversational model; diagrams of new and old versions; decisions and changes of idea with their reasons; explaining itself to somebody who knows nothing, and in technical depth; asking questions, discussing its architecture, proposing improvements |
+| The record (`src/arnold/record/`) | 148 entries: 12 chapters, 28 decisions, 20 parts, 63 versions, 10 things left behind, 7 next steps, 5 proposals, 3 on scope; 221 diagrams. Written by hand in two depths, not by a model: this is the one subject on which Arnold must not guess. `library.py` copies it into `record.db` (FTS5) when it changes. It holds nothing about the owner (a test checks) |
+| Old versions drawn | computed, not stored: `anatomy.py` knows which part existed when, so "Arnold at 0.24" and "What 0.24 changed" exist for every version |
+| In a conversation (`speak.py`, `turn.py`) | the entries that fit the question go to the big model, a short form to the small one, each behind its own switch (`record.core`, `record.cortex`); their diagrams are shown without a model; "explain yourself to my grandmother" is a tour written by hand, in English and Portuguese; without any model the entry is read out |
+| Updates page, Overview node | shelves, search, plain or in depth, diagrams, "Ask Arnold about this"; the node *Arnold Updates* has a link to each mind |
+| The visual page, found by looking at all 219 diagrams | a system from top to bottom had no room for its groups' names; long names were wider than their boxes; one slider took a quarter of the stage's width; long flowcharts were drawn small instead of going on in rows; short tables left half the stage empty; five events of one day lay on top of each other. All fixed in the engine, for every visual, with a test each |
+| Also fixed | "what is your opinion on climate change?" was answered as a question about Arnold |
+| Choices to confirm | the record is in English (the tour also in Portuguese); its diagrams appear unasked with an answer about Arnold in the automatic mode; a question about Arnold is never looked up on the web |
+| Not checked | a real model answering from the record. The entries, what each model is given and the diagrams are checked; the quality of the answers is not |
+| Tests | 3023 of 3023 passed; offscreen smoke of every fixture, lab, preset, tour and record diagram: 632 of 632 clean |
+
 ## Checkpoint 2026-12-28 (bg): 0.62 pre-alpha — a performance dial, a hardware panel, visuals made in the background
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and in the real window.**

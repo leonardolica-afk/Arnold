@@ -239,10 +239,10 @@ body.quiet .av-image{animation:none;opacity:1;transform:none}
 .av-stat .l{font-size:13px;color:var(--soft);margin-top:2px}
 .av-stat .d{font-size:12.5px;margin-top:6px}.av-stat .d.up{color:var(--good)}.av-stat .d.down{color:var(--bad)}
 @keyframes av-in{to{opacity:1;transform:none}}
-.av-table{position:absolute;inset:0;overflow:auto}
-.av-table table{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px}
+.av-table{position:absolute;inset:0;overflow:auto;box-sizing:border-box}
+.av-table table{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--fs,13.5px)}
 .av-table th{position:sticky;top:0;background:#0e141a;color:var(--text);font-weight:600;text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule);z-index:1}
-.av-table td{padding:8px 10px;border-bottom:1px solid var(--line);color:#c6d1dc;vertical-align:top}
+.av-table td{padding:var(--py,8px) 10px;line-height:1.35;border-bottom:1px solid var(--line);color:#c6d1dc;vertical-align:top}
 .av-table td:first-child{color:#e3edf6;font-weight:500}
 .av-table tr{opacity:0;animation:av-in .45s var(--ease) forwards;cursor:pointer}
 .av-table tr.sel td{background:#14202b}

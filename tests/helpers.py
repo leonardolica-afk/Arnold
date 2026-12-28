@@ -50,11 +50,14 @@ def wait_until(app, predicate, timeout: float = 10.0) -> bool:
 
 
 def instructions(system: str) -> str:
-    """A system prompt without Arnold's own record (``about.brief()``, in every prompt since 0.41). The record quotes
-    the newest changes, which may hold any word: a check that a word is absent is a check on the instructions."""
+    """A system prompt without Arnold's own record (``about.brief()``, in every prompt since 0.41, and the longer record
+    beside a question about Arnold). The record quotes the newest changes, which may hold any word: a check that a word is
+    absent is a check on the instructions."""
+    import re
+
     from arnold.core import about
 
-    return system.replace(about.brief(), "")
+    return re.sub(r"Your development record \(Arnold .*?(?=\n\n|\Z)", "", system.replace(about.brief(), ""), flags=re.S)
 
 
 def front(message: dict) -> dict:

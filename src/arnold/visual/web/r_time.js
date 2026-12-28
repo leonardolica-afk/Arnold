@@ -222,7 +222,7 @@
     var crowd = scaled ? order.filter(function (x, i) { return i && (x.t - order[i - 1].t) / (hi - lo) < 0.25 / n; }).length : n, scale = scaled && (spans || crowd <= n * 0.45), lanes = G.names.length > 1 || (spans && scaled) || n > 16;
     var wrap = AV.el("div", "av-time"), roll = AV.el("div", "av-time-roll"), sheet = AV.el("div", "av-time-in"), sel = null, zoom = 1, drag = null, moved = false, nodes = {}, W = 0, H = 0, wide = 0;
     roll.appendChild(sheet); wrap.appendChild(roll); body.appendChild(wrap);
-    var ruler = null; if (scaled && order.length > 2) (ruler = AV.segmented(AV.tools(body), [["scale", T("To scale~Em escala")], ["even", T("Even~Iguais")]], scale ? "scale" : "even", function (v) { scale = v === "scale"; zoom = 1; draw(true); }).field).classList.add("bare");
+    var ruler = null, choice = null, asked = false; if (scaled && order.length > 2) { choice = AV.segmented(AV.tools(body), [["scale", T("To scale~Em escala")], ["even", T("Even~Iguais")]], scale ? "scale" : "even", function (v) { scale = v === "scale"; asked = true; zoom = 1; draw(true); }); (ruler = choice.field).classList.add("bare"); }
     var P = {};
     function X(x, room, left) { var k = order.indexOf(x); return left + room * (scale ? (x.t - lo) / (hi - lo) : n === 1 ? 0.5 : k / (n - 1)); }
     function node(x, cls, make) { var b = nodes[x.id]; if (!b || b.kind !== cls) { if (b) b.remove(); b = nodes[x.id] = AV.el("button", "av-event " + cls); b.type = "button"; b.kind = cls; b.style.setProperty("--c", x.c); make(b); press(b, function () { if (!moved) ctx.select(x.id); }); sheet.appendChild(b); b.fresh = true; } return b; }
@@ -254,15 +254,26 @@
           }
           if (got < 0) ok = false; else { lanesUp[got].push({l: l, px: px}); put.push([list[i], l, px, got]); }
         }
-        best = put; if (ok || width > W * 14) break;
+        best = put; if (ok || width > W * (asked ? 14 : 4)) break;
       }
+      // several events on one day (or very close together) have no room side by side at any width: evenly spaced unless the reader wants the scale
+      if (!ok && scale && !asked) { scale = false; if (choice) choice.set("even"); return cards(); }
+      if (!ok) best = beside(list, cw, width = Math.max(W * zoom, W * 1.5, Math.ceil(n / 2) * (cw + 12) + 10), room = width - 2 * left, left);
       wide = width; sheet.style.width = width + "px"; sheet.style.height = H + "px"; rule(H / 2, room, left, 0);
       pins.textContent = "";
       best.forEach(function (q, k) {
         var up = q[3] % 2 === 0, depth = Math.floor(q[3] / 2), h = q[0].h, gap = 26 + depth * (tall + 14), y = up ? H / 2 - gap - h : H / 2 + gap + (up ? 0 : 0), pin = AV.el("i"), dot = AV.el("b");
-        place(q[0].b, q[1], y, k); pin.style.cssText = "left:" + q[2] + "px;top:" + (up ? H / 2 - gap : H / 2) + "px;height:" + gap + "px"; dot.style.cssText = "left:" + q[2] + "px;top:" + H / 2 + "px"; dot.style.setProperty("--c", q[0].x.c); pins.appendChild(pin); pins.appendChild(dot);
+        place(q[0].b, q[1], y, k); pin.style.cssText = "left:" + AV.clamp(q[2], q[1] + 12, q[1] + cw - 12) + "px;top:" + (up ? H / 2 - gap : H / 2) + "px;height:" + gap + "px"; dot.style.cssText = "left:" + q[2] + "px;top:" + H / 2 + "px"; dot.style.setProperty("--c", q[0].x.c); pins.appendChild(pin); pins.appendChild(dot);
         if (scale && q[0].x.u > q[0].x.t) { var bar = AV.el("em"); bar.style.cssText = "left:" + q[2] + "px;top:" + H / 2 + "px;width:" + Math.max(4, room * (q[0].x.u - q[0].x.t) / (hi - lo)) + "px"; bar.style.setProperty("--c", q[0].x.c); pins.appendChild(bar); }
       });
+    }
+    /* Every card at its own place on the line or, where that is taken, at the first free one to the right of it. */
+    function beside(list, cw, width, room, left) {
+      var end = [-1e9, -1e9], put = [];
+      list.forEach(function (q) { var px = X(q.x, room, left), a = end[0] <= end[1] ? 0 : 1, l = Math.max(px - cw / 2, 2, end[a] + 12); end[a] = l + cw; put.push([q, l, px, a]); });
+      var over = Math.max(end[0], end[1]) - width + 4;
+      if (over > 0) put.reverse().forEach(function (p, i, all) { var after = all.slice(0, i).filter(function (o) { return o[3] === p[3]; }), most = after.length ? after[after.length - 1][1] - cw - 12 : width - cw - 2; p[1] = Math.min(p[1], most); });
+      return put.sort(function (a, b) { return a[1] - b[1]; });
     }
     /* One lane per group, bars for spans and dots for moments, stacked where they would overlap. */
     function strips() {

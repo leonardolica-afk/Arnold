@@ -68,6 +68,10 @@ DEFAULTS: dict[str, Any] = {
         "recall": True,                   # give them to the model (the Overview's Hippocampus link)
         "brain_max_gb": 10,               # the .Brain folder's cap: near it, the least needed is forgotten
     },
+    "record": {                           # Arnold Updates: its own development, record.db (the Overview's node)
+        "core": True,                     # the reasoning model is given the entries a question about Arnold is about
+        "cortex": True,                   # ... and the small model a shorter form of them, for its first take
+    },
     "voice": {
         "stt_dir": "",                   # a speech-recognition model chosen in Models (empty: pinned)
         "tts_dir": "",                   # a speech-synthesis model chosen in Models (empty: pinned)

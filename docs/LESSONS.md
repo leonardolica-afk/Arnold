@@ -3,6 +3,15 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-28: 0.63, a record of itself
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| Every diagram was correct, and one in ten was hard to read: covered titles, tiny text, half-empty tables | each kind had been looked at with a few small examples | Look at a whole collection at once, as a contact sheet; 219 real diagrams showed five faults that the fixtures never did |
+| Five events of a timeline lay on top of each other | the search for free room gave up after a fixed width and kept what it had so far | A layout that can fail needs a last resort that always works, and a test with the worst case (all on one day) |
+| "What is your opinion on climate change?" was answered with Arnold's design | "your opinion" counted as a question about Arnold | Test a detector with what it must leave alone, as many cases as it must catch |
+| Facts in the first draft of the record were wrong in detail | they came from memory of the code | Check every number against STATUS, and let a test check files, links and diagrams |
+
 ## 2026-12-28: 0.62, the panels and the background studio
 
 | What went wrong | Why | Rule |

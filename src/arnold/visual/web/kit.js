@@ -60,7 +60,7 @@
     function beside() {
       var w = body.clientWidth, h = body.clientHeight;
       if (opts.side === false || w < 640 || h < 260) return false;
-      return placed ? placed === "side" : w >= 860 && w / h >= 1.6;
+      return placed ? placed === "side" : w >= 860 && w / h >= (opts.wide ? 2.1 : 1.6);
     }
     function width(px) { body.style.setProperty("--ctlw", px + "px"); }
     function place() {

@@ -220,3 +220,57 @@ def test_a_scene_of_formulas_answers_its_sliders(qapp, page):
     ask(qapp, page, f"AV.activePanel().inst.tune({{params: {{{names[0]}: 5}}}}) || 1")
     assert wait_until(qapp, lambda: ask(qapp, page, "AV.activePanel().inst.snapshot().values")[f"p_{names[0]}"] == 5, 6)
     assert ask(qapp, page, "window.__errors") == []
+
+
+# -- layouts that stay readable ---------------------------------------------------------------------------------------------
+def test_every_name_in_a_system_has_room(qapp, page):
+    """Arnold's own architecture is the densest system there is: no name wider than its box, no group title under a part,
+    nothing outside the stage."""
+    from arnold.record import entries
+
+    host, log = page
+    dense = next(v for v in entries.by_id()["chapter.record"].visuals if v["kind"] == "system")
+    for spec in (dense, fixture("system_thought"), fixture("system_arnold")):
+        show(qapp, host, log, spec)
+        g = ask(qapp, page, "AV.activePanel().inst.geometry()")
+        assert all(c["wide"] <= c["w"] - 8 and c["size"] >= 9 for c in g["cards"]), spec["title"]
+        for f in g["frames"]:
+            middle = f["x"] + f["w"] / 2
+            over = [c for c in g["cards"] if c["x"] < middle + 30 and c["x"] + c["w"] > middle - 30 and c["y"] < f["title"] + 4 and c["y"] + c["h"] > f["title"] - 9]
+            assert not over, (spec["title"], over)
+        tall = ask(qapp, page, "document.querySelector('.av-lab-view, .av-body').clientHeight")
+        assert all(c["x"] >= 0 and c["y"] >= 0 and c["y"] + c["h"] <= tall for c in g["cards"]), spec["title"]
+
+
+def test_a_long_flow_is_drawn_as_large_as_the_panel_allows(qapp, page):
+    chain = {"version": 2, "kind": "graph", "title": "A long way", "summary": "For a test.", "nodes": [{"id": f"n{i}", "label": f"Step number {i}", "detail": ""} for i in range(8)],
+             "edges": [{"source": f"n{i}", "target": f"n{i + 1}"} for i in range(7)]}
+    plan = ask(qapp, page, f"AV.graphPlan({json.dumps(chain)}, 960, 550)")
+    assert plan["dir"] == "WRAP" and plan["scale"] >= 1
+    skip = dict(chain, edges=[*chain["edges"], {"source": "n0", "target": "n2", "label": "no"}])          # in rows this link would run over the step between
+    assert ask(qapp, page, f"AV.graphPlan({json.dumps(skip)}, 960, 550)")["dir"] != "WRAP"
+
+
+def test_a_short_table_fills_its_stage(qapp, page):
+    host, log = page
+    rows = [{"label": f"Row {i}", "values": ["one thing", "another"]} for i in range(12)]
+    heights = []
+    for n in (3, 12):
+        show(qapp, host, log, {"version": 2, "kind": "compare", "title": "Two ways", "summary": "For a test.", "columns": ["This", "That"], "rows": rows[:n]})
+        heights.append(ask(qapp, page, "[document.querySelector('.av-table table').offsetHeight / 3, document.querySelector('.av-table table').offsetHeight, document.querySelector('.av-table').clientHeight]"))
+    assert heights[0][1] > 200 and heights[1][1] <= heights[1][2]              # larger rows for a few, and no scrolling for many
+
+
+def test_events_of_one_day_never_cover_each_other(qapp, page):
+    host, log = page
+    days = ["2026-12-17", "2026-12-23", "2026-12-23", "2026-12-23", "2026-12-25"]
+    spec = {"version": 2, "kind": "timeline", "title": "Five events", "summary": "For a test.", "events": [{"date": d, "label": f"Event {i}", "detail": "What happened then, in a few words."} for i, d in enumerate(days)]}
+    clash = """(function () { var r = Array.prototype.map.call(document.querySelectorAll('.av-event'), function (e) { return e.getBoundingClientRect(); });
+      return [r.length, r.some(function (a, i) { return r.some(function (b, k) { return k < i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1; }); })]; })()"""
+    show(qapp, host, log, spec)
+    pump(qapp, 0.6)
+    assert ask(qapp, page, clash) == [5, False] and ask(qapp, page, "AV.activePanel().inst.snapshot().to_scale") is False
+    ask(qapp, page, "document.querySelector('.av-seg button').click() || 1")                                # the reader wants the scale all the same
+    pump(qapp, 0.8)
+    assert ask(qapp, page, "AV.activePanel().inst.snapshot().to_scale") is True and ask(qapp, page, clash) == [5, False]
+    assert ask(qapp, page, "window.__errors") == []

@@ -34,6 +34,8 @@ from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
 from .llm.thinking import EFFORTS, no_thinking
 from .llm.thinking import budget as thinking_budget
+from .record import speak as self_talk
+from .record import turn as self_turn
 from .visual import asks, claims, ensemble, grounding, ideas, labs, onstage, planner, records, sets, tours
 from .visual.composer import VisualComposer
 from .visual.desk import VisualDesk
@@ -130,6 +132,7 @@ class ChatSession(QObject):
     memory_learned = Signal(list)          # memories / standing rules learned from a message (core.learn)
     turn_started = Signal(str)             # a message was sent ("voice" when spoken): the live route begins here,
                                            # before what it teaches is learned
+    consulted = Signal(list)               # the titles of the entries of its own record the turn's reply was given
     recalled = Signal(list, list)          # the standing rules and facts the turn's reply was given (core.learn)
     request_started = Signal(str)          # who was asked: "core" (the reasoning model), "cortex" (small talk
                                            # alone) or "opener" (the Cortex's line on a slow turn): the live route
@@ -161,6 +164,7 @@ class ChatSession(QObject):
         self._stall_timer = self._timer(self._look_into)   # no word yet: is the graphics card overfull?
         self._answering = False                           # the thinking was asked to end
         self._making_room = False                         # the model is loaded again with a smaller share of the card
+        self._subject = ""                                # what this turn asks about Arnold itself (record.speak)
         self._harder = False                              # regenerate: the next message goes to the reasoning model
         self._read = 0.0                                  # how much of the prompt the local model has read
         self._thought_t0 = 0.0
@@ -313,7 +317,16 @@ class ChatSession(QObject):
             self.conversation.project = ""
             self.conversation_changed.emit()
 
-    def _system(self, local: bool = False, asked: str = "", **kwargs) -> str:
+    def _library(self, reader: str):
+        """Arnold's record of its own development, when ``reader`` ("core" | "cortex") may read it, else None."""
+        return getattr(self.s, "record", None) if self.s.config.get(f"record.{reader}", True) else None
+
+    def _about_itself(self, text: str) -> str:
+        """The message with the one it continues, when it is about Arnold itself, else ""."""
+        said = [str(m.get("content") or "") for m in self.conversation.messages[-12:] if m.get("role") == "user"]
+        return self_talk.subject(text, said)
+
+    def _system(self, local: bool = False, asked: str = "", context_tokens: int = 8192, **kwargs) -> str:
         # today's date in every prompt, the minute only when asked (0.43: Arnold guessed the date)
         parts = [self.s.brain.system_prompt(**kwargs), clock.now_line(asked), project_prompt(self.project)]
         if kwargs.get("include_private") and self.memory is not None and self.s.config.get("memory.recall", True):
@@ -324,10 +337,13 @@ class ChatSession(QObject):
             rules, facts = learn.recall(self.memory, asked=context)
             self._recall = (rules, facts)
             parts.append(learn.section(rules, facts))
-        if about.about_me(asked):
-            # "what version are you?", "the bicameral mind stage": the full development record, with the entries
-            # about what was asked and the versions the brain remembers running as
-            parts.append(about.details(asked, lived=self._lived()))
+        subject = (self._subject or (asked if about.about_me(asked) else "")) if asked else ""
+        library = self._library("core")
+        if subject and library is not None:
+            # "what version are you?", "why?" after it: the entries of Arnold's own record the question is about
+            parts.append(self_turn.for_core(subject, library, self._lived(), context_tokens, self._speed() if local else None))
+        elif subject:
+            parts.append(about.details(subject, lived=self._lived()))
         if self._turn_search_mode() == "auto":
             parts.append(websearch.MODEL_HINT)
         if local:
@@ -673,6 +689,7 @@ class ChatSession(QObject):
 
     def _send(self, text: str, via: str, visual: Optional[dict]) -> bool:
         self._recall = ([], [])                      # filled by _system when memories reach the prompt
+        self._subject = self._about_itself(text)     # is it about Arnold? (before the message joins the conversation)
         self._globe_now = self.globe
         self._set_aside(ideas.never_mind(text))      # a visual still being drawn for the last reply makes way
         self.composer.cancel()
@@ -728,12 +745,15 @@ class ChatSession(QObject):
             return self._local_turn(text, plan, current, extra)
         if plan.action == "reopen":
             return self._reopen_turn(text, plan, extra)
+        if self._subject and not (picture or person or later) and self._library("core") is not None:
+            plan = self_turn.plan(plan, text, self._subject, self._library("core"), self.visual_mode, self._beside(text) + 1,
+                                  looks_portuguese_text(text), endpoint is not None, records.titles_shown(self.conversation.messages))
         if endpoint is None and not plan.says:           # a simulation explains itself when no model can
             plan = planner.without_model(plan, text, records.labs_shown(self.conversation.messages)) or plan
         if plan.says:
             return self._tour_turn(text, plan, extra)
         harder, self._harder = self._harder, False
-        easy = not (harder or picture or person or self.search_next or plan.note) and plan.action in ("none", "maybe") \
+        easy = not (harder or picture or person or self.search_next or plan.note or self._subject) and plan.action in ("none", "maybe") \
             and bool(self.s.config.get("cortex.answers", True))
         exact = quick_answer(text, looks_portuguese_text(text)) if easy else None
         if exact:                                    # a sum, a conversion, the time: no model at all
@@ -753,15 +773,17 @@ class ChatSession(QObject):
             self.message_added.emit(note)
             self._save()
             return False
-        if getattr(self.s, "web_search", None) is False and not self._skip_web_check and (
+        if getattr(self.s, "web_search", None) is False and not self._skip_web_check and not self._subject and (
                 plan.web_query or websearch.needs_web(text)):
             return self._ask_for_web(text, extra)      # live facts with Web search off: ask, never guess
         self._skip_web_check = False
         mode = self._turn_search_mode()
-        query = text if mode != "off" and (self.search_next or (mode == "auto" and websearch.wants_search(text))) \
+        query = text if mode != "off" and (self.search_next or (mode == "auto" and not self._subject and websearch.wants_search(text))) \
             else None
         if mode != "off" and plan.web_query:
             query = plan.web_query                   # "improve the chart with web data": its subject
+        elif self._subject:
+            pass                                     # about Arnold itself: its record knows, the web does not
         elif mode == "auto" and query is None and self._data_visual(plan):
             query = plan.question or text            # web search on: charts are drawn from real figures
         elif mode == "auto" and query is None and self._globe_now and plan.action in ("none", "maybe", "pass") \
@@ -783,7 +805,7 @@ class ChatSession(QObject):
         memo = self._learn_first(text)               # before the prompt: the reply sees what it was just taught
         include_private = endpoint.kind == "local" or bool(self.s.config.get("privacy.share_profile_with_api"))
         system = self._system(local=endpoint.kind == "local", asked=text, include_private=include_private,
-                              spoken=self._spoken(), diagrams=self.visual_mode != "off")
+                              spoken=self._spoken(), diagrams=self.visual_mode != "off", context_tokens=endpoint.context_tokens)
         max_tokens = int(self.s.config.get("reasoning.max_tokens", 1024))
         reserve = min(max_tokens, max(256, endpoint.context_tokens // 4))
         whole, alone = None, []
@@ -825,6 +847,8 @@ class ChatSession(QObject):
         user = self.conversation.add("user", text, status="pending", **extra)
         self.message_added.emit(user)
         self.recalled.emit(*self._recall)
+        if self._subject and self._library("core") is not None:
+            self.consulted.emit([e.title for e in self_talk.find(self._subject, self._library("core")).entries])
         meta = {}
         if route is not None:
             meta["route"] = {"by": route.by, "why": route.why, "opener_s": None, "first_word_s": None}
@@ -1580,6 +1604,8 @@ class ChatSession(QObject):
         long (cortex/narration.py). The later line reaches only the user, so the guard refuses in it every number, link
         and name it was not given (those of the thinking or the pages included: drafts can be wrong)."""
         op = self._new_opener(endpoint, text, slow, query, str(plan.kind or ""), message)
+        library = self._library("cortex") if self._subject else None
+        known = self_talk.for_cortex(self._subject, library) if library is not None else ""
         said, asked = "", ""
         for m in reversed(self.conversation.messages[:-2]):
             if m.get("role") == "assistant" and not said:
@@ -1588,7 +1614,7 @@ class ChatSession(QObject):
                 asked = str(m.get("content") or "")
                 break
         self._ask_cortex(cortex_prompts.take_messages(cortex_prompts.voice(*self._who(), portuguese=op["pt"]), text, slow,
-                                                      str(plan.kind or ""), (asked, said) if said else None, op["pt"]), tokens=96)
+                                                      str(plan.kind or ""), (asked, said) if said else None, op["pt"], known), tokens=96)
 
     def _new_opener(self, endpoint, text: str, slow: str, query: str, kind: str, message: dict) -> dict:
         pt = looks_portuguese_text(text)

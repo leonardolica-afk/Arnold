@@ -6,6 +6,7 @@ Every node is a real part of Arnold, named after the brain region it plays, with
 * Auditory Cortex: speech (Whisper listens, Kokoro speaks);
 * Motor Cortex: the browser (Playwright automation);
 * Hippocampus: memory (the event log and reviewed memories in ``.Brain/arnold.db``);
+* Arnold Updates: the record of its own development (``record.db``), which either of the two minds may read;
 * Brainstem Reflex: the fast decision model (Laya);
 * Conversational Cortex: the small quick model beside the CORE (small talk alone, an opener on slow turns);
 * Prefrontal Execution: web search and typed tools (a coder/agent model is on the roadmap);
@@ -72,8 +73,8 @@ ROUTE_COLOR = "#9BDFFF"            # the turn's route: one colour, apart from th
 OUTWARD = {"visual", "cortex", "motor"}          # driven by the CORE; the rest feed it (Auditory: by its step)
 
 DEFAULT_POS = {"visual": (0.19, 0.27), "auditory": (0.56, 0.13), "motor": (0.81, 0.40),
-               "hippocampus": (0.16, 0.60), "brainstem": (0.30, 0.86), "prefrontal": (0.74, 0.82),
-               "cortex": (0.83, 0.61)}
+               "hippocampus": (0.16, 0.60), "brainstem": (0.22, 0.86), "prefrontal": (0.78, 0.83),
+               "cortex": (0.83, 0.61), "record": (0.50, 0.86)}
 
 
 @dataclass
@@ -95,12 +96,13 @@ class Node:
     lists: list = field(default_factory=list)     # [(card title, [line])]: the inspector's extra cards
     link: Optional[bool] = None                   # connected to the CORE; None: a link that cannot be cut
     model: str = ""                               # the model the drop-down names on the node
+    beside: Optional[tuple] = None                # (another node, connected?): a second line, to that node
 
 
 # the links a preset keeps, and the shipped arrangement
-PRESET_LINKS = ("visual", "auditory", "prefrontal", "hippocampus", "cortex")
+PRESET_LINKS = ("visual", "auditory", "prefrontal", "hippocampus", "cortex", "record")
 DEFAULT_PRESET = {"name": "Default", "layout": [], "cortex_model": "",
-                  "links": {"visual": True, "auditory": True, "prefrontal": False, "hippocampus": True, "cortex": True}}
+                  "links": {"visual": True, "auditory": True, "prefrontal": False, "hippocampus": True, "cortex": True, "record": True}}
 
 # where a drop-down's "find more" entry leads
 FIND_MORE = {"core": ("Open Models \u2192", {"page": "models", "section": "My models"}),
@@ -120,6 +122,8 @@ def link_on(services, node_id: str) -> Optional[bool]:
         return bool(cfg.get("memory.recall", True))
     if node_id == "cortex":
         return bool(cfg.get("cortex.enabled", True))
+    if node_id == "record":
+        return bool(cfg.get("record.core", True))
     return None
 
 
@@ -141,6 +145,8 @@ def set_link(services, node_id: str, on: bool) -> None:
         cfg.set("memory.auto", bool(on))
     elif node_id == "cortex":
         cfg.set("cortex.enabled", bool(on))
+    elif node_id == "record":
+        cfg.set("record.core", bool(on))
 
 
 def core_info(services) -> dict:
@@ -275,6 +281,7 @@ def subsystems(services) -> list[Node]:
                                ("Download System 1", services.decision.download) if dstate == "not_downloaded" else
                                ("Find System 1 models", {"page": "models", "find": "decision"})]))
     nodes.append(_cortex_node(services))
+    nodes.append(_record_node(services))
     on = bool(getattr(services, "web_search", False))
     smode = cfg.get("search.mode", "auto") if on else "off"
     nodes.append(Node("prefrontal", "Prefrontal Execution", "Web search · typed tools",
@@ -302,6 +309,26 @@ def subsystems(services) -> list[Node]:
         brain.color = laya["color"]
         brain.details.append(f"Hardware: {laya['label']} (≈{laya['need_gb']:.1f} GB with its runtime).")
     return nodes
+
+
+def _record_node(services) -> Node:
+    """Arnold Updates: its own development, a database either mind can be given."""
+    from ..core import about
+    from ..record import entries
+
+    cfg, n = services.config, entries.counts()
+    big, small = bool(cfg.get("record.core", True)), bool(cfg.get("record.cortex", True))
+    watcher = getattr(services, "route", None)
+    read = list(getattr(watcher, "read", None) or [])
+    readers = {(True, True): "Both minds", (True, False): "The big model", (False, True): "The small model"}.get((big, small), "Nobody")
+    return Node("record", "Arnold Updates", "Its own development \u00b7 SQLite", f"{sum(n.values())} entries \u00b7 up to {about.VERSION}", "ok" if big or small else "off", "journal", "",
+                ["Everything Arnold knows about how it was made: the story since before 0.0.1, every version, the decisions and what they cost, its parts, what was left behind, what comes next and "
+                 "what it would propose, with pictures of all of it.",
+                 "Ask \u201chow do you work?\u201d, \u201cwhy?\u201d, \u201cin more detail\u201d, or \u201cwhat would you change about yourself?\u201d. It holds nothing about you."],
+                {"page": "updates", "action": "Open Updates"},
+                facts=[("Read by", readers), ("Versions", str(n["version"])), ("Decisions", str(n["decision"])), ("Parts", str(n["part"])), ("Last turn", f"{len(read)} given" if read else "nothing given")],
+                toggles=[("The big model reads it", "record.core", True, False), ("The small model reads it, for its first take", "record.cortex", True, False)],
+                lists=[("Given to the last turn", read)] if read else [], beside=("cortex", small and bool(cfg.get("cortex.enabled", True))))
 
 
 CORTEX_STATUS = {"ready": ("Ready", "ok"), "starting": ("Loading", "warn"), "loading": ("Loading", "warn"),
@@ -660,6 +687,24 @@ class TopologyCanvas(QWidget):
         path.cubicTo(c1, c2, rim)
         return path
 
+    def beside_path(self, n: Node) -> Optional[QPainterPath]:
+        """The second line of a node, to another node instead of the CORE: from its top edge to that node's near side."""
+        other = next((x for x in self.nodes if n.beside and x.id == n.beside[0]), None)
+        if other is None:
+            return None
+        a, b = self.node_rect(n), self.node_rect(other)
+        right = b.center().x() >= a.center().x()
+        up = b.center().y() < a.center().y()
+        if self.compact():                                 # a round badge: from its shoulder
+            start = QPointF(a.center().x() + (0.36 if right else -0.36) * a.width(), a.center().y() + (-0.36 if up else 0.36) * a.height())
+        else:
+            start = QPointF(a.center().x() + (0.36 if right else -0.36) * a.width(), a.top() if up else a.bottom())
+        end = QPointF(b.left() if right else b.right(), b.center().y())
+        path = QPainterPath(start)
+        reach = max(40.0, abs(end.x() - start.x()) * 0.55)
+        path.cubicTo(QPointF(start.x(), start.y() + (end.y() - start.y()) * 0.75), QPointF(end.x() - (reach if right else -reach), end.y()), end)
+        return path
+
     # life
     def set_data(self, nodes: list[Node], core: dict, layout: list) -> None:
         saved = {d.get("id"): (d.get("x"), d.get("y")) for d in layout or [] if isinstance(d, dict)}
@@ -874,6 +919,9 @@ class TopologyCanvas(QWidget):
         p.translate(-c.x(), -c.y())
         compact = self.compact()
         for n in self.nodes:
+            if n.beside:
+                self._paint_beside(p, n)
+        for n in self.nodes:
             self._paint_link(p, n, now)
         self._paint_core(p, now)
         numbers = self.route_numbers()
@@ -983,6 +1031,29 @@ class TopologyCanvas(QWidget):
             pulse.setAlphaF(alpha)
             p.setBrush(pulse)
             p.drawEllipse(path.pointAtPercent(at), 3.0 if fast else 2.2, 3.0 if fast else 2.2)
+
+    def _paint_beside(self, p: QPainter, n: Node) -> None:
+        """The line to another node: thinner than a link to the CORE, broken while that switch is off."""
+        path = self.beside_path(n)
+        if path is None:
+            return
+        on, hot = bool(n.beside[1]), bool({n.id, n.beside[0]} & {self.hover, self.selected})
+        col = QColor(n.color if hot and on else "#7FB8D8" if on else theme.MUTED)
+        col.setAlphaF((0.7 if hot else 0.34) if on else 0.3)
+        pen = QPen(col, 1.4 if hot else 1.0)
+        if on:
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(path)
+        else:
+            pen.setStyle(Qt.PenStyle.DashLine)
+            self._dash(p, path, pen)
+        dot = QColor(col)
+        dot.setAlphaF(min(1.0, col.alphaF() + 0.3))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(dot)
+        for end in (path.pointAtPercent(0.0), path.pointAtPercent(1.0)):
+            p.drawEllipse(end, 2.2, 2.2)
 
     def _paint_core(self, p: QPainter, now: float) -> None:
         c = self.center()
@@ -1210,13 +1281,14 @@ class OverviewPage(QWidget):
             sig.connect(lambda _x: self._refresh_timer.start())
         s.registry.changed.connect(self._refresh_timer.start)
         s.chat.recalled.connect(lambda _r, _f: self._refresh_timer.start())       # the memory node's last turn
+        s.chat.consulted.connect(lambda _t: self._refresh_timer.start())
         s.chat.memory_learned.connect(lambda _c: self._refresh_timer.start())     # (learning may follow the reply)
         s.hardware_changed.connect(self._refresh_timer.start)
         if hasattr(s, "web_search_changed"):
             s.web_search_changed.connect(lambda _on: self._refresh_timer.start())
         s.config.subscribe(lambda key: self._refresh_timer.start()
                            if key.split(".")[0] in ("reasoning", "voice", "search", "visual", "models", "cortex",
-                                                    "memory")
+                                                    "memory", "record")
                            else None)
         self.refresh()
 

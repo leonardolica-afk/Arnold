@@ -87,7 +87,19 @@
       nodes.push({id: "row-" + i, el: tr});
       return {id: "row-" + i, label: r.label, detail: spec.columns.map(function (c, j) { return c + ": " + (r.values[j] || "–"); }).join(" · ")};
     });
-    return {items: items, hint: "Select a row to compare.", ready: Promise.resolve(),
+    /* A few rows are set larger and further apart, so a short comparison fills its stage as a long one does. */
+    function fit() {
+      var room = holder.clientHeight * 0.96, k;
+      if (room < 60) return;
+      for (k = 1; k >= 0; k = Math.round((k - 0.1) * 10) / 10) {
+        holder.style.setProperty("--fs", (13.5 + 4 * k * Math.min(1, holder.clientWidth / 820)).toFixed(2) + "px");
+        holder.style.setProperty("--py", (8 + 17 * k).toFixed(1) + "px");
+        if (table.offsetHeight <= room) break;
+      }
+      holder.style.paddingTop = Math.max(0, (holder.clientHeight - table.offsetHeight) * 0.3 - 6) + "px";
+    }
+    fit();
+    return {items: items, hint: "Select a row to compare.", ready: Promise.resolve(), resize: fit,
             focus: function (id) { markSel(nodes, id); }, reset: function () { markSel(nodes, null); }};
   };
 

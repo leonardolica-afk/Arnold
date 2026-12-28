@@ -486,13 +486,22 @@ def _scene(p: QPainter, spec: dict, r: QRectF) -> None:
 
 
 def _stats(p: QPainter, spec: dict, r: QRectF) -> None:
-    shown = spec["items"][:2]
-    font = theme.ui_font(max(9, int(r.height() * 0.42)))
-    p.setFont(font)
-    p.setPen(QColor(LINE))
     from ..visual.spec import format_number
 
-    p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), format_number(shown[0]["value"])[:6])
+    n = min(3 if r.width() > 120 else 2, len(spec["items"]))
+    words = [format_number(item["value"])[:6] for item in spec["items"][:n]]
+    if n == 2 and r.width() <= 120 and sum(map(len, words)) > 8:             # two long figures do not fit a small card
+        n, words = 1, words[:1]
+    w = r.width() / n
+    longest = max(map(len, words))
+    p.setFont(theme.ui_font(max(9, int(min(r.height() * 0.42, 1.5 * w / max(2, longest))))))
+    for i, text in enumerate(words):
+        cell = QRectF(r.left() + i * w, r.top(), w, r.height() * 0.8)
+        p.setPen(QColor(LINE))
+        p.drawText(cell, int(Qt.AlignmentFlag.AlignCenter), text)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(FAINT))
+        p.drawRoundedRect(QRectF(cell.center().x() - w * 0.22, r.top() + r.height() * 0.84, w * 0.44, 3), 1.5, 1.5)
 
 
 def _map(p: QPainter, spec: dict, r: QRectF) -> None:

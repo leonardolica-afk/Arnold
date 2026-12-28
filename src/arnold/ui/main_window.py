@@ -42,6 +42,7 @@ from .presence import Presence
 from .settings_page import SettingsPage
 from .stage import Stage
 from .toast import ActionToast
+from .updates_page import UpdatesPage
 from .vault_page import VaultPage
 from .tuning import T
 from .visual_controller import VisualController
@@ -53,8 +54,8 @@ MIN_WINDOW_W, MIN_WINDOW_H = 960, 620
 NAV = [("overview", "overview", "Overview"), ("home", "home", "Home"), ("memory", "memory", "Memory"),
        ("models", "models", "Models"),
        ("browser", "browser", "Browser"), ("vault", "lock", "Vault"), ("settings", "settings", "Settings")]
-NAV_BOTTOM = [("logs", "logs", "Logs", about.version_label())]    # the version, always in sight
-PAGES = ["overview", "home", "memory", "models", "browser", "vault", "settings", "logs"]
+NAV_BOTTOM = [("updates", "journal", "Updates", about.version_label()), ("logs", "logs", "Logs")]    # the version, always in sight, leads to its story
+PAGES = ["overview", "home", "memory", "models", "browser", "vault", "settings", "updates", "logs"]
 ALIASES = {"chat": "home"}
 
 
@@ -92,11 +93,14 @@ class MainWindow(QMainWindow):
         self.browser = BrowserPage(services)
         self.vault = VaultPage(services)
         self.settings = SettingsPage(services)
+        self.updates = UpdatesPage(services)
+        self.updates.show_visual.connect(self._show_record_visual)
+        self.updates.asked.connect(self._ask_about_record)
         self.logs = LogsPage(services)
         self.overview = OverviewPage(services)
         self.stack = PageStack()
         self.pages = {"overview": self.overview, "home": self.home, "memory": self.memory, "models": self.models, "browser": self.browser,
-                      "vault": self.vault, "settings": self.settings, "logs": self.logs}
+                      "vault": self.vault, "settings": self.settings, "updates": self.updates, "logs": self.logs}
         for name in PAGES:
             self.stack.addWidget(self.pages[name])
         self.pages["chat"] = self.home            # the chat lives on Home, beside the stage
@@ -240,6 +244,8 @@ class MainWindow(QMainWindow):
         elif page == "models" and target.get("find") in FINDS:
             query, cats = FINDS[target["find"]]
             self.models.find(query, cats)
+        elif page == "updates" and target.get("entry"):
+            self.updates.open_entry(target["entry"])
         elif page == "models" and target.get("section"):
             self.models.show_tab(target["section"])
         return True
@@ -352,6 +358,18 @@ class MainWindow(QMainWindow):
 
     def _show_visual(self, message_id: str, visual_id: str = "", panel: int = -1) -> None:
         self.visuals.open_message(message_id, visual_id, panel)
+
+    def _show_record_visual(self, spec: dict, entry: str) -> None:
+        """A picture from the Updates page goes on the stage; no message owns it."""
+        self.show_page("home")
+        self.stage.show_visual(spec, {"visual_id": spec["title"], "message_id": f"record-{entry}", "rev": 1})
+
+    def _ask_about_record(self, question: str) -> None:
+        self.show_page("chat")
+        if self.s.chat.busy:
+            self.chat.input.setPlainText(question)          # it is still answering: the question waits in the box
+        else:
+            self.chat.submit(question)
 
     def _on_visual_shown(self, _owner: dict) -> None:
         self._place_dial()

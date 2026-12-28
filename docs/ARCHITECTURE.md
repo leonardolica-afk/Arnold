@@ -63,6 +63,7 @@ for heavy work, `core/background.run_in_background` for the few blocking calls
 | `tasks.json` | browser tasks shared by Chat and the Browser page |
 | `browser/` | temporary isolated browser profiles (deleted when a session stops) |
 | `logs/arnold.log` | rotating log, every record passes the redaction filter |
+| `record.db` | Arnold's record of its own development (SQLite with FTS5), copied from the entries in `src/arnold/record/` and rebuilt when they change; holds nothing about the user |
 | `ui_tuning.json` | optional overrides of the interface tunables (`ui/tuning.py`); absent by default |
 
 API keys live only in memory or, if the user opts in per profile, in the OS
@@ -138,6 +139,23 @@ process its priority, its cores and its graphics priority (`core/limits.py`), on
 in front, the lowest while one fills the screen (`ui/presence.py`). `core/monitor.py` reads memory, load, temperature and
 what each of Arnold's processes holds, only while somebody watches; `core/advice.py` turns that into one sentence of advice.
 The level is one dial in three places (`ui/dial.py`) and the numbers are one panel on every page (`ui/monitor_panel.py`).
+
+## Arnold's record of itself (`record/`, 0.63)
+
+What Arnold says about itself comes from entries written by hand, never from a model's guess:
+
+* `story.py` (chapters), `decisions.py` (decisions and what was left behind), `parts.py`, `ahead.py` (next steps, proposals,
+  scope); the versions come from `core/about.py`. Every entry has a plain text, a deep one, and where it matters the reason,
+  the cost and what it replaced. `draw.py` builds its diagrams as ordinary visual specs, which pass `checked_proposal`.
+  `anatomy.py` knows which part existed at which version, so any past Arnold can be drawn without a stored picture.
+* `library.py` copies all of it into `record.db` when the fingerprint of the entries changes, and searches it.
+* `speak.py` decides whether a message is about Arnold (`subject`), how deep it goes (`depth`), which entries answer it
+  (`find`, those called by name first), and fits them to the reader: about 5,500 characters for the big model, 1,500 when it
+  is slow or has a small context, 1,100 for the small one. `turn.py` turns the same entries into a `planner.Plan`, so their
+  diagrams need no model.
+* Two switches, `record.core` and `record.cortex`, decide which model reads it: links on the Overview, switches on the
+  Updates page (`ui/updates_page.py`). A question about Arnold is never looked up on the web. Without any model the fitting
+  entry is read out as it is written.
 
 ## Browser tasks
 

@@ -4,7 +4,7 @@
 
 A name is a fixture (tests/fixtures/visual/<name>.json), ``lab:<id>`` / ``lab:<id>:<preset>`` or ``tour:<id>`` (the set
 of views that answers "show me", taken through every part of its talk); ``labs`` is every lab, ``presets`` every preset
-of every lab and ``tours`` every tour. --fps watches the page for one second and prints its frame times; for a tour that
+of every lab and ``tours`` every tour. ``record:<entry>:<n>`` is a picture of Arnold's own record and ``record`` all of them. --fps watches the page for one second and prints its frame times; for a tour that
 is the second in which it moves to its next part.
 
 Offscreen by default (software rendering, WebGL off: the 2D fallbacks are used). With --gpu the
@@ -33,6 +33,11 @@ def load(name: str) -> dict:
         from arnold.visual import tours
 
         return tours.tour(name.split(":")[1]).spec
+    if name.startswith("record:"):
+        from arnold.record import entries
+
+        _, ident, n = name.split(":")
+        return entries.by_id()[ident].visuals[int(n)]
     if not name.startswith("lab:"):
         return json.loads((FIX / f"{name}.json").read_text(encoding="utf-8"))
     from arnold.visual import labs
@@ -42,6 +47,7 @@ def load(name: str) -> dict:
 
 
 def expand(names: list[str]) -> list[str]:
+    from arnold.record import entries
     from arnold.visual.lab_catalog import LABS
 
     out: list[str] = []
@@ -50,6 +56,8 @@ def expand(names: list[str]) -> list[str]:
             out += [f"lab:{x['id']}" for x in LABS]
         elif n == "tours":
             out += [f"tour:{x['id']}" for x in LABS]
+        elif n == "record":
+            out += [f"record:{e.id}:{i}" for e in entries.every() for i in range(len(e.draw))]
         elif n == "presets":
             out += [f"lab:{x['id']}:{p['id']}" for x in LABS for p in x["presets"]]
         else:

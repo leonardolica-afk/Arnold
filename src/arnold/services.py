@@ -31,13 +31,14 @@ from .core.monitor import Sampler
 from .core.projects import ProjectStore
 from .core.vault import Vault
 from .core.notices import ERROR, INFO, SUCCESS, TARGETS, WARNING, NoticeCenter, watch_network
-from .core.paths import data_dir_is_default
+from .core.paths import data_dir, data_dir_is_default
 from .core.tasks import TaskStore
 from .models import compat
 from .models.downloads import DownloadManager
 from .models.hub_client import HubClient
 from .models.registry import ModelRegistry, scan_hf_cache
 from .models.runtime import LlamaServer, resolve_server
+from .record.library import Library
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +65,7 @@ class Services(QObject):
             self.memory.note_version(about.VERSION)   # the brain remembers each version Arnold has run as
         except Exception:  # noqa: BLE001 - a store that cannot write still opens
             log.exception("could not note the version")
+        self.record = Library(data_dir() / "record.db")          # Arnold Updates: its own development (opened when first asked)
         self.tasks.changed.connect(self._record_task)
         self.registry = ModelRegistry(parent=self)
         self.downloads = DownloadManager(self.registry, cache_dir=self.config.get("downloads.cache_dir", ""),
@@ -422,4 +424,5 @@ class Services(QObject):
         self.monitor.shutdown()
         self.vault.lock()
         self.runtime.shutdown()
+        self.record.close()
         self.memory.close()

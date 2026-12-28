@@ -269,7 +269,8 @@
     // -- controls ---------------------------------------------------------------------------------
     var shown = def.controls.filter(function (c) { return !c.hidden; });
     if (shown.length || (def.presets || []).length || (def.stats || []).length) {
-      dock = AV.dock(body, {label: T("Controls~Controles"), more: T("more~mais"), less: T("Fewer~Menos")});
+      dock = AV.dock(body, {label: T("Controls~Controles"), more: T("more~mais"), less: T("Fewer~Menos"),
+        wide: def.wide || (shown.length <= 2 && !(def.stats || []).length && !(def.presets || []).length)});      // a slider or two stand under the picture, not in a column that takes a quarter of its width
       if ((def.stats || []).length) { figs = AV.figures(null, def.stats.map(function (s) { return [s[0], T(s[1])]; })); dock.before(figs.el); }
       if ((def.presets || []).length) {
         var ps = AV.select(dock.grid, {label: T(def.preset_label || "Preset~Exemplo"), again: true, placeholder: T("Custom~Personalizado"),

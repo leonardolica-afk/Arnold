@@ -19,6 +19,9 @@ Each step must end with:
 5. Version bumped in `src/arnold/core/about.py` (`VERSION`, `RELEASED`, a new `CHANGELOG` entry at the top),
    and its milestones, abilities (`CAN`) and limits (`CANNOT`) moved if they changed: this is what Arnold
    knows about itself in every chat (and the number shown on the rail). `tests/test_about.py` checks it.
+   Each version gets a short name in `src/arnold/record/titles.py`; an important change also its entry in Arnold's own record (`src/arnold/record/`: a decision with its
+   reason and cost, a part, a chapter; what no longer holds is corrected). `tests/test_record.py` checks that every
+   diagram is valid, every file named exists, every link leads somewhere and nothing personal about the owner is in it.
 6. Then stop - wait for next instruction
 
 ### Task Status Labels
