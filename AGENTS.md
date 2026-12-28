@@ -118,6 +118,8 @@ Each step must end with:
 - A visual is sent to the API profile of `visual.frontier_profile` only because the user named it; never with something from the
   vault or the memories about the user, never with the user's name, never because a local model is missing. What Arnold prepares
   unasked reaches an API only with `visual.studio_api`, never opens by itself, and stops when a message is sent.
+- The chain of thought shows only what happened (no invented bubbles, names cut from the thought's own words); traces live in
+  memory only and are never stored with a conversation, logged or sent anywhere.
 - Vault: contents never reach an API model, a local model only with `vault.share_with_local` while
   unlocked; nothing logs the password or the details. Web search is off by default (the header
   switch, every start); since 0.07 the user authorised searching the whole web (DuckDuckGo Lite, then

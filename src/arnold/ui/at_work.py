@@ -165,6 +165,7 @@ class AtWork(QWidget):
     """A reply without a word yet: what Arnold is doing, for how long, and a way to have the answer now."""
 
     answer_now = Signal()
+    follow = Signal()                       # a click on the words: the chain of thought
 
     def __init__(self) -> None:
         super().__init__()
@@ -173,6 +174,9 @@ class AtWork(QWidget):
         row.setSpacing(8)
         self.light = _Light()
         self.light.each = self.refresh
+        self.light.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.light.setToolTip("Watch the chain of thought (Ctrl+T)")
+        self.light.mouseReleaseEvent = lambda _e: self.follow.emit()
         self.btn = button("Answer now", "link", self.answer_now.emit,
                           "Stop thinking and answer with what there is so far")
         self.btn.hide()

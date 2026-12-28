@@ -122,6 +122,7 @@ class ChatSession(QObject):
     message_updated = Signal(str)          # message id
     reply_restarted = Signal(str)          # message id: its text starts over (a broken Cortex reply, answered again)
     busy_changed = Signal(bool)
+    thinking = Signal(str)                 # the next piece of the reasoning model's thoughts, as it writes them
     phase = Signal()                       # a meaningful new phase (reasoning finished, answer begins)
     visual_ready = Signal(str, str, bool)  # conversation id, message id, open it now (explicit request)
     visual_more = Signal(str, str, str)    # conversation id, message id, visual id: one more visual on a reply that
@@ -1789,6 +1790,8 @@ class ChatSession(QObject):
                 self._stall_timer.stop()
                 if self._think_limit() and self._last_send[0].kind == "local":
                     self._think_timer.start(int(self._think_limit() * 1000))
+            if chunk:
+                self.thinking.emit(chunk)
             self._thoughts += chunk                  # what the Cortex's next progress line may talk about
 
     def _on_progress(self, request: ChatRequest, share: float) -> None:
@@ -1997,6 +2000,8 @@ class ChatSession(QObject):
             self.message_updated.emit(message["id"])     # the broken words leave the bubble at once
             self._start_request(*fallback)
             return
+        if result.get("reasoning") and not self._reasoned:
+            self.thinking.emit(result["reasoning"])     # a reply that was not streamed: its thoughts came at the end too
         if message is not None and result.get("ok") and (result.get("text") or "").strip():
             self._first_word(message)               # a reply that was not streamed: its words came at the end
         self._drop_opener(only=self._assistant_id)  # a line before the reply has no use once the reply is there

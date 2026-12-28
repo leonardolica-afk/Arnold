@@ -112,6 +112,9 @@ class Services(QObject):
         from .core.turn_route import RouteWatcher
 
         self.route = RouteWatcher(self.chat, self.speech, parent=self)   # each turn's route (the Overview draws it)
+        from .core.mind import MindWatcher
+
+        self.mind = MindWatcher(self.chat, self.speech, self.model_said, parent=self)  # how each reply came about (Home draws it)
         self._greet_pending = False
         self._greet_timer = QTimer(self)
         self._greet_timer.setSingleShot(True)
@@ -332,6 +335,18 @@ class Services(QObject):
                  display_name(self.cortex.model) if self.cortex.model else "Small model"),
                 (pid(self.voice), "voice", "Voice"), (pid(self.decision), "decision", "Laya"),
                 (pid(self.browser), "browser", "Browser")]
+
+    def model_said(self, who: str) -> str:
+        """The name of the model that is being asked ("core" or the Cortex), short enough for a label."""
+        import re
+
+        from .models.registry import display_name
+
+        profile = self.config.active_api_profile() if who == "core" and self.config.get("reasoning.mode") == "api" else None
+        model = self.cortex.model if who != "core" else self.runtime.model
+        name = str((profile or {}).get("model") or "") if profile else display_name(model) if model else ""
+        name = re.sub(r"[-_.](?:i\d[-_.])?(?:I?Q\d\w*|B?F(?:16|32)|imatrix)\b.*$", "", name.rsplit("/", 1)[-1], flags=re.I)
+        return " ".join(re.sub(r"[-_]+", " ", name).split())[:28]
 
     # -- local model ------------------------------------------------------------
     def load_local_model(self, key: str) -> tuple[bool, str]:

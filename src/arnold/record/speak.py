@@ -159,7 +159,7 @@ def find(text: str, library: Library, most: int = 4) -> Found:
     if _NEXT.search(text) and not out.versions:
         out.whole = out.whole or "next"
         if not named:
-            take("next.phase-one", "next.mind-view", "next.recall")
+            take("next.phase-one", "next.recall", "next.time")
     if out.discuss and not named:
         take("idea.calibrate", "idea.divide-chat", "part.chat")
     if _WHO.search(text) or _INTRO.search(text):

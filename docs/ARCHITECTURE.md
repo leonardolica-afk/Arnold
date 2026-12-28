@@ -157,6 +157,21 @@ What Arnold says about itself comes from entries written by hand, never from a m
   Updates page (`ui/updates_page.py`). A question about Arnold is never looked up on the web. Without any model the fitting
   entry is read out as it is written.
 
+## The chain of thought (`core/mind.py`, 0.64)
+
+* `MindWatcher` follows signals the chat and the speech director send anyway (`turn_started`, `recalled`, `consulted`,
+  `request_started`, `thinking`, `searching`, `message_updated`, `visual_busy`, ...) and keeps a `Trace` per reply: events in
+  order, each with its second. The last 24 stay in memory; thoughts are written neither to the conversation nor to a log.
+* `core/thoughts.py` cuts running text into ideas without a model: the kind from the words that turn a thought ("wait",
+  "alternatively", "so"; English and Portuguese), the name from the sentence itself.
+* `Mind` reads a trace as far as it goes and holds the map: nodes, links, and *beats*, what has just happened (appears, joins,
+  a spark, lights up, merges). It knows no positions and no colours. At most 13 ideas stand on it; then the least used one
+  joins its nearest.
+* `ui/mind_view.py` arranges and paints it (`QPainter`, no second web view): repulsion, springs, a place each kind likes,
+  a third coordinate that `flat` presses into the plane. It ticks while a turn runs, something moves or a hand is on it.
+  `ui/thought_panel.py` shows the steps in words (`ui/blocks.py`: only the block that changed is laid out again;
+  `ui/codetext.py`: code in colour) and holds the map; `SideHost` puts the panel beside the stage. Closed, nothing runs.
+
 ## Browser tasks
 
 ```

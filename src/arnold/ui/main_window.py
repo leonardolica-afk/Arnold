@@ -44,6 +44,7 @@ from .stage import Stage
 from .toast import ActionToast
 from .updates_page import UpdatesPage
 from .vault_page import VaultPage
+from .thought_panel import SideHost, ThoughtPanel, ThoughtTab
 from .tuning import T
 from .visual_controller import VisualController
 
@@ -87,7 +88,9 @@ class MainWindow(QMainWindow):
 
         self.stage = Stage()
         self.chat = ChatPage(services)
-        self.home = SplitHost(self.stage, self.chat, services.config)
+        self.thoughts = ThoughtPanel(services.mind, services.config)
+        self.side = SideHost(self.stage, self.thoughts, services.config)
+        self.home = SplitHost(self.side, self.chat, services.config)
         self.memory = MemoryPage(services)
         self.models = ModelsPage(services)
         self.browser = BrowserPage(services)
@@ -147,6 +150,13 @@ class MainWindow(QMainWindow):
         self.edge.clicked.connect(self.toggle_monitor)
         self.monitor.placed.connect(self._place_edge)
         self.monitor.closed.connect(lambda: self.edge.setChecked(False))
+        self.think_tab = ThoughtTab(self.side)          # at Home's left edge: opens the chain of thought
+        self.think_tab.clicked.connect(self.toggle_thoughts)
+        self.side.placed.connect(self._place_think_tab)
+        self.side.opened.connect(self._on_thoughts)
+        self.thoughts.show_visual.connect(self._show_visual)
+        services.mind.began.connect(lambda _t: self.think_tab.set_live(True))
+        services.mind.grew.connect(lambda t: t.done and self.think_tab.set_live(False))
         self.dial = CornerDial(services.governor, self.stage)
         self.presence = Presence(services.governor, parent=self)
         self.overview.navigate.connect(self.open_target)
@@ -165,6 +175,7 @@ class MainWindow(QMainWindow):
         self.chat.open_browser.connect(self._open_task)
         self.chat.open_models.connect(lambda: self.show_page("models"))
         self.chat.visual_requested.connect(self._show_visual)
+        self.chat.thoughts_requested.connect(self.show_thoughts)
         self.stage.graphic_failed.connect(lambda msg: self.header.activity.setText(f"Visual not shown: {msg}"))
         self.stage.graphic_shown.connect(self._on_visual_shown)
         self.stage.graphic_closed.connect(self._place_dial)
@@ -185,6 +196,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+Space"), self, activated=self.activity.toggle_listening)
         QShortcut(QKeySequence("Ctrl+."), self, activated=self.activity.stop_all)
         QShortcut(QKeySequence("Ctrl+M"), self, activated=self.toggle_monitor)
+        QShortcut(QKeySequence("Ctrl+T"), self, activated=self.toggle_thoughts)
         esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._escape)
         esc.setContext(Qt.ShortcutContext.WindowShortcut)
         self._refresh_status()
@@ -197,6 +209,8 @@ class MainWindow(QMainWindow):
         start = services.config.get("general.startup_page", "home")
         start = ALIASES.get(start, start)
         self.show_page(start if start in PAGES else "home", animated=False)
+        if services.config.get("ui.thoughts_open", False):
+            self.side.set_open(True, animated=False)
         self._compositor = winframe.prepare_composition(root)
         if use_custom_frame:
             self._frame = winframe.NativeFrame(self, self._is_caption)
@@ -304,6 +318,36 @@ class MainWindow(QMainWindow):
             self.float_chat.close_popover()
         self._place_edge()
 
+    # -- the chain of thought ---------------------------------------------------------------------------
+    def toggle_thoughts(self) -> None:
+        if self.stack.currentWidget() is not self.home:
+            self.show_page("home")
+            self.side.set_open(True)
+        else:
+            self.side.toggle()
+        self.think_tab.setChecked(self.side.is_open)
+
+    def show_thoughts(self, message_id: str = "") -> None:
+        """The panel with the way to this reply (or to the one being written)."""
+        if message_id:
+            self.thoughts.show_message(message_id)
+        if self.stack.currentWidget() is not self.home:
+            self.show_page("home")
+        self.side.set_open(True)
+        if self.home.compact and self.home.chat_open:
+            self.close_chat()                      # compact: the panel lies where the chat was
+
+    def _on_thoughts(self, on: bool) -> None:
+        self.think_tab.setChecked(on)
+        self.s.config.set("ui.thoughts_open", on)
+        self._place_think_tab()
+
+    def _place_think_tab(self) -> None:
+        shown = round(self.side.spring.x)
+        self.think_tab.move(max(0, shown - 1), round((self.side.height() - self.think_tab.height()) * 0.42))
+        self.think_tab.setVisible(shown < self.side.width() - 40)
+        self.think_tab.raise_()
+
     def _take_advice(self, what: str) -> None:
         if what == "reload":
             self.s.reload_local_model()
@@ -341,8 +385,11 @@ class MainWindow(QMainWindow):
     def _escape(self) -> None:
         """Escape closes the innermost thing: the hardware panel, the graphic, then the chat (popups and dialogs close
         themselves)."""
+        on_home = self.stack.currentWidget() is self.home
         if self.monitor.is_open:
             self.monitor.close_drawer()
+        elif on_home and self.side.is_open and (self.thoughts.wide or self.thoughts.isAncestorOf(self.focusWidget())):
+            self.thoughts.set_wide(False) if self.thoughts.wide else self.side.set_open(False)
         elif self.stage.graphic_visible and self.stack.currentWidget() is self.home and not (
                 self.home.chat_open and self.chat.isAncestorOf(self.focusWidget())):
             self.stage.close_graphic()
@@ -375,6 +422,8 @@ class MainWindow(QMainWindow):
         self._place_dial()
         if self.home.compact and self.home.chat_open:
             self.close_chat()                      # compact: the stage takes the view
+        if self.side.is_open and self.side.covers:  # and beside a chain of thought that filled the page there is room for it
+            self.thoughts.set_wide(False) if self.thoughts.wide else self.side.set_open(False)
 
     def show_demo_visual(self, kind: str = "graph") -> bool:
         """Developer-only (``--visual-demo``): a Visualization Kit fixture from ``tests/fixtures/visual``.
@@ -423,6 +472,7 @@ class MainWindow(QMainWindow):
         if event.type() == QEvent.Type.WindowStateChange and not self.isMinimized():
             self.stage.kick()                       # restored: the stage paused while minimized
             self.monitor.kick()
+            self.thoughts.view.kick()
         if event.type() == QEvent.Type.WindowStateChange and self._frame is not None:
             self.header.btn_max.set_icon("restore" if self.isMaximized() else "maximize")
             self.header.btn_max.setToolTip("Restore" if self.isMaximized() else "Maximize")

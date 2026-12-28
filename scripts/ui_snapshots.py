@@ -7,6 +7,7 @@ Writes, for comparison with ``UI Kit/Arnold_States.png`` and the motion film:
                                                   glance, chat, visuals, settings, memory)
     <size>_6a..6e_visual_*.png                     graph with chat, graph, chart, bars, orbit
     <size>_9_overview.png ... <size>_13_logs.png   the other pages (overview, models, browser, vault, logs)
+    <size>_15_thoughts*.png                        the chain of thought, beside the stage and over the whole page
     sheet_eye_timeline.png                         launch -> turn -> glance -> voice -> idle, exact times
     sheet_graphic_handoff.png                      eye -> visual -> reversal mid-close
     sheet_chat_open.png                            one width drives stage, eye and chat
@@ -52,6 +53,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
 app = QApplication([])
 from arnold.core.credentials import CredentialStore  # noqa: E402
+from arnold.core.mind import Trace  # noqa: E402
 from arnold.services import Services  # noqa: E402
 from arnold.ui import motion, theme  # noqa: E402
 from arnold.ui.main_window import MainWindow  # noqa: E402
@@ -198,6 +200,32 @@ for i, page in enumerate(("overview", "models", "browser", "vault", "logs", "upd
     win.show_page(page, animated=False)
     save(f"{i}_{page}")
 win.show_page("home", animated=False)
+settle()
+thought_turn = services.mind.traces.setdefault("snapshot", Trace(motion.clock))      # a made-up turn for the chain of thought
+services.mind.now = thought_turn
+for kind, data in (("ask", {"text": "Why does ice float on water?"}), ("recall", {"rules": [], "facts": ["I like cold places."]}),
+                   ("call", {"who": "cortex", "name": "Small 1.5B", "alone": False}), ("take", {"text": "Because it's lighter, I'd say. Let me see why."}),
+                   ("call", {"who": "core", "name": "Big 27B", "alone": False}),
+                   ("think", {"text": "The user asks why ice floats. Water molecules form hydrogen bonds. In ice the molecules stand in an open lattice, "
+                              "so the same mass takes more room.\n\nWait, what about the density in numbers? Ice has 0.917 g/cm3, water 1.0.\n\n```python\nshare = 0.917 / 1.0"
+                              "   # how much is under water\n```\n\nSo about 92 percent of an iceberg is under water."}),
+                   ("said", {"text": "Ice floats because its open lattice makes it less dense than water. About 92 percent of an iceberg is under water."})):
+    thought_turn.add(kind, **data)
+services.mind.began.emit(thought_turn)
+win.side.set_open(True, animated=False)
+for step in range(240):
+    at(8.0 + step / 60)
+    win.thoughts.view._advance(motion.clock(), 1 / 60)
+save("15_thoughts")
+win.thoughts.set_wide(True)
+win.side.spring.jump(win.side.open_width(), motion.clock())
+win.side._apply()
+for step in range(240):
+    at(12.0 + step / 60)
+    win.thoughts.view._advance(motion.clock(), 1 / 60)
+save("16_thoughts_wide")
+win.thoughts.set_wide(False)
+win.side.set_open(False, animated=False)
 settle()
 
 

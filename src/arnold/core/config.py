@@ -45,6 +45,11 @@ DEFAULTS: dict[str, Any] = {
         "reduced_motion": "system",       # system | on | off
         "chat_width": 0,                  # user-chosen open width of the chat pane (0 = default)
         "native_title_bar": False,        # escape hatch: use the standard Windows frame
+        "thoughts_open": False,           # Home's chain of thought: open, its width (0 = default), the map in it
+        "thoughts_width": 0,
+        "thoughts_map": True,
+        "thoughts_map_share": 0.46,       # the part of the panel's height the map takes
+        "thoughts_3d": False,
     },
     "performance": {                      # the dial (core/governor.py)
         "level": "balanced",              # background | light | balanced | strong | full
@@ -353,6 +358,8 @@ class ConfigStore:
         if u["reduced_motion"] not in ("system", "on", "off"):
             u["reduced_motion"] = "system"
         u["chat_width"] = min(4000, max(0, int(u["chat_width"])))
+        u["thoughts_width"] = min(4000, max(0, int(u["thoughts_width"])))
+        u["thoughts_map_share"] = min(0.8, max(0.2, float(u["thoughts_map_share"])))
         perf = self._data["performance"]
         if perf["level"] not in PERFORMANCE_LEVELS:
             perf["level"] = "balanced"

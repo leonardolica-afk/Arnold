@@ -10,7 +10,7 @@ from .model import Entry
 # counted from the repository at each commit: (label, date, lines of source, test functions, tests that passed that day)
 GROWTH = (("Dec 14", "2026-12-14", 9299, 276, 300), ("Rebuild", "2026-12-15", 10002, 234, 305), ("0.01", "2026-12-17", 23998, 448, 760), ("0.03", "2026-12-18", 29629, 616, 983),
           ("0.06", "2026-12-23", 34360, 668, 1103), ("0.22", "2026-12-23", 37481, 742, 1227), ("0.35", "2026-12-25", 39851, 934, 1641), ("0.56", "2026-12-26", 41755, 1066, 1910),
-          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023))
+          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084))
 
 _ASK = draw.system(
     "What happens when you ask me something", "Two minds, one memory and a stage. Everything inside the frame runs on this computer.",
@@ -215,13 +215,21 @@ CHAPTERS = (
           why="My owner wants to discuss my architecture with me. For that I have to know it.", cost="Another thing that must be kept true with every change.",
           words="arnold updates development record database 0.63 registro atualizações banco de dados história", see=("part.record", "decision.own-record"), files=("src/arnold/record/library.py", "src/arnold/record/speak.py"),
           draw=(lambda: anatomy.at("0.63"),)),
+    Entry("chapter.open", "chapter", "Thinking in the open", date="2026-12-28", version="0.64",
+          plain="For most of my life you saw a question go in and an answer come out. Between them lay a minute of silence. Now you can open a panel and watch: what I remembered, what my small mind guessed, which pages I read, how my thoughts turned, where I doubted. "
+                "Under the words a map of the same thing grows, bubble by bubble, flat or in depth.",
+          deep="core/mind.py notes the events of a turn from signals the chat already sends. core/thoughts.py cuts the running thoughts into ideas without a model. ui/mind_view.py arranges and draws them with a small simulation of springs and charges; ui/thought_panel.py tells the same in words, with code as code. "
+               "Nothing is computed while the panel is closed.",
+          why="My owner asked to see how I arrive at what I say. It also shows where I go wrong, long before the answer does.", cost="A busy map takes about a third of one processor core while I think. Closed, it takes nothing.",
+          words="chain of thought mind view map bubbles neurons 0.64 cadeia de pensamento mapa mental bolhas neurônios", see=("part.mind-view", "decision.thoughts-stay"), files=("src/arnold/core/mind.py", "src/arnold/ui/mind_view.py"),
+          draw=(lambda: anatomy.at("0.64"),)),
 )
 
 _SHELF = {"chapter.sketch": "An idea and four pages", "chapter.audit": "Rebuilt in two days", "chapter.face": "Eye, voice, notebook", "chapter.seeing": "Published as 0.01", "chapter.mirror": "0.04 to 0.06",
-          "chapter.world": "0.07 to 0.26", "chapter.bugs": "0.27 to 0.32", "chapter.minds": "0.33 to 0.51", "chapter.route": "0.52 to 0.58", "chapter.lab": "0.59 and 0.60", "chapter.manners": "0.60 to 0.62", "chapter.record": "0.63"}
+          "chapter.world": "0.07 to 0.26", "chapter.bugs": "0.27 to 0.32", "chapter.minds": "0.33 to 0.51", "chapter.route": "0.52 to 0.58", "chapter.lab": "0.59 and 0.60", "chapter.manners": "0.60 to 0.62", "chapter.record": "0.63", "chapter.open": "0.64"}
 
 
 def timeline() -> dict:
     """The whole story on one line."""
-    return draw.timeline("My story so far", "Twelve chapters from the first sketch to this record. Select one for a word about it.",
+    return draw.timeline("My story so far", "Thirteen chapters from the first sketch to this day. Select one for a word about it.",
                          [(c.date, c.title, f"{_SHELF[c.id]}. " + c.plain.split(". ")[0] + ".", c.until if c.until != c.date else "") for c in CHAPTERS])()

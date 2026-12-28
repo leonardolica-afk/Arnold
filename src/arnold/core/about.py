@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.63"
+VERSION = "0.64"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-28"
 
@@ -25,6 +25,17 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.64", "2026-12-28", [
+        "A chain of thought beside the stage (Ctrl+T, the tab at the left edge of Home, or the new button under a reply): what "
+        "Arnold remembered, the small model's first take, the search and its pages, the thoughts as they are written, code as "
+        "coloured code that can be copied",
+        "Under it a living map of the same turn, flat or in 3D: bubbles for ideas, doubts, models, memories, web pages and "
+        "visuals appear, join, light up when they are used and flow into each other; zoom, drag, click a bubble for its step; "
+        "it fits any space, can be hidden, or take the whole width beside the text",
+        "Thoughts are shown and not kept: the last 24 replies stay in memory while Arnold runs, nothing is written to disk; "
+        "ideas are named in the words of the thought itself, without a model",
+        "Fixed: products such as 2*3 and 4*5 in one line were shown in italics without their signs",
+    ]),
     ("0.63", "2026-12-28", [
         "Arnold Updates: a record of Arnold's whole development since the first sketch, written by hand in plain words and in "
         "technical depth: 12 chapters, 28 decisions with their reasons and costs, every part, every version, what was tried "
@@ -635,6 +646,7 @@ MILESTONES = [
      "model that can, richer ones prepared while nobody waits (0.62)", "done"),
     ("2026-12-28", "Arnold Updates", "A database of its own development, in plain words and in depth, with diagrams, that "
      "either model can read and Arnold can discuss (0.63)", "done"),
+    ("2026-12-28", "Thinking in the open", "The chain of thought beside the stage, in words and code and as a living map (0.64)", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -658,6 +670,8 @@ CAN = [
     "formulas, animated system diagrams, maths worked step by step, animations, logic circuits, short lessons with "
     "questions, and 54 live labs that simulate physics, maths and light; each can show the code behind it",
     "explain any of its 54 labs in a guided tour without a model, in English and Portuguese",
+    "show how it reaches a reply: its thoughts and code as they are written, and a living map of ideas, models, memories and web "
+    "pages, flat or in 3D (kept in memory only)",
     "prepare lessons, animations and 3D scenes of its answers in the background while nobody is waiting, and let the smallest "
     "model that can do it (small, big, or an API profile the user names) write each visual",
     "stay out of the way: a performance dial limits graphics memory, processor and priority of its models, and a hardware "

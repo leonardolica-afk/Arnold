@@ -11,7 +11,7 @@ Without a voice the text is simply shown at full opacity: nothing pretends to be
 from __future__ import annotations
 
 import html
-from typing import Optional
+from typing import Callable, Optional
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QKeyEvent, QPainter, QPen, QTextOption
@@ -200,6 +200,7 @@ class MessageBubble(QFrame):
     regenerate = Signal(str)         # message id: ask the question of this reply again
     debug_copy = Signal(str)         # message id: copy the whole conversation with a debug header
     act = Signal(str, str)           # message id, action id (a button on a reply: "Enable Web Search")
+    thoughts = Signal(str)           # message id: show the chain of thought behind this reply
 
     def __init__(self, message: dict, assistant_name: str) -> None:
         super().__init__()
@@ -210,6 +211,7 @@ class MessageBubble(QFrame):
         self._buttons: list = []
         self._rendered = None
         self._legacy = ("", None)        # an older ```diagram block of this reply, read once
+        self.has_thoughts: Optional[Callable[[], bool]] = None
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -267,7 +269,9 @@ class MessageBubble(QFrame):
             self.btn_repeat.clicked.connect(lambda: self.repeat.emit(self.message_id))
             self.btn_regen.clicked.connect(lambda: self.regenerate.emit(self.message_id))
             self.btn_debug.clicked.connect(lambda: self.debug_copy.emit(self.message_id))
-            for b in (self.btn_copy, self.btn_repeat, self.btn_regen, self.btn_debug):
+            self.btn_mind = IconButton("mind", "Show how I got here: the chain of thought", size=QSize(28, 28))
+            self.btn_mind.clicked.connect(lambda: self.thoughts.emit(self.message_id))
+            for b in (self.btn_copy, self.btn_repeat, self.btn_regen, self.btn_mind, self.btn_debug):
                 row.addWidget(b)
             row.addStretch(1)
             policy = self.tools.sizePolicy()
@@ -446,6 +450,7 @@ class MessageBubble(QFrame):
     def enterEvent(self, event) -> None:  # noqa: N802
         super().enterEvent(event)
         if self.tools is not None and self._content.strip():
+            self.btn_mind.setVisible(self.has_thoughts is not None and self.has_thoughts())
             self.tools.show()
 
     def leaveEvent(self, event) -> None:  # noqa: N802
@@ -492,6 +497,7 @@ class ChatPage(QWidget):
     close_requested = Signal()
     visual_requested = Signal(str, str, int)  # message id, visual id, board view: a card was clicked
     mic_requested = Signal()
+    thoughts_requested = Signal(str)          # message id: show the way to this reply
 
     def __init__(self, services) -> None:
         super().__init__()
@@ -780,6 +786,9 @@ class ChatPage(QWidget):
             if heard is not None:
                 bubble.update_from(message, heard)
             bubble.at_work.doing = self.session.doing
+            bubble.at_work.follow.connect(lambda mid=message["id"]: self.thoughts_requested.emit(mid))
+            bubble.thoughts.connect(self.thoughts_requested.emit)
+            bubble.has_thoughts = lambda mid=message["id"]: getattr(self.s, "mind", None) is not None and self.s.mind.of(mid) is not None
             bubble.at_work.can_answer = lambda: self.session.can_answer_now
             bubble.at_work.answer_now.connect(self.session.answer_now)
         self._bubbles[message["id"]] = bubble

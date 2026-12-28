@@ -3,6 +3,16 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-28: 0.64, the chain of thought
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| Bubbles were born thousands of pixels away and the camera chased them | a place was used where a direction was meant | Look at the first seconds of an animation, not only at how it ends |
+| One idea swallowed all the others of a long thought | the words of everything merged into it were compared with the next idea | Compare with what a thing was at the start, not with what it has collected |
+| A finished map never stood still | springs against firm contacts end in a tremble that never dies | Let a simulation stiffen when its work is done, and test that its clock stops |
+| Bubbles covered each other in 2D | the forces still kept them apart in depth, which 2D does not show | Two views of one simulation need the distances of the view |
+| A thought was cut in two whenever the voice began to speak | the panel made a passage per event | What belongs together is decided by its meaning, not by the order of signals |
+
 ## 2026-12-28: 0.63, a record of itself
 
 | What went wrong | Why | Rule |

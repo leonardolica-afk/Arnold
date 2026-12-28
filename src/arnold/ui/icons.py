@@ -469,6 +469,144 @@ def _path_journal(p: QPainterPath) -> None:
         p.quadTo(16, y - 0.4, 17.3, y - 0.5)
 
 
+def _path_brain(p: QPainterPath) -> None:
+    """Two halves with a fold in each: who thinks."""
+    for s in (-1, 1):
+        p.moveTo(12, 5.2)
+        p.cubicTo(12 + s * 1.2, 2.6, 12 + s * 5.4, 2.9, 12 + s * 5.4, 6.4)
+        p.cubicTo(12 + s * 8.6, 7.2, 12 + s * 9.2, 11.2, 12 + s * 7.0, 12.9)
+        p.cubicTo(12 + s * 8.2, 16.0, 12 + s * 6.0, 18.4, 12 + s * 3.9, 18.2)
+        p.cubicTo(12 + s * 3.2, 20.8, 12 + s * 0.6, 20.8, 12, 18.8)
+        p.moveTo(12 + s * 5.4, 6.4)
+        p.cubicTo(12 + s * 5.2, 8.0, 12 + s * 4.4, 8.6, 12 + s * 3.2, 8.8)
+        p.moveTo(12 + s * 7.0, 12.9)
+        p.cubicTo(12 + s * 5.6, 13.6, 12 + s * 4.2, 13.2, 12 + s * 3.4, 12.2)
+    p.moveTo(12, 5.2)
+    p.lineTo(12, 18.8)
+
+
+def _path_spark(p: QPainterPath) -> None:
+    """A four-pointed star: the quick first take."""
+    p.moveTo(12, 3.5)
+    p.cubicTo(12.7, 9.2, 14.8, 11.3, 20.5, 12)
+    p.cubicTo(14.8, 12.7, 12.7, 14.8, 12, 20.5)
+    p.cubicTo(11.3, 14.8, 9.2, 12.7, 3.5, 12)
+    p.cubicTo(9.2, 11.3, 11.3, 9.2, 12, 3.5)
+
+
+def _path_idea(p: QPainterPath) -> None:
+    """A light bulb."""
+    p.moveTo(9.2, 17)
+    p.cubicTo(9.2, 14.6, 6, 13.4, 6, 9.4)
+    p.cubicTo(6, 6, 8.7, 3.4, 12, 3.4)
+    p.cubicTo(15.3, 3.4, 18, 6, 18, 9.4)
+    p.cubicTo(18, 13.4, 14.8, 14.6, 14.8, 17)
+    p.closeSubpath()
+    p.moveTo(10.2, 20.3)
+    p.lineTo(13.8, 20.3)
+
+
+def _path_goal(p: QPainterPath) -> None:
+    p.addEllipse(QRectF(3.5, 3.5, 17, 17))
+    p.addEllipse(QRectF(8, 8, 8, 8))
+    p.addEllipse(QRectF(11.6, 11.6, 0.8, 0.8))
+
+
+def _path_sum(p: QPainterPath) -> None:
+    """Sigma."""
+    p.moveTo(17.5, 7.5)
+    p.lineTo(17.5, 5)
+    p.lineTo(6.5, 5)
+    p.lineTo(12.6, 12)
+    p.lineTo(6.5, 19)
+    p.lineTo(17.5, 19)
+    p.lineTo(17.5, 16.5)
+
+
+def _path_fork(p: QPainterPath) -> None:
+    """A way that parts: another approach."""
+    p.moveTo(12, 20.5)
+    p.lineTo(12, 14)
+    p.cubicTo(12, 10, 6.5, 10.5, 6.5, 5)
+    p.moveTo(12, 14)
+    p.cubicTo(12, 10, 17.5, 10.5, 17.5, 5)
+    p.moveTo(3.8, 7.6)
+    p.lineTo(6.5, 4.6)
+    p.lineTo(9.2, 7.6)
+    p.moveTo(14.8, 7.6)
+    p.lineTo(17.5, 4.6)
+    p.lineTo(20.2, 7.6)
+
+
+def _path_doubt(p: QPainterPath) -> None:
+    """A question mark."""
+    p.moveTo(7.6, 8.4)
+    p.cubicTo(7.8, 5.4, 9.8, 3.9, 12.2, 3.9)
+    p.cubicTo(14.8, 3.9, 16.7, 5.6, 16.7, 8.1)
+    p.cubicTo(16.7, 11.6, 12, 11.6, 12, 15.2)
+    p.addEllipse(QRectF(11.5, 19.1, 1.0, 1.0))
+
+
+def _path_answer(p: QPainterPath) -> None:
+    """A speech bubble with lines of text."""
+    p.moveTo(6, 4.5)
+    p.lineTo(18, 4.5)
+    p.quadTo(20.5, 4.5, 20.5, 7)
+    p.lineTo(20.5, 14)
+    p.quadTo(20.5, 16.5, 18, 16.5)
+    p.lineTo(12, 16.5)
+    p.lineTo(7.5, 20.3)
+    p.lineTo(7.5, 16.5)
+    p.lineTo(6, 16.5)
+    p.quadTo(3.5, 16.5, 3.5, 14)
+    p.lineTo(3.5, 7)
+    p.quadTo(3.5, 4.5, 6, 4.5)
+    p.moveTo(7.8, 8.8)
+    p.lineTo(16.2, 8.8)
+    p.moveTo(7.8, 12.3)
+    p.lineTo(13.2, 12.3)
+
+
+def _path_page(p: QPainterPath) -> None:
+    p.moveTo(6, 3.5)
+    p.lineTo(14, 3.5)
+    p.lineTo(18.5, 8)
+    p.lineTo(18.5, 20.5)
+    p.lineTo(6, 20.5)
+    p.closeSubpath()
+    p.moveTo(14, 3.5)
+    p.lineTo(14, 8)
+    p.lineTo(18.5, 8)
+    for y, x in ((12.2, 15), (15.8, 13)):
+        p.moveTo(9.2, y)
+        p.lineTo(x, y)
+
+
+def _path_mind(p: QPainterPath) -> None:
+    """Four bubbles joined: the map of a thought."""
+    p.addEllipse(QRectF(9, 9, 6, 6))
+    p.addEllipse(QRectF(3, 4, 4, 4))
+    p.addEllipse(QRectF(17, 3.4, 4, 4))
+    p.addEllipse(QRectF(16.4, 17, 4, 4))
+    for x0, y0, x1, y1 in ((6.6, 7.3, 9.6, 10.1), (17.4, 6.9, 14.3, 10), (14.2, 14.1, 17, 17.5)):
+        p.moveTo(x0, y0)
+        p.lineTo(x1, y1)
+
+
+def _path_wide(p: QPainterPath) -> None:
+    """Two arrows apart: more room."""
+    p.moveTo(14, 4.5)
+    p.lineTo(19.5, 4.5)
+    p.lineTo(19.5, 10)
+    p.moveTo(19.5, 4.5)
+    p.lineTo(13.4, 10.6)
+    p.moveTo(10, 19.5)
+    p.lineTo(4.5, 19.5)
+    p.lineTo(4.5, 14)
+    p.moveTo(4.5, 19.5)
+    p.lineTo(10.6, 13.4)
+
+
 _PATHS = {"journal": _path_journal, "bell": _path_bell, "lock": _path_lock, "folder": _path_folder, "globe": _path_globe,
           "copy": _path_copy, "replay": _path_replay, "check": _path_check, "home": _path_home, "memory": _path_memory, "models": _path_models, "browser": _path_browser,
           "settings": _path_settings, "logs": _path_logs, "pulse": _path_pulse, "mic": _path_mic,
@@ -478,7 +616,9 @@ _PATHS = {"journal": _path_journal, "bell": _path_bell, "lock": _path_lock, "fol
           "muted": _path_muted, "overview": _path_overview, "regen": _path_regen, "debug": _path_debug,
           "filter": _path_filter, "search": _path_search, "warn": _path_warn, "grip": _path_grip,
           "wave": _path_wave, "image": _path_image, "code": _path_code, "chip": _path_chip, "cube": _path_cube,
-          "arrow": _path_arrow, "open": _path_open, "reset": _path_reset, "cursor": _path_cursor, "star": _path_star}
+          "arrow": _path_arrow, "open": _path_open, "reset": _path_reset, "cursor": _path_cursor, "star": _path_star,
+          "brain": _path_brain, "spark": _path_spark, "idea": _path_idea, "goal": _path_goal, "sum": _path_sum, "fork": _path_fork,
+          "doubt": _path_doubt, "answer": _path_answer, "page": _path_page, "mind": _path_mind, "wide": _path_wide}
 
 
 def paint(painter: QPainter, name: str, rect: QRectF, color: QColor, stroke: float = 1.5,

@@ -1,5 +1,23 @@
 # Status
 
+## Checkpoint 2026-12-28 (bi): 0.64 pre-alpha — the chain of thought, in words and as a living map
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and in the real window.**
+
+| item | result |
+|---|---|
+| Asked by the owner | a side panel in Home, to be switched on and off, with Arnold's chain of thought in language and code; under it a window, also to be switched, that shows it in real time: bubbles for ideas, models, articles and databases that appear, connect, merge, rearrange and light up like neurons, zoom, mouse, 2D and 3D, fitted to the space; "this one MUST look good" |
+| Trace (`core/mind.py`) | `MindWatcher` notes a turn from signals the chat already sends; the last 24 in memory, nothing stored. `Mind` makes the map and tells what just happened. Checked on real turns of the chat with fake servers |
+| Ideas (`core/thoughts.py`) | cut from the running text without a model, English and Portuguese: goal, idea, doubt, another way, check, sum, code, conclusion. The label is always a run of words from the sentence. The result does not depend on how the text is cut into pieces |
+| The map (`ui/mind_view.py`) | painted by Qt, no second web view. 17 kinds of bubble with an icon each; names only where they fit; sparks along the links; ideas that are the same flow together; the way goes to the right, or down in a tall frame; 2D and 3D are one map that unfolds. Looked at in five sizes, at six moments, in both forms |
+| The steps (`ui/thought_panel.py`) | in order, with times; thoughts as they are written; code coloured, with a copy button (`ui/codetext.py`); only the block that changed is laid out again (`ui/blocks.py`); a click on a bubble goes to its step |
+| Where | a tab at Home's left edge, Ctrl+T, "Thinking 14 s" in the reply, a button under each reply of this session; the panel stands beside the stage, or over the page with text and map side by side |
+| Cost (offscreen, one processor core of 24 = 100 %) | a frame of the map: 5.3 ms in the panel, 11.4 ms at 2000 × 1200 with 150 % scaling. The whole window with the panel open while a thought is written: 41 %, frames 15.2 ms median, 25.3 ms worst. Closed: nothing. A finished map stops 11 seconds after the end |
+| Also fixed | `2*3 and 4*5` was shown in italics without its signs |
+| Choices to confirm | thoughts are not kept when Arnold closes; the panel starts closed and then remembers how it was left |
+| Not checked | thoughts of a real model (the sample was written by hand), the real window on the graphics card |
+| Tests | 3084 of 3084 passed; 4 new record diagrams looked at |
+
 ## Checkpoint 2026-12-28 (bh): 0.63 pre-alpha — Arnold Updates, a record of its own development
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models.**

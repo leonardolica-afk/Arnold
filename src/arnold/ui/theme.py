@@ -44,6 +44,7 @@ PRIMARY, ACCENT, DANGER = FOCUS, CONNECTED, ERROR_TEXT
 STATE_COLORS = {"ok": CONNECTED, "warn": WARN, "bad": ERROR_TEXT, "busy": FOCUS, "idle": FAINT, "unknown": FAINT}
 
 FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI", "Inter", "Helvetica Neue", "Arial"]
+MONO_FAMILIES = ["Cascadia Mono", "Consolas", "Courier New"]
 
 STYLESHEET = f"""
 QWidget {{ color: {TEXT_2}; font-size: 14px; }}
@@ -158,6 +159,16 @@ def ui_font(pixel_size: int = 14, weight: QFont.Weight = QFont.Weight.Normal) ->
     font.setFamilies(FONT_FAMILIES)
     font.setPixelSize(pixel_size)
     font.setWeight(weight)
+    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return font
+
+
+def mono_font(pixel_size: int = 13) -> QFont:
+    """The letters of code: every one as wide as the next."""
+    font = QFont()
+    font.setFamilies(MONO_FAMILIES)
+    font.setPixelSize(pixel_size)
+    font.setStyleHint(QFont.StyleHint.Monospace)
     font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     return font
 
