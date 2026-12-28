@@ -27,7 +27,7 @@ dependencies are pinned in `requirements/*.txt` and `scripts/setup_runtimes.py`.
 | three.js | npm `three` | **0.187.0** (r187) | MIT | 3D: the orbit, the globe, the solar system, atoms, basic shapes; a Canvas 2D fallback without WebGL 2. ES modules turned into a global by a checked rewrite of import/export lines. |
 | d3 | npm `d3` | **7.9.2** | ISC | Flat map projections and geo maths for `kind: map`/`globe`; the full build since 0.59 (contours, forces, hierarchies for the labs). |
 | topojson-client | npm `topojson-client` | **3.1.0** | ISC | Decodes the country shapes. |
-| KaTeX (+ mhchem) | npm `katex` | **0.19.4** | MIT (fonts: SIL OFL 1.1) | Formulas in the visual page (`visual/web/tex.js`), rendered with `trust: false`. |
+| KaTeX (+ mhchem) | npm `katex` | **0.19.4** | MIT (fonts: SIL OFL 1.1) | Formulas in the visual page (`visual/web/tex.js`), rendered with `trust: false`. Since 0.66 its 20 TrueType fonts are also in `src/arnold/maths/fonts/` (licence beside them) for the chat's formulas, which Arnold's own code sets (`maths/`, `ui/formula.py`). |
 | matter-js | npm `matter-js` | **0.20.0** | MIT | 2D rigid bodies in the labs that stack, collide and swing. |
 | cannon-es | npm `cannon-es` | **0.20.0** | MIT | 3D rigid bodies in the labs. |
 | Hubot Sans | https://github.com/github/hubot-sans | release **v1.0.1** | SIL OFL 1.1 | The typeface of the visual page and, since 0.65, of the whole window (`ui/typeface.py`; `ui/assets/fonts/`, licence beside it). The release publishes no digest: downloaded over HTTPS, not checked against one. |

@@ -79,11 +79,11 @@ class _Passage(QWidget):
         if self.text.text() != text:
             self.text.setText(text)
 
-    def write(self, text: str) -> None:
+    def write(self, text: str, writing: bool = False) -> None:
         if self.blocks is None:
             self.blocks = BlockView(theme.TEXT_2, 13, 12)
             self.box.addWidget(self.blocks)
-        self.blocks.set_text(text)
+        self.blocks.set_text(text, writing)
 
     def flash(self) -> None:
         self.anim.go("lit", 1.0, 1)
@@ -404,7 +404,7 @@ class ThoughtPanel(QWidget):
             text = "".join(e.data["text"] for e in parts)
             w = self._passages[first]
             if events[first].kind == "think":
-                w.write(text)
+                w.write(text, not self.trace.done and first == max(self._runs))
                 w.when.setText(clock(parts[-1].data["until"] - parts[0].at) or clock(parts[0].at))
             else:
                 words = len(text.split())

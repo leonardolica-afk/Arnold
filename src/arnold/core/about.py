@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.65"
+VERSION = "0.66"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-28"
 
@@ -25,6 +25,19 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.66", "2026-12-28", [
+        "Formulas in the chat, set as in a book: inside a sentence or on a line of their own, with fractions, roots, sums, "
+        "matrices, cases, chemistry and logic; a long equation breaks at its equals signs, and one that is still being written "
+        "is drawn as far as it goes. Amounts of money stay money",
+        "Tables as real tables: numbers line up, columns give way when there is little room, and a button copies the cells for a "
+        "spreadsheet; code in replies has colours, its language and a copy button, as in the chain of thought",
+        "The voice reads a formula the way a person would, in English and Portuguese, and says what a table is about instead of "
+        "reciting its cells; the formula on screen brightens with the words",
+        "The same in the floating chat and in the chain of thought; quotes, crossed-out words, check lists, nested lists and "
+        "lines between parts are shown as such, and a list keeps its numbers across empty lines",
+        "Long replies are lighter: while one is written only its last lines are laid out again, and a spoken word costs next to "
+        "nothing (measured on a reply of 6,300 characters: 24 to 4 thousandths of a second per update, and 44 to 0.2 per word)",
+    ]),
     ("0.65", "2026-12-28", [
         "A typeface of its own in the whole window, the one the visuals already use: Hubot Sans for words, JetBrains Mono for "
         "code, digits of one width wherever a number is live; the letters come with Arnold and are not installed in Windows",
@@ -661,6 +674,8 @@ MILESTONES = [
     ("2026-12-28", "Thinking in the open", "The chain of thought beside the stage, in words and code and as a living map (0.64)", "done"),
     ("2026-12-28", "A face of one piece", "One typeface, one scale of sizes and corners, settings as rows, placeholders and an "
      "outline while things load (0.65)", "done"),
+    ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
+     "would (0.66)", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -683,6 +698,7 @@ CAN = [
     "them charts, diagrams, timelines, calendars, data sheets, globes and maps, 3D scenes and molecules, scenes of "
     "formulas, animated system diagrams, maths worked step by step, animations, logic circuits, short lessons with "
     "questions, and 54 live labs that simulate physics, maths and light; each can show the code behind it",
+    "write formulas, logic, tables and coloured code in the chat, and read formulas aloud as words in English and Portuguese",
     "explain any of its 54 labs in a guided tour without a model, in English and Portuguese",
     "show how it reaches a reply: its thoughts and code as they are written, and a living map of ideas, models, memories and web "
     "pages, flat or in 3D (kept in memory only)",

@@ -13,6 +13,8 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
+from ..maths.plain import in_words
+
 KINDS = ("goal", "idea", "doubt", "turn", "check", "sum", "code", "result")
 
 _STOP = frozenset("""
@@ -94,7 +96,7 @@ def words(text: str) -> frozenset:
 
 def plain(text: str) -> str:
     """Without Markdown's marks, on one line."""
-    return " ".join(_MARKS.sub(" ", text).split())
+    return " ".join(_MARKS.sub(" ", in_words(text)).split())
 
 
 def name(text: str, known: Counter | None = None, wanted: frozenset = frozenset(), used: frozenset = frozenset(), longest: int = 26) -> str:

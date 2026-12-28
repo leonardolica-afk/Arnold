@@ -297,6 +297,12 @@ class CodeBlock(QFrame):
         self.text.fit()
         self.grew.emit()
 
+    def set_limit(self, limit: int, note: str = "") -> None:
+        self.limit, self.note = limit, note
+        code, self.code = self.code, ""
+        if code:
+            self.set_code(code)
+
     def _copy(self) -> None:
         QGuiApplication.clipboard().setText(self.code)
         self.copy.set_icon("check")

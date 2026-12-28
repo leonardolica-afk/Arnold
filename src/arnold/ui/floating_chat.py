@@ -16,8 +16,9 @@ from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect, 
                                QPushButton, QVBoxLayout, QWidget)
 
 from ..visual import claims
-from . import at_work, icons, mdlite, motion, theme
+from . import at_work, icons, motion, theme
 from .animated import driver, reduced_motion
+from .blocks import BlockView
 from .chrome import IconButton
 from .widgets import ScrollColumn, label
 
@@ -73,6 +74,27 @@ class ChatBubble(QAbstractButton):
         p.drawEllipse(QPointF(BUBBLE - 11, 11), 5, 5)
 
 
+class _Reply(QWidget):
+    """A reply: what the small model said first (or what Arnold is doing), and under it the answer."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        box = QVBoxLayout(self)
+        box.setContentsMargins(2, 2, 2, 2)
+        box.setSpacing(4)
+        self.head = label("", wrap=True, selectable=True, rich=True)
+        self.head.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.body = BlockView(theme.TEXT, 14, 12)
+        box.addWidget(self.head)
+        box.addWidget(self.body)
+
+    def show_message(self, head: str, content: str, streaming: bool) -> None:
+        self.head.setText(head)
+        self.head.setVisible(bool(head))
+        self.body.set_text(content, streaming)
+        self.body.setVisible(bool(content))
+
+
 class FloatingChat(QFrame):
     go_home = Signal()
 
@@ -103,7 +125,8 @@ class FloatingChat(QFrame):
         box.addLayout(head)
         self.list = ScrollColumn(spacing=10)
         self.list.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        self.list.body.setStyleSheet("background: transparent;")
+        # only the column itself: a rule without a name would reach the scroll bar of a listing in it
+        self.list.body.setStyleSheet("QWidget#scrollBody { background: transparent; }")
         box.addWidget(self.list, 1)
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -122,7 +145,7 @@ class FloatingChat(QFrame):
         self._last: Optional[float] = None
         self.is_open = False
         self._dirty = True
-        self._rendered: dict[str, QLabel] = {}
+        self._rendered: dict[str, QWidget] = {}
         chat = services.chat
         chat.message_added.connect(lambda _m: self._changed())
         chat.message_updated.connect(self._updated)
@@ -147,29 +170,33 @@ class FloatingChat(QFrame):
             return
         msg = self.s.chat.conversation.find(message_id)
         if msg is not None:
-            lab.setText(self._html(msg))
+            self._fill(lab, msg)
             QTimer.singleShot(0, self.list.scroll_to_bottom)
 
     def _count(self) -> None:
         last = self.s.chat.conversation.messages[-1] if self.s.chat.conversation.messages else {}
         if self.isVisible() and last.get("status") == "streaming" and not last.get("content") and last["id"] in self._rendered:
-            self._rendered[last["id"]].setText(self._html(last))
+            self._fill(self._rendered[last["id"]], last)
 
-    def _html(self, m: dict) -> str:
+    def _head(self, m: dict) -> str:
+        """What stands above an answer, as escaped HTML."""
         from html import escape
 
-        content = m.get("content", "")
-        if m.get("role") == "assistant":
-            # the Conversational Cortex's lines: model output, escaped; one line each, as they were said
-            lines = [str(x) for x in (m.get("opener_lines") or []) if str(x).strip()] or \
-                    ([str(m["opener"])] if m.get("opener") else [])
-            head = f'<i style="color:{theme.MUTED}">{"<br>".join(escape(x) for x in lines)}</i><br>' if lines else ""
-            if m.get("status") == "streaming" and not content:
-                doing = self.s.chat.doing()
-                now = at_work.line(*doing) if doing[0] else "Thinking"
-                return head + f'<span style="color:{theme.MUTED}">{escape(now)}</span>'
-            return head + mdlite.render(claims.mask(content), None, theme.TEXT)
-        return escape(content).replace("\n", "<br>")
+        # the Conversational Cortex's lines: model output, escaped; one line each, as they were said
+        lines = [str(x) for x in (m.get("opener_lines") or []) if str(x).strip()] or \
+                ([str(m["opener"])] if m.get("opener") else [])
+        head = f'<i style="color:{theme.MUTED}">{"<br>".join(escape(x) for x in lines)}</i>' if lines else ""
+        if m.get("status") == "streaming" and not m.get("content"):
+            doing = self.s.chat.doing()
+            now = at_work.line(*doing) if doing[0] else "Thinking"
+            head += ("<br>" if head else "") + f'<span style="color:{theme.MUTED}">{escape(now)}</span>'
+        return head
+
+    def _fill(self, widget: QWidget, m: dict) -> None:
+        if isinstance(widget, _Reply):
+            widget.show_message(self._head(m), claims.mask(m.get("content", "")), m.get("status") == "streaming")
+        else:
+            widget.setText(m.get("content", ""))
 
     def render(self) -> None:
         self._dirty = False
@@ -179,18 +206,14 @@ class FloatingChat(QFrame):
         if not messages:
             self.list.add(label("Ask anything. Replies appear here and in Home's chat.", "faint"))
         for m in messages[-40:]:
-            lab = QLabel(self._html(m))
-            lab.setWordWrap(True)
-            lab.setTextFormat(Qt.TextFormat.RichText)
-            lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             role = m.get("role")
+            lab = _Reply() if role == "assistant" else label("", wrap=True, selectable=True)
+            self._fill(lab, m)
             if role == "user":
                 lab.setStyleSheet(f"background: {theme.USER_BUBBLE}; border: 1px solid {theme.HAIRLINE_SOFT}; "
                                   f"border-radius: 12px; padding: 8px 12px; color: {theme.TEXT};")
             elif role == "notice":
                 lab.setStyleSheet(f"color: {theme.WARN}; font-size: 12px;")
-            else:
-                lab.setStyleSheet(f"color: {theme.TEXT}; padding: 2px;")
             self.list.add(lab)
             self._rendered[m["id"]] = lab
         QTimer.singleShot(0, self.list.scroll_to_bottom)

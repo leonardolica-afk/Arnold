@@ -10,7 +10,7 @@ from .model import Entry
 # counted from the repository at each commit: (label, date, lines of source, test functions, tests that passed that day)
 GROWTH = (("Dec 14", "2026-12-14", 9299, 276, 300), ("Rebuild", "2026-12-15", 10002, 234, 305), ("0.01", "2026-12-17", 23998, 448, 760), ("0.03", "2026-12-18", 29629, 616, 983),
           ("0.06", "2026-12-23", 34360, 668, 1103), ("0.22", "2026-12-23", 37481, 742, 1227), ("0.35", "2026-12-25", 39851, 934, 1641), ("0.56", "2026-12-26", 41755, 1066, 1910),
-          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127))
+          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237))
 
 _ASK = draw.system(
     "What happens when you ask me something", "Two minds, one memory and a stage. Everything inside the frame runs on this computer.",
@@ -232,13 +232,27 @@ CHAPTERS = (
           words="look design typeface font corners spacing settings rows skeleton placeholders start 0.65 aparência fonte letras cantos espaçamento carregando", see=("part.window", "decision.one-scale", "retired.green"), files=("src/arnold/ui/theme.py", "src/arnold/ui/forms.py", "src/arnold/ui/skeleton.py", "src/arnold/ui/boot.py"),
           draw=(draw.versus("What a new dress changed", "The same window before and after December 28.", ["0.64", "0.65"], [("Letters", "Segoe UI, as everywhere", "Hubot Sans, as in my pictures"), ("Corner sizes", "More than a dozen", "Four"), ("A setting", "Label and box, side by side", "A row, the control at its end"), ("While it loads", "An empty place", "The shape of what will come"), ("First sign of life", "About 2.1 seconds", "About 0.2 seconds")]),
                 lambda: anatomy.at("0.65"))),
+    Entry("chapter.formulas", "chapter", "Learning to write formulas", date="2026-12-28", version="0.66",
+          plain="For most of my life a formula in my chat looked like an accident: dollar signs, backslashes and curly brackets. The pictures beside the chat could draw it, but the words could not. Now I set it like a book does, inside the sentence, and I read it aloud like a teacher would: the square root of b squared minus 4 a c. "
+                "Tables became tables too, and code got its colours.",
+          deep="maths/tex.py reads LaTeX into a tree and never fails, not even on half a formula. ui/formula.py places the letters by TeX's rules (how far an exponent rises, how a fraction hangs on the axis) with the KaTeX fonts I already carried for the visuals. maths/speech.py turns the same tree into words. "
+               "ui/blocks.py cuts a reply into text, equations, tables and listings, so that a new word touches only the last block.",
+          why="My owner asked for mathematics, code and logic in the chat as well as in the visuals.", cost="A typesetter of my own is about 700 lines that I have to look after. Rare LaTeX commands are shown as they were written.",
+          words="formula formulas maths mathematics latex katex equation table logic code chat 0.66 fórmula fórmulas matemática equação tabela lógica código", see=("part.chat", "decision.own-typesetter", "part.voice"),
+          files=("src/arnold/maths/tex.py", "src/arnold/maths/speech.py", "src/arnold/ui/formula.py", "src/arnold/ui/blocks.py"),
+          draw=(draw.system("One formula, three readers", "The same tree is drawn, said and written on one line.",
+                            [("text", "The reply", "Letters with a formula somewhere in them.", "document"), ("find", "Finder", "What is a formula, what is money, what is code.", "lens"), ("tree", "The tree", "A fraction, and in it a root.", "network"),
+                             ("page", "Chat", "Letters placed by TeX's rules.", "screen"), ("voice", "Voice", "Words, in English or Portuguese.", "speaker"), ("line", "Labels", "One line: x² + 1.", "text")],
+                            [("text", "find"), ("find", "tree"), ("tree", "page"), ("tree", "voice"), ("tree", "line")],
+                            [("The energy at rest", [("text", "Read", "It is $E = mc^2$, as you know."), ("find", "Cut out", "E = mc^2"), ("tree", "Understand", "E, a relation, m, c with an exponent."), ("page", "Draw", "The 2 stands high and small."), ("voice", "Say", "E equals m c squared.")]),
+                             ("The price of a coffee", [("text", "Read", "It costs $5 and not $10."), ("find", "Leave alone", "A number and then words: money."), ("voice", "Say", "Five dollars.")])]),)),
 )
 
 _SHELF = {"chapter.sketch": "An idea and four pages", "chapter.audit": "Rebuilt in two days", "chapter.face": "Eye, voice, notebook", "chapter.seeing": "Published as 0.01", "chapter.mirror": "0.04 to 0.06",
-          "chapter.world": "0.07 to 0.26", "chapter.bugs": "0.27 to 0.32", "chapter.minds": "0.33 to 0.51", "chapter.route": "0.52 to 0.58", "chapter.lab": "0.59 and 0.60", "chapter.manners": "0.60 to 0.62", "chapter.record": "0.63", "chapter.open": "0.64", "chapter.dress": "0.65"}
+          "chapter.world": "0.07 to 0.26", "chapter.bugs": "0.27 to 0.32", "chapter.minds": "0.33 to 0.51", "chapter.route": "0.52 to 0.58", "chapter.lab": "0.59 and 0.60", "chapter.manners": "0.60 to 0.62", "chapter.record": "0.63", "chapter.open": "0.64", "chapter.dress": "0.65", "chapter.formulas": "0.66"}
 
 
 def timeline() -> dict:
     """The whole story on one line."""
-    return draw.timeline("My story so far", "Fourteen chapters from the first sketch to this day. Select one for a word about it.",
+    return draw.timeline("My story so far", "Fifteen chapters from the first sketch to this day. Select one for a word about it.",
                          [(c.date, c.title, f"{_SHELF[c.id]}. " + c.plain.split(". ")[0] + ".", c.until if c.until != c.date else "") for c in CHAPTERS])()

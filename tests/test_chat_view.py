@@ -96,15 +96,26 @@ def test_a_short_latest_reply_follows_to_the_end(qapp, app_window):
     assert bar.value() == bar.maximum()
 
 
-def test_long_code_in_a_bubble_shows_its_first_lines_and_points_to_the_view():
-    from arnold.ui import mdlite
+def test_long_code_in_a_bubble_shows_its_first_lines_and_points_to_the_view(qapp):
+    from arnold.ui.blocks import BlockView
 
     code = "\n".join(f"line_{i} = {i}" for i in range(40))
     raw = f"Here:\n\n```python\n{code}\n```\n\nDone."
-    whole = mdlite.render(raw)
-    assert "line_39" in whole and "python" in whole                       # without the view: all of it
-    short = mdlite.render(raw, code_preview=16, code_note="the whole code is in the view")
+    view = BlockView()
+    view.set_text(raw)
+    listing = view.shown[1][1]
+    assert "line_39" in listing.text.toPlainText() and listing.name.text() == "Python"      # without the view: all of it
+    assert listing.more.isHidden()
+    view.limit_code(16, "the whole code is in the view")
+    short = listing.text.toPlainText()
     assert "line_7" in short and "line_8 " not in short and "line_39" not in short
-    assert "32 more lines" in short and "the whole code is in the view" in short and "Done." in short
-    small = mdlite.render("```python\nprint('hi')\n```", code_preview=16)
-    assert "print(&#x27;hi&#x27;)" in small and "more lines" not in small    # short code stays whole
+    assert "32 more lines" in listing.more.text() and "the whole code is in the view" in listing.more.text()
+    assert not listing.more.isHidden() and view.shown[2][1].text() == "Done."
+    listing.copy.click()                                                                     # the button still copies all of it
+    assert "line_39" in qapp.clipboard().text()
+    view.limit_code(0)
+    assert "line_39" in listing.text.toPlainText() and listing.more.isHidden()
+    view.limit_code(16)
+    view.set_text("```python\nprint('hi')\n```")
+    small = view.shown[0][1]
+    assert small.text.toPlainText() == "print('hi')" and small.more.isHidden()                # short code stays whole

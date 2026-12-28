@@ -76,6 +76,11 @@ Each step must end with:
   DuckDuckGo Lite, falls back to Wikipedia) and `sanitize`, `kit.DISCOVER_GROUPS` (Voice Engine,
   System 1 and Chat-models-only filters), `voice/install.py` (download a voice model from its page and
   use it), `notices.FINDS` (a notice that opens Discover on a model type).
+- Since 0.66: `maths/` (formulas without Qt: `find.py` what is one, `tex.py` reader, `speech.py` words in
+  EN/PT, `plain.py` one line; KaTeX letters in `maths/fonts/`), `ui/formula.py` (draws them),
+  `ui/blocks.py` (a reply as text, equations, tables, code: `prose.py`, `wide.py`, `codetext.py`).
+  A formula, a table or a listing reaches the chat only through `blocks.BlockView`; model text is
+  painted as letters, never handed to Qt as HTML.
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:
   `docs/UI.md` (design spec: `UI Kit/ARNOLD_UI.md`, not in Git). Third-party pins: `docs/UPSTREAMS.md`.
 

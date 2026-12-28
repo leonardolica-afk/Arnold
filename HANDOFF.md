@@ -33,7 +33,9 @@ This file is written by the project's `handoff` skill (section 11).
   panel, visuals routed to the model that suits them and made in the background; (bg)); 0.63 (Arnold Updates: the
   record of its own development, `src/arnold/record/`, with a page and a node of its own; (bh)); 0.64 (the chain of thought beside
   the stage, in words and as a living map in 2D or 3D, `core/mind.py`; (bi)); 0.65 (one typeface and one
-  scale for the whole window, settings as rows, placeholders and a start-up outline; (bj)). The sections below describe 0.58.
+  scale for the whole window, settings as rows, placeholders and a start-up outline; (bj)); 0.66 (formulas, logic, tables and
+  coloured code in the chat, read aloud as words: `src/arnold/maths/`, `ui/formula.py`, `ui/blocks.py`; (bk)). The sections
+  below describe 0.58.
 * The full suite passed: 1914 tests (section 0).
 
 **What to do, in order.**

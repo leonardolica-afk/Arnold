@@ -181,7 +181,7 @@ def test_the_floating_chat_says_what_arnold_does_too(qapp, window):
     host = QWidget()
     chat = FloatingChat(host, window.s, lambda _t: True)
     window.chat.doing = lambda: ("thinking", 14.2, "")
-    html = chat._html({"id": "a1", "role": "assistant", "content": "", "status": "streaming", "opener": "A guess."})
+    html = chat._head({"id": "a1", "role": "assistant", "content": "", "status": "streaming", "opener": "A guess."})
     assert "A guess." in html and "Thinking \u00b7 14 s" in html
     host.deleteLater()
     del window.chat.doing

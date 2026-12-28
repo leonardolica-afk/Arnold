@@ -4,13 +4,17 @@ The reply arrives token by token. ``SpeechSegmenter.feed(text, final)`` is calle
 whole text so far and returns the new chunks whose end is certain: a sentence ending, a line
 break, or a long clause. Every chunk keeps its *raw* span ``[start, end)`` in the reply, so
 the chat can highlight exactly what has been spoken. Fenced blocks (code, ``diagram``) are
-never spoken. ``speakable()`` removes markdown so the voice does not read symbols.
+never spoken. ``speakable()`` removes markdown so the voice does not read symbols. A formula is never cut
+in two and is read as a person would read it (``maths.speech``); of a table only its headings are said,
+because nobody follows forty cells by ear and the table is on the screen.
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 
+from ..maths.find import formulas
+from ..maths.speech import say
 from ..visual import claims
 
 _ABBREV = {"e.g", "i.e", "etc", "vs", "mr", "mrs", "ms", "dr", "sr", "jr", "st", "no", "fig", "approx", "ex",
@@ -134,6 +138,9 @@ def speakable(raw: str, lang: str = "en") -> str:
     """The words to say for a piece of the reply (markdown, symbols and units spelled out, never read)."""
     L = _lang(lang)
     w = _WORDS[L]
+    found = formulas(raw)
+    for f in reversed(found):
+        raw = f"{raw[:f.start]} {say(f.of(raw), L)} {raw[f.end:]}"
     text = _LINK.sub(r"\1", raw)
     text = _URL.sub("link", text)
     text = _TAG.sub(" ", text)
@@ -230,6 +237,29 @@ def speakable(raw: str, lang: str = "en") -> str:
     return text
 
 
+def _solid(text: str, more: bool) -> tuple[str, int]:
+    """(the same text with every formula as one long word, so that nothing cuts it, where a formula that is still being
+    written begins)"""
+    until = len(text)
+    for f in formulas(text, more):
+        text = text[:f.start] + "x" * (f.end - f.start) + text[f.end:]
+        if not f.closed:
+            until = f.start
+    return text, until
+
+
+_TABLE_ROW = re.compile(r"[ \t]*\|")
+_TABLE_SAID = {"en": "There is a table on the screen", "pt": "Há uma tabela na tela"}
+
+
+def _headings(line: str, lang: str) -> str:
+    """What is said of a table: that it is there, and what its columns are."""
+    cells = [speakable(c, lang).rstrip(".") for c in line.strip().strip("|").split("|")]
+    named = ", ".join(c for c in cells if c)
+    lead = _TABLE_SAID[_lang(lang)]
+    return f"{lead}: {named}." if named else f"{lead}."
+
+
 def _is_abbreviation(text: str, dot: int) -> bool:
     j = dot
     while j > 0 and (text[j - 1].isalpha() or text[j - 1] == "."):
@@ -251,11 +281,15 @@ class SpeechSegmenter:
         self.pos = 0
         self.count = 0
         self.in_fence = False
+        self.in_table = False
         self.lang = lang                # "en" or "pt..." (the voice's language): how symbols are said
 
     def feed(self, text: str, final: bool = False) -> list[Chunk]:
         text = claims.mask(text)        # imaginary "[Screen shows …]" blocks are never spoken (same offsets)
         chunks: list[Chunk] = []
+        solid, until = _solid(text, not final)
+        if final:
+            until = len(text)
         while self.pos < len(text):
             if self.in_fence:
                 close = _FENCE.search(text, self.pos)
@@ -269,6 +303,12 @@ class SpeechSegmenter:
                 self.pos = len(text) if line_end < 0 else line_end + 1
                 self.in_fence = False
                 continue
+            if self.in_table or _TABLE_ROW.match(text, self.pos) and text[self.pos - 1:self.pos] in ("", "\n"):
+                step = self._table(text, final, chunks)
+                if step is None:
+                    break                                       # the line that decides is still being written
+                if step:
+                    continue
             fence = _FENCE.search(text, self.pos)
             if fence is not None and fence.start() <= self.pos:
                 # a fence opens right here: skip its opening line, then its body (never spoken)
@@ -281,8 +321,10 @@ class SpeechSegmenter:
                 self.pos = line_end + 1
                 self.in_fence = True
                 continue
-            limit = fence.start() if fence else len(text)
-            cut = self._boundary(text, self.pos, limit, final or fence is not None)
+            limit = min(fence.start() if fence else len(text), until)
+            if limit <= self.pos:
+                break
+            cut = self._boundary(solid, self.pos, limit, final or fence is not None)
             if cut is None:
                 break
             raw = text[self.pos:cut]
@@ -292,6 +334,30 @@ class SpeechSegmenter:
                 self.count += 1
             self.pos = cut          # a fence starting here is skipped by the branch above
         return chunks
+
+    def _table(self, text: str, final: bool, chunks: list):
+        """A table's lines: True when one was passed over, False when this is no table, None when that is not certain yet."""
+        end = text.find("\n", self.pos)
+        if end < 0 and not final:
+            return None
+        stop = len(text) if end < 0 else end + 1
+        line = text[self.pos:stop]
+        if self.in_table:
+            self.in_table = "|" in line
+            if self.in_table:
+                self.pos = stop
+            return self.in_table
+        after = text.find("\n", stop)
+        under = text[stop:] if after < 0 else text[stop:after]
+        if after < 0 and not final and not under.strip(" \t|:-"):
+            return None
+        if "-" not in under or not _TABLE_RULE.fullmatch(under):
+            return False
+        cut = len(text) if after < 0 else after + 1
+        chunks.append(Chunk(self.count, self.pos, cut, _headings(line, self.lang)))
+        self.count += 1
+        self.pos, self.in_table = cut, True
+        return True
 
     def _boundary(self, text: str, start: int, limit: int, closed: bool):
         """End offset of the next chunk in text[start:limit], or None if not certain yet."""

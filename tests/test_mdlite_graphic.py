@@ -1,49 +1,101 @@
-"""The chat's Markdown renderer (spoken highlight) and the stage's diagrams (untrusted input)."""
+"""The text of a reply (spoken highlight, nothing live in it) and the stage's diagrams (untrusted input)."""
 from __future__ import annotations
 
-import re
-
 import pytest
+
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 
 from arnold.ui import mdlite
 
 
-def visible_runs(html: str) -> list[tuple[str, str]]:
-    """(colour, text) of every coloured span."""
-    return re.findall(r'<span style="color:(#[0-9A-Fa-f]+)">(.*?)</span>', html)
+class _Pen:
+    """Stands in for QTextLayout.draw's painter call: which letters are painted paler."""
+
+    def __init__(self, para) -> None:
+        self.para, self.spans = para, None
+
+    def draw(self, _p, _at, spans) -> None:
+        self.spans = spans
+
+    def __getattr__(self, name):
+        return getattr(self.__dict__["real"], name)
 
 
-def test_text_is_split_exactly_at_the_heard_offset():
+def painted(raw: str, heard) -> tuple[str, str]:
+    """(letters at full strength, paler letters) of a one-paragraph text, from what is handed to the painter."""
+    from PySide6.QtGui import QImage, QPainter
+
+    from arnold.ui.prose import Para, paragraphs
+
+    [(spec, base)] = paragraphs(raw)
+    para = Para(spec.pieces, 15, "#F1F4F7")
+    para.lay(400)
+    pen = _Pen(para)
+    pen.real, para.layout = para.layout, pen
+    image = QImage(420, 80, QImage.Format.Format_ARGB32)
+    p = QPainter(image)
+    para.paint(p, 0, 0, None if heard is None else heard - base, 0.5)
+    p.end()
+    pale = "".join(para.text[s.start:s.start + s.length] for s in pen.spans if round(s.format.foreground().color().alphaF(), 1) == 0.5)
+    return para.text[:len(para.text) - len(pale)], pale
+
+
+def test_text_is_split_exactly_at_the_heard_offset(qapp):
     raw = "Hello there, **friend**. More text."
     heard = raw.index("friend") + 3          # in the middle of a bold word
-    runs = visible_runs(mdlite.render(raw, heard, "#F1F4F7", 0.5))
-    full = "".join(t for c, t in runs if c == "#F1F4F7")
-    dim = "".join(t for c, t in runs if c == "#80F1F4F7")
+    full, dim = painted(raw, heard)
     assert full == "Hello there, fri" and dim == "end. More text."
 
 
-def test_no_voice_means_everything_at_full_opacity():
-    html = mdlite.render("Plain **bold** text.", None)
-    assert "#80" not in html and "<b>bold</b>" in html
+def test_no_voice_means_everything_at_full_opacity(qapp):
+    from arnold.ui.prose import BOLD, inline
+
+    assert painted("Plain **bold** text.", None) == ("Plain bold text.", "")
+    assert [p.text for p in inline("Plain **bold** text.") if p.marks & BOLD] == ["bold"]
 
 
-def test_markup_is_escaped_and_links_are_not_live():
-    html = mdlite.render("<script>alert(1)</script> [site](http://example.com)", None)
-    assert "<script>" not in html and "&lt;script&gt;" in html
-    assert "<a " not in html and 'title="http://example.com"' in html
+def test_markup_is_escaped_and_links_are_not_live(qapp, monkeypatch):
+    from PySide6.QtGui import QDesktopServices
+
+    from arnold.ui.blocks import BlockView
+
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url))
+    view = BlockView()
+    view.resize(400, 60)
+    view.set_text("<script>alert(1)</script> [site](http://example.com)")
+    view.show()
+    qapp.processEvents()
+    assert view.text() == "<script>alert(1)</script> site"                      # letters, never markup
+    prose = view.shown[0][1]
+    [(a, b, url)] = prose.rows[0].para.links
+    assert prose.rows[0].para.text[a:b] == "site" and url == "http://example.com"
+    where = prose.rows[0].para.boxes(a, b)[0].center().toPoint()
+    assert prose._link_at(where) == url                                          # its address is shown on hover
+    QTest.mouseClick(prose, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, where)
+    assert not opened                                                            # and a click opens nothing
+    view.hide()
 
 
-def test_diagram_fences_are_hidden_and_extracted():
+def test_diagram_fences_are_hidden_and_extracted(qapp):
+    from arnold.ui.blocks import BlockView
+
     raw = 'Look.\n```diagram\n{"title": "Map", "root": "A", "branches": ["B"]}\n```\nDone.'
-    html = mdlite.render(raw)
-    assert "branches" not in html and "Done." in html
+    view = BlockView()
+    view.set_text(raw)
+    assert "branches" not in view.text() and "Done." in view.text()
     assert mdlite.extract_diagrams(raw) == [{"title": "Map", "root": "A", "branches": ["B"]}]
     assert mdlite.extract_diagrams("```diagram\n{not json}\n```") == []
 
 
 def test_lists_and_code():
-    html = mdlite.render("- one\n- two\n\n```\ncode <x>\n```")
-    assert html.count("<li") == 2 and "&lt;x&gt;" in html and "<pre" in html
+    from arnold.ui.blocks import split
+    from arnold.ui.prose import paragraphs
+
+    words, code = split("- one\n- two\n\n```\ncode <x>\n```")
+    assert [(s.kind, s.marker, s.pieces[0].text) for s, _b in paragraphs(words.text)] == [("item", "•", "one"), ("item", "•", "two")]
+    assert (code.kind, code.text) == ("code", "code <x>")
 
 
 def test_older_diagram_blocks_become_validated_graphs():

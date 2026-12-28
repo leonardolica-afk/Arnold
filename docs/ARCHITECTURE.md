@@ -287,6 +287,21 @@ working guide with every tunable is `docs/UI.md`.
   services and pages and only repaints (no event reaches a half-built window); `leave()` fades it out. If it cannot be shown,
   Arnold starts without it.
 
+### Formulas, tables and code in a reply (0.66)
+
+* `maths/` has no Qt in it. `find.formulas(text, more)` tells formulas from money and code (`more`: the text is still being
+  written); `tex.parse` makes a tree of one and never fails; `speech.say` turns the tree into words (English, Portuguese; past 46
+  words it only says that the formula is on the screen); `plain` writes it on one line for labels.
+* `ui/formula.py` lays the tree out by TeX's rules with the KaTeX letters in `maths/fonts/` and keeps the result
+  (`lay(source, px, display)`). Unknown commands are shown as written. Nothing in a formula can load, link or run anything.
+* `ui/prose.py`: a paragraph is a `QTextLayout`; a formula takes the place of one unbreakable space whose letter spacing is the
+  formula's width, and the line's height is set by hand. Every letter keeps its offset in the source, so `set_heard` only paints
+  (what is not heard yet is paler) and never lays out. `ui/wide.py` holds equations and tables, `ui/codetext.py` listings.
+* `ui/blocks.py` cuts a reply into blocks and updates the ones that changed; while streaming it holds back what cannot be judged
+  yet (half a formula in a sentence, a table's first line, the language of a listing). Used by the chat, the floating chat and the
+  chain of thought. `ui/mdlite.py` only finds the ```` ```diagram ```` blocks of older replies.
+* `voice/segmenter.py` never cuts inside a formula, reads it with `maths.speech`, and says a table's headings instead of its cells.
+
 ## Visual answers (`visual/`, `ui/visual_host.py`, `ui/visual_controller.py`)
 
 Arnold can answer with interactive visuals beside its words. Spec v2 has 25 kinds: `graph`

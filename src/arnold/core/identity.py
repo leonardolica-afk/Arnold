@@ -151,6 +151,10 @@ class Brain:
         if spoken:
             lines.append("Your replies are read aloud by a voice, so write for the ear: plain sentences, no "
                          "markdown, emoji or raw URLs unless the user asks for written detail.")
+        # What the chat can set (0.66). The voice reads a formula as words and only names a table's columns.
+        lines.append("When a formula or a table says it better than words, write it, with plain sentences around it: formulas "
+                     "and logic in LaTeX between $ signs ($P \\Rightarrow Q$), an important one between $$ signs on its own "
+                     "line, comparisons as a Markdown table. The app sets them properly.")
         # Words only: a small model told that "the screen can show visuals" starts describing imaginary
         # pictures. What is really on screen arrives, per turn, as a note from the app.
         if diagrams:

@@ -75,7 +75,7 @@ def test_the_floating_chat_shows_each_line_of_the_cortex_on_a_line_of_its_own(qa
 
     host = QWidget()
     chat = FloatingChat(host, services, lambda _text: True)
-    html = chat._html({"id": "a1", "role": "assistant", "content": "", "status": "streaming",
+    html = chat._head({"id": "a1", "role": "assistant", "content": "", "status": "streaming",
                        "opener": " ".join(LINES), "opener_lines": LINES + ["<b>x</b>"]})
     doc = QTextDocument()
     doc.setHtml(html)

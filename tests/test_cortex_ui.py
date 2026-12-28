@@ -75,16 +75,18 @@ def test_the_footer_names_the_cortex(qapp):
 def test_the_floating_chat_shows_the_opener_escaped_above_the_reply(qapp, services):
     from PySide6.QtWidgets import QWidget
 
-    from arnold.ui.floating_chat import FloatingChat
+    from arnold.ui.floating_chat import FloatingChat, _Reply
 
     host = QWidget()
     chat = FloatingChat(host, services, lambda _text: True)
-    html = chat._html({"id": "a1", "role": "assistant", "content": "", "status": "streaming",
+    html = chat._head({"id": "a1", "role": "assistant", "content": "", "status": "streaming",
                        "opener": "One <b>moment</b>."})
     assert "One &lt;b&gt;moment&lt;/b&gt;." in html and "<b>" not in html
-    html = chat._html({"id": "a1", "role": "assistant", "content": "Lula is the president.", "status": "ok",
+    reply = _Reply()
+    chat._fill(reply, {"id": "a1", "role": "assistant", "content": "Lula is the president.", "status": "ok",
                        "opener": "Let me look that up."})
-    assert html.index("Let me look that up.") < html.index("Lula")
+    assert "Let me look that up." in reply.head.text() and "Lula" in reply.body.text() and "Lula" not in reply.head.text()
+    assert reply.layout().indexOf(reply.head) < reply.layout().indexOf(reply.body)
     host.deleteLater()
 
 

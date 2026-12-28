@@ -6,6 +6,7 @@ authorizes here. Errors are shown as errors; nothing here ever fabricates a repl
 
 Streamed text appears as fast as tokens arrive at reduced opacity (``T.text.unspoken_alpha``)
 and rises to full opacity in step with the voice that speaks it (``SpeechDirector.heard_until``).
+A reply is a column of blocks (``blocks.BlockView``): text with formulas in it, equations, tables, code.
 Without a voice the text is simply shown at full opacity: nothing pretends to be spoken.
 """
 from __future__ import annotations
@@ -30,6 +31,7 @@ from ..visual.spec import VisualError, from_legacy_diagram
 from . import at_work, mdlite, motion, theme, visual_sketch
 from .animated import driver, ms, reduced_motion
 from .at_work import AtWork
+from .blocks import BlockView
 from .chrome import IconButton
 from .tuning import T
 from .visual_cards import VisualStrip
@@ -225,12 +227,15 @@ class MessageBubble(QFrame):
         self.opener.setTextFormat(Qt.TextFormat.PlainText)
         self.opener.setStyleSheet(f"color: {theme.MUTED}; font-style: italic;")
         self.opener.hide()
-        self.body = QLabel("")
-        self.body.setWordWrap(True)
-        self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
-                                          Qt.TextInteractionFlag.LinksAccessibleByMouse)
-        self.body.setOpenExternalLinks(False)
-        self.body.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        if self.role == "assistant":
+            self.body = BlockView(theme.TEXT, 15, 13, T.text.unspoken_alpha)
+        else:
+            self.body = QLabel("")
+            self.body.setWordWrap(True)
+            self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
+                                              Qt.TextInteractionFlag.LinksAccessibleByMouse)
+            self.body.setOpenExternalLinks(False)
+            self.body.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self.at_work = AtWork()          # until the first word: what Arnold is doing, for how long
         self.at_work.hide()
         self.footer = label("", "faint")
@@ -301,8 +306,6 @@ class MessageBubble(QFrame):
             outer.addWidget(self.surface, 1)
         else:
             box.setContentsMargins(2, 2, 2, 4)
-            self.body.setTextFormat(Qt.TextFormat.RichText)
-            self.body.setFont(theme.ui_font(15))
             outer.addWidget(self.surface, 1)
         self.update_from(message)
 
@@ -327,16 +330,13 @@ class MessageBubble(QFrame):
                 self.at_work.setVisible(waiting)
                 self.body.setVisible(not waiting)
                 if waiting:
-                    self.body.setText("")
                     self.at_work.refresh()
-                elif status == "error":
-                    self.body.setText(f'<span style="color:{theme.ERROR_TEXT}">'
-                                      f'{mdlite.render(content, None, theme.ERROR_TEXT)}</span>')
-                else:                       # imaginary "[Screen shows …]" blocks are hidden (same offsets)
-                    # long code is in the view: the bubble keeps its first lines (short code stays whole)
-                    self.body.setText(mdlite.render(claims.mask(content), heard, theme.TEXT, T.text.unspoken_alpha,
-                                                    code_preview=CODE_VIEW_LINES if code_view else 0,
-                                                    code_note="the whole code is in the view"))
+                self.body.set_color(theme.ERROR_TEXT if status == "error" else theme.TEXT)
+                # long code is in the view: the bubble keeps its first lines (short code stays whole)
+                self.body.limit_code(CODE_VIEW_LINES if code_view else 0, "the whole code is in the view")
+                # imaginary "[Screen shows …]" blocks are hidden (same offsets)
+                self.body.set_text(content if status == "error" else claims.mask(content), status == "streaming")
+                self.body.set_heard(None if status == "error" else heard)
             self.visuals.set_visuals(self._shown_visuals(message, status))    # reopening one asks no model
             self._set_sources(message.get("sources") or [])
             lines = [str(x) for x in (message.get("opener_lines") or []) if str(x).strip()]

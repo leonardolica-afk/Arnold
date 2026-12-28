@@ -12,7 +12,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from arnold.core.mind import Mind, Trace
-from arnold.ui import animated, codetext, mdlite, motion
+from arnold.ui import animated, codetext, motion
 from arnold.ui.blocks import BlockView, split
 from arnold.ui.codetext import CodeBlock, language, spans
 from arnold.ui.mind_view import CALM_S, MindView
@@ -240,7 +240,7 @@ def test_only_the_block_that_changed_is_touched(qapp):
     before = [w for _b, w in view.shown]
     touched = []
     for w in before:
-        w.setText = lambda _t, w=w: touched.append(w)
+        w.set_text = lambda _t, _open=False, w=w: touched.append(w)
     view.set_text(long + "And one more")
     assert len(before) > 2 and [w for _b, w in view.shown][:len(before) - 1] == before[:-1]
     assert set(touched) <= {before[-1]}
@@ -249,8 +249,10 @@ def test_only_the_block_that_changed_is_touched(qapp):
 
 
 def test_a_star_between_numbers_is_a_product_not_italics():
-    assert "<i>" not in mdlite.render("180 + 2*24.9 - 4*40.6")
-    assert mdlite.render("an *important* word").count("<i>") == 1
+    from arnold.ui.prose import ITALIC, inline
+
+    assert [p.text for p in inline("180 + 2*24.9 - 4*40.6")] == ["180 + 2*24.9 - 4*40.6"]
+    assert [p.text for p in inline("an *important* word") if p.marks & ITALIC] == ["important"]
 
 
 # -- the panel in the window ------------------------------------------------------------------------------------------------------------

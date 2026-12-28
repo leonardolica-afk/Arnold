@@ -3,6 +3,16 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-28: 0.66, formulas in the chat
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| Writing a long reply still cost more with every line, although only its last block changed | the page asked every block for its height at three widths, and each question laid the text out twice | Measure with a long text and profile before believing a design; answers to "how tall at this width?" are kept |
+| "$name is a variable in PHP" would have become a formula | a dollar sign without a partner was taken for the beginning of one, also when nothing more would come | Ask whether the text is finished: only while it is written may an open mark mean something |
+| 9.81 had a gap after its point, and 12,500 after its comma | TeX's rules for punctuation, applied to numbers | Look at real sentences, not only at famous equations |
+| A listing in the floating chat had a white scroll bar | `background: transparent` without a selector reaches every child, also scroll bars, and turns the style off for them | A style sheet on a container names what it is for |
+| A test compared the brightness of letters and always saw 243 | `grab()` paints the window's own ground first | Render a widget without its background when only its letters matter |
+
 ## 2026-12-28: 0.65, one look
 
 | What went wrong | Why | Rule |

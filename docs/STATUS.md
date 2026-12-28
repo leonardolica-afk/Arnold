@@ -1,5 +1,22 @@
 # Status
 
+## Checkpoint 2026-12-28 (bk): 0.66 pre-alpha — formulas, logic, tables and coloured code in the chat
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and in the real window.**
+
+| item | result |
+|---|---|
+| Asked by the owner | "It can express mathematical expressions in the chat and in the visual engine, as well as code, logic and more" (the visual engine does since 0.59) |
+| Formulas (`src/arnold/maths/`, `ui/formula.py`) | own reader and own typesetting by TeX's rules with the KaTeX letters already in the project; no web page in the chat. Inside sentences and on lines of their own, matrices, cases, chemistry, logic; half-written ones are drawn as far as they go; money, shell and PHP words stay words. 28 sample formulas looked at; 26 more cut at every third letter and damaged at random without a failure |
+| Tables, code, text (`ui/blocks.py`, `ui/prose.py`, `ui/wide.py`) | a reply is a column of blocks; only what changed is laid out again. What is too wide breaks, gets smaller, then moves sideways; the page never does. Copy as LaTeX, as cells, as code. Same in the floating chat and in the chain of thought |
+| Voice (`maths/speech.py`, `voice/segmenter.py`) | formulas read as words in English and Portuguese, never cut in two; past 46 words only "the formula on the screen"; a table is announced with its headings and not read out |
+| Cost (offscreen, a reply of 6,342 characters) | per update while it is written: 23.8 ms median, 61 worst before; 3.8 and 8.6 now. Per spoken word: 43.5 ms before, 0.2 now |
+| Prompt | one sentence more tells the model that the chat sets LaTeX and Markdown tables |
+| Choices to confirm | links in replies still only show their address (nothing opens by a click); listings are not dimmed while the voice reads, because it never reads them; a formula in the user's own message stays as typed |
+| Tests changed | the tests of the old HTML renderer now check the same things on the new blocks (`tests/test_mdlite_graphic.py`, `test_chat_view.py`, `test_thought_panel.py`, `test_cortex_ui.py`), because that renderer is gone |
+| Not checked | how a real model uses LaTeX with this prompt; how the real voice pronounces the words; the real window on the graphics card |
+| Tests | 3237 of 3237 passed; 110 new ones in `tests/test_formulas.py` and `tests/test_reply_blocks.py`; 2 new record diagrams looked at |
+
 ## Checkpoint 2026-12-28 (bj): 0.65 pre-alpha — one typeface, one scale, placeholders while things load
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending in the real window.**
