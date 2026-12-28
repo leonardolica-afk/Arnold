@@ -34,6 +34,11 @@
     if (s.matrix) return csv([""].concat(s.matrix.x), s.matrix.y.map(function (y, i) { return [y].concat(s.matrix.values[i]); }));
     if (s.links) return csv(["source", "target", s.unit || "value"], s.links.map(function (l) { return [l.source, l.target, l.value]; }));
     if (s.frames) return csv(["frame"].concat(s.categories), s.frames.map(function (f) { return [f.label].concat(f.values); }));
+    if (s.samples) { var M = []; s.samples.forEach(function (g) { g.values.forEach(function (v) { M.push([g.name, v]); }); }); return csv(["group", s.unit || "value"], M); }
+    if (s.measures) return csv(["label", "value", "target", "bands"], s.measures.map(function (m) { return [m.label, m.value, m.target, (m.ranges || []).join(" ")]; }));
+    if (s.sets) return csv(["set", "size", "items"], s.sets.concat(s.overlaps || []).map(function (x) { return [x.name || x.of.map(function (i) { return s.sets[i].name; }).join(" + "), x.size, (x.items || []).join("; ")]; }));
+    if (s.tasks) return csv(["task", "start", "end", "group", "done"], s.tasks.map(function (t) { return [t.label, t.start, t.end, t.group, t.done]; }));
+    if (s.tiles) return csv(["code", "name", "column", "row", s.unit || "value"], s.tiles.map(function (t) { return [t.label, t.name, t.col, t.row, t.value]; }));
     return csv(["value", "min", "max"], [[s.value, s.min, s.max]]);
   }
   GEN.plot = function (s) {
@@ -45,6 +50,20 @@
       else if (c === "waterfall") out.push(F, "change = df[" + one + "]", "start = change.cumsum() - change", "colors = [\"tab:green\" if v >= 0 else \"tab:red\" for v in change]", "ax.bar(df.index, change, bottom=start, color=colors)");
       else if (c === "pareto") out.push("df = df.sort_values(" + one + ", ascending=False)", "share = 100 * df[" + one + "].cumsum() / df[" + one + "].sum()", "fig, (ax, below) = plt.subplots(2, 1, figsize=(9, 7), sharex=True)", "ax.bar(df.index, df[" + one + "])", "below.plot(df.index, share, marker=\"o\")", "below.set_ylabel(\"cumulative %\")");
       else if (c === "dumbbell") out.push(F, "a, b = df.columns[:2]", "ax.hlines(df.index, df[a], df[b], color=\"lightgray\", linewidth=3)", "ax.plot(df[a], df.index, \"o\", label=a)", "ax.plot(df[b], df.index, \"o\", label=b)", "ax.legend()");
+      else if (c === "lollipop") out.push(F, "ax.hlines(df.index, 0, df[" + one + "], color=\"lightgray\")", "ax.plot(df[" + one + "], df.index, \"o\")", "ax.invert_yaxis()");
+      else if (c === "range") out.push(F, "low, high = df.columns[:2]", "ax.bar(df.index, df[high] - df[low], bottom=df[low], width=0.4)");
+      else if (c === "slope" || c === "bump" || c === "parallel") out.push(c === "slope" ? "lines = df.T  # one line for each thing, the two moments along the bottom" : c === "bump" ? "lines = df.rank(axis=1, ascending=False)" : "lines = (df.sub(df.min(axis=1), axis=0)).div(df.max(axis=1) - df.min(axis=1), axis=0)  # each measure on its own scale", "ax = lines.plot(marker=\"o\", figsize=(9, 5))", c === "bump" ? "ax.invert_yaxis()" : "ax.grid(axis=\"x\")");
+      else if (c === "small_multiples" || c === "horizon") out.push("axes = df.plot(subplots=True, sharey=True, figsize=(9, 8))", "ax = axes[0]");
+      else if (c === "bar_percent" || c === "marimekko") out.push("share = 100 * df.div(df.sum(axis=1), axis=0)", c === "marimekko" ? "width = df.sum(axis=1) / df.values.sum()" : "width = 0.6", c === "marimekko" ? "at, bottom = width.cumsum() - width, 0" : "at, bottom = df.index, 0", F, "for name in share:", "    ax.bar(at, share[name], bottom=bottom, width=width, label=name, edgecolor=\"white\"" + (c === "marimekko" ? ", align=\"edge\"" : "") + ")", "    bottom = bottom + share[name]", "ax.legend()");
+      else if (c === "population_pyramid") out.push(F, "left, right = df.columns", "ax.barh(df.index, -df[left], label=left)", "ax.barh(df.index, df[right], label=right)", "ax.legend()");
+      else if (c === "bar_diverging") out.push("start = -(df.iloc[:, :len(df.columns) // 2].sum(axis=1))", F, "for name in df:", "    ax.barh(df.index, df[name], left=start, label=name)", "    start = start + df[name]", "ax.axvline(0, color=\"black\", linewidth=1)", "ax.legend()");
+      else if (c === "stream" || c === "bump_area") out.push(F, "ax.stackplot(df.index, df.T.values, labels=df.columns, baseline=\"wiggle\")", "ax.legend()");
+      else if (c === "step") out.push("ax = df.plot(drawstyle=\"steps-post\", figsize=(9, 5))");
+      else if (c === "candlestick" || c === "ohlc") out.push("o, h, l, c = (df.iloc[:, k] for k in range(4))", "colors = [\"tab:blue\" if b >= a else \"tab:orange\" for a, b in zip(o, c)]", F, "ax.vlines(df.index, l, h, color=colors)", "ax.bar(df.index, c - o, bottom=o, width=0.6, color=colors)");
+      else if (c === "stripes") out.push("fig, ax = plt.subplots(figsize=(10, 3))", "ax.imshow([df[" + one + "]], cmap=\"RdBu_r\", aspect=\"auto\")", "ax.set_yticks([])");
+      else if (c === "table_chart") return [{name: "Python", lang: "python", lines: out.concat(["df.style.background_gradient(cmap=\"Blues\")  # in a notebook"])}, plotData(s)];
+      else if (c === "radial_bar" || c === "radial_histogram") out.push("import numpy as np", "angle = np.linspace(0, 2 * np.pi, len(df), endpoint=False)", "fig, ax = plt.subplots(subplot_kw={\"projection\": \"polar\"})", "ax.bar(angle, df[" + one + "], width=2 * np.pi / len(df))", "ax.set_theta_zero_location(\"N\")", "ax.set_theta_direction(-1)", "ax.set_xticks(angle, df.index)");
+      else if (c === "dot_plot") out.push("ax = df.plot(marker=\"o\", linestyle=\"none\", figsize=(9, 5))");
       else if (c === "combo") out.push("# two measures, two charts: a second scale on one chart misleads", "axes = df.plot(subplots=True, marker=\"o\", figsize=(9, 6))", "ax = axes[0]");
       else out.push("ax = df.plot(kind=" + Q(/^bar_horizontal/.test(c) ? "barh" : /^bar/.test(c) ? "bar" : /^area/.test(c) ? "area" : "line") + (/stacked/.test(c) ? ", stacked=True" : /^area/.test(c) ? ", stacked=False, alpha=0.4" : c === "line" ? ", marker=\"o\"" : "") + ", figsize=(9, 5))");
       return [py(out.concat(axes(s), END)), plotData(s)];
@@ -55,6 +74,8 @@
       out.push("ax.set_xticks(angle, labels)", "ax.legend()");
     } else if (s.items) {
       var flat = !s.items.some(function (i) { return i.children; }), L = s.items.map(function (i) { return i.label; }), V = s.items.map(function (i) { return i.value; });
+      if (/^(proportional|pictogram|pyramid|word_cloud)$/.test(c)) return [py(out.concat(rows("labels", L), rows("values", V), ["", F, "ax.barh(labels, values)", "ax.invert_yaxis()", "ax.set_title(" + Q(s.title) + ")"], END)), plotData(s)];
+      if (c === "circle_pack" || c === "dendrogram") c = "treemap";
       if (c === "treemap" || c === "sunburst" || c === "funnel") {
         var names = L.slice(), parent = L.map(function () { return ""; }), values = V.slice(); s.items.forEach(function (i) { (i.children || []).forEach(function (k) { names.push(k.label); parent.push(i.label); values.push(k.value); }); });
         out = ["import plotly.express as px", ""].concat(rows("names", names), flat ? [] : rows("parents", parent), rows("values", values), [""], c === "funnel" ? ["fig = px.funnel(y=names, x=values, title=" + Q(s.title) + ")"] : ["fig = px." + c + "(names=names, " + (flat ? "parents=[\"\"] * len(names)" : "parents=parents") + ", values=values,", "                 branchvalues=\"total\", title=" + Q(s.title) + ")"], ["fig.show()"]);
@@ -70,7 +91,23 @@
         if (sizes) out = out.concat(rows("size", g.points.map(function (p) { return p.size == null ? 1 : p.size; })));
         out.push(c === "xy" ? "ax.plot(x, y, linewidth=2, label=" + Q(g.name) + ")" : "ax.scatter(x, y, " + (sizes ? "s=[600 * v / max(size) for v in size], alpha=0.6, " : "") + "label=" + Q(g.name) + ")");
       }); out.push("ax.legend()"); out = out.concat(axes(s));
-    } else if (s.boxes) { out.push("boxes = ["); s.boxes.forEach(function (b) { out.push("    dict(label=" + Q(b.label) + ", whislo=" + num(b.min) + ", q1=" + num(b.q1) + ", med=" + num(b.median) + ", q3=" + num(b.q3) + ", whishi=" + num(b.max) + ", fliers=[]),"); }); out = out.concat(["]", F, "ax.bxp(boxes)"], axes(s)); }
+    } else if (s.samples) {
+      out.push("groups = {"); s.samples.forEach(function (g) { rows("x", g.values).forEach(function (l, k, a) { out.push(k ? "    " + l + (k === a.length - 1 ? "," : "") : "    " + Q(g.name) + ": " + l.replace("x = ", "") + (a.length === 1 ? "," : "")); }); }); out.push("}", F);
+      if (/density|ridgeline|violin/.test(c)) out.push("ax.violinplot(list(groups.values()), showmedians=True)", "ax.set_xticks(range(1, len(groups) + 1), groups)");
+      else out.push("for i, (name, values) in enumerate(groups.items()):", c === "barcode" ? "    ax.eventplot(values, lineoffsets=i, linelengths=0.8)" : "    ax.plot(values, [i] * len(values), \"o\", alpha=0.5)", "ax.set_yticks(range(len(groups)), groups)");
+      out = out.concat(axes(s, " "));
+    } else if (s.measures) out = out.concat(rows("names", s.measures.map(function (m) { return m.label; })), rows("values", s.measures.map(function (m) { return m.value; })), rows("targets", s.measures.map(function (m) { return m.target == null ? null : m.target; })), ["", F, "ax.barh(names, values, height=0.35)", "for i, t in enumerate(targets):", "    if t is not None:", "        ax.plot([t, t], [i - 0.3, i + 0.3], color=\"black\", linewidth=3)", "ax.invert_yaxis()", "ax.set_title(" + Q(s.title) + ")"]);
+    else if (s.sets) {
+      var V3 = s.sets.length === 3, size = function (of) { var o = of.length === 1 ? s.sets[of[0]] : (s.overlaps || []).filter(function (x) { return x.of.length === of.length && of.every(function (v) { return x.of.indexOf(v) >= 0; }); })[0]; return o && o.size != null ? o.size : of.length === 1 ? 3 : 1; };
+      out = ["import matplotlib.pyplot as plt", "from matplotlib_venn import venn" + (V3 ? 3 : 2) + "  # pip install matplotlib-venn", ""].concat(rows("names", s.sets.map(function (x) { return x.name; })), s.sets.concat(s.overlaps || []).filter(function (x) { return x.items; }).map(function (x) { return "# " + (x.name || x.of.map(function (i) { return s.sets[i].name; }).join(" + ")) + ": " + x.items.join("; "); }));
+      if (V3) { var abc = size([0, 1, 2]), ab = size([0, 1]) - abc, ac = size([0, 2]) - abc, bc = size([1, 2]) - abc; out.push("# only the first, only the second, both, only the third, and so on", "venn3(subsets=" + list([size([0]) - ab - ac - abc, size([1]) - ab - bc - abc, ab, size([2]) - ac - bc - abc, ac, bc, abc].map(function (v) { return Math.max(0, v); })) + ", set_labels=names)"); }
+      else out.push("# only the first, only the second, both", "venn2(subsets=" + list([size([0]) - size([0, 1]), size([1]) - size([0, 1]), size([0, 1])].map(function (v) { return Math.max(0, v); })) + ", set_labels=names)");
+      out.push("plt.title(" + Q(s.title) + ")");
+    } else if (s.tasks) {
+      var dated = /^\d{4}-\d\d/.test(s.tasks[0].start), clock = /:/.test(s.tasks[0].start), when = function (t) { return dated ? Q(/^\d{4}-\d\d$/.test(t) ? t + "-01" : t) : clock ? num(+t.split(":")[0] + t.split(":")[1] / 60) : num(parseFloat(t)); };
+      out = (dated ? ["import matplotlib.pyplot as plt", "import pandas as pd", ""] : out).concat(["tasks = ["], s.tasks.map(function (t) { return "    (" + Q(t.label) + ", " + when(t.start) + ", " + when(t.end) + "),"; }), ["]", F, "for name, start, end in tasks:"], dated ? ["    start, end = pd.Timestamp(start), pd.Timestamp(end) + pd.Timedelta(days=1)"] : [], ["    ax.barh(name, end - start, left=start)", "ax.invert_yaxis()", "ax.set_title(" + Q(s.title) + ")"]);
+    } else if (s.tiles) out = out.concat(["tiles = ["], s.tiles.map(function (t) { return "    (" + Q(t.label) + ", " + num(t.col) + ", " + num(t.row) + ", " + num(t.value) + "),"; }), ["]", "code, x, y, value = zip(*tiles)", "fig, ax = plt.subplots(figsize=(9, 6))", "dots = ax.scatter(x, y, c=value, marker=\"s\", s=1500, cmap=\"Blues\")", "for c, a, b in zip(code, x, y):", "    ax.text(a, b, c, ha=\"center\", va=\"center\")", "ax.invert_yaxis()", "ax.axis(\"off\")", "fig.colorbar(dots)", "ax.set_title(" + Q(s.title) + ")"]);
+    else if (s.boxes) { out.push("boxes = ["); s.boxes.forEach(function (b) { out.push("    dict(label=" + Q(b.label) + ", whislo=" + num(b.min) + ", q1=" + num(b.q1) + ", med=" + num(b.median) + ", q3=" + num(b.q3) + ", whishi=" + num(b.max) + ", fliers=[]),"); }); out = out.concat(["]", F, "ax.bxp(boxes)"], axes(s)); }
     else if (s.matrix) out = out.concat(["values = ["], s.matrix.values.map(function (r) { return "    " + list(r) + ","; }), ["]", F, "image = ax.imshow(values, cmap=\"Blues\", aspect=\"auto\")", "ax.set_xticks(range(" + s.matrix.x.length + "), " + list(s.matrix.x) + ")", "ax.set_yticks(range(" + s.matrix.y.length + "), " + list(s.matrix.y) + ")", "fig.colorbar(image" + (s.unit ? ", label=" + Q(s.unit) : "") + ")"], axes(s));
     else if (s.links) {
       var N = []; s.links.forEach(function (l) { [l.source, l.target].forEach(function (x) { if (N.indexOf(x) < 0) N.push(x); }); });

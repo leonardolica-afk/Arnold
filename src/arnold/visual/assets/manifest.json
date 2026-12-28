@@ -1,8 +1,8 @@
 {
   "page": "arnold-visual-board",
-  "stage_sha256": "dfd2a5108bd8126f1b72582200d939b3d8d96b22ad87cbcf7db7d9bb695f93f6",
+  "stage_sha256": "9b040c8d61b3c19b90540be0df7854ad913d01b56dfba4c6add8dfd20ddf3017",
   "script_hashes": [
-    "sha256-xdt7NcWE7oHWTCAhEcSrdLNvWYW82jiMPUzziPYv1cM=",
+    "sha256-KSUGMFffdUsLlPiRqx8VNQwsDFFk1cECGpOAswrZaPs=",
     "sha256-3tnsoaw43erohP65nVHyt8konvJKmaIADqT90CKnwC4=",
     "sha256-YkE8ZniieW8n13b2Dj1ZbSQhtrURsmrlM0FaHznvijU=",
     "sha256-qvIBRcC47NRQzPbrDOvs4vd9jmoCww0pHyjBFntXst8=",
@@ -13,7 +13,7 @@
     "sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=",
     "sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=",
     "sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=",
-    "sha256-mCnIBzcH8emHTLvwBpr9UcAH8R2XW/hwBsPaOC4/Pyg="
+    "sha256-HjIg9T7EMc8ePimkVPAty4Zra3xnUjtzDakyYD+rvJY="
   ],
   "libraries": {
     "echarts": "6.1.0",
@@ -28,17 +28,20 @@
   },
   "sources": {
     "page.html": "b479251910e1956ab1863b705e4bd1c01a10a598f03340d0c1619e7a8df33712",
-    "board.css": "1da37610ef27ecd3028cf7697bd3fbe4417ddf7adc25a92fc5bea3853282ddce",
+    "board.css": "5cdc3f6c9aca966203bf0cb9578c30cc5420d226faa24dfa4fcaacc85976580a",
     "core.js": "bf77c57243ab1d04cc828cd2910cb55e8c292c9f806cb354e762d2ecfe0e0827",
     "expr.js": "959f87c373cf8d7abc1aa3e9489765c27a6e1accd734b2e61b543e68eb70d133",
     "tex.js": "f5e1b79d60575090739b3624e3da61435dbe69fbb84f7d5bc326787525a64513",
     "type.js": "0575d5d804250bf3c77f65587ecf2c2d92f2916d4dab5e41510c1ecd8a4d97c4",
     "kit.js": "a443f2d5cb35945f6994ddb43f8954281142c54647f74951eff6c7bbe9b7d76c",
     "gl.js": "19d9f3bbfc7245ad7c84da4c915cd080c040d48c1ee2b1d7256beaa57a1313b8",
-    "r_chart.js": "cef5d5f0d85293b0cf4a780f5f58219d41b8faac82ce87e5c161f04ecb59b676",
+    "r_chart.js": "61f0c50eb8c99135fa577b00dfc6c8fd33cc3272424f2316d1ce60d09017d8b5",
+    "forms.js": "b0dcff478d232cdfe5f64bf1434028e2b21d358f03bd75f0ee02d3ff36ce41ba",
+    "forms_parts.js": "7e5e8a572a87bd17a47c9867c2daada387b8349b65badb3590b838bc5790925c",
+    "forms_time.js": "87c9a01bb5f3e0288c97f845b2886ea643205181b4a20e6cf5218e57de6226bc",
     "r_graph.js": "3b29630de9fd6ed2657494fb6a20d221ecd79eaf0cbcc4423fb928f41be4443d",
     "earth.js": "feef1e9e19caef7563ae84920c1fdf02edfa503644d0af87775521653776e976",
-    "r_geo.js": "b1899cd6bae53c4fd45799e31b69ee6710e36f7faf93f767a6f1f487d73105eb",
+    "r_geo.js": "e38e8ed455ba39ae8c6332b477158408f2a50e2d2e69b39ebd98818727b43b05",
     "r_scene.js": "fb8abc5156b3bc0387b1ff73cebd34d492e0f87074b068b7ec66b040647e761a",
     "r_sim.js": "275124858f03599ca8d74a6832a2695b6ca70119eb9ac4d39f606038276113e7",
     "r_info.js": "d8e66b2a36bd1f0cbeda87f8be6f10914d68c63a699208dfb26d2bb316b44c72",
@@ -60,8 +63,9 @@
     "r_motion.js": "72df98b6093e991356e3d0aee3deb8e1e1cc168bf5846f084d70a876642d10a1",
     "r_logic.js": "26f6c2ff67feff6cfa191d5040594de69a5413f110ac9fc6cdc64413455d42db",
     "r_lesson.js": "bcddb0bec2b0d20745e5012a57ab8119b9e23217f542aaac9abba9517b087005",
-    "codegen.js": "c200a569b88a9b088ee194bd086f270c3d5bb69b5807bb702a57e1803b80d9ec"
+    "codegen.js": "f68a07cefb67d1afd8c46f061b28b288bebdde4150c7ffeb054fc0461b6b34e8"
   },
   "labs_sha256": "f068add2017fea75ad3996069bb89fea0326787bb08748076a6bb188816598b6",
-  "schema_sha256": "8a98c5328edca35076d2bebe3727c628e4a22159f51cf7ee0ba0dc9a687befc5"
+  "charts_sha256": "798b507fa4af97780545e676a2d64382db0d2c9821fbdb4c7f823ab57f973ad6",
+  "schema_sha256": "5018c526d8b52cfac6f68054ddddb5a5a0ec83c0f514f01ae9fde18da6b9d27b"
 }

@@ -16,7 +16,7 @@ import math
 import re
 from typing import Any, Callable, Iterable, Optional
 
-from . import data, expr, labs, logic_expr, sets, space, templates, tours
+from . import charts, data, expr, labs, logic_expr, sets, space, templates, tours
 from .spec import VisualError, checked_proposal
 
 log = logging.getLogger(__name__)
@@ -58,8 +58,10 @@ class _Figures:
         return self.series[0][1]
 
 
-_BY_CATEGORY = {"bar", "bar_horizontal", "bar_grouped", "bar_stacked", "line", "area", "area_stacked", "combo", "radar", "polar_bar", "pareto", "dumbbell"}
-_IN_TIME = {"line", "area", "area_stacked"}
+_BY_CATEGORY = {"bar", "bar_horizontal", "bar_grouped", "bar_stacked", "line", "area", "area_stacked", "combo", "radar", "polar_bar", "pareto", "dumbbell",
+                "lollipop", "dot_plot", "slope", "step", "spline", "bar_percent", "stream", "bump_area", "radial_bar", "small_multiples", "marimekko", "horizon"}
+_IN_TIME = {"line", "area", "area_stacked", "step", "spline", "stream", "bump_area", "horizon"}
+_PARTS = ("pie", "donut", "rose", "treemap", "sunburst", "waffle", "semi_donut", "voronoi", "circle_pack", "dendrogram", "proportional", "pictogram")
 _YEAR = re.compile(r"^\s*(?:c\.?\s*)?-?\d{3,4}s?\s*$")
 
 
@@ -77,7 +79,7 @@ def _figures(spec: dict) -> Optional[_Figures]:
         labels = list(spec["categories"])
         ordered = _in_order(labels) or (spec["chart"] in _IN_TIME and len(labels) >= 3)
         return _Figures(labels, [(s["name"], list(s["values"])) for s in spec["series"]], *common, ordered, spec["title"])
-    if spec["chart"] in ("pie", "donut", "rose", "treemap", "sunburst"):
+    if spec["chart"] in _PARTS:
         return _Figures([x["label"] for x in spec["items"]], [(_clip(spec["title"], 32), [x["value"] for x in spec["items"]])], *common, False, spec["title"])
     return None
 
@@ -217,11 +219,19 @@ def _of_figures(spec: dict, lang: str) -> list[Optional[dict]]:
     f = _figures(spec)
     if f is None or not f.series or not f.labels:
         return []
-    if spec.get("chart") in ("pie", "donut", "rose", "treemap", "sunburst"):
+    if spec.get("chart") in _PARTS:
         return [_ranked(f, lang), _table(f, lang)]
     if len(f.series) > 1:
-        return [_shares(f, lang) if spec.get("chart") in ("bar_stacked", "area_stacked") else _gap(f, lang), _table(f, lang)]
-    return [_pair(f, lang), _changes(f, lang), _around_the_mean(f, lang), _table(f, lang)]
+        return [_shares(f, lang) if spec.get("chart") in ("bar_stacked", "area_stacked", "stream", "marimekko") else _gap(f, lang), _table(f, lang)]
+    return [_pair(f, lang), _stripes(f, lang), _changes(f, lang), _around_the_mean(f, lang), _table(f, lang)]
+
+
+def _stripes(f: _Figures, lang: str) -> Optional[dict]:
+    """A long run of temperatures, a stripe each: the drift is seen before any figure is read."""
+    if len(f.labels) < 12 or not f.ordered or not re.search(r"°|\btemperatur|\bclimat|\baquecimento|\bwarming", f"{f.unit} {f.title}", re.I):
+        return None
+    return {**_bars("The same years as stripes~Os mesmos anos em listras", "Blue is cooler than their mean, red is warmer.~Azul é mais frio que a média deles, vermelho é mais quente.",
+                    f.labels, f.single, f.series[0][0], f.unit, f, lang), "chart": "stripes"}
 
 
 def _gap(f: _Figures, lang: str) -> Optional[dict]:
@@ -243,7 +253,7 @@ def _shares(f: _Figures, lang: str) -> Optional[dict]:
         return None
     out = _bars("Each one's share of the whole~A parte de cada um no total", "The same stacks, each stretched to one hundred percent.~As mesmas pilhas, cada uma esticada até cem por cento.",
                 f.labels, totals, "x", "%", f, lang)
-    out.update(chart="bar_stacked", series=[{"name": n, "values": [round(100 * v[i] / totals[i], 1) for i in range(len(totals))]} for n, v in f.series])
+    out.update(chart="bar_percent", series=[{"name": n, "values": [round(100 * v[i] / totals[i], 1) for i in range(len(totals))]} for n, v in f.series])
     return out
 
 
@@ -290,6 +300,19 @@ def _of_plot(spec: dict, lang: str) -> list[Optional[dict]]:
         means = [sum(row[i] for row in m["values"]) / len(m["values"]) for i in range(len(m["x"]))]
         top = max(range(len(means)), key=lambda i: means[i])
         return [_bars("The average of each column~A média de cada coluna", f"{m['x'][top]} is the highest.~{m['x'][top]} é a mais alta.", m["x"], means, "Average~Média", f.unit, f, lang)]
+    if chart in charts.SAMPLED and chart != "barcode" and all(len(x["values"]) >= 5 for x in spec["samples"]):
+        return [{**{k: v for k, v in _bars("The middle half of each~A metade do meio de cada um", "The box holds the middle half, the line inside is the median.~A caixa guarda a metade do meio, a linha dentro é a mediana.",
+                                           ["x"], [0.0], "x", f.unit, f, lang).items() if k not in ("categories", "series")},
+                 "chart": "boxplot", "boxes": [{"label": x["name"], **templates.quartiles(x["values"])} for x in spec["samples"]]}]
+    if chart == "matrix_dots":
+        m = spec["matrix"]
+        return [_bars("How many each one has~Quantos cada um tem", "The rows above, counted.~As linhas acima, contadas.", m["y"], [sum(row) for row in m["values"]], "Yes~Sim", "", f, lang, flat=True)] if len(m["y"]) >= 2 else []
+    if chart == "range":
+        width = [b - a for a, b in zip(spec["series"][0]["values"], spec["series"][1]["values"])]
+        top = max(range(len(width)), key=lambda i: width[i])
+        return [_bars("How wide each range is~Quão larga é cada faixa", f"{spec['categories'][top]} spans the most.~{spec['categories'][top]} tem a maior amplitude.", spec["categories"], width, "Span~Amplitude", f.unit, f, lang)]
+    if chart in charts.OHLC and len(spec["categories"]) >= 3:
+        return [{**_bars("The closing price alone~Só o preço de fechamento", "The last price of each period.~O último preço de cada período.", spec["categories"], spec["series"][3]["values"], "Close~Fechamento", f.unit, f, lang), "chart": "line"}]
     if chart == "boxplot":
         spread = [b["q3"] - b["q1"] for b in spec["boxes"]]
         if len(spread) < 2:

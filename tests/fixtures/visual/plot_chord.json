@@ -1,0 +1,56 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Passengers between cities",
+ "summary": "A chord chart.",
+ "chart": "chord",
+ "source": "Test fixture",
+ "unit": "k",
+ "links": [
+  {
+   "source": "Lisbon",
+   "target": "Madrid",
+   "value": 42
+  },
+  {
+   "source": "Madrid",
+   "target": "Lisbon",
+   "value": 30
+  },
+  {
+   "source": "Madrid",
+   "target": "Paris",
+   "value": 55
+  },
+  {
+   "source": "Paris",
+   "target": "Madrid",
+   "value": 48
+  },
+  {
+   "source": "Paris",
+   "target": "Berlin",
+   "value": 38
+  },
+  {
+   "source": "Berlin",
+   "target": "Paris",
+   "value": 26
+  },
+  {
+   "source": "Lisbon",
+   "target": "Paris",
+   "value": 20
+  },
+  {
+   "source": "Berlin",
+   "target": "Vienna",
+   "value": 24
+  },
+  {
+   "source": "Vienna",
+   "target": "Madrid",
+   "value": 12
+  }
+ ]
+}

@@ -1,0 +1,59 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Temperature over a day",
+ "summary": "A spline chart.",
+ "chart": "spline",
+ "source": "Test fixture",
+ "categories": [
+  "0h",
+  "2h",
+  "4h",
+  "6h",
+  "8h",
+  "10h",
+  "12h",
+  "14h",
+  "16h",
+  "18h",
+  "20h",
+  "22h"
+ ],
+ "series": [
+  {
+   "name": "Garden",
+   "values": [
+    11,
+    10,
+    9,
+    10,
+    13,
+    17,
+    21,
+    23,
+    22,
+    19,
+    15,
+    12
+   ]
+  },
+  {
+   "name": "Cellar",
+   "values": [
+    12,
+    12,
+    12,
+    12,
+    12,
+    13,
+    13,
+    14,
+    14,
+    13,
+    13,
+    12
+   ]
+  }
+ ],
+ "unit": "°C"
+}

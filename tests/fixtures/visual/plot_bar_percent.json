@@ -1,0 +1,53 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "How people travel to work",
+ "summary": "A bar percent chart.",
+ "chart": "bar_percent",
+ "source": "Test fixture",
+ "categories": [
+  "1990",
+  "2000",
+  "2010",
+  "2020"
+ ],
+ "series": [
+  {
+   "name": "Car",
+   "values": [
+    62,
+    60,
+    52,
+    45
+   ]
+  },
+  {
+   "name": "Train",
+   "values": [
+    18,
+    20,
+    25,
+    26
+   ]
+  },
+  {
+   "name": "Bike",
+   "values": [
+    5,
+    7,
+    12,
+    20
+   ]
+  },
+  {
+   "name": "Walk",
+   "values": [
+    15,
+    13,
+    11,
+    9
+   ]
+  }
+ ],
+ "unit": "%"
+}

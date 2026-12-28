@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-28 (bs): 0.74 pre-alpha — eighty chart types and a better choice
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending: a real model filling in the new forms.**
+
+| item | result |
+|---|---|
+| Asked by the owner | "augment the visual engine with different types of graphs, chosen to best represent whatever data comes from Arnold", all types of a published overview, and "improve the selection method to pick the best one given the context" |
+| Types (`visual/charts.py`, `chart_normalize.py`) | 52 new ones, 80 in all, each with checks, words in both languages, a fixture, a sketch for its card, code and a table; also the gauge with bands, and the map as heat or as equal blocks |
+| Drawing (`web/forms.js`, `forms_parts.js`, `forms_time.js`) | 49 drawn on d3, three as new ways of bars and lines; parts can be picked, the menu turns a chart into every other form its data allows |
+| Choice (`visual/best.py`) | points for the figures and for the question; a chosen chart gives way only to a clearly better one; the menu says why |
+| Fixed on the way | "make it orange" became a dumbbell chart; a chart named without the word "chart" was not taken as a request |
+| Looked at | every type wide, a dozen narrow, tooltips and picking on six |
+| Not done | the points are rules written by judgement, not measured with readers; figures a model remembers are still only as good as its memory |
+| Next, from the last talk with Arnold | the first real word comes late; recall across conversations; figures for charts from sources |
+| Tests | 3663 of 3663 passed |
+
 ## Checkpoint 2026-12-28 (br): 0.73 pre-alpha — both minds read the notes
 
 **Status: all phases of the living vault are completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending: a real model answering with the notes, the real window, and Obsidian open beside it.**

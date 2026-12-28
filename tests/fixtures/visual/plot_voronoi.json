@@ -1,0 +1,35 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Land use on the farm",
+ "summary": "A voronoi chart.",
+ "chart": "voronoi",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "Wheat",
+   "value": 34
+  },
+  {
+   "label": "Pasture",
+   "value": 26
+  },
+  {
+   "label": "Forest",
+   "value": 18
+  },
+  {
+   "label": "Orchard",
+   "value": 10
+  },
+  {
+   "label": "Pond",
+   "value": 4
+  },
+  {
+   "label": "Buildings",
+   "value": 8
+  }
+ ],
+ "unit": "%"
+}

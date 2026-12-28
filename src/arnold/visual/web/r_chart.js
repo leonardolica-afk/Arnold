@@ -6,7 +6,10 @@
  * (and always a table). Between forms of one family (bars and stacked bars, lines and areas) the marks glide to
  * their new places; between families the old picture leaves before the new one draws itself. House rules: one value axis per plot (two
  * measures get two plots over the same categories), thin marks, solid hairlines, words in ink and never in a
- * series' colour, eight hues at most, one hue for "how much" and two for "above and below". */
+ * series' colour, eight hues at most, one hue for "how much" and two for "above and below".
+ *
+ * The types ECharts has no honest form for are drawn by hand in forms.js, forms_parts.js and forms_time.js; they share
+ * the menu, the table and the picking with the ones here. */
 (function () {
   "use strict";
   var AV = window.AV;
@@ -26,6 +29,9 @@
     heatmap: "Heat map~Mapa de calor", radar: "Radar~Radar", gauge: "Gauge~Medidor", waterfall: "Steps~Degraus", pareto: "Pareto~Pareto",
     sankey: "Flow~Fluxo", polar_bar: "Round~Circular", dumbbell: "Gaps~Diferenças", bar_race: "Race~Corrida", over_time: "Over time~No tempo",
     table: "Table~Tabela"};
+  Object.keys(window.ARNOLD_CHARTS || {}).forEach(function (k) { NAMES[k] = window.ARNOLD_CHARTS[k]; });      // the names charts.py gives the newer ones
+  var ROWS = ["parallel", "small_multiples", "bump", "bump_area", "stream", "horizon"];                          // picked series by series, not category by category
+  var AMOUNTS = ["pictogram", "proportional", "word_cloud", "pyramid"], WHOLES = ["icon_array", "waffle", "semi_donut", "voronoi", "circle_pack", "dendrogram"];
 
   function has(list, x) { return list.indexOf(x) >= 0; }
   function axis(extra) { return Object.assign({}, JSON.parse(JSON.stringify(AXIS)), extra || {}); }
@@ -82,8 +88,8 @@
     series.forEach(function (s, i) { s.id = s.id || "s" + i; });
     return series;
   }
-  var FAMILY = {bar: "bar", bar_horizontal: "bar", bar_grouped: "bar", bar_stacked: "bar", line: "line", area: "line", area_stacked: "line", scatter: "cloud", trend: "cloud"};
-  var PLAIN = {stack: null, areaStyle: null, endLabel: {show: false}, label: {show: false}};      // what a merge must not leave behind
+  var FAMILY = {bar: "bar", bar_horizontal: "bar", bar_grouped: "bar", bar_stacked: "bar", bar_percent: "bar", step: "line", spline: "line", line: "line", area: "line", area_stacked: "line", scatter: "cloud", trend: "cloud"};
+  var PLAIN = {step: false, stack: null, areaStyle: null, endLabel: {show: false}, label: {show: false}};      // what a merge must not leave behind
   var SWAP = {replaceMerge: ["series", "xAxis", "yAxis", "grid", "dataZoom", "graphic"]};
 
   /* -- data views shared by several types ---------------------------------------------- */
@@ -109,30 +115,50 @@
   var MONTHISH = /^(?:jan|feb|fev|mar|apr|abr|may|mai|jun|jul|aug|ago|sep|set|oct|out|nov|dec|dez|mon|tue|wed|thu|fri|sat|sun|seg|ter|qua|qui|sex|s[aá]b|dom)/i;
   function inOrder(cats) { return cats.length > 2 && cats.filter(function (c) { return /^\D{0,7}\d/.test(c) || MONTHISH.test(c); }).length >= cats.length * 0.8; }
 
+  function flowsOneWay(links) {
+    var seen = {}, busy = {};
+    function round(n) { if (busy[n]) return true; if (seen[n]) return false; seen[n] = busy[n] = true; var back = links.some(function (l) { return l.source === n && round(l.target); }); busy[n] = false; return back; }
+    return !links.some(function (l) { return round(l.source); });
+  }
+  function drawn(form, spec) { return form === "gauge" && spec.bands ? "gauge_bands" : AV.shapes[form] ? form : ""; }       // the hand-drawn form, if it is one
   /* The forms a set of data can honestly take, the asked one first, always ending with the table. */
   function formsOf(spec) {
     var k = kindOf(spec), d = categorical(spec), out = [k], n = d.cats.length;
     var every = []; d.series.forEach(function (s) { every = every.concat(s.values); });
     var pos = every.length > 0 && every.every(function (v) { return v >= 0; }), sum = every.reduce(function (a, b) { return a + b; }, 0);
     function add() { for (var i = 0; i < arguments.length; i++) if (!has(out, arguments[i])) out.push(arguments[i]); }
+    var run = inOrder(d.cats), many = d.series.length;
     if (spec.items) {
-      if (spec.items.some(function (x) { return x.children; })) add("treemap", "sunburst");
-      else { add("bar_horizontal"); if (n <= 8 && k !== "funnel" && k !== "pie") add("donut"); if (k !== "funnel" && n > 3) add("treemap"); }
-    } else if (d.series.length === 1 && n) {
-      if (k === "histogram") add("area");
+      if (spec.items.some(function (x) { return x.children; })) add("treemap", "sunburst", "circle_pack", "dendrogram");
+      else if (has(AMOUNTS, k)) { add("bar_horizontal"); if (k !== "proportional" && n <= 10) add("proportional"); }
+      else {
+        add("bar_horizontal"); if (k === "funnel") add("pyramid");
+        else { if (n <= 8 && k !== "pie") add("donut"); if (n <= 5) add("waffle"); if (n <= 8) add("semi_donut"); if (n > 3) add("treemap", "voronoi"); }
+      }
+    } else if (k === "candlestick" || k === "ohlc") add("candlestick", "ohlc", "line");
+    else if (k === "population_pyramid" || k === "range") add("bar_grouped", "dot_plot");
+    else if (many === 1 && n) {
+      if (k === "histogram") add("area"); else if (k === "radial_histogram") add("bar");
       else if (k === "waterfall") add("bar");
       else {
-        add("bar", "bar_horizontal"); if (inOrder(d.cats)) add("line", "area");
-        if (pos && sum > 0 && n >= 2 && n <= 8 && !inOrder(d.cats)) add("donut");
-        if (pos && sum > 0 && n >= 4 && n <= 30 && !inOrder(d.cats)) add("pareto");
+        add("bar", "bar_horizontal"); if (n >= 8 && !run) add("lollipop"); if (run) { add("line", "area"); if (n >= 4) add("step"); if (n >= 10) add("stripes"); }
+        if (pos && sum > 0 && n >= 2 && n <= 8 && !run) add("donut");
+        if (pos && sum > 0 && n >= 2 && n <= 10 && !run) add("proportional");
+        if (pos && sum > 0 && n >= 4 && n <= 30 && !run) add("pareto");
       }
-    } else if (d.series.length > 1) {
-      if (k === "dumbbell") add("bar_grouped");
-      else if (k !== "combo" || measures(d).length < 2) {
-        add("bar_grouped"); if (pos) add("bar_stacked"); if (inOrder(d.cats)) { add("line"); if (pos) add("area_stacked"); }
-        if (pos && n >= 3 && n <= 10 && d.series.length <= 4 && !inOrder(d.cats)) add("radar");
+    } else if (many > 1) {
+      if (k !== "combo" || measures(d).length < 2) {                  // (two units never share a scale)
+        if (many === 2 && !run) { add("dumbbell"); if (n <= 14) add("slope"); }
+        add("bar_grouped"); if (pos) add("bar_stacked", "bar_percent"); if (run) { add("line"); if (pos) add("area_stacked"); if (many >= 3 && n >= 3) { add("bump"); if (pos && n >= 5) add("stream"); } } else add("dot_plot");
+        if (many >= 3) add("small_multiples");
+        if (pos && n >= 3 && n <= 10 && many <= 4 && !run) add("radar");
+        if (!run) add("table_chart");
       }
-    } else if (k === "scatter") { if (spec.groups.reduce(function (a, g) { return a + g.points.length; }, 0) >= 4) add("trend"); }
+    } else if (spec.samples) { if (k !== "barcode") { add("strip", "beeswarm"); if (spec.samples.every(function (x) { return x.values.length >= 3 && x.values.some(function (v) { return v !== x.values[0]; }); })) { add("violin", "density"); if (spec.samples.length > 2) add("ridgeline"); } } }
+    else if (spec.groups && k !== "xy" && k !== "bubble") { var pts = spec.groups.reduce(function (a, g) { return a + g.points.length; }, 0); add("scatter"); if (pts >= 4) add("trend"); if (pts >= 30) add("contour"); if (pts >= 60) add("hexbin"); }
+    else if (spec.matrix) { if (k !== "matrix_dots") { add("heatmap"); if (spec.matrix.values.every(function (r) { return r.every(function (v) { return v >= 0; }); })) add("category_bubble"); } }
+    else if (spec.links) { if (k === "sankey" || flowsOneWay(spec.links)) add("sankey"); add("chord", "arc"); }
+    else if (spec.sets) add("venn", "euler");
     else if (k === "bar_race") add("over_time");
     add("table");
     return out;
@@ -140,9 +166,10 @@
   /* The same data, dressed for another form. */
   function dressed(spec, form) {
     var d = categorical(spec), s = Object.assign({}, spec, {kind: "plot", chart: form});
+    if (!spec.categories && !spec.points && !spec.items && !spec.frames) return s;
     if (form === "over_time") { s.categories = spec.frames.map(function (f) { return f.label; }); s.series = spec.categories.map(function (c, i) { return {name: c, values: spec.frames.map(function (f) { return f.values[i]; })}; }); return s; }
     if (!s.items) s.items = d.cats.map(function (c, i) { return {label: c, value: d.series[0] ? d.series[0].values[i] : 0}; });
-    if (!spec.frames && !spec.groups && !spec.matrix) { s.categories = d.cats; s.series = d.series; }
+    if (spec.categories || spec.points || spec.items) { s.categories = d.cats; s.series = d.series; }
     return s;
   }
 
@@ -196,12 +223,19 @@
     return out;
   }
   function cartesian(spec, box, kind) {
-    var d = categorical(spec), multi = d.series.length > 1, every = [];
-    d.series.forEach(function (s) { every = every.concat(s.values); });
-    if ((kind === "bar" || kind === "bar_grouped") && d.cats.length <= 16 && longLabels(d.cats, box.w)) {
-      kind = "bar_horizontal";
+    var asked = kind, d = categorical(spec), multi = d.series.length > 1, every = [];
+    if (kind === "step" || kind === "spline") kind = "line";
+    if (kind === "bar_percent") {                             // every column stretched to a hundred
+      kind = "bar_stacked"; var sums = d.cats.map(function (_, i) { return d.series.reduce(function (a, s) { return a + Math.max(0, s.values[i]); }, 0) || 1; });
+      d = {cats: d.cats, series: d.series.map(function (s) { return {name: s.name, values: s.values.map(function (v, i) { return +(100 * Math.max(0, v) / sums[i]).toFixed(2); })}; })};
+      spec = Object.assign({}, spec, {unit: "%", y_label: ""});
     }
-    var horizontal = kind === "bar_horizontal", yName = spec.y_label || spec.unit || "", split = kind === "combo" ? measures(d) : [{list: d.series.map(function (_, i) { return i; })}];
+    var lying = false;
+    d.series.forEach(function (s) { every = every.concat(s.values); });
+    if ((kind === "bar" || kind === "bar_grouped" || kind === "bar_stacked") && d.cats.length <= 16 && longLabels(d.cats, box.w)) {
+      if (kind === "bar_stacked") lying = true; else kind = "bar_horizontal";
+    }
+    var horizontal = lying || kind === "bar_horizontal", yName = spec.y_label || spec.unit || "", split = kind === "combo" ? measures(d) : [{list: d.series.map(function (_, i) { return i; })}];
     var o = base(spec, box, multi, !horizontal && (yName || split.length > 1));
     o.tooltip.trigger = "axis";
     o.tooltip.axisPointer = {type: kind.indexOf("bar") === 0 || kind === "histogram" ? "shadow" : "line", lineStyle: {color: "#4b5866", type: "solid", width: 1}, shadowStyle: {color: "#ffffff08"}};
@@ -209,6 +243,7 @@
     var catAxis = axis({type: "category", data: d.cats, boundaryGap: flat, name: spec.x_label || "", nameLocation: "middle", nameGap: 28});
     var total = every; if (/stacked/.test(kind)) total = d.cats.map(function (_, i) { return d.series.reduce(function (a, s) { return a + Math.abs(s.values[i] || 0); }, 0); });
     var valAxis = valueAxis(total, {name: yName, nameTextStyle: {color: "#8f9dab", fontSize: 11.5, align: "left"}, nameGap: 12});
+    if (asked === "bar_percent") { valAxis.max = 100; valAxis.name = ""; valAxis.axisLabel.formatter = "{value}%"; }
     Object.assign(catAxis.axisLabel, catLabels(d.cats, box.w, horizontal));
     if (horizontal) { catAxis.inverse = true; catAxis.nameGap = 8; valAxis.nameLocation = "middle"; valAxis.nameGap = 26; valAxis.nameTextStyle.align = "center"; catAxis.name = ""; o.xAxis = valAxis; o.yAxis = catAxis; }
     else { o.xAxis = catAxis; o.yAxis = valAxis; }
@@ -231,6 +266,7 @@
         var dots = d.cats.length <= Math.max(14, box.w / 26);
         Object.assign(ser, {smooth: 0.25, smoothMonotone: "x", symbol: "circle", symbolSize: 8, showSymbol: dots, lineStyle: {width: 2, color: color, cap: "round", join: "round"},
                             itemStyle: {color: color, borderColor: SURFACE, borderWidth: 2}});
+        if (asked === "step") { ser.step = "end"; ser.smooth = 0; } else if (asked === "spline") { ser.smooth = 0.5; }
         if (kind === "area_stacked") { ser.stack = "total"; ser.areaStyle = {color: AV.rgba(color, 0.34), opacity: 1}; ser.showSymbol = false; ser.smooth = 0; }
         else if (kind === "area" || (!multi && kind === "line")) ser.areaStyle = {color: wash(color, kind === "area" ? 0.34 : 0.16), opacity: 1};
         if (multi && !box.compact && apart && !stacks && kind !== "combo") ser.endLabel = {show: true, formatter: s.name, color: INK, fontSize: 11.5, distance: 8};
@@ -240,8 +276,11 @@
         Object.assign(ser, {barCategoryGap: hist ? "2%" : "26%", barGap: "12%",
                             itemStyle: {borderRadius: stacks ? 0 : hist ? [3, 3, 0, 0] : horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0], color: color},
                             label: {show: few && !multi, position: horizontal ? "right" : "top", color: INK, fontSize: 11.5, formatter: function (p) { return AV.short(p.value); }}});
-        if (!hist) ser.barMaxWidth = multi && !stacks ? Math.round(thick(box) * 0.8) : thick(box);
-        if (stacks) { ser.stack = "total"; ser.itemStyle.borderColor = SURFACE; ser.itemStyle.borderWidth = 1; }
+        if (!hist) ser.barMaxWidth = asked === "bar_percent" ? Math.max(46, thick(box)) : multi && !stacks ? Math.round(thick(box) * 0.8) : thick(box);
+        if (stacks) {
+          ser.stack = "total"; ser.itemStyle.borderColor = SURFACE; ser.itemStyle.borderWidth = 1;
+          if (asked === "bar_percent" && !box.compact && d.cats.length <= 12) ser.label = {show: true, position: "inside", color: inkOn(color), fontSize: 11.5, formatter: function (p) { return p.value >= 7 ? Math.round(p.value) + "%" : ""; }};
+        }
       }
       return ser;
     });
@@ -600,21 +639,39 @@
     if (spec.kind === "chart") {
       return spec.points.map(function (p, i) { return {id: "point-" + i, label: p.label, detail: AV.fmt(p.value) + unitOf(spec)}; });
     }
-    if (has(PARTS, k)) {
+    if (has(ROWS, k)) {
+      var m = spec.categories.length, at = m <= 8 ? spec.categories.map(function (_, i) { return i; }) : [0, Math.floor(m / 2), m - 1];
+      return spec.series.map(function (s, i) { return {id: "series-" + i, label: s.name, detail: at.map(function (j) { return spec.categories[j] + " " + AV.fmt(s.values[j]); }).join(" · ") + unitOf(spec)}; });
+    }
+    if (has(AMOUNTS, k)) {
+      var level = k === "pyramid" && spec.items.every(function (x) { return x.value === spec.items[0].value; });
+      return spec.items.map(function (x, i) { return {id: "item-" + i, label: x.label, detail: level ? "level " + (i + 1) : AV.fmt(x.value) + unitOf(spec)}; });
+    }
+    if (k === "matrix_dots") return spec.matrix.y.map(function (y, i) { return {id: "row-" + i, label: y, detail: spec.matrix.x.filter(function (_, j) { return spec.matrix.values[i][j]; }).join(", ") || "none"}; });
+    if (spec.samples) return spec.samples.map(function (s, i) { return {id: "row-" + i, label: s.name, detail: s.values.length + " values · median " + AV.fmt(d3.median(s.values)) + unitOf(spec) + " · from " + AV.fmt(d3.min(s.values)) + " to " + AV.fmt(d3.max(s.values))}; });
+    if (spec.measures) return spec.measures.map(function (x, i) { return {id: "row-" + i, label: x.label, detail: AV.fmt(x.value) + unitOf(spec) + (x.target != null ? " · target " + AV.fmt(x.target) + unitOf(spec) : "")}; });
+    if (spec.sets) {
+      var told = function (x) { return (x.size != null ? [AV.fmt(x.size) + unitOf(spec)] : []).concat(x.items || []).join(" · ") || "–"; };
+      return spec.sets.map(function (s, i) { return {id: "set-" + i, label: s.name, detail: told(s)}; }).concat((spec.overlaps || []).map(function (o, i) { return {id: "both-" + i, label: o.of.slice().sort().map(function (v) { return spec.sets[v].name; }).join(" + "), detail: told(o)}; }));
+    }
+    if (spec.tasks) return spec.tasks.map(function (t, i) { return {id: "row-" + i, label: t.label, detail: t.start + " – " + t.end + (t.group ? " · " + t.group : "") + (t.done != null ? " · " + AV.fmt(t.done) + "%" : "")}; });
+    if (spec.tiles) return spec.tiles.map(function (t, i) { return {id: "item-" + i, label: t.name, detail: AV.fmt(t.value) + unitOf(spec)}; });
+    if (has(PARTS, k) || has(WHOLES, k)) {
       var total = spec.items.reduce(function (a, x) { return a + Math.max(0, x.value); }, 0) || 1;
       return spec.items.map(function (x, i) {
         return {id: "item-" + i, label: x.label, detail: AV.fmt(x.value) + unitOf(spec) + " · " + AV.fmt(100 * Math.max(0, x.value) / total, 1) + "%"};
       });
     }
-    if (k === "sankey") {
-      return extra.names.map(function (n, i) {
+    if (spec.links) {
+      var ends = []; spec.links.forEach(function (l) { [l.source, l.target].forEach(function (x) { if (!has(ends, x)) ends.push(x); }); });
+      return ends.map(function (n, i) {
         var out = 0, inn = 0;
         spec.links.forEach(function (l) { if (l.source === n) out += l.value; if (l.target === n) inn += l.value; });
         return {id: "node-" + i, label: n, detail: (inn ? "in " + AV.fmt(inn) + unitOf(spec) : "") + (inn && out ? " · " : "") +
                 (out ? "out " + AV.fmt(out) + unitOf(spec) : "")};
       });
     }
-    if (has(CLOUDS, k)) {
+    if (spec.groups) {
       var list = [];
       spec.groups.forEach(function (g, gi) {
         g.points.forEach(function (p, pi) {
@@ -631,7 +688,7 @@
                 "–" + AV.fmt(b.q3) + " · range " + AV.fmt(b.min) + "–" + AV.fmt(b.max)};
       });
     }
-    if (k === "heatmap") {
+    if (spec.matrix) {
       return spec.matrix.y.map(function (y, i) {
         return {id: "row-" + i, label: y, detail: spec.matrix.x.map(function (x, j) {
           return x + " " + AV.fmt(spec.matrix.values[i][j]); }).join(" · ")};
@@ -650,20 +707,26 @@
   /* -- the numbers themselves ---------------------------------------------------------------- */
   function cellsOf(spec, lang) {
     var T = function (s) { return AV.tr(s, lang); }, k = kindOf(spec), d = categorical(spec), u = spec.unit ? " (" + spec.unit + ")" : "";
-    if (spec.items && has(PARTS, k)) {
+    if (spec.samples) return {head: ["", T("Values~Valores"), "Min", "Q1", T("Median~Mediana"), "Q3", "Max"], rows: spec.samples.map(function (s, i) { var r = [s.name, s.values.length].concat([0, 0.25, 0.5, 0.75, 1].map(function (p) { return d3.quantile(s.values, p); })); r.item = i; return r; })};
+    if (spec.measures) return {head: ["", T("Actual~Realizado") + u, T("Target~Meta") + u, "%"], rows: spec.measures.map(function (x, i) { var r = [x.label, x.value, x.target, x.target ? 100 * x.value / x.target : null]; r.item = i; return r; })};
+    if (spec.sets) return {head: ["", T("Size~Tamanho") + u, T("What~O quê")], rows: spec.sets.concat(spec.overlaps || []).map(function (s, i) { var r = [s.name || s.of.map(function (v) { return spec.sets[v].name; }).join(" + "), s.size, (s.items || []).join(", ")]; r.item = i; return r; })};
+    if (spec.tasks) return {head: ["", T("Start~Início"), T("End~Fim"), T("Group~Grupo"), T("Done~Feito")], rows: spec.tasks.map(function (t, i) { var r = [t.label, t.start, t.end, t.group, t.done != null ? AV.fmt(t.done) + "%" : null]; r.item = i; return r; })};
+    if (spec.tiles) return {head: ["", T("Value~Valor") + u], rows: spec.tiles.map(function (t, i) { var r = [t.name, t.value]; r.item = i; return r; })};
+    if (spec.items && has(AMOUNTS, k)) return {head: ["", T("Value~Valor") + u], rows: spec.items.map(function (x, i) { var r = [x.label, x.value]; r.item = i; return r; })};
+    if (spec.items && (has(PARTS, k) || has(WHOLES, k))) {
       var total = spec.items.reduce(function (a, x) { return a + Math.max(0, x.value); }, 0) || 1, rows = [];
       spec.items.forEach(function (x, i) { rows.push([x.label, x.value, 100 * Math.max(0, x.value) / total]); rows[rows.length - 1].item = i; (x.children || []).forEach(function (c) { rows.push(["    " + c.label, c.value, 100 * Math.max(0, c.value) / total]); }); });
       return {head: ["", T("Value~Valor") + u, "%"], rows: rows};
     }
-    if (has(CLOUDS, k)) {
+    if (spec.groups) {
       var sized = spec.groups.some(function (g) { return g.points.some(function (p) { return p.size != null; }); }), out = [], n = 0;
       spec.groups.forEach(function (g) { g.points.forEach(function (p, i) { var r = [p.label || g.name + " " + (i + 1), p.x, p.y]; if (sized) r.push(p.size); r.item = n++; out.push(r); }); });
       return {head: ["", spec.x_label || "x", spec.y_label || "y"].concat(sized ? [T("Size~Tamanho")] : []), rows: out};
     }
     if (k === "boxplot") return {head: ["", "Min", "Q1", T("Median~Mediana"), "Q3", "Max"], rows: spec.boxes.map(function (b, i) { var r = [b.label, b.min, b.q1, b.median, b.q3, b.max]; r.item = i; return r; })};
-    if (k === "heatmap") return {head: [""].concat(spec.matrix.x), rows: spec.matrix.y.map(function (y, i) { var r = [y].concat(spec.matrix.values[i]); r.item = i; return r; })};
+    if (spec.matrix) return {head: [""].concat(spec.matrix.x), rows: spec.matrix.y.map(function (y, i) { var r = [y].concat(spec.matrix.values[i]); r.item = i; return r; })};
     if (k === "gauge") return {head: ["", T("Value~Valor") + u], rows: [Object.assign([spec.y_label || spec.title, spec.value], {item: 0})]};
-    if (k === "sankey") return {head: [T("From~De"), T("To~Para"), T("Amount~Quantidade") + u], rows: spec.links.map(function (l) { return [l.source, l.target, l.value]; })};
+    if (spec.links) return {head: [T("From~De"), T("To~Para"), T("Amount~Quantidade") + u], rows: spec.links.map(function (l) { return [l.source, l.target, l.value]; })};
     if (k === "bar_race") return {head: [""].concat(spec.frames.map(function (f) { return f.label; })), rows: spec.categories.map(function (c, i) { var r = [c].concat(spec.frames.map(function (f) { return f.values[i]; })); r.item = i; return r; })};
     return {head: [spec.x_label || ""].concat(d.series.map(function (s) { return (d.series.length > 1 ? s.name : T("Value~Valor")) + u; })),
             rows: d.cats.map(function (c, i) { var r = [c].concat(d.series.map(function (s) { return s.values[i]; })); r.item = i; return r; })};
@@ -750,18 +813,25 @@
 
   function make(body, spec, ctx) {
     var lang = /[ãõçáéíóúâêô]/i.test(spec.title + " " + spec.summary) ? "pt" : "en", T = function (s) { return AV.tr(s, lang); };
-    var holder = AV.el("div", "av-fill"), first = kindOf(spec), form = first, forms = formsOf(spec), sheet = null, raceCtl = null, extra = {}, picked = -1;
+    var holder = AV.el("div", "av-fill"), first = kindOf(spec), form = first, forms = formsOf(spec), sheet = null, shape = null, raceCtl = null, extra = {}, picked = -1;
     body.appendChild(holder);
     var chart = echarts.init(holder, null, {renderer: "svg"});
     function room() { return {w: body.clientWidth || 600, h: body.clientHeight || 400, compact: body.clientWidth < 440, menu: body.clientWidth >= 440 && forms.length > 1, lang: lang}; }
     var box = room(), menu = null;
     if (box.menu) {
       menu = AV.select(AV.tools(body), {options: forms.map(function (f) { return [f, T(NAMES[f])]; }), value: form, onChange: turn});
-      menu.title = T("Another form for the same data~Outra forma para os mesmos dados"); menu.parentNode.classList.add("av-form-pick");
+      menu.title = (spec.why ? T("Drawn this way for: ~Desenhado assim por: ") + spec.why + ". " : "") + T("Another form for the same data~Outra forma para os mesmos dados"); menu.parentNode.classList.add("av-form-pick");
     }
+    var items = itemsFor(spec, extra), rowwise = has(ROWS, first);
     if (first === "bar_race") raceCtl = race(chart, spec, body, box, ctx);
+    else if (drawn(first, spec)) sketch();
     else chart.setOption(build(spec, box, extra));
-    var items = itemsFor(spec, extra);
+    /* The form on screen, drawn by hand. A form told by series cannot pick what is listed by category. */
+    function sketch() {
+      if (shape) shape.remove();
+      shape = AV.drawShape(body, drawn(form, spec), form === first ? spec : dressed(spec, form), box, function (i) { if (has(ROWS, form) === rowwise && items[i]) ctx.select(items[i].id); });
+      holder.style.visibility = "hidden";
+    }
 
     /* Another form of the same data: the marks go there themselves, the table fades in over them. */
     function turn(f) {
@@ -772,12 +842,14 @@
         AV.morph(function () {
           if (f === "table") { sheet = sheet || tableOf(spec, lang, function (i) { if (items[i]) ctx.select(items[i].id); }); body.appendChild(sheet); holder.style.visibility = "hidden"; if (sheet.mark) sheet.mark(picked); }
           else { if (sheet.parentNode) body.removeChild(sheet); holder.style.visibility = ""; paint(); }
+          if (f === "table" && shape) { shape.remove(); shape = null; }
         }, body, AV.tools(body));
       } else if (FAMILY[f] && FAMILY[f] === FAMILY[was]) glide();
-      else AV.morph(function () { chart.clear(); paint(); }, body, AV.tools(body));
+      else AV.morph(function () { if (shape) { shape.remove(); shape = null; holder.style.visibility = ""; } chart.clear(); paint(); }, body, AV.tools(body));
     }
     function paint() {
       if (form === "table") return;
+      if (drawn(form, spec)) { sketch(); mark(); return; }
       chart.dispatchAction({type: "hideTip"});
       if (form === "bar_race") raceCtl.back(); else chart.setOption(option(), true);
       mark();
@@ -792,6 +864,8 @@
     /* Where item i of the visual stands in the form on screen. */
     function locate(i) {
       if (i < 0) return null;
+      if (rowwise) return {seriesIndex: i, dataIndex: spec.categories.length - 1};
+      if (first === "matrix_dots" || spec.samples || spec.sets) return null;
       if (form === "pareto" && extra.order) return {seriesIndex: 0, dataIndex: extra.order.indexOf(i)};
       if (form === "waterfall") return {seriesIndex: spec.series[0].values[i] >= 0 ? 1 : 2, dataIndex: i};
       if (has(CLOUDS, form)) { var m = /^pt-(\d+)-(\d+)$/.exec(items[i].id); return {seriesIndex: +m[1], dataIndex: +m[2]}; }
@@ -805,6 +879,7 @@
     }
     function mark() {
       if (form === "table") { if (sheet) sheet.mark(picked); return; }
+      if (shape) { shape.mark(has(ROWS, form) === rowwise ? picked : -1); return; }
       var at = locate(picked);
       chart.dispatchAction({type: "downplay"});
       if (!at) return;
@@ -813,7 +888,8 @@
     }
     chart.on("click", function (p) {
       var i = -1;
-      if (form === "sankey") { if (p.dataType === "node") i = extra.names.indexOf(p.name); }
+      if (rowwise) i = p.seriesIndex;
+      else if (form === "sankey") { if (p.dataType === "node") i = extra.names.indexOf(p.name); }
       else if (has(CLOUDS, form)) items.forEach(function (x, k) { if (x.id === "pt-" + p.seriesIndex + "-" + p.dataIndex) i = k; });
       else if (has(PARTS, form)) items.forEach(function (x, k) { if (x.label === p.name) i = k; });
       else if (form === "heatmap") i = p.value[1];
@@ -825,14 +901,14 @@
     });
     return {
       items: items,
-      hint: "Select a mark for its value. " + (spec.kind === "chart" || /bar|line|area|combo|histogram|pareto|waterfall/.test(first) ? "Hover to compare." : ""),
+      hint: "Select a mark for its value. " + (spec.kind === "chart" || /bar|line|area|combo|histogram|pareto|waterfall|step/.test(first) ? "Hover to compare." : ""),
       ready: new Promise(function (res) { requestAnimationFrame(function () { res(); }); }),
-      chart: chart, about: {lang: lang},
+      chart: chart, about: {lang: lang}, forms: forms, turn: turn,
       focus: function (id) { picked = -1; items.forEach(function (x, i) { if (x.id === id) picked = i; }); mark(); },
       reset: function () {
         picked = -1;
-        chart.dispatchAction({type: "downplay"});
-        chart.dispatchAction({type: "hideTip"});
+        if (shape) shape.mark(-1);
+        else if (form !== "table") { chart.dispatchAction({type: "downplay"}); chart.dispatchAction({type: "hideTip"}); }
         if (form !== first) { if (menu) menu.set(first); turn(first); }
         if (sheet) sheet.mark(-1);
         if (raceCtl) raceCtl.restart();
@@ -840,7 +916,9 @@
       resize: function () {
         var now = room();
         if (form !== "bar_race" && form !== "table" && (now.compact !== box.compact || now.menu !== box.menu || Math.abs(now.w - box.w) > box.w * 0.04 || Math.abs(now.h - box.h) > 14)) {
-          box = now;                                       // labels and plots are laid out for the room: redo them, in place
+          box = now;
+          if (shape) { sketch(); mark(); if (menu) menu.parentNode.hidden = !now.menu; return; }
+          // labels and plots are laid out for the room: redo them, in place
           var o = option(); o.animation = false;
           chart.setOption(o, true);
         }
@@ -852,6 +930,8 @@
     };
   }
   AV.chartForms = formsOf;
+  AV.shapes = AV.shapes || {};
+  AV.chartKit = {hue: hue, along: along, inkOn: inkOn, SEQ: SEQ, DIV: DIV, ticks: ticks, fitText: fitText, niceLo: niceLo, niceHi: niceHi, inOrder: inOrder};
   AV.renderers.chart = make;
   AV.renderers.plot = make;
 })();

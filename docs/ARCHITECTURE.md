@@ -363,8 +363,8 @@ the child's destructor and delete it again, which aborts the process. `tests/tes
 ## Visual answers (`visual/`, `ui/visual_host.py`, `ui/visual_controller.py`)
 
 Arnold can answer with interactive visuals beside its words. Spec v2 has 25 kinds: `graph`
-(flowchart, cycle, tree, mind map, network), `chart` and `orbit` (v1, kept), `plot` (28 chart
-types on ECharts), `globe` and `map` (Natural Earth countries, capitals, arcs), `scene` (solar
+(flowchart, cycle, tree, mind map, network), `chart` and `orbit` (v1, kept), `plot` (80 chart
+types: 28 on ECharts, 52 described in `charts.py`, 49 of them drawn on d3 in `forms*.js`), `globe` and `map` (Natural Earth countries, capitals, arcs), `scene` (solar
 system, basic 3D shapes, atoms, molecules, models built from solids, surfaces z = f(x, y)), `sim` (double slit, pendulum, projectile, vectorscope,
 harmonics, spring, wave), `stats`, `timeline`, `compare`, `proportion`, `code` (a code listing, shown
 as text), `image` (web pictures and generated images: the spec carries content references only, the bytes
@@ -437,7 +437,7 @@ to a model is counted (an API request is billed).
 * **Stage 2, with the model** (`composer.VisualComposer.run`): an explicit request ("show me", "draw",
   "plot") is drawn *before* the answer, which is then told what is on screen (or that nothing could be
   drawn); otherwise the pass runs after the answer. If the cues are not enough, one
-  small *decide* request picks visual yes/no and up to 3 types from `catalog.CATALOG` (62 types);
+  small *decide* request picks visual yes/no and up to 3 types from `catalog.CATALOG` (114 types);
   then one narrow-schema request per panel (`response_format` json_schema of that type only;
   a plain retry if the backend refuses it). At most 6 requests per turn; one repair per panel;
   a board keeps the panels that succeeded. Structured requests switch a reasoning model's thinking
@@ -458,6 +458,15 @@ to a model is counted (an API request is billed).
   field names are fuzzy-matched to the catalog. Then `choose.refine_plot` corrects the chart type
   to the data (too many slices → donut or treemap, negatives out of pies and stacks, unordered
   categories out of lines, two points per series → dumbbell, a single percentage → gauge, ...).
+* **The best form** (`best.py`, after `refine_plot`, never for a type the user named): `facts` (time or names, how many, how far
+  apart, adds up to 100, holds, ranks, low/high, value/target...) and `wants` (what the question asks: change, rank, share,
+  target, range, opinion...) give each form points; `possible` drops what `charts.check` refuses; the chart already chosen
+  gives way only to one that is `STAYS` (2 points) better. `PLAYFUL` forms (round bars, streams, cells) are never picked
+  alone, `MEANT` ones never replaced. The reason goes into `spec["why"]` and the tooltip of the chart's menu. `convert` pours
+  the same figures into another shape without changing one. `map_style` does the same for maps (heat, equal blocks).
+* **A new chart type**: an entry in `charts.CHARTS` (shape, name, use, words, schema), the enum in `visual.schema.json`, a drawing
+  `AV.shape(id, draw)` in a `forms*.js` file (`P.on(mark, i, title, lines)` makes a mark pickable), scores in `best.py`, a
+  fixture `plot_<id>.json`, a build. `tests/test_charts.py` names what is missing.
 * **Nothing invented.** Missing values are dropped (row or category), never interpolated;
   unknown countries and looping sankey links are dropped; model figures carry "Approximate
   figures from the model's knowledge; not verified", the user's own "Values from your message",

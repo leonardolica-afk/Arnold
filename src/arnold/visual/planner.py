@@ -31,13 +31,14 @@ read first (``asks``) and answered without a model: with a guided tour (``tours`
 """
 from __future__ import annotations
 
+import copy
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Optional
 
 from ..core import about, learn
-from . import asks, builders, catalog, choose, claims, data, fit, gallery, geo, ideas, images, intent, kinds, labs, normalize, sets, tours
+from . import asks, best, builders, catalog, charts, choose, claims, data, fit, gallery, geo, ideas, images, intent, kinds, labs, normalize, sets, tours
 from .spec import VisualError, checked_proposal, describe, format_number, item_label, items
 
 MODES = ("off", "request", "auto")
@@ -140,7 +141,7 @@ def what_is(spec: dict) -> str:
     kind = spec.get("kind")
     if kind == "plot":
         chart = str(spec.get("chart", ""))
-        return _CHART_NAMES.get(chart) or f"{chart.replace('_', ' ')} chart"
+        return _CHART_NAMES.get(chart) or charts.SPOKEN.get(chart) or f"{chart.replace('_', ' ')} chart"
     if kind == "scene":
         return _SCENE_WHAT.get(spec.get("scene", ""), "3D view")
     if kind == "board":
@@ -224,10 +225,10 @@ def type_of(spec: dict) -> Optional[str]:
 
 
 _CHART_WORDS = re.compile(r"\b(?:as|into|to|in|like|em|como|num|numa|de)\s+(?:a\s+|an\s+|um\s+|uma\s+|o\s+)?"
-                          r"([\w ]{2,24}?)(?:\s+(?:chart|graph|plot|gr[aá]fico))?\s*[.!?]?$", re.I)
+                          r"([\w %-]{2,30}?)(?:\s+(?:chart|graph|plot|diagram|gr[aá]fico))?\s*[.!?]?$", re.I)
 _MAKE_IT = re.compile(r"\b(?:make|turn|change|show|switch|convert|draw|redo|fa[cç]a|transforme|mude|mostre)\s+"
                       r"(?:it|this|that|them|isso|isto)\s+(?:into\s+|to\s+|as\s+|in\s+|em\s+|como\s+|num\s+|numa\s+)?"
-                      r"(?:a\s+|an\s+|um\s+|uma\s+)?([\w ]{2,24}?)(?:\s+(?:chart|graph|plot|gr[aá]fico))?\s*[.!?]?$", re.I)
+                      r"(?:a\s+|an\s+|um\s+|uma\s+)?([\w %-]{2,30}?)(?:\s+(?:chart|graph|plot|diagram|gr[aá]fico))?\s*[.!?]?$", re.I)
 _SIM_SET = re.compile(r"\b(wavelength|separation|slits?|length|gravity|damping|angle|speed|velocity|frequency|"
                       r"freq_x|freq_y|phase|harmonics|mass|stiffness|amplitude|comprimento de onda|separa[cç][aã]o|"
                       r"comprimento|gravidade|amortecimento|[aâ]ngulo|velocidade|frequ[eê]ncia|fase|harm[oô]nicos|"
@@ -267,7 +268,7 @@ def _own_subject(text: str, spec: dict) -> bool:
     type or form named: "remove the last bar", "add the population of India" are edits of this chart."""
     if not (fit.named_type(text) or fit.requested_family(text)):
         return False
-    words = [w for w in subject_words(text) if w not in _EDIT_WORDS and len(w) >= 3]
+    words = [w for w in subject_words(fit.without_names(text)) if w not in _EDIT_WORDS and len(w) >= 3]
     if not words:
         return False
     shown = _fold(describe(spec) + " " + str(spec.get("title", "")))
@@ -332,15 +333,22 @@ def _edit(text: str, it: intent.Intent, current: dict, pt: bool) -> Optional[Pla
         if target and target not in ("xy", spec["chart"]):
             new = choose.convert_plot(spec, target)
             if new["chart"] == target:
-                name = target.replace("_", " ")
-                return Plan("edit", kind, new, reply=(f"Como {name}." if pt else f"As a {name} chart."), edit_of=True)
+                name = charts.CHARTS[target]["name"].split("~")[1].lower() if pt and target in charts.CHARTS else what_is(new)
+                said = target.replace("_", " ") if pt and target not in charts.CHARTS else name
+                return Plan("edit", kind, new, reply=(f"Como {said}." if pt else f"As a {said}."), edit_of=True)
             return Plan("reject", kind, reply=("Esses dados não cabem nesse tipo de gráfico." if pt else
-                                               f"This data does not fit a {target.replace('_', ' ')} chart."))
+                                               f"This data does not fit a {what_is({'kind': 'plot', 'chart': target})}."))
     if kind in ("globe", "map") and len(text) < 80:
         if kind == "globe" and re.search(r"\b(flat|2d|plano|mapa plano|world map|on a map|num mapa)\b", text, re.I):
             return Plan("edit", "map", dict(spec, kind="map"), reply="Mapa plano." if pt else "Flat map.", edit_of=True)
         if kind == "map" and re.search(r"\b(globe|3d|globo)\b", text, re.I):
-            return Plan("edit", "globe", dict(spec, kind="globe"), reply="Globo." if pt else "Globe.", edit_of=True)
+            return Plan("edit", "globe", {k: v for k, v in dict(spec, kind="globe").items() if k != "style"}, reply="Globo." if pt else "Globe.", edit_of=True)
+        if kind == "map" and _MAKE_IT.search(text):
+            plain = {k: v for k, v in spec.items() if k != "style"}
+            styled = plain if re.search(r"\b(?:normal|plain|countries|pa[ií]ses)\b", text, re.I) and "style" in spec else best.map_style(plain, text)
+            if styled != spec:
+                word = {"tiles": "Em blocos iguais.~As equal blocks.", "heat": "Como mapa de calor.~As a heat map."}.get(styled.get("style"), "Mapa comum.~The usual map.")
+                return Plan("edit", "map", styled, reply=word.split("~")[not pt], edit_of=True)
     if kind == "sim" and len(text) < 120:
         changes = {}
         for word, value in _SIM_SET.findall(text):
@@ -568,14 +576,14 @@ def instant(sug: choose.Suggestion, text: str, pt: bool, explicit: bool,
 
 
 def _user_plot(series: data.Series, text: str, pt: bool) -> Optional[dict]:
-    """The user's own values as a pie/donut/... when they asked for that chart type (values exact)."""
+    """The user's own values in the chart type they named (a pie, a waffle, ...), or in the form that suits them best when
+    they named none and plain bars or a line would not do them justice. None: bars or a line. The values stay exact."""
     from .spec import VisualError, checked_proposal
 
     m = re.search(r"\b(pie|donut|doughnut|treemap|funnel|radar|pizza|rosca|funil|horizontal bars?|"
                   r"barras horizontais|waterfall|cascata|pareto|polar)\b", text, re.I)
     chart = normalize.fuzzy(m.group(1), normalize.CHART_ALIASES) if m else None
-    if not chart:
-        return None
+    chart = chart or next((t for t in fit.named_types(text) if t in charts.TABLE + charts.AMOUNTS), None)
     labels = [p["label"] for p in series.points]
     values = [p["value"] for p in series.points]
     spec = {"version": 2, "kind": "plot", "chart": chart, "title": series.title[:72],
@@ -583,6 +591,18 @@ def _user_plot(series: data.Series, text: str, pt: bool) -> Optional[dict]:
             "source": "Valores da sua mensagem" if pt else "Values from your message"}
     if series.unit:
         spec["unit"] = series.unit[:16]
+    if chart is None or chart in charts.CHARTS:
+        if len(set(lab[:32] for lab in labels)) != len(labels) or len(labels) > 60:
+            return None
+        plain = dict(spec, chart="line" if normalize.ordered(labels) else "bar", categories=[lab[:32] for lab in labels],
+                     series=[{"name": (series.unit or ("Valor" if pt else "Value"))[:32], "values": values}])
+        drawn = best.possible(plain, chart) if chart else None if fit.named_type(text) or re.search(r"\b(?:lines?|bars?|columns?|linhas?|barras?|colunas?)\b", text, re.I) else best.pick(plain, text)
+        if drawn is None or drawn["chart"] in ("bar", "line"):
+            return None
+        try:
+            return checked_proposal(best.tidy(copy.deepcopy(drawn)))
+        except VisualError:
+            return None
     if chart in ("pie", "donut", "rose", "funnel", "treemap"):
         if any(v < 0 for v in values) or len(values) > 40:
             return None
@@ -726,6 +746,8 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
     pt = data.looks_portuguese(text)
     if images.wants_illustrated(text) and fit.named_type(text):
         it.explicit = True                          # "a timeline of the space race with photos"
+    if not it.explicit and not intent.QUESTION.search(text) and fit.named_type(text) in charts.CHARTS:
+        it.explicit = True                          # "a population pyramid of Japan": a chart by its own name
     if (it.explicit or _SHOW_SELF.search(text)) and not gallery.wants_gallery(text):   # a demo is the gallery
         # "show me your milestones": drawn from Arnold's own record; "show me more about those updates"
         # borrows its subject from the earlier message

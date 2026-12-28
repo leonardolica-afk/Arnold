@@ -351,7 +351,39 @@
     };
   }
 
+  /* Countries as equal blocks near where they lie: a small one is as easy to read as a large one. Each takes the free
+     cell nearest to its place, the most crowded first, and empty rows and columns close up. */
+  function blocks(spec, c) {
+    var list = spec.countries.filter(function (k) { return typeof k.value === "number" && c.middle(k.id); }), p = list.map(function (k) { return d3.geoEqualEarth().scale(100)(c.middle(k.id)); });
+    var x = d3.extent(p, function (q) { return q[0]; }), y = d3.extent(p, function (q) { return q[1]; }), w = Math.max(1, x[1] - x[0]), h = Math.max(1, y[1] - y[0]), cell = Math.sqrt(w * h / (list.length * 1.7)) || 1, taken = {};
+    cell = Math.max(cell, Math.max(w, h) / 16);
+    var want = p.map(function (q) { return [(q[0] - x[0]) / cell, (q[1] - y[0]) / cell]; }), near = want.map(function (a) { return d3.sum(want, function (b) { return 1 / (0.3 + Math.hypot(a[0] - b[0], a[1] - b[1])); }); });
+    var at = []; d3.range(list.length).sort(function (a, b) { return near[b] - near[a]; }).forEach(function (i) {
+      var best = null; for (var r = -list.length; r <= list.length; r++) for (var k = -list.length; k <= list.length; k++) {
+        var cx = Math.round(want[i][0]) + k, cy = Math.round(want[i][1]) + r, d = Math.hypot(cx - want[i][0], cy - want[i][1]);
+        if (!taken[cx + "," + cy] && (!best || d < best[2])) best = [cx, cy, d];
+      }
+      taken[best[0] + "," + best[1]] = 1; at[i] = best;
+    });
+    [0, 1].forEach(function (axis) { var used = Array.from(new Set(at.map(function (q) { return q[axis]; }))).sort(d3.ascending), to = {}, next = 0; used.forEach(function (v, i) { next += i ? Math.min(2, v - used[i - 1]) : 0; to[v] = next; }); at.forEach(function (q) { q[axis] = to[q[axis]]; }); });
+    return list.map(function (k, i) { return {label: (window.ARNOLD_ISO || {})[k.id] || k.label.slice(0, 3).toUpperCase(), name: k.label, col: at[i][0], row: at[i][1], value: k.value, id: "country-" + k.id}; });
+  }
+  function langOf(spec) { return /[ãõçáéíóúâêô]/i.test(spec.title + " " + spec.summary) ? "pt" : "en"; }
+  function blockMap(body, spec, ctx) {
+    var c = common(spec), tiles = blocks(spec, c), drawing = null, sel = null;
+    function draw() {
+      if (drawing) drawing.remove();
+      drawing = AV.drawShape(body, "tile_map", {tiles: tiles, unit: spec.unit, title: spec.title}, {w: body.clientWidth || 600, h: body.clientHeight || 400, compact: body.clientWidth < 440, lang: langOf(spec)}, function (i) { ctx.select(tiles[i].id); });
+      mark();
+    }
+    function mark() { var at = -1; tiles.forEach(function (t, i) { if (t.id === sel) at = i; }); drawing.mark(at); }
+    draw();
+    return {items: c.items, hint: "Select a country for its value.", ready: Promise.resolve(), focus: function (id) { sel = id; mark(); }, reset: function () { sel = null; mark(); }, resize: draw, dispose: function () { drawing.remove(); }};
+  }
+
   function flatMap(body, spec, ctx) {
+    if (spec.style === "tiles") return blockMap(body, spec, ctx);
+    var heat = spec.style === "heat" ? [] : null, warm = ["#7a3413", "#b9511d", "#e8803c", "#f7b27a", "#fde3c8"];
     var c = common(spec), earth = under(body, spec, c), canvas = AV.canvas(body), g2 = canvas.getContext("2d");
     var proj = d3.geoNaturalEarth1(), path = d3.geoPath(proj, g2), sel = null, view = {k: 1, x: 0, y: 0}, memo = {};
     var tgt = c.focusTarget(), born = performance.now();
@@ -364,6 +396,11 @@
         view = {k: k, x: W / 2 - mx * k, y: H / 2 - my * k};
       } else {
         view = {k: 1, x: 0, y: 0};
+      }
+      if (heat) {                                    // how close together the places lie, as nested outlines
+        var most = d3.max(spec.markers, function (m) { return Math.abs(m.value) || 0; }) || 0;
+        heat = d3.contourDensity().x(function (m) { return proj([m.lon, m.lat])[0]; }).y(function (m) { return proj([m.lon, m.lat])[1]; }).weight(function (m) { return most ? Math.max(0.05, Math.abs(m.value || 0) / most) : 1; })
+          .size([W, H]).cellSize(2).bandwidth(Math.max(4, Math.min(W, H) / 26 / Math.sqrt(view.k))).thresholds(9)(spec.markers);
       }
     }
     canvas.fit();
@@ -401,14 +438,16 @@
         g2.beginPath(); path({type: "LineString", coordinates: [[a.from_lon, a.from_lat], [a.to_lon, a.to_lat]]}); g2.stroke();
       });
       g2.setLineDash([]);
+      if (heat) heat.forEach(function (h, i) { g2.globalAlpha = fade * (0.34 + 0.4 * i / heat.length); g2.fillStyle = AV.chartKit.along(warm, heat.length > 1 ? i / (heat.length - 1) : 1); g2.beginPath(); d3.geoPath(null, g2)(h); g2.fill(); });
       g2.restore();
       g2.globalAlpha = fade;
       function toScreen(ll) { var p = proj(ll); return [p[0] * view.k + view.x, p[1] * view.k + view.y]; }
       var tags = [], dots = [];
       (spec.markers || []).forEach(function (m, i) {
         var p = toScreen([m.lon, m.lat]), isSel = sel === "marker-" + i;
-        g2.fillStyle = isSel ? "#ffffff" : "#ffd27a"; g2.beginPath(); g2.arc(p[0], p[1], isSel ? 5.5 : 4.2, 0, 2 * Math.PI); g2.fill();
-        g2.strokeStyle = "#05090d"; g2.lineWidth = 1.2; g2.stroke();
+        g2.fillStyle = isSel ? "#ffffff" : heat ? "#fff6ec" : "#ffd27a"; g2.beginPath(); g2.arc(p[0], p[1], isSel ? 5.5 : heat ? 2 : 4.2, 0, 2 * Math.PI); g2.fill();
+        if (!heat || isSel) { g2.strokeStyle = "#05090d"; g2.lineWidth = 1.2; g2.stroke(); }
+        if (heat && !isSel && spec.markers.length > 12) return;             // (a crowd of names would hide the heat)
         dots.push(p);
         tags.push({text: m.label, x: p[0], y: p[1] - 10, strong: isSel, alts: [30]});
       });
@@ -422,7 +461,10 @@
       });
       placeLabels(g2, tags, dots, memo);
       g2.globalAlpha = 1;
-      drawLegend(g2, c, spec, 14, H - 26, Math.min(180, W * 0.35));
+      if (heat) {
+        for (var s = 0; s < 40; s++) { g2.fillStyle = AV.chartKit.along(warm, s / 39); g2.fillRect(14 + s * 3.5, H - 26, 4, 7); }
+        g2.font = "11px " + AV.FONT; g2.fillStyle = "#9fadbb"; g2.textAlign = "left"; g2.fillText(AV.tr("few~poucos", langOf(spec)), 14, H - 6); g2.textAlign = "right"; g2.fillText(AV.tr("many~muitos", langOf(spec)), 154, H - 6);
+      } else drawLegend(g2, c, spec, 14, H - 26, Math.min(180, W * 0.35));
     }
     var animating = true, dirty = false;
     var loop = AV.loop(function () {                  // one draw per frame, however many pointer events came

@@ -1,0 +1,67 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Five phones compared",
+ "summary": "A parallel chart.",
+ "chart": "parallel",
+ "source": "Test fixture",
+ "categories": [
+  "Battery",
+  "Camera",
+  "Weight",
+  "Price",
+  "Screen"
+ ],
+ "series": [
+  {
+   "name": "Alpha",
+   "values": [
+    4500,
+    48,
+    190,
+    799,
+    6.1
+   ]
+  },
+  {
+   "name": "Beta",
+   "values": [
+    5200,
+    50,
+    210,
+    649,
+    6.7
+   ]
+  },
+  {
+   "name": "Gamma",
+   "values": [
+    3900,
+    12,
+    165,
+    399,
+    5.8
+   ]
+  },
+  {
+   "name": "Delta",
+   "values": [
+    5000,
+    108,
+    228,
+    1099,
+    6.8
+   ]
+  },
+  {
+   "name": "Epsilon",
+   "values": [
+    4300,
+    64,
+    185,
+    549,
+    6.4
+   ]
+  }
+ ]
+}

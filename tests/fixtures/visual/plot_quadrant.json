@@ -1,0 +1,58 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Ideas by effort and gain",
+ "summary": "A quadrant chart.",
+ "chart": "quadrant",
+ "source": "Test fixture",
+ "x_label": "Effort",
+ "y_label": "Gain",
+ "quadrants": [
+  "Do first",
+  "Plan",
+  "Fill in",
+  "Skip"
+ ],
+ "groups": [
+  {
+   "name": "Ideas",
+   "points": [
+    {
+     "x": 2,
+     "y": 8,
+     "label": "New sign"
+    },
+    {
+     "x": 3,
+     "y": 6.5,
+     "label": "Loyalty card"
+    },
+    {
+     "x": 8,
+     "y": 9,
+     "label": "Second oven"
+    },
+    {
+     "x": 7,
+     "y": 7,
+     "label": "Website"
+    },
+    {
+     "x": 2.5,
+     "y": 2,
+     "label": "New mugs"
+    },
+    {
+     "x": 8.5,
+     "y": 2.5,
+     "label": "Own van"
+    },
+    {
+     "x": 6,
+     "y": 4,
+     "label": "Late opening"
+    }
+   ]
+  }
+ ]
+}

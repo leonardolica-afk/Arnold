@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import catalog, choose, geo, numwords
+from . import catalog, charts, choose, geo, numwords
 
 _F = re.I | re.U
 
@@ -345,7 +345,8 @@ _NAMED = [
                  r"geometria molecular"),
     ("surface", r"surface plots?|3d (?:surface|plot|graph)s?|gr[aá]ficos? 3d|superf[ií]cie 3d|gr[aá]fico de superf[ií]cie"),
     ("globe", r"globe|globo|3d (?:earth|map)"),
-    ("map", r"(?<!mind )(?<!mental )\bmap\b|world map|mapa(?! mental| conceitual)|mapa-?m[uú]ndi"),
+    ("map", r"(?:geographic(?:al)?|world|city|country) heat ?maps?|heat ?maps? (?:of|on|over|across) the (?:world|globe|planet|earth)|mapa de calor (?:geogr[aá]fico|do mundo|do planeta)|"
+            r"(?:country|world|countries) tile ?maps?|tile ?maps? of (?:the )?(?:countries|world|europe|africa|asia)|mapa de blocos (?:d[oe]s pa[ií]ses|do mundo|da europa)|(?<!mind )(?<!mental )\bmap\b|world map|mapa(?! mental| conceitual)|mapa-?m[uú]ndi"),
     ("compare", r"comparison table|tabela comparativa|side[- ]by[- ]side table|table|tabela"),
     ("stats", r"key figures|in numbers|em n[uú]meros|kpis?"),
     ("line", r"line (?:chart|graph)|gr[aá]fico de linhas?"),
@@ -362,6 +363,7 @@ _NAMED = [
     ("waterfall", r"waterfall|cascata"),
     ("gauge", r"gauge|speedometer|veloc[ií]metro"),
     ("bar_race", r"bar race|race chart|corrida de barras"),
+    *((chart, entry["named"]) for chart, entry in charts.CHARTS.items()),
 ]
 _NAMED_RE = [(t, re.compile(r"\b(?:" + p + r")\b", _F)) for t, p in _NAMED]
 
@@ -377,6 +379,13 @@ def _named_spans(text: str) -> list:
             continue
         kept.append((start, end, type_id))
     return kept
+
+
+def without_names(text: str) -> str:
+    """The message without the visual types it names: what is left is its subject."""
+    for start, end, _ in reversed(_named_spans(text)):
+        text = f"{text[:start]} {text[end:]}"
+    return text
 
 
 def named_type(text: str) -> Optional[str]:
@@ -544,6 +553,10 @@ def _fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
                                                                   s.question, re.I)))
     if type_id == "stats":
         return s.quantities and (s.numbers >= 2 or s.ahead)
+    if type_id in charts.CHARTS:
+        # Every other chart needs its own words in the question; the plain ones cover the rest, and ``best.py`` turns
+        # a plain one into any of these when the figures ask for it.
+        return cue >= 3 and (s.quantities or charts.CHARTS[type_id]["shape"] in ("sets", "tasks", "matrix", "groups") or type_id in ("pyramid", "word_cloud"))
     # data charts: only with something measurable, and only the families that suit it
     if not s.quantities:
         return False

@@ -2,7 +2,7 @@
 
 A visual is data, as defined by ``visual.schema.json`` next to this file (the same schema the stage
 page validates again before drawing). Version 1 kinds: ``graph``, ``chart``, ``orbit``. Version 2
-adds ``plot`` (28 chart types), ``globe``, ``map``, ``scene`` (solar system, 3D shapes, atom),
+adds ``plot`` (80 chart types), ``globe``, ``map``, ``scene`` (solar system, 3D shapes, atom),
 ``sim`` (interactive physics), ``stats``, ``timeline``, ``compare``, ``proportion`` and ``board``
 (2 to 4 of those panels shown together). The newer kinds (``lab``, ``dynamics``, ``math``, ``motion``,
 ``lesson``, ``logic``, ``sheet``, ``calendar``) keep their rules in ``kinds.py``.
@@ -24,7 +24,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from . import kinds
+from . import charts, kinds
 
 SCHEMA_PATH = Path(__file__).with_name("visual.schema.json")
 COUNTRIES_PATH = Path(__file__).with_name("countries.json")
@@ -45,11 +45,11 @@ _TEX_BAD = re.compile(r"\\(?:href|url|html\w*|includegraphics|def|gdef|edef|xdef
 _FORMULA = re.compile(r"[A-Za-z0-9_ .,+\-*/^()|<>=!&~'²³·×÷√−–≤≥≠¬∧∨⊕→↔⇒⇔\u0370-\u03ff]*")
 _VALUE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,23}")
 
-# Plot types by the data they need (mirrors r_chart.js).
+# Plot types by the data they need (mirrors r_chart.js); the newer ones are described in charts.py.
 CATEGORICAL = ("bar", "bar_horizontal", "bar_grouped", "bar_stacked", "line", "area", "area_stacked", "combo",
-               "histogram", "radar", "waterfall", "pareto", "polar_bar", "dumbbell")
-PARTS_OF_WHOLE = ("pie", "donut", "rose", "funnel", "treemap", "sunburst")
-POINTS = ("scatter", "bubble", "xy")
+               "histogram", "radar", "waterfall", "pareto", "polar_bar", "dumbbell", *charts.TABLE)
+PARTS_OF_WHOLE = ("pie", "donut", "rose", "funnel", "treemap", "sunburst", *charts.AMOUNTS)
+POINTS = ("scatter", "bubble", "xy", *charts.POINTS)
 PLANETS = ("mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune")
 SIM_PARTS = {
     "double_slit": [("source", "Light source", "A single wave of one wavelength arrives at the barrier."),
@@ -302,8 +302,8 @@ def _semantic_plot(spec: dict) -> None:
             raise VisualError("The parts add up to nothing.")
         for x in spec["items"]:
             if "children" in x:
-                if chart not in ("sunburst", "treemap"):
-                    raise VisualError("Only a sunburst or a treemap has nested parts.")
+                if chart not in ("sunburst", "treemap", *charts.NESTING):
+                    raise VisualError(f"A {chart.replace('_', ' ')} chart has no nested parts.")
                 _unique([c["label"] for c in x["children"]], "a label")
                 if any(c["value"] < 0 for c in x["children"]):
                     raise VisualError("Parts of a whole cannot be negative.")
@@ -318,7 +318,7 @@ def _semantic_plot(spec: dict) -> None:
         for b in spec["boxes"]:
             if not b["min"] <= b["q1"] <= b["median"] <= b["q3"] <= b["max"]:
                 raise VisualError("A box must be ordered min <= q1 <= median <= q3 <= max.")
-    elif chart == "heatmap":
+    elif chart == "heatmap" or chart in charts.MATRICES:
         _need(spec, "matrix")
         m = spec["matrix"]
         if len(m["values"]) != len(m["y"]) or any(len(row) != len(m["x"]) for row in m["values"]):
@@ -330,6 +330,9 @@ def _semantic_plot(spec: dict) -> None:
         lo, hi = spec.get("min", 0), spec.get("max", 100)
         if not lo < hi or not lo <= spec["value"] <= hi:
             raise VisualError("The gauge value must lie between its minimum and maximum.")
+        ends = [b["to"] for b in spec.get("bands", [])]
+        if any(b <= a for a, b in zip([lo, *ends], ends)) or (ends and ends[-1] > hi):
+            raise VisualError("The bands of a gauge must grow from its minimum to its maximum.")
     elif chart == "sankey":
         _need(spec, "links")
         seen = set()
@@ -343,6 +346,11 @@ def _semantic_plot(spec: dict) -> None:
             raise VisualError("A flow diagram cannot loop back.")
         if not any(link["value"] > 0 for link in spec["links"]):
             raise VisualError("The flows add up to nothing.")
+    if chart in charts.CHARTS:
+        try:
+            charts.check(spec)
+        except ValueError as exc:
+            raise VisualError(str(exc)) from None
     if chart == "bar_race":
         _need(spec, "frames")
         if any(len(f["values"]) != len(spec["categories"]) for f in spec["frames"]):
@@ -386,6 +394,10 @@ def _semantic(spec: dict) -> None:
                 raise VisualError(f"Unknown country code {cid}.")
         if kind == "map" and not (spec.get("countries") or spec.get("markers") or spec.get("arcs")):
             raise VisualError("A map needs countries, places or routes to show.")
+        if spec.get("style") == "tiles" and sum("value" in c for c in spec.get("countries", [])) < 3:
+            raise VisualError("A map of blocks needs values for at least three countries.")
+        if spec.get("style") == "heat" and len(spec.get("markers", [])) < 5:
+            raise VisualError("A heat map of places needs at least five of them.")
     elif kind == "image":
         _unique([i["ref"] for i in spec["images"]], "a picture")
     elif kind == "scene":
@@ -534,11 +546,14 @@ def checked_proposal(proposal: Any) -> dict:
 # -- selection ids, labels and descriptions (mirror the page's renderers) -------------------------
 def _plot_items(spec: dict) -> list[tuple[str, str, str]]:
     chart, unit = spec["chart"], (" " + spec["unit"]) if spec.get("unit") else ""
+    named = charts.items(spec, format_number) if chart in charts.CHARTS else None
+    if named is not None:
+        return named[:400]
     if chart in PARTS_OF_WHOLE:
         total = sum(max(0, x["value"]) for x in spec["items"]) or 1
         return [(f"item-{i}", x["label"], f"{format_number(x['value'])}{unit} · "
                  f"{format_number(round(100 * max(0, x['value']) / total, 1))}%") for i, x in enumerate(spec["items"])]
-    if chart == "sankey":
+    if chart == "sankey" or chart in charts.LINKED:
         names: list[str] = []
         for link in spec["links"]:
             for n in (link["source"], link["target"]):
@@ -563,7 +578,7 @@ def _plot_items(spec: dict) -> list[tuple[str, str, str]]:
     if chart == "boxplot":
         return [(f"box-{i}", b["label"], f"median {format_number(b['median'])}{unit} · quartiles "
                  f"{format_number(b['q1'])}-{format_number(b['q3'])}") for i, b in enumerate(spec["boxes"])]
-    if chart == "heatmap":
+    if chart in ("heatmap", "category_bubble"):
         m = spec["matrix"]
         return [(f"row-{i}", y, " · ".join(f"{x} {format_number(m['values'][i][j])}" for j, x in enumerate(m["x"])))
                 for i, y in enumerate(m["y"])]

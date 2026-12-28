@@ -1,0 +1,51 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Shop targets this month",
+ "summary": "A bullet chart.",
+ "chart": "bullet",
+ "source": "Test fixture",
+ "unit": "k$",
+ "measures": [
+  {
+   "label": "Books",
+   "value": 270,
+   "target": 250,
+   "ranges": [
+    150,
+    225,
+    300
+   ]
+  },
+  {
+   "label": "Music",
+   "value": 112,
+   "target": 140,
+   "ranges": [
+    60,
+    110,
+    170
+   ]
+  },
+  {
+   "label": "Games",
+   "value": 180,
+   "target": 160,
+   "ranges": [
+    90,
+    140,
+    200
+   ]
+  },
+  {
+   "label": "Stationery",
+   "value": 44,
+   "target": 60,
+   "ranges": [
+    25,
+    50,
+    75
+   ]
+  }
+ ]
+}

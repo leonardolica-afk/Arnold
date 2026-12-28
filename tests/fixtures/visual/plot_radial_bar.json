@@ -1,0 +1,28 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Steps to the finish",
+ "summary": "A radial bar chart.",
+ "chart": "radial_bar",
+ "source": "Test fixture",
+ "categories": [
+  "Run",
+  "Swim",
+  "Cycle",
+  "Row",
+  "Walk"
+ ],
+ "series": [
+  {
+   "name": "Done",
+   "values": [
+    88,
+    72,
+    64,
+    45,
+    30
+   ]
+  }
+ ],
+ "unit": "%"
+}

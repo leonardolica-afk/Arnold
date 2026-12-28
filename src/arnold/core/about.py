@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.73"
+VERSION = "0.74"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-28"
 
@@ -25,6 +25,14 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.74", "2026-12-28", [
+        "52 more chart types, 80 in all: Venn and Euler, Gantt, violin, swarm and ridges, slope, bump and stream, candles, bullet, waffle, chord, population "
+        "pyramid, tile map of the states and more; also the gauge with named bands, places as heat on the map, and countries as equal blocks",
+        "The form is chosen from the figures and from what was asked: a rate that holds is drawn as steps, two moments as slopes, seven lines as seven small charts, "
+        "sales against a target with the target marked. The chart's menu says why, and offers the other honest forms",
+        "Charts that would mislead are refused, such as shares below zero. Each type can be asked for by name in English and Portuguese, turned into another one, "
+        "picked part by part, and shown as a table or as code",
+    ]),
     ("0.73", "2026-12-28", [
         "Both minds read the notes on the Knowledge page: a question gets the few passages it is about, and the note on how the owner likes to be helped goes with "
         "every answer. A question about something else gets none",
@@ -764,8 +772,8 @@ CAN = [
     "chat with a local model (llama.cpp on this computer) or an OpenAI-compatible API, switching models "
     "without losing the conversation",
     "listen and speak (local speech recognition and voice)",
-    "draw interactive visuals beside an answer, up to four views in one set that move with the words: 62 types, among "
-    "them charts, diagrams, timelines, calendars, data sheets, globes and maps, 3D scenes and molecules, scenes of "
+    "draw interactive visuals beside an answer, up to four views in one set that move with the words: 114 types, 80 of "
+    "them charts, with diagrams, timelines, calendars, data sheets, globes and maps, 3D scenes and molecules, scenes of "
     "formulas, animated system diagrams, maths worked step by step, animations, logic circuits, short lessons with "
     "questions, and 55 live labs that simulate physics, maths and light; each can show the code behind it",
     "write formulas, logic, tables and coloured code in the chat, and read formulas aloud as words in English and Portuguese",

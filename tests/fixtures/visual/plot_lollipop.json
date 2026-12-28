@@ -1,0 +1,50 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Share of renewable power by country",
+ "summary": "A lollipop chart.",
+ "chart": "lollipop",
+ "source": "Test fixture",
+ "categories": [
+  "Norway",
+  "Iceland",
+  "Sweden",
+  "Denmark",
+  "Austria",
+  "Portugal",
+  "Latvia",
+  "Finland",
+  "Croatia",
+  "Spain",
+  "Italy",
+  "France",
+  "Germany",
+  "Poland",
+  "Hungary",
+  "Malta"
+ ],
+ "series": [
+  {
+   "name": "Share",
+   "values": [
+    98,
+    99,
+    69,
+    79,
+    78,
+    61,
+    53,
+    47,
+    54,
+    43,
+    37,
+    24,
+    46,
+    21,
+    16,
+    10
+   ]
+  }
+ ],
+ "unit": "%"
+}

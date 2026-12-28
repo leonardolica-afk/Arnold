@@ -1,0 +1,68 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "How happy are people with...",
+ "summary": "A bar diverging chart.",
+ "chart": "bar_diverging",
+ "source": "Test fixture",
+ "categories": [
+  "Opening hours",
+  "Prices",
+  "Staff",
+  "Choice",
+  "Parking"
+ ],
+ "series": [
+  {
+   "name": "Very unhappy",
+   "values": [
+    5,
+    12,
+    2,
+    6,
+    30
+   ]
+  },
+  {
+   "name": "Unhappy",
+   "values": [
+    12,
+    22,
+    5,
+    14,
+    28
+   ]
+  },
+  {
+   "name": "Neither",
+   "values": [
+    20,
+    24,
+    13,
+    25,
+    18
+   ]
+  },
+  {
+   "name": "Happy",
+   "values": [
+    40,
+    30,
+    38,
+    36,
+    15
+   ]
+  },
+  {
+   "name": "Very happy",
+   "values": [
+    23,
+    12,
+    42,
+    19,
+    9
+   ]
+  }
+ ],
+ "unit": "%"
+}

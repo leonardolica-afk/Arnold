@@ -130,6 +130,27 @@ def test_a_chart_offers_only_the_forms_its_data_suits(qapp, page):
         assert offered[0] == fixture(name)["chart"] and offered[-1] == "table" and len(set(offered)) == len(offered), name
 
 
+@pytest.mark.parametrize("part", range(4))
+def test_every_chart_turns_into_every_form_it_offers(qapp, page, part):
+    """Each form is drawn, a part of it can be picked, and nothing breaks on the way there and back."""
+    host, log = page
+    names = [n for n in NAMES if n.startswith("plot_") and n != "plot_race"][part::4]
+    for name in names:
+        show(qapp, host, log, fixture(name))
+        assert wait_until(qapp, lambda: ask(qapp, page, "!!AV.activePanel() && !!AV.activePanel().inst && !!AV.activePanel().inst.turn"), 5), name
+        for form in ask(qapp, page, "AV.activePanel().inst.forms")[1:]:
+            ask(qapp, page, f"(AV.activePanel().inst.turn({json.dumps(form)}), true)")
+            layer = ".av-table tbody tr" if form == "table" else ".av-form [data-i], .av-form .in"
+            drawn = ask(qapp, page, f"(AV.shapes[{json.dumps(form)}] || {json.dumps(form)} === 'table') ? 1 : 0")
+            if drawn:
+                assert wait_until(qapp, lambda: ask(qapp, page, f"document.querySelectorAll('{layer}').length") > 0, 5), (name, form)
+            else:
+                assert wait_until(qapp, lambda: ask(qapp, page, "!document.querySelector('.av-form') && !document.querySelector('.av-table') && AV.activePanel().inst.chart.getOption().series.length") > 0, 5), (name, form)
+            ask(qapp, page, "(AV.activePanel().inst.focus(AV.activePanel().inst.items[0].id), AV.activePanel().inst.resize(), true)")
+        ask(qapp, page, "(AV.activePanel().inst.reset(), true)")
+        assert ask(qapp, page, "window.__errors") == [], name
+
+
 @pytest.mark.parametrize("branches", [6, 11, 16])
 def test_a_mind_map_never_lays_one_box_over_another(qapp, page, branches):
     """0.59's first gallery had eleven branches, and five of its boxes overlapped: the ring kept its size."""

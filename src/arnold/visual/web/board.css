@@ -247,6 +247,16 @@ body.quiet .av-image{animation:none;opacity:1;transform:none}
 .av-table td:first-child{color:#e3edf6;font-weight:500}
 .av-table tr{opacity:0;animation:av-in .45s var(--ease) forwards;cursor:pointer}
 .av-table tr.sel td{background:#14202b}
+/* the chart types drawn by hand (forms*.js) */
+.av-form{position:absolute;inset:0;overflow:hidden}
+.av-form svg{display:block;overflow:visible}
+.av-form text{font-family:inherit}
+.av-form .in{animation:av-part-in .42s var(--ease) backwards}
+.av-form [data-i]{transition:opacity .16s var(--ease)}
+.av-form.has-sel [data-i]:not(.sel){opacity:.28}
+.av-form-tip{position:absolute;z-index:6;max-width:min(300px,70%);padding:8px 11px;border-radius:9px;background:#10161df2;border:1px solid var(--rule);color:#c6d1dc;font-size:12.5px;line-height:1.4;pointer-events:none;box-shadow:0 6px 22px #0008}
+.av-form-tip[hidden]{display:none}
+.av-form-tip b{display:block;color:#f1f4f7;font-weight:600}
 .av-waffles{position:absolute;inset:0;display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:center;overflow:auto}
 .av-waffle{display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer}
 .av-waffle .g{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;width:clamp(110px,18vw,170px)}

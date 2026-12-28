@@ -165,8 +165,8 @@ def read(text: str) -> Intent:
 # Short follow-ups that change the visual on screen: another chart type, globe/map, a parameter.
 VISUAL_EDIT = re.compile(
     r"\b(?:as|into|to|em|como|num|numa)\s+(?:a\s+|an\s+|um\s+|uma\s+)?(?:pie|donut|doughnut|bars?|line|area|"
-    r"treemap|funnel|radar|scatter|heat ?map|stacked|grouped|horizontal|polar|waterfall|pareto|pizza|rosca|barras|"
-    r"linha|[aá]rea|funil)\b|\b(?:flat|2d|3d) (?:map|view|globe)\b|\bmapa plano\b|\bglobo\b|"
+    r"treemap|funnel|radar|scatter|heat ?map|lollipops?|waffle|violins?|slopes?|stream|swarm|dots|bubbles?|steps|percent|ranks?|sunburst|rings?|tiles|blocks|stacked|grouped|horizontal|polar|waterfall|pareto|pizza|rosca|barras|"
+    r"linha|[aá]rea|funil|violinos?|blocos|degraus|bolhas|pontos)\b|\b(?:flat|2d|3d) (?:map|view|globe)\b|\bmapa plano\b|\bglobo\b|"
     r"\b(?:set|change|make|increase|decrease|mude|aumente|diminua|coloque)\b.{0,30}\b(?:wavelength|separation|"
     r"slits?|length|gravity|damping|angle|speed|frequency|phase|harmonics|mass|stiffness|amplitude|comprimento|"
     r"gravidade|[aâ]ngulo|velocidade|frequ[eê]ncia|fase|harm[oô]nicos|massa|rigidez)\b", _F)

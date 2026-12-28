@@ -1,0 +1,38 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Bakery income, 2015 and 2025",
+ "summary": "A slope chart.",
+ "chart": "slope",
+ "source": "Test fixture",
+ "categories": [
+  "Bread",
+  "Cake",
+  "Coffee",
+  "Sandwiches",
+  "Jam"
+ ],
+ "series": [
+  {
+   "name": "2015",
+   "values": [
+    42,
+    30,
+    12,
+    18,
+    9
+   ]
+  },
+  {
+   "name": "2025",
+   "values": [
+    38,
+    33,
+    35,
+    26,
+    8
+   ]
+  }
+ ],
+ "unit": "k$"
+}

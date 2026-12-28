@@ -11,7 +11,7 @@ A local-first personal AI assistant for Windows. Arnold can:
   is doing (`docs/UI.md`);
 - answer with interactive visuals beside its words when a picture helps, up to four in one set
   that move with the voice: charts, diagrams of how a thing works, a 3D globe and maps, 3D scenes
-  and molecules, formulas with sliders, data sheets, calendars, lessons, logic circuits (62 types)
+  and molecules, formulas with sliders, data sheets, calendars, lessons, logic circuits (114 types)
   and 55 live labs from the double pendulum to a neural network, each with a guided tour. You can
   change them by talking to them and see the code underneath. Everything is drawn offline from
   validated data (`docs/ARCHITECTURE.md`, "Visual answers");

@@ -3,6 +3,15 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-28: 0.74, eighty charts
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| "As a waffle chart" over a donut did nothing | the name of the new type counted as a subject of its own ("waffle" is not on screen) | A list of names used in one place is used in several: take named types out of the text before looking for its subject |
+| "Make it orange" turned a donut into a dumbbell | close spelling: "orange" is near "dot range", an old alias | A slip of the finger keeps the first letter; try ordinary words against every new list of names |
+| "Show a population pyramid of Japan" was not a request to draw | the rule for requests knows "chart", "graph", "diagram", and this name holds none of them | Try each new name as people say it, through the planner, not only through the lookup |
+| A set of 80 with 22 shared showed "80" in the part outside the overlap | the total was written where only the rest lies | Look at each picture and ask what a stranger would read from it |
+
 ## 2026-12-28: 0.68, the real window
 
 | What went wrong | Why | Rule |

@@ -37,7 +37,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from ..llm.protocol import json_schema_format
 from ..llm.thinking import no_thinking
-from . import builders, catalog, chem, choose, claims, extract, fit, geo, intent, kind_normalize, kinds, labs, lenient, normalize, router, templates
+from . import best, builders, catalog, chem, choose, claims, extract, fit, geo, intent, kind_normalize, kinds, labs, lenient, normalize, router, templates
 from .spec import VisualError, checked_proposal, model_schema
 
 log = logging.getLogger(__name__)
@@ -228,12 +228,16 @@ def finish_panel(type_id: str, raw: str, *, question: str = "", answer: str = ""
             raise VisualError("These values look made up (straight lines from the same start). Use real "
                               "approximate figures, or choose a diagram instead of a chart.")
         spec = choose.refine_plot(spec, keep=keep)
+        if not keep:
+            spec = best.pick(spec, question)                    # the form these figures and this question ask for
         parts = choose.split_scales(spec)
         if len(parts) > 1:                                      # one panel per measure, never a hidden bar
             return checked_proposal({"version": 2, "kind": "board", "title": spec["title"],
                                      "summary": spec["summary"], "panels": [checked_proposal(p) for p in parts]})
     if entry["kind"] in ("globe", "map") and not (spec.get("countries") or spec.get("markers") or spec.get("arcs")):
         raise VisualError("No known country or place was named (use English country names).")
+    if entry["kind"] == "map":
+        spec = best.pick(spec, question)
     return checked_proposal(spec)
 
 

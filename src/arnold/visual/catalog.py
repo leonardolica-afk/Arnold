@@ -13,7 +13,7 @@ import re
 import unicodedata
 from typing import Optional
 
-from . import kind_catalog
+from . import charts, kind_catalog
 
 
 def _s(n: int) -> dict:
@@ -78,7 +78,8 @@ HEAT_SCHEMA = _obj({**HEAD, "unit": _s(16),
                     "matrix": _obj({"x": _arr(_s(24), 2, 12), "y": _arr(_s(24), 2, 12),
                                     "values": _arr(_arr(_N, 2, 12), 2, 12)}, ["x", "y", "values"])},
                    ["title", "summary", "matrix"])
-GAUGE_SCHEMA = _obj({**HEAD, "label": _s(40), "value": _N, "min": _N, "max": _N, "unit": _s(16)},
+GAUGE_SCHEMA = _obj({**HEAD, "label": _s(40), "value": _N, "min": _N, "max": _N, "unit": _s(16),
+                     "bands": _arr(_obj({"to": _N, "label": _s(24)}, ["to", "label"]), 2, 6)},
                     ["title", "summary", "label", "value", "min", "max", "unit"])
 SANKEY_SCHEMA = _obj({**HEAD, "unit": _s(16),
                       "links": _arr(_obj({"source": _s(32), "target": _s(32), "value": _N}, ["source", "target", "value"]),
@@ -89,6 +90,9 @@ RACE_SCHEMA = _obj({**HEAD, "unit": _s(16), "categories": _arr(_s(32), 3, 10),
                    ["title", "summary", "unit", "categories", "frames"])
 FUNCTION_SCHEMA = _obj({"title": _s(72), "expressions": _arr(_s(60), 1, 4), "x_min": _N, "x_max": _N},
                        ["title", "expressions", "x_min", "x_max"])
+PLACES_SCHEMA = _obj({**HEAD, "unit": _s(16), "countries": _arr(_obj({"name": _s(40), "detail": _s(200), "value": _N}, ["name", "detail"]), 0, 40),
+                      "markers": _arr(_obj({"label": _s(40), "lat": _N, "lon": _N, "value": _N}, ["label", "lat", "lon"]), 0, 40)},
+                     ["title", "summary", "countries"])
 GEO_SCHEMA = _obj({**HEAD, "unit": _s(16),
                    "countries": _arr(_obj({"name": _s(40), "detail": _s(200), "value": _N}, ["name", "detail"]), 1, 24),
                    "markers": _arr(_obj({"label": _s(40), "lat": _N, "lon": _N, "detail": _s(200)},
@@ -192,7 +196,7 @@ CATALOG: dict[str, dict] = {
                   "values has one row per y label, each row one value per x label.", chart="heatmap"),
     "radar": _e("plot", "several attributes compared for one to three subjects", CATEGORICAL_SCHEMA,
                 "Categories are the attributes (3 to 8); one series per subject on the same scale.", chart="radar"),
-    "gauge": _e("plot", "one value on a scale (progress, a percentage, a score)", GAUGE_SCHEMA, "", chart="gauge"),
+    "gauge": _e("plot", "one value on a scale (progress, a percentage, a score)", GAUGE_SCHEMA, "bands only when the scale has known levels (good, fair, poor).", chart="gauge"),
     "waterfall": _e("plot", "how a starting value becomes a final value through gains and losses", CATEGORICAL_SCHEMA,
                     "One series: the first value is the start, then positive gains and negative losses.",
                     chart="waterfall"),
@@ -212,7 +216,7 @@ CATALOG: dict[str, dict] = {
     # geography
     "globe": _e("globe", "where a country or place is on Earth (3D globe)", GEO_SCHEMA,
                 "Countries by their English name. Markers only for well-known places with their real coordinates."),
-    "map": _e("map", "values or places across several countries (flat world map)", GEO_SCHEMA,
+    "map": _e("map", "values or places across several countries, or where many places crowd together (flat world map)", PLACES_SCHEMA,
               "Countries by their English name; give a value per country when comparing a measure."),
     # 3D science (templates: figures come from fixed tables)
     "solar_system": _e("scene", "the planets, their orbits and sizes", PLANET_SCHEMA, template=True,
@@ -255,6 +259,8 @@ CATALOG: dict[str, dict] = {
                      "Values are percentages from 0 to 100."),
 }
 
+for _id, _chart in charts.CHARTS.items():        # one entry per chart type of charts.py
+    CATALOG[_id] = _e("plot", _chart["use"], _chart["schema"] or CATEGORICAL_SCHEMA, _chart["hint"], chart=_id)
 CATALOG.update(kind_catalog.ENTRIES)     # labs, dynamics, maths, motion, lessons, logic, sheets, calendars
 TYPE_IDS = tuple(CATALOG)
 DATA_TYPES = tuple(t for t, e in CATALOG.items() if e["kind"] in ("plot", "stats", "proportion", "map")
@@ -392,6 +398,25 @@ COMPOSE_EXAMPLE = {
 }
 
 
+# One pattern per new shape of data. Fictional and marked, like the others.
+_SHAPE_EXAMPLE = {
+    "samples": '{"title": "Waiting times at two counters (pattern only)", "summary": "Counter A is quicker and steadier.", "unit": "min", "samples": '
+               '[{"name": "Counter A", "values": [3, 4, 4, 5, 6, 6, 7, 9]}, {"name": "Counter B", "values": [2, 6, 8, 9, 11, 13, 17, 21]}]}',
+    "measures": '{"title": "A bakery week (pattern only)", "summary": "Bread is over its target, cake is under.", "unit": "sold", "measures": '
+                '[{"label": "Bread", "value": 214, "target": 190, "ranges": [100, 170, 240]}, {"label": "Cake", "value": 37, "target": 52, "ranges": [25, 45, 65]}]}',
+    "sets": '{"title": "Tents and cabins (pattern only)", "summary": "What the two share.", "sets": [{"name": "Tent", "items": ["Carried on your back", "Cheap"]}, '
+            '{"name": "Cabin", "items": ["Stays in one place", "Has a stove"]}], "overlaps": [{"of": [0, 1], "items": ["Keeps the rain off", "Sleeps a family"]}]}',
+    "tasks": '{"title": "Painting a fence (pattern only)", "summary": "Six days, drying included.", "tasks": [{"label": "Sand the boards", "start": "1", "end": "2"}, '
+             '{"label": "First coat", "start": "2", "end": "3"}, {"label": "Drying", "start": "3", "end": "5"}, {"label": "Second coat", "start": "5", "end": "6"}]}',
+    "matrix": '{"title": "What three kits include (pattern only)", "summary": "Only the large kit has everything.", "matrix": {"x": ["Rope", "Lamp", "Map"], '
+              '"y": ["Small kit", "Large kit"], "values": [[1, 0, 0], [1, 1, 1]]}}',
+    "links": '{"title": "Books lent between three houses (pattern only)", "summary": "The red house lends the most.", "unit": "books", "links": '
+             '[{"source": "Red house", "target": "Blue house", "value": 14}, {"source": "Blue house", "target": "Red house", "value": 5}, {"source": "Red house", "target": "Mill", "value": 9}]}',
+    "quadrant": '{"title": "Chores for a Saturday (pattern only)", "summary": "Start with what is quick and matters.", "x_label": "Effort", "y_label": "Gain", '
+                '"quadrants": ["Do first", "Plan", "Fill in", "Skip"], "groups": [{"name": "Chores", "points": [{"x": 2, "y": 8, "label": "Fix the tap"}, '
+                '{"x": 8, "y": 9, "label": "Tidy the shed"}, {"x": 3, "y": 2, "label": "Sort screws"}]}]}',
+    "tiles": '{"title": "Lakes by state (pattern only)", "summary": "One tile for each state.", "unit": "lakes", "items": [{"label": "Ohio", "value": 12}, {"label": "Iowa", "value": 7}, {"label": "Utah", "value": 4}]}',
+}
 COMPOSE_EXAMPLE.update(kind_catalog.EXAMPLES)
 
 
@@ -430,7 +455,7 @@ def copies_example(spec: dict, question: str = "") -> bool:
     """Did the reply repeat a format example instead of answering? (numbers, the example's own steps, or for a
     3D model, which has neither, the example's title kept word for word). The steps of an example whose own
     subject the ``question`` is about do not count."""
-    if (spec.get("parts") or spec.get("kind") in kind_catalog.ENTRIES) and "pattern only" in str(spec.get("title", "")).lower():
+    if (spec.get("parts") or spec.get("kind") in kind_catalog.ENTRIES or spec.get("chart") in charts.CHARTS) and "pattern only" in str(spec.get("title", "")).lower():
         return True
     seqs = [tuple(float(v) for v in s.get("values", [])) for s in spec.get("series") or []]
     if spec.get("items"):
@@ -448,6 +473,9 @@ def example_for(type_id: str) -> str:
     entry = CATALOG[type_id]
     if type_id in COMPOSE_EXAMPLE:
         return COMPOSE_EXAMPLE[type_id]
+    if type_id in charts.CHARTS:
+        shape = type_id if type_id in _SHAPE_EXAMPLE else charts.CHARTS[type_id]["shape"]
+        return _SHAPE_EXAMPLE.get(shape) or COMPOSE_EXAMPLE["line" if shape == "table" else "donut" if shape == "items" else "line"] if shape != "groups" else ""
     if entry["schema"] is CATEGORICAL_SCHEMA or entry["schema"] is TWO_SERIES_SCHEMA:
         return COMPOSE_EXAMPLE["line"]
     if entry["schema"] in (PARTS_SCHEMA, NESTED_SCHEMA):

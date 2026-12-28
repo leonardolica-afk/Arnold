@@ -75,6 +75,7 @@ def main() -> int:
     ap.add_argument("--size", default="1100x700")
     ap.add_argument("--fps", action="store_true")
     ap.add_argument("--wait", type=float, default=1.4)
+    ap.add_argument("--do", default="", help="JavaScript to run in the page before the picture is taken (pick a mark, turn the chart)")
     ap.add_argument("names", nargs="*")
     args = ap.parse_args()
     if not args.gpu:
@@ -139,6 +140,9 @@ def main() -> int:
         dt = time.time() - t0
         host.set_opacity(1.0)
         pump(args.wait)
+        if args.do:
+            host.view.page().runJavaScript(args.do)
+            pump(0.7)
         speed: list = []
         if args.fps:
             host.view.page().runJavaScript(WATCH)

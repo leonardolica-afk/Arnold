@@ -1,0 +1,68 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Rentals by day and hour",
+ "summary": "A category bubble chart.",
+ "chart": "category_bubble",
+ "source": "Test fixture",
+ "unit": "bikes",
+ "matrix": {
+  "x": [
+   "6h",
+   "9h",
+   "12h",
+   "15h",
+   "18h",
+   "21h"
+  ],
+  "y": [
+   "Mon",
+   "Wed",
+   "Fri",
+   "Sat",
+   "Sun"
+  ],
+  "values": [
+   [
+    12,
+    60,
+    22,
+    20,
+    74,
+    18
+   ],
+   [
+    10,
+    58,
+    24,
+    22,
+    70,
+    22
+   ],
+   [
+    9,
+    49,
+    30,
+    34,
+    66,
+    40
+   ],
+   [
+    3,
+    18,
+    46,
+    58,
+    44,
+    38
+   ],
+   [
+    2,
+    12,
+    40,
+    52,
+    30,
+    14
+   ]
+  ]
+ }
+}

@@ -191,6 +191,25 @@ CUES = [
     (r"\b(architecture|arquitetura|ecosystem|ecossistema|network|rede|components? of|componentes d[aeo]|"
      r"how .{0,30} connect\w*|como .{0,30} (?:se )?conecta\w*|relationships?(?! between \w+ (?:per|and|vs)\b)|"
      r"rela[cç][oõ]es)\b", {"network": 2}),
+    # the newer chart types (charts.py), each by the question it answers
+    (r"\b(have in common|in common (?:with|between)|overlap between|t[eê]m em comum|em comum (?:com|entre))\b", {"venn": 4}),
+    (r"\b(project (?:plan|schedule|timeline)|(?:work|launch|release|construction) (?:plan|schedule)|cronograma|plano (?:de projeto|do projeto|de trabalho)|"
+     r"schedule for (?:the |a |my )?(?:project|launch|build|renovation|move))\b", {"gantt": 4}),
+    (r"\b(open,? high,? low,? (?:and )?close|abertura,? m[aá]xima,? m[ií]nima)\b", {"candlestick": 5}),
+    (r"\b(age (?:structure|pyramid)|population by age|age and sex|pir[aâ]mide et[aá]ria|estrutura et[aá]ria|popula[cç][aã]o por idade)\b", {"population_pyramid": 5}),
+    (r"\b(maslow\w*|hierarchy of needs|food pyramid|hierarquia d\w+ necessidades|pir[aâ]mide (?:alimentar|de maslow))\b", {"pyramid": 5}),
+    (r"\b((?:most )?(?:common|frequent) (?:words|terms) in|word frequenc\w+|palavras mais (?:comuns|frequentes|usadas) (?:em|n[aeo]s?|d[aeo]s?))\b", {"word_cloud": 4}),
+    (r"\b(urgent (?:and|vs\.?|versus|or) important|importan\w+ (?:and|vs\.?|versus|or) urgen\w+|effort (?:and|vs\.?|versus) (?:impact|value|gain)|impact (?:and|vs\.?|versus) effort|"
+     r"urgente (?:e|ou|versus) importante|esfor[cç]o (?:e|versus|x) impacto|impacto (?:e|versus|x) esfor[cç]o)\b", {"quadrant": 5}),
+    (r"\b(actuals? (?:vs\.?|versus|against) (?:targets?|plan|budget)|(?:vs\.?|versus|against) (?:the |our |their )?(?:targets?|goals?|quotas?)|realizado (?:vs\.?|versus|x) (?:meta|previsto|or[cç]ado))\b", {"bullet": 4}),
+    (r"\b((?:lows? and highs?|highs? and lows?|min(?:imum)? and max(?:imum)?|lowest and highest|m[ií]nimas? e m[aá]ximas?)(?: (?:temperatures?|prices?|values?|salar\w+|scores?|temperaturas?|pre[cç]os?|valores|sal[aá]rios?))?)\b", {"range": 4}),
+    (r"\b(agree or disagree|strongly (?:agree|disagree)|likert|concordam? ou discordam?)\b", {"bar_diverging": 4}),
+    (r"\b((?:rankings?|standings|league table|positions?) (?:over time|over the (?:years|season|decades)|by (?:year|season|week)|year by year)|"
+     r"(?:ranking|classifica[cç][aã]o|posi[cç][oõ]es) (?:ao longo d\w+|ano a ano|por (?:ano|rodada)))\b", {"bump": 4}),
+    (r"\b((?:by|per|in each|in every|across(?: the)?|of (?:all|the)) (?:u\.?s\.? |us |american |brazilian |fifty |50 |27 )?states|by state|each (?:us |american |brazilian )?state|"
+     r"(?:por|em cada|cada|d[oe]s) estados?(?: (?:brasileir|american)\w+)?)\b", {"tile_map": 4}),
+    (r"\b((?:trade|migration|transfers?|movement|com[eé]rcio|migra[cç][aã]o) (?:between|among|entre) [\w ,]+(?:,| and | e ) ?[\w ,]+)", {"chord": 3}),
+    (r"\b(warming stripes|climate stripes|listras do aquecimento)\b", {"stripes": 6}),
 ]
 _COMPILED = [(re.compile(p, _F), w) for p, w in CUES]
 _MEASURE = re.compile(r"\b(gdp|pib|population|popula[cç][aã]o|area|[aá]rea|income|renda|wealth|riqueza|"
@@ -636,10 +655,16 @@ def _items_to_bars(spec: dict, chart: str) -> dict:
 def convert_plot(spec: dict, chart: str) -> dict:
     """Redraw the same data as another chart type when the data family allows it (for "as a pie" edits);
     returns the spec unchanged when it does not."""
+    from . import best, charts
     from .spec import CATEGORICAL, PARTS_OF_WHOLE
 
     if spec.get("kind") != "plot" or chart == spec["chart"]:
         return spec
+    drawn = best.possible(spec, chart)
+    if drawn is not None:
+        return best.tidy(copy.deepcopy(drawn))
+    if chart in charts.CHARTS:
+        return spec                              # it needs data this visual does not hold
     spec = copy.deepcopy(spec)
     out = dict(spec)
     if chart in PARTS_OF_WHOLE and "categories" in spec and len(spec["series"]) >= 1 and chart != "sunburst":

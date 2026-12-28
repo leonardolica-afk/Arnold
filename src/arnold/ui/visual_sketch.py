@@ -14,6 +14,7 @@ from typing import Callable, Optional
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
 
+from ..visual import charts
 from . import icons, theme
 
 log = logging.getLogger(__name__)
@@ -30,7 +31,8 @@ _PLOTS = {"bar": "Bar chart~Gráfico de barras", "bar_horizontal": "Ranking~Rank
           "bubble": "Bubble chart~Gráfico de bolhas", "xy": "Function~Função", "histogram": "Histogram~Histograma",
           "boxplot": "Box plot~Diagrama de caixa", "heatmap": "Heat map~Mapa de calor", "radar": "Radar chart~Gráfico de radar",
           "gauge": "Gauge~Medidor", "waterfall": "Waterfall~Cascata", "pareto": "Pareto chart~Pareto", "sankey": "Flows~Fluxos",
-          "dumbbell": "Before and after~Antes e depois", "polar_bar": "Polar bars~Barras polares"}
+          "dumbbell": "Before and after~Antes e depois", "polar_bar": "Polar bars~Barras polares",
+          **{k: c["name"] for k, c in charts.CHARTS.items()}}
 _KINDS = {"graph": "Diagram~Diagrama", "chart": "Chart~Gráfico", "orbit": "Simulation~Simulação", "globe": "Globe~Globo", "map": "Map~Mapa",
           "scene": "3D scene~Cena 3D", "sim": "Simulation~Simulação", "stats": "Key figures~Números principais", "timeline": "Timeline~Linha do tempo",
           "compare": "Comparison~Comparação", "proportion": "Proportions~Proporções", "code": "Code~Código", "image": "Pictures~Imagens",
@@ -149,6 +151,10 @@ def _glyph(p: QPainter, r: QRectF, icon: str) -> None:
 # -- one per kind of visual -----------------------------------------------------------------------------------------
 def _plot(p: QPainter, spec: dict, r: QRectF) -> None:
     chart = spec.get("chart", "")
+    if chart in charts.CHARTS:
+        from . import chart_sketch
+        chart_sketch.paint(p, spec, r)
+        return
     series = [_numbers(s.get("values", [])) for s in spec.get("series", [])]
     series = [s for s in series if s]
     if chart in ("scatter", "bubble", "xy"):

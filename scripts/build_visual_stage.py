@@ -42,7 +42,7 @@ OUT = ROOT / "src" / "arnold" / "visual" / "assets"
 SCHEMA = ROOT / "src" / "arnold" / "visual" / "visual.schema.json"
 COUNTRIES = ROOT / "src" / "arnold" / "visual" / "countries.json"
 FONTS = ROOT / "src" / "arnold" / "ui" / "assets" / "fonts"
-APP_FILES = ["core.js", "expr.js", "tex.js", "type.js", "kit.js", "gl.js", "r_chart.js", "r_graph.js", "earth.js", "r_geo.js", "r_scene.js", "r_sim.js",
+APP_FILES = ["core.js", "expr.js", "tex.js", "type.js", "kit.js", "gl.js", "r_chart.js", "forms.js", "forms_parts.js", "forms_time.js", "r_graph.js", "earth.js", "r_geo.js", "r_scene.js", "r_sim.js",
              "r_info.js", "r_time.js", "r_sheet.js", "r_lab.js", "space.js", "labs_maths.js", "labs_motion.js", "labs_fields.js", "labs_systems.js",
              "labs_sight.js", "labs_space.js", "r_space.js", "lanes.js", "r_system.js", "r_dynamics.js", "r_math.js", "r_motion.js", "r_logic.js", "r_lesson.js", "codegen.js"]
 PAGE_FONTS = [("Hubot Sans", "400", "HubotSans-Regular.woff2"), ("Hubot Sans", "500", "HubotSans-Medium.woff2"),
@@ -91,6 +91,15 @@ def labs_js() -> str:
     from arnold.visual.lab_catalog import LABS
 
     return "window.ARNOLD_LABS=" + json.dumps(LABS, separators=(",", ":"), ensure_ascii=True) + ";"
+
+
+def charts_js() -> str:
+    """The names of the chart types and the countries' letters, as Python has them (``visual.charts``, ``visual.geo``)."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from arnold.visual.charts import CHARTS
+    from arnold.visual.geo import ALPHA3
+
+    return "window.ARNOLD_CHARTS=" + json.dumps({k: c["name"] for k, c in CHARTS.items()}, separators=(",", ":"), ensure_ascii=True) + ";window.ARNOLD_ISO=" + json.dumps(ALPHA3, separators=(",", ":")) + ";"
 
 
 def cannon_global() -> str:
@@ -184,7 +193,7 @@ def build() -> dict:
                "window.ARNOLD_GEO={c50:" + json.dumps(c50, separators=(",", ":")) + ",c110:" +
                json.dumps(c110, separators=(",", ":")) + "};")
     app_js = "\n".join((WEB / f).read_text(encoding="utf-8") for f in APP_FILES) + "\nwindow.AV.init();\n"
-    scripts = [("data", data_js + "\n" + labs_js()),
+    scripts = [("data", data_js + "\n" + labs_js() + "\n" + charts_js()),
                ("fonts", fonts_js()),
                ("katex", lib("katex", "dist/katex.min.js")),
                ("mhchem", lib("katex", "dist/contrib/mhchem.min.js")),
@@ -227,6 +236,7 @@ def build() -> dict:
                 "libraries": {name: version for name, version, _i, _k in PINS},
                 "sources": {f: hashlib.sha256((WEB / f).read_bytes()).hexdigest() for f in ["page.html", "board.css"] + APP_FILES},
                 "labs_sha256": hashlib.sha256(labs_js().encode("utf-8")).hexdigest(),
+                "charts_sha256": hashlib.sha256(charts_js().encode("utf-8")).hexdigest(),
                 "schema_sha256": hashlib.sha256(SCHEMA.read_bytes()).hexdigest()}
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
