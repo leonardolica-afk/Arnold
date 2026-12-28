@@ -73,6 +73,15 @@ DEFAULTS: dict[str, Any] = {
         "recall": True,                   # give them to the model (the Overview's Hippocampus link)
         "brain_max_gb": 10,               # the .Brain folder's cap: near it, the least needed is forgotten
     },
+    "knowledge": {                        # the owner's vault of Markdown notes (knowledge/, the Knowledge page)
+        "path": "",                       # its folder; "" = the supplied one beside the program, if it is there
+        "core": True,                     # the reasoning model is given the passages a question needs (local models only)
+        "cortex": True,                   # ... and the small model a shorter form of them
+        "share_with_api": False,          # ... and an API model, when the profile may be shared with it too
+        "suggest": True,                  # what is learned in the chat is proposed for the vault (never written by itself)
+        "always": "",                     # the note whose words go with every reply; "" = the one of type "interaction-guide"
+        "pinned": [],                     # notes the owner pinned
+    },
     "record": {                           # Arnold Updates: its own development, record.db (the Overview's node)
         "core": True,                     # the reasoning model is given the entries a question about Arnold is about
         "cortex": True,                   # ... and the small model a shorter form of them, for its first take

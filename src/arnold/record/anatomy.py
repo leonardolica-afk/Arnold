@@ -77,6 +77,8 @@ PARTS = (
           ("0.42", "Keeps itself under a size limit and forgets the least needed first.")), r"memor|remember|brain|learn|forget|rule|topic"),
     Part("identity", "Identity", "person", "0.0", "keep", (("0.0", "Name, manner and what you chose to tell it, in a file of its own that no model can change."),),
          r"identity|persona|(?<!api )profile"),
+    Part("knowledge", "Knowledge", "document", "0.72", "keep",
+         (("0.72", "A folder of Markdown notes to read, write, search and see as a map. Not used for thinking yet."),), r"\bknowledge\b|\bnotes?\b|written word|obsidian"),
     Part("vault", "Vault", "lock", "0.01", "keep", (("0.01", "Encrypted personal data. It never reaches an API model."),), r"vault"),
     Part("self", "Self-knowledge", "document", "0.04", "keep",
          (("0.04", "A file with its version, abilities and limits, in every prompt."), ("0.41", "The same, now written from the full list of changes."),
@@ -91,12 +93,13 @@ PARTS = (
     Part("studio", "Background studio", "clock", "0.62", "care", (("0.62", "Prepares richer visuals of the last answers while nobody is waiting."),), r"nobody is waiting|in the background"),
 )
 BY_ID = {p.id: p for p in PARTS}
+ROOM = 18                                                       # parts of one system diagram (visual.schema.json)
 
 LINKS = (("window", "chat", "0", "your words", ""), ("voice", "chat", "0.01", "speech", ""), ("chat", "model", "0", "question", ""), ("chat", "cortex", "0.33", "", ""),
          ("cortex", "model", "0.61", "first guess", "control"), ("model", "visual", "0.01", "data", ""), ("model", "voice", "0.01", "answer", ""), ("model", "eye", "0.01", "", "control"),
          ("model", "browser", "0", "plan", ""), ("reflex", "browser", "0.0", "next click", "control"), ("search", "model", "0.01", "pages", ""), ("library", "model", "0", "files", ""),
          ("memory", "chat", "0.07", "facts", ""), ("chat", "memory", "0.0", "events", "back"), ("identity", "chat", "0.0", "who I am", ""), ("vault", "chat", "0.01", "if allowed", "control"),
-         ("self", "chat", "0.04", "my story", ""), ("map", "chat", "0.05", "", "control"), ("governor", "model", "0.60", "limits", "control"), ("studio", "visual", "0.62", "", "control"),
+         ("knowledge", "window", "0.72", "notes", ""), ("self", "chat", "0.04", "my story", ""), ("map", "chat", "0.05", "", "control"), ("governor", "model", "0.60", "limits", "control"), ("studio", "visual", "0.62", "", "control"),
          ("visual", "window", "0.01", "the stage", ""))
 
 
@@ -140,6 +143,9 @@ def _drawn(parts: list[Part], version: str, bright: set[str], title: str, summar
 def at(version: str, title: str = "", summary: str = "") -> dict:
     """All of Arnold as it was at ``version``."""
     parts = there(version)
+    count, folded = len(parts), len(parts) > ROOM
+    if folded:                                                  # a diagram has no room for more: the studio stands inside the visual engine
+        parts = [p for p in parts if p.id != "studio"]
     names = {"0": "Arnold before its first version", "0.0": "Arnold after the rebuild"}
     shown = names.get(version, f"Arnold at {version}")
     ways = [("Asking something", [(i, d, s) for i, d, s in (
@@ -148,7 +154,7 @@ def at(version: str, title: str = "", summary: str = "") -> dict:
         ("visual", "Draw", was(BY_ID["visual"], version)), ("voice", "Speak", was(BY_ID["voice"], version))) if i in {p.id for p in parts}])]
     if version == "0":
         ways = [("As it was meant", [("window", "You ask", "The chat page of the first window."), ("chat", "Send", "The conversation goes to one model."), ("model", "Answer", was(BY_ID["model"], "0"))])]
-    return _drawn(parts, version, set(), title or shown, summary or f"{len(parts)} parts. Select one to read what it was at the time.", ways)
+    return _drawn(parts, version, set(), title or shown, summary or f"{count} parts{', the background studio drawn inside the visual engine' * folded}. Select one to read what it was at the time.", ways)
 
 
 def _name(note: str) -> str:

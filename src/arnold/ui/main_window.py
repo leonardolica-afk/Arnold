@@ -32,6 +32,7 @@ from .browser_page import BrowserPage
 from .dial import CornerDial
 from .chat_page import ChatPage
 from .chrome import Header, NavRail, NotificationsPanel, StatusPanel
+from .knowledge_page import KnowledgePage
 from .layout_host import SplitHost
 from .logs_page import LogsPage
 from .memory_page import MemoryPage
@@ -55,10 +56,11 @@ from .visual_controller import VisualController
 MIN_WINDOW_W, MIN_WINDOW_H = 960, 620
 
 NAV = [("overview", "overview", "Overview"), ("home", "home", "Home"), ("memory", "memory", "Memory"),
+       ("knowledge", "book", "Knowledge"),
        ("models", "models", "Models"),
        ("browser", "browser", "Browser"), ("vault", "lock", "Vault"), ("settings", "settings", "Settings")]
 NAV_BOTTOM = [("updates", "journal", "Updates", about.version_label()), ("logs", "logs", "Logs")]    # the version, always in sight, leads to its story
-PAGES = ["overview", "home", "memory", "models", "browser", "vault", "settings", "updates", "logs"]
+PAGES = ["overview", "home", "memory", "knowledge", "models", "browser", "vault", "settings", "updates", "logs"]
 ALIASES = {"chat": "home"}
 
 
@@ -97,6 +99,7 @@ class MainWindow(QMainWindow):
         self.home = SplitHost(self.side, self.chat, services.config)
         step()
         self.memory = MemoryPage(services)
+        self.knowledge = KnowledgePage(services)
         self.models = ModelsPage(services)
         step()
         self.browser = BrowserPage(services)
@@ -111,7 +114,7 @@ class MainWindow(QMainWindow):
         self.overview = OverviewPage(services)
         step()
         self.stack = PageStack()
-        self.pages = {"overview": self.overview, "home": self.home, "memory": self.memory, "models": self.models, "browser": self.browser,
+        self.pages = {"overview": self.overview, "home": self.home, "memory": self.memory, "knowledge": self.knowledge, "models": self.models, "browser": self.browser,
                       "vault": self.vault, "settings": self.settings, "updates": self.updates, "logs": self.logs}
         for name in PAGES:
             self.stack.addWidget(self.pages[name])
@@ -268,6 +271,8 @@ class MainWindow(QMainWindow):
         elif page == "models" and target.get("find") in FINDS:
             query, cats = FINDS[target["find"]]
             self.models.find(query, cats)
+        elif page == "knowledge" and target.get("note"):
+            return self.knowledge.open_note(target["note"], target.get("heading", ""))
         elif page == "updates" and target.get("entry"):
             self.updates.open_entry(target["entry"])
         elif page == "models" and target.get("section"):
@@ -567,6 +572,7 @@ class MainWindow(QMainWindow):
             tuning.unsubscribe(self._on_tuning)
             if self.stage.host is not None:
                 self.stage.host.shutdown()          # the visual page goes before Qt tears down WebEngine
+            self.knowledge.note.rescue()            # words still in the editor go to the note, or beside it
             self.vault.lock()                       # saves pending edits, then forgets the key
             self.s.shutdown()
         event.accept()

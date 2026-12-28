@@ -593,6 +593,23 @@ def _path_mind(p: QPainterPath) -> None:
         p.lineTo(x1, y1)
 
 
+def _path_vault(p: QPainterPath) -> None:
+    """A book of notes, open."""
+    p.moveTo(12, 6.6)
+    p.cubicTo(9.8, 4.9, 6.6, 4.6, 3.5, 5.2)
+    p.lineTo(3.5, 18.2)
+    p.cubicTo(6.6, 17.6, 9.8, 17.9, 12, 19.6)
+    p.cubicTo(14.2, 17.9, 17.4, 17.6, 20.5, 18.2)
+    p.lineTo(20.5, 5.2)
+    p.cubicTo(17.4, 4.6, 14.2, 4.9, 12, 6.6)
+    p.lineTo(12, 19.6)
+
+
+def _path_more(p: QPainterPath) -> None:
+    for x in (5, 12, 19):
+        p.addEllipse(QRectF(x - 1, 11, 2, 2))
+
+
 def _path_wide(p: QPainterPath) -> None:
     """Two arrows apart: more room."""
     p.moveTo(14, 4.5)
@@ -618,7 +635,8 @@ _PATHS = {"journal": _path_journal, "bell": _path_bell, "lock": _path_lock, "fol
           "wave": _path_wave, "image": _path_image, "code": _path_code, "chip": _path_chip, "cube": _path_cube,
           "arrow": _path_arrow, "open": _path_open, "reset": _path_reset, "cursor": _path_cursor, "star": _path_star,
           "brain": _path_brain, "spark": _path_spark, "idea": _path_idea, "goal": _path_goal, "sum": _path_sum, "fork": _path_fork,
-          "doubt": _path_doubt, "answer": _path_answer, "page": _path_page, "mind": _path_mind, "wide": _path_wide}
+          "doubt": _path_doubt, "answer": _path_answer, "page": _path_page, "mind": _path_mind, "wide": _path_wide,
+          "book": _path_vault, "more": _path_more}
 
 
 def paint(painter: QPainter, name: str, rect: QRectF, color: QColor, stroke: float = 1.5,

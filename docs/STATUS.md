@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-28 (bq): 0.72 pre-alpha — the Knowledge page
+
+**Status: phases 1 to 3 of the living vault are completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending: the real window, and Obsidian open beside it.**
+
+| item | result |
+|---|---|
+| Asked by the owner | an Obsidian integration "with the full visual overview as another database accessible by the core and conversational models", from the task file in the repository root (not committed; neither is the vault) |
+| Foundation (`knowledge/`) | notes, safe files, index, watcher, map, service. Markdown is the truth; index, earlier versions and the log live in `<data>/knowledge/` |
+| Page (`ui/knowledge_page.py`, `note_editor.py`, `knowledge_graph.py`) | tree, recent, pinned, tags, search, editor with preview, links both ways, map, trash, earlier versions |
+| Conflicts | never written over; keep mine, take theirs, keep both, compare |
+| Dependencies | none added (PyYAML was pinned already) |
+| Tests never see the real vault | `service.default_folder()` is used only with the ordinary data folder |
+| Next | 0.73: both minds read it, additions are proposed and accepted, a node on the Overview |
+| Tests | 3380 of 3380 passed |
+
 ## Checkpoint 2026-12-28 (bp): 0.71 pre-alpha — a report for every version
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); an answer of a real model from a report is unseen.**

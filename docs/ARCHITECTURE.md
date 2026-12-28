@@ -41,6 +41,7 @@ GUI process (.venv, Python 3.14, PySide6)
 | `decision/` | Laya request format, decision server (venv-laya), GUI-side runtime | the server never imports Qt |
 | `voice/` | pinned speech models, the voice worker (runs in venv-voice), sentence segmenter, levels, playback clock, mic capture, `VoiceService`, `SpeechDirector` | the worker never imports Qt |
 | `visual/` | visual answers: schema and validator (`spec.py`), intent and type choice (`intent.py`, `choose.py`, the fit veto `fit.py`, numbers written as words `numwords.py`), the user's own numbers (`data.py`), molecules (`chem.py`), the per-turn plan (`planner.py`), the type catalog and narrow requests (`catalog.py`), tolerant parsing (`lenient.py`, `normalize.py`), model-free visuals (`templates.py`, `geo.py`), the bounded passes (`composer.py`), page source (`web/`) and the built page (`assets/stage.html`) | no widgets; see "Visual answers" below |
+| `knowledge/` | the owner's vault of Markdown notes: parsing, safe file access, index, watcher, map, `Knowledge` service | no widgets; see "The knowledge vault" below |
 | `ui/` | main window and chrome, Home (eye stage + chat split), Memory, Models, Browser, Settings and Logs pages, motion system, eye, tuning, theme, widgets, `visual_host.py` (the isolated web view) and `visual_controller.py` | pages render state; logic lives in services. See "Interface" below and `docs/UI.md` |
 | `services.py` | composition root: builds every long-lived service once | dependency injection by constructor |
 | `chat.py` | the chat core (`ChatSession`) | Chat page renders it |
@@ -64,6 +65,7 @@ for heavy work, `core/background.run_in_background` for the few blocking calls
 | `browser/` | temporary isolated browser profiles (deleted when a session stops) |
 | `logs/arnold.log` | rotating log, every record passes the redaction filter |
 | `record.db` | Arnold's record of its own development (SQLite with FTS5), copied from the entries in `src/arnold/record/` and rebuilt when they change; holds nothing about the user |
+| `knowledge/` | for the vault of notes: `index.db` (disposable copy), `history/` (the last versions of every note Arnold replaced), `written.jsonl` (what Arnold itself wrote). The notes are in the vault's own folder |
 | `ui_tuning.json` | optional overrides of the interface tunables (`ui/tuning.py`); absent by default |
 
 API keys live only in memory or, if the user opts in per profile, in the OS
@@ -160,6 +162,25 @@ What Arnold says about itself comes from entries written by hand, never from a m
 * Two switches, `record.core` and `record.cortex`, decide which model reads it: links on the Overview, switches on the
   Updates page (`ui/updates_page.py`). A question about Arnold is never looked up on the web. Without any model the fitting
   entry is read out as it is written.
+
+## The knowledge vault (`knowledge/`, 0.72)
+
+A folder of Markdown notes that belongs to the owner (`knowledge.path`; empty means `Arnold_Personal_Knowledge_Vault` beside the
+program, only with the ordinary data folder, so no test or trial can touch it). **The files are the truth**; all else can be deleted.
+
+    any program -> folder -> watch.py (thread) -> index.sync() -> Changes -> Knowledge.changed (signal) -> tree, note, links, map
+    editor / Arnold -> Knowledge.write(path, text, expect) -> files.write -> index.touch() -> the same signal
+
+* `files.py` is the only way to the disk: paths are cleaned and resolved, nothing outside the folder, no junctions, only `.md`; writes go
+  to a temporary file that is swapped in; line endings and encoding stay as they were. `expect` is the digest of the text a change was
+  made from: if the file differs, `Conflict` is raised and nothing is written. The replaced text goes to `history/`; deleting moves to `.trash`.
+* `watch.py` waits on Windows' change notification (quiet for 0.12 s, at most 1 s; a look every 30 s anyway; once a second elsewhere).
+* `index.py` compares time and size, reads what differs, recognises renames by content. A write by Arnold is entered at once with its
+  digest, so its own echo is no news: there is no loop. FTS5 over sections; links are resolved like Obsidian does (path, name, alias).
+* `note.py`: front matter through `yaml.safe_load`; `confidence` as one of six kinds; `stale()` by kind and age or `review:`.
+* `graph.py`: groups are folders, or in a flat vault the headings of its index note; force layout in the background.
+* `ui/note_editor.py` never drops words: autosave off the window's thread, a bar for conflicts, `rescue()` writes beside the note when
+  Arnold closes during one. Notes are shown as data: no HTML, pictures only from the vault, only http(s) and mailto links leave it.
 
 ## The chain of thought (`core/mind.py`, 0.64)
 

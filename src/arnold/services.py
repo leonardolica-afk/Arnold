@@ -39,6 +39,7 @@ from .models.hub_client import HubClient
 from .models.registry import ModelRegistry, scan_hf_cache
 from .models.runtime import LlamaServer, resolve_server
 from .record.library import Library
+from .knowledge.service import Knowledge
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +67,7 @@ class Services(QObject):
         except Exception:  # noqa: BLE001 - a store that cannot write still opens
             log.exception("could not note the version")
         self.record = Library(data_dir() / "record.db")          # Arnold Updates: its own development (opened when first asked)
+        self.knowledge = Knowledge(self.config, self)            # the owner's vault of Markdown notes (opened by start())
         self.tasks.changed.connect(self._record_task)
         self.registry = ModelRegistry(parent=self)
         self.downloads = DownloadManager(self.registry, cache_dir=self.config.get("downloads.cache_dir", ""),
@@ -208,6 +210,7 @@ class Services(QObject):
                 notes.append(f"Memory: imported {result['events']} events from {result['conversations']} conversations")
         except Exception:  # noqa: BLE001 - the app works without the import; it is retried next start
             log.exception("memory import failed")
+        self.knowledge.start()
         run_in_background(probe, self._on_hardware, lambda err: log.warning("hardware probe failed: %s", err))
         if data_dir_is_default():             # (a test's stand-in server lists no devices)
             self.governor.learn(resolve_server(self.config.get("reasoning.local.runtime_path", "")))
@@ -440,4 +443,5 @@ class Services(QObject):
         self.vault.lock()
         self.runtime.shutdown()
         self.record.close()
+        self.knowledge.stop()
         self.memory.close()
