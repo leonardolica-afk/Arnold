@@ -139,6 +139,8 @@ process its priority, its cores and its graphics priority (`core/limits.py`), on
 in front, the lowest while one fills the screen (`ui/presence.py`). `core/monitor.py` reads memory, load, temperature and
 what each of Arnold's processes holds, only while somebody watches; `core/advice.py` turns that into one sentence of advice.
 The level is one dial in three places (`ui/dial.py`) and the numbers are one panel on every page (`ui/monitor_panel.py`).
+The same bars and table, for memory only, are the Resource Profile of the Core inspector and of a model's page
+(`ui/resource_profile.py`, 0.70); a model that is not running is shown there by its estimate (`with_planned`).
 
 ## Arnold's record of itself (`record/`, 0.63)
 

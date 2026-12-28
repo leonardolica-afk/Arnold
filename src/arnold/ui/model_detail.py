@@ -23,12 +23,12 @@ from ..models.registry import display_name
 from ..models.tested import tested_for
 from . import icons, theme
 from .brands import BrandBadge
-from .kit import CategoryBadge, Gauge, MeterBar, TierPill, card, section_title, stagger_in
+from .kit import CategoryBadge, Gauge, TierPill, card, section_title, stagger_in
+from .resource_profile import Planned, ResourceProfile
 from .skeleton import Skeleton
 from .switches import SWITCH, paint_switch
 from .widgets import Pill, ScrollColumn, button, label
 
-BLUE = theme.GLOW
 STATUS_SUFFIX = {"recommended": "Fits in GPU VRAM", "full": "100% GPU", "ram": "System RAM spillover",
                  "slow": "Heavy spillover", "beyond": "", "unknown": ""}
 
@@ -469,21 +469,13 @@ class ModelDetailPage(QWidget):
         if verdict["need_gb"] is None:
             box.layout().addWidget(label("The size is unknown, so the memory needed cannot be estimated.", "muted"))
             return box
-        total = verdict["vram_total_gb"]
-        vram = MeterBar(f"{verdict['vram_gb']:.1f} GB / {total:.1f} GB VRAM" + (
-            f" ({verdict['vram_gb'] / total * 100:.0f}% full)" if total else ""))
-        color = verdict["color"] if verdict["tier"] in ("recommended", "full") else BLUE
-        vram.set(verdict["vram_gb"] / total if total else 0, "", color, animate)
-        box.layout().addWidget(vram)
+        part = {"voice": "voice", "decision": "decision", "image": "other"}.get(v["cat"], "core")
+        box.layout().addWidget(ResourceProfile(self.s, None if v["active"] else Planned(
+            part, v["name"], verdict["vram_gb"] * 1024, verdict["ram_gb"] * 1024), animate))
         share = verdict["gpu_share"]
         box.layout().addWidget(label("100% GPU resident • optimal speed" if share >= 0.999 else
                                      f"{share * 100:.0f}% on the GPU" if share > 0 else "Runs from system RAM (CPU)",
                                      "muted", wrap=False))
-        ram_total = verdict["ram_total_gb"] or 1
-        spill = MeterBar(f"{verdict['ram_gb']:.1f} GB / {verdict['ram_total_gb']:.1f} GB system RAM" +
-                         (" (no spillover)" if verdict["ram_gb"] <= 0 else " (offloaded)"))
-        spill.set(verdict["ram_gb"] / ram_total, "", theme.WARN if verdict["ram_gb"] > 0 else theme.FAINT, animate)
-        box.layout().addWidget(spill)
         how = f"≈{verdict['need_gb']:.1f} GB needed at your context size (weights + KV cache + buffers)"
         if v["estimated_at"]:
             how += f", estimated at {v['estimated_at']}"

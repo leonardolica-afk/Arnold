@@ -78,6 +78,10 @@ class Flow:
         track = self.tracks.get(name)
         return track.value(motion.clock()) if track else 0.0
 
+    def settle(self) -> None:
+        """Be there at once, without the way."""
+        self.tracks = {name: GestureTrack(t.target) for name, t in self.tracks.items()}
+
     def moving(self, now: float) -> bool:
         return any(t.active(now) for t in self.tracks.values())
 
@@ -255,9 +259,9 @@ class PartsTable(Meter):
     ROW, HEAD = 25, 22
     COLUMNS = (("VRAM", 62), ("RAM", 62), ("CPU", 44), ("GPU", 44))
 
-    def __init__(self, shared: Shared, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, shared: Shared, parent: Optional[QWidget] = None, columns: Optional[tuple] = None) -> None:
         super().__init__(self.HEAD, parent)
-        self.shared = shared
+        self.shared, self.columns = shared, columns or self.COLUMNS
         self.rows: list[tuple[str, str, tuple[str, ...]]] = []
         self.setMouseTracking(True)
         shared.changed.connect(self.update)
@@ -267,7 +271,7 @@ class PartsTable(Meter):
             self.rows = rows
             self.setFixedHeight(self.HEAD + self.ROW * len(rows))
             self.setAccessibleDescription("; ".join(f"{name}: " + ", ".join(
-                f"{head} {value}" for (head, _w), value in zip(self.COLUMNS, values)) for _k, name, values in rows))
+                f"{head} {value}" for (head, _w), value in zip(self.columns, values)) for _k, name, values in rows))
             self.update()
 
     def _row(self, y: float) -> Optional[tuple[str, str, tuple[str, ...]]]:
@@ -286,7 +290,7 @@ class PartsTable(Meter):
         p, w = self.painter(), float(self.width())
         right = w
         spots = []
-        for head, width in reversed(self.COLUMNS):
+        for head, width in reversed(self.columns):
             spots.insert(0, QRectF(right - width, 0, width, self.HEAD))
             _text(p, spots[0], head, 11, theme.FAINT, right=True)
             right -= width

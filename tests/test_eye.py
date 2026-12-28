@@ -477,7 +477,7 @@ def test_a_press_is_followed_after_a_human_latency_and_contracts_the_iris():
     assert eye.on_pointer(1.0, 0.8, -0.2, "press")
     for i in range(1, 9):
         eye.on_pointer(1.0 + i * 0.05, 0.8, -0.2, "move")
-    assert abs(eye.sample(1.15).gx) < 0.08                                 # not yet: ~200 ms latency
+    assert abs(eye.sample(1.06).gx) < 0.08                                 # not yet: a glance has a short latency
     held = eye.sample(1.6)
     assert held.gx > 0.15 and held.gy < 0 and held.focus < 0.9            # looks there, contracted
     assert eye.on_pointer(1.7, 0.8, -0.2, "release")
@@ -486,6 +486,21 @@ def test_a_press_is_followed_after_a_human_latency_and_contracts_the_iris():
     thinking = _turn()
     thinking.sample(0.5)
     assert not thinking.on_pointer(0.5, 0.5, 0.0, "press")                 # red: no touch feedback
+
+
+@pytest.mark.organic
+@pytest.mark.parametrize("fps", [30, 60, 120])
+def test_the_eye_is_on_a_press_almost_at_once_but_does_not_teleport(fps):
+    """The owner: "the iris lags a little much behind". A quick human glance: about 0.08 s to start, there by 0.2 s."""
+    eye = _idle()
+    eye.sample(0.99)
+    eye.on_pointer(1.0, 0.2, 0.0, "press")                                 # a place inside the eye's reach
+    seen = [(i / fps, eye.sample(1.0 + i / fps)) for i in range(1, fps + 1)]
+    there = seen[-1][1].gx
+    assert there > 0.15
+    arrived = next(t for t, p in seen if p.gx >= 0.9 * there)
+    assert 0.09 < arrived <= 0.2                                           # neither glued to the pointer nor late
+    assert next(p for t, p in seen if t >= 0.25).focus < 0.86              # the iris closes with the glance, not after it
 
 
 def test_rays_keep_their_spacing_at_every_size():

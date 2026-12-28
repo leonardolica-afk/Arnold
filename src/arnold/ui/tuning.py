@@ -159,9 +159,9 @@ class Glance:
 @dataclass
 class Touch:                          # the eye answers a press in the empty stage; the "off" state
     enabled: bool = True
-    latency_ms: float = 200           # a human saccade latency before the eye reacts
+    latency_ms: float = 80            # the iris starts to close with the glance (gaze.POINTER_LATENCY_S)
     press_focus: float = 0.8          # the opening contracts while held ...
-    press_ms: float = 220
+    press_ms: float = 140
     release_ms: float = 520           # ... and relaxes when released
     off_shell: float = 0.5            # shell opacity while no model is loaded
     sleep_ms: float = 700

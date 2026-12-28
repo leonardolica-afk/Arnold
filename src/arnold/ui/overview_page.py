@@ -57,8 +57,9 @@ from . import icons, motion, theme
 from .animated import driver, reduced_motion
 from .blit import blit, plain
 from .chrome import IconButton
-from .kit import FrostedDrawer, MeterBar, TierPill, card, section_title, stagger_in
+from .kit import FrostedDrawer, TierPill, card, section_title, stagger_in
 from .model_detail import Switch
+from .resource_profile import Planned, ResourceProfile
 from .widgets import Choice, button, label
 
 STATE_COLORS = {"ok": theme.GOOD, "warn": theme.WARN, "bad": theme.BAD, "off": "#8A949E", "planned": "#8A949E"}
@@ -1657,16 +1658,9 @@ class OverviewPage(QWidget):
         if v and v.get("need_gb") is not None:
             box = card(20, 12)
             box.layout().addWidget(section_title("Resource Profile"))
-            total = v["vram_total_gb"]
-            vram = MeterBar("VRAM allocation")
-            vram.set(v["vram_gb"] / total if total else 0,
-                     f"{v['vram_gb']:.1f} GB / {total:.0f} GB" + (f" ({v['vram_gb'] / total * 100:.0f}%)" if total
-                                                                  else ""), theme.GLOW, animate)
-            box.layout().addWidget(vram)
-            spill = MeterBar("System RAM spillover")
-            spill.set(v["ram_gb"] / (v["ram_total_gb"] or 1), f"{v['ram_gb']:.1f} GB",
-                      theme.WARN if v["ram_gb"] else theme.FAINT, animate)
-            box.layout().addWidget(spill)
+            running = self.s.runtime.state in ("starting", "loading", "ready")
+            box.layout().addWidget(ResourceProfile(self.s, None if running else Planned(
+                "core", core["title"], v["vram_gb"] * 1024, v["ram_gb"] * 1024), animate))
             if v["ram_gb"]:
                 box.layout().addWidget(label("Slower execution: part of the model runs from system RAM.", "faint"))
             d.body.add(box)

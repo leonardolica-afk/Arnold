@@ -1,5 +1,18 @@
 # Status
 
+## Checkpoint 2026-12-28 (bo): 0.70 pre-alpha — memory in colour, and a quicker eye
+
+**Status: acceptance pending (the owner's own eyes on both) on branch `claude/sweet-mendel-ohfal2` (PR #2).**
+
+| item | result |
+|---|---|
+| Asked by the owner | "every time that this resource profile appears, replace it for the detailed and colorcoded one from the Performance side panel"; "the iris lags a little much behind, make it react faster, not instantly but almost, like a real human eye" |
+| Resource Profile (`ui/resource_profile.py`) | in the Core inspector and on a model's page: the hardware panel's bars and table (graphics memory and memory per part), live, looked at only while shown. The ring, processor and temperatures stay in the panel |
+| A model that is not running | its estimate takes the place of the running one's measured share, marked as an estimate; says how much would not fit beside what runs now |
+| Eye on a press (`eye/gaze.py`, `tuning.Touch`) | start 200 → 80 ms, nine tenths of the way 317 → 133 ms at 120 pictures a second (offscreen, from the pose itself) |
+| How it was checked | tests first (the eye's failed at 0.32 s); pictures of both places with made-up numbers, offscreen. Not seen in the real window |
+| Tests | 3298 of 3298 passed |
+
 ## Checkpoint 2026-12-28 (bn): 0.69 pre-alpha — a handoff, and a test run in a minute
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2). No change to what Arnold does.**

@@ -13,7 +13,7 @@ rather than snapping back to the centre; speaking and listening it stays attenti
 centre. "off" (no model loaded) is perfectly still.
 
 A pointer (the user pressing in the empty stage) is followed with a human saccade latency
-(``pointer_latency_s``, ~200 ms) and with pursuit while it is dragged.
+(``POINTER_LATENCY_S``: a quick one, 80 ms) and with pursuit while it is dragged.
 """
 from __future__ import annotations
 
@@ -46,7 +46,8 @@ MODES = {
 }
 MICRO = (0.004, 0.014)            # microsaccade amplitude (x R)
 MICRO_S = 0.025                   # microsaccade duration
-POINTER_LATENCY_S = 0.2
+POINTER_LATENCY_S = 0.08          # the quickest human glances ("express saccades") start after 80 to 120 ms
+POINTER_TAU_S = 0.028             # then nine tenths of the way take about 65 ms, as long as a real saccade
 
 
 def min_jerk(p: float) -> float:
@@ -203,7 +204,7 @@ class Gaze:
             # critically damped step toward the delayed target (frame-rate independent enough at 30-240 Hz)
             last = getattr(self, "_pt", now)
             dt = max(0.0, min(0.1, now - last))
-            k = 1.0 - math.exp(-dt / 0.06)
+            k = 1.0 - math.exp(-dt / POINTER_TAU_S)
             self._px += (tx - self._px) * k
             self._py += (ty - self._py) * k
         self._pt = now
