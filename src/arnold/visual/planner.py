@@ -113,6 +113,8 @@ class Plan:
     says: str = ""                     # the whole answer, ready too (a guided tour): no model is asked
     beats: list = field(default_factory=list)   # what the stage does while it is said (``tours``)
     material: str = ""                 # what a visual drawn before the answer is made from (a reply that described it)
+    later: bool = False                # asked for "in the background": made by the studio after the answer
+    settled: bool = False              # its forms were chosen for this very subject (``composer.Job.settled``)
 
     @property
     def heavy(self) -> bool:
@@ -186,6 +188,15 @@ def unavailable_note(reason: str = "") -> str:
     why = f" ({reason.strip().rstrip('.')[:160]})" if reason.strip() else ""
     return note(f"No visual could be drawn for this request{why}. Say so in one short sentence, then answer in "
                 "words. Do not describe or promise a picture.")
+
+
+def for_later(p: Plan, question: str) -> Plan:
+    """The same request, to be prepared in the background: the answer comes first and says so."""
+    what = being_drawn(p).replace("_", " ")
+    what = f"The {what}" if what and what != "board" else "The visual"
+    return replace(p, action="pass", explicit=True, later=True, question=question, note=note(
+        f"{what} the user asked for is being prepared in the background. Its card appears under this reply when it is ready. "
+        "Say so in half a sentence, then answer in words. Never speak of it as if it were on screen already."))
 
 
 def orbit_spec(speed: float = 1.0, gravity: float = 1.0, portuguese: bool = False) -> dict:
@@ -889,7 +900,7 @@ def _other_view(on_screen: dict, pt: bool, previous: str, said: str, count: int 
     question = (f"{subject} (outra visão do mesmo assunto, diferente de: {shown_as} \u201c{title}\u201d)" if pt else
                 f"{subject} (another view of the same subject, not the {shown_as} \u201c{title}\u201d again)")
     return Plan("pass", catalog.CATALOG[panels[0][0]]["kind"] if panels else None, explicit=True, panels=panels or None,
-                question=question[:500], material=said[:2500])
+                question=question[:500], material=said[:2500], settled=bool(panels))
 
 
 def _ready(text: str, mode: str, it: intent.Intent, pt: bool) -> Optional[Plan]:

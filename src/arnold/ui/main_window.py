@@ -27,6 +27,7 @@ from ..models.registry import display_name
 from . import tuning, winframe
 from .activity import ActivityAdapter
 from .browser_page import BrowserPage
+from .dial import CornerDial
 from .chat_page import ChatPage
 from .chrome import Header, NavRail, NotificationsPanel, StatusPanel
 from .layout_host import SplitHost
@@ -34,8 +35,10 @@ from .logs_page import LogsPage
 from .memory_page import MemoryPage
 from .floating_chat import ChatBubble, FloatingChat
 from .models_page import ModelsPage
+from .monitor_panel import EdgeTab, MonitorPanel
 from .overview_page import OverviewPage
 from .pages import PageStack
+from .presence import Presence
 from .settings_page import SettingsPage
 from .stage import Stage
 from .toast import ActionToast
@@ -134,6 +137,14 @@ class MainWindow(QMainWindow):
         self.float_chat = FloatingChat(self.content, services, self.visuals.submit)
         self.bubble.clicked.connect(self.float_chat.toggle)
         self.float_chat.go_home.connect(self._float_to_home)
+        self.monitor = MonitorPanel(self.content, services)
+        self.monitor.asked.connect(self._take_advice)
+        self.edge = EdgeTab(self.content)               # on every page: opens the hardware panel
+        self.edge.clicked.connect(self.toggle_monitor)
+        self.monitor.placed.connect(self._place_edge)
+        self.monitor.closed.connect(lambda: self.edge.setChecked(False))
+        self.dial = CornerDial(services.governor, self.stage)
+        self.presence = Presence(services.governor, parent=self)
         self.overview.navigate.connect(self.open_target)
         self.settings.navigate.connect(self.open_target)
         self.overview.open_model.connect(self._open_model_info)
@@ -152,6 +163,8 @@ class MainWindow(QMainWindow):
         self.chat.visual_requested.connect(self._show_visual)
         self.stage.graphic_failed.connect(lambda msg: self.header.activity.setText(f"Visual not shown: {msg}"))
         self.stage.graphic_shown.connect(self._on_visual_shown)
+        self.stage.graphic_closed.connect(self._place_dial)
+        self.stage.installEventFilter(self)
         self.models.use_in_chat.connect(lambda: self.show_page("chat"))
         if use_custom_frame:
             self.header.btn_min.clicked.connect(self.showMinimized)
@@ -167,6 +180,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+J"), self, activated=self.toggle_chat)
         QShortcut(QKeySequence("Ctrl+Space"), self, activated=self.activity.toggle_listening)
         QShortcut(QKeySequence("Ctrl+."), self, activated=self.activity.stop_all)
+        QShortcut(QKeySequence("Ctrl+M"), self, activated=self.toggle_monitor)
         esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._escape)
         esc.setContext(Qt.ShortcutContext.WindowShortcut)
         self._refresh_status()
@@ -212,7 +226,16 @@ class MainWindow(QMainWindow):
         if page not in self.pages:
             return False
         self.show_page(page)
-        if page == "settings":
+        if target.get("visual"):
+            conversation_id, message_id, visual_id = target["visual"]
+            chat = self.s.chat
+            if chat.conversation.id != conversation_id and not chat.open(conversation_id):
+                return False                              # (deleted since)
+            return self.visuals.open_message(message_id, visual_id)
+        if target.get("panel") == "monitor":
+            if not self.monitor.is_open:
+                self.toggle_monitor()
+        elif page == "settings":
             self.settings.highlight(target.get("setting", ""), target.get("section", ""))
         elif page == "models" and target.get("find") in FINDS:
             query, cats = FINDS[target["find"]]
@@ -223,7 +246,7 @@ class MainWindow(QMainWindow):
 
     def _maybe_toast(self, notice_id: str) -> None:
         notice = next((n for n in self.s.notices.items() if n.id == notice_id), None)
-        if notice is not None and notice.target and notice.level in ("warning", "error"):
+        if notice is not None and notice.target and (notice.level in ("warning", "error") or notice.target.get("asked")):
             self.toast.show_notice(notice)
 
     def _open_model_info(self, key: str) -> None:
@@ -246,13 +269,47 @@ class MainWindow(QMainWindow):
         if self.float_chat.isVisible():
             self.float_chat.place()
             self.float_chat.raise_()
+        self.monitor.bottom = 16 if on_home else 92           # the chat button keeps its corner
+        self.monitor.relayout()
+        if self.monitor.isVisible():
+            self.monitor.raise_()
+        self._place_edge()
         if self.toast.isVisible():
             self.toast.place()
             self.toast.raise_()
 
+    def _place_edge(self) -> None:
+        """The tab sits at the page's right edge, or at the open panel's left one."""
+        x = self.content.width()
+        if self.monitor.isVisible():
+            x = min(x, self.monitor.x() + 1)
+        self.edge.move(x - self.edge.width(), round((self.content.height() - self.edge.height()) * 0.42))
+        self.edge.raise_()
+
+    def _place_dial(self) -> None:
+        """The small dial stands in the stage's corner while the eye has the stage to itself."""
+        self.dial.setVisible(not self.stage.graphic_visible and self.stage.width() >= 340 and self.stage.height() >= 260)
+        self.dial.place()
+
+    def toggle_monitor(self) -> None:
+        self.monitor.toggle()
+        self.edge.setChecked(self.monitor.is_open)
+        if self.monitor.is_open and self.float_chat.is_open:
+            self.float_chat.close_popover()
+        self._place_edge()
+
+    def _take_advice(self, what: str) -> None:
+        if what == "reload":
+            self.s.reload_local_model()
+        elif what.startswith("load:"):
+            self.s.load_local_model(what[5:])
+
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
-        if obj is self.content and event.type() == QEvent.Type.Resize:
-            self._place_floating()
+        if event.type() == QEvent.Type.Resize:
+            if obj is self.content:
+                self._place_floating()
+            elif obj is self.stage:
+                self._place_dial()
         return super().eventFilter(obj, event)
 
     def open_chat(self) -> None:
@@ -276,8 +333,11 @@ class MainWindow(QMainWindow):
         self.header.chat.setChecked(on)
 
     def _escape(self) -> None:
-        """Escape closes the innermost thing: graphic, then chat (popups and dialogs close themselves)."""
-        if self.stage.graphic_visible and self.stack.currentWidget() is self.home and not (
+        """Escape closes the innermost thing: the hardware panel, the graphic, then the chat (popups and dialogs close
+        themselves)."""
+        if self.monitor.is_open:
+            self.monitor.close_drawer()
+        elif self.stage.graphic_visible and self.stack.currentWidget() is self.home and not (
                 self.home.chat_open and self.chat.isAncestorOf(self.focusWidget())):
             self.stage.close_graphic()
         elif self.home.chat_open and self.stack.currentWidget() is self.home:
@@ -294,6 +354,7 @@ class MainWindow(QMainWindow):
         self.visuals.open_message(message_id, visual_id, panel)
 
     def _on_visual_shown(self, _owner: dict) -> None:
+        self._place_dial()
         if self.home.compact and self.home.chat_open:
             self.close_chat()                      # compact: the stage takes the view
 
@@ -343,6 +404,7 @@ class MainWindow(QMainWindow):
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange and not self.isMinimized():
             self.stage.kick()                       # restored: the stage paused while minimized
+            self.monitor.kick()
         if event.type() == QEvent.Type.WindowStateChange and self._frame is not None:
             self.header.btn_max.set_icon("restore" if self.isMaximized() else "maximize")
             self.header.btn_max.setToolTip("Restore" if self.isMaximized() else "Maximize")

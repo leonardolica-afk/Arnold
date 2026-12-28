@@ -136,6 +136,8 @@ class Services(QObject):
         self.tasks.changed.connect(self._notice_task)
         self.chat.message_added.connect(self._notice_chat)
         self.chat.memory_learned.connect(self._notice_memory)
+        self.chat.desk.finished.connect(self._notice_visual)
+        self.chat.desk.gave_up.connect(lambda _c, _m, reason: n.post(WARNING, "visual", "A visual could not be made", reason))
         self.decision.state_changed.connect(
             lambda state: n.post(ERROR, "decision", "Decision model failed", self.decision.error,
                                  target=TARGETS["decision"])
@@ -183,6 +185,12 @@ class Services(QObject):
         if message.get("role") == "notice" and message.get("status") == "error":
             self.notices.post(WARNING, "chat", "Arnold could not answer", message.get("content", ""),
                               target=TARGETS["reasoning"])
+
+    def _notice_visual(self, conversation_id: str, message_id: str, visual_id: str, title: str, asked: bool) -> None:
+        """Something made in the background is ready: the bell opens it, in whichever conversation it is."""
+        self.notices.post(SUCCESS, "visual", f"Ready: {title}" if title else "A visual is ready", "You asked for it." if asked else
+                          "Arnold prepared it while nobody was waiting.",
+                          target={"page": "home", "visual": [conversation_id, message_id, visual_id], "asked": asked, "action": "Open it"})
 
     # -- startup --------------------------------------------------------------
     def start(self, scan_cache: bool = True, migrate_legacy: Optional[bool] = None) -> list[str]:
@@ -403,6 +411,7 @@ class Services(QObject):
         self._greet_pending = False
         self._greet_timer.stop()
         self.chat.stop()
+        self.chat.desk.studio.drop()
         self.voice.shutdown()
         self.browser.shutdown()
         self.decision.shutdown()

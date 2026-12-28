@@ -3,7 +3,7 @@
 One card per visual: a miniature drawn from its own data (``visual_sketch``), its title, what kind of visual it is
 and whether it is the one on screen. A board shows the miniature of each of its views; a click on one opens the board
 on that view. A visual still being drawn, or being prepared in the background, has a card too, so nothing appears out
-of nowhere. The cards know nothing of the stage: they say what was asked for (``opened``) and are told what is on
+of nowhere; one that was made in the background carries a small light until it is opened. The cards know nothing of the stage: they say what was asked for (``opened``) and are told what is on
 screen (``set_on_screen``).
 """
 from __future__ import annotations
@@ -64,9 +64,9 @@ class VisualCard(QWidget):
 
     opened = Signal(int)                  # the board view clicked, -1 for the visual as a whole
 
-    def __init__(self, title: str, spec: dict, lang: str = "") -> None:
+    def __init__(self, title: str, spec: dict, lang: str = "", made: Optional[dict] = None, new: bool = False) -> None:
         super().__init__()
-        self.title = title
+        self.title, self.made, self.new = title, made or {}, bool(new)
         self.kind = visual_sketch.name(spec, lang)
         self.lang = lang or spec.get("lang", "")
         self.panels = [q for q in spec.get("panels", []) if isinstance(q, dict)] if spec.get("kind") == "board" else []
@@ -86,8 +86,18 @@ class VisualCard(QWidget):
     def _describe(self) -> None:
         pt = self.lang == "pt"
         state = ("na tela" if pt else "on screen") if self.on_screen else ""
-        self.meta = " · ".join(b for b in (self.kind, (f"{len(self.panels)} vistas" if pt else f"{len(self.panels)} views") if self.panels else "", state) if b)
+        fresh = ("novo" if pt else "new") if self.new and not self.on_screen else ""
+        away = str(self.made.get("model", "")).removeprefix("API · ") if self.made.get("remote") else ""      # what left this computer is said
+        self.meta = " · ".join(b for b in (self.kind, (f"{len(self.panels)} vistas" if pt else f"{len(self.panels)} views") if self.panels else "",
+                                           fresh, state, away) if b)
         self.setAccessibleName(f"{self.title}. {self.meta}")
+        self.setToolTip(written_by(self.made, pt))
+
+    def set_new(self, new: bool) -> None:
+        if bool(new) != self.new:
+            self.new = bool(new)
+            self._describe()
+            self.update()
 
     def set_on_screen(self, on: bool, panel: int = -1) -> None:
         panel = panel if on else -1
@@ -138,6 +148,12 @@ class VisualCard(QWidget):
         p.setPen(QColor(theme.MUTED))
         p.drawText(QRectF(text_left, top + 17, room, 19), int(Qt.AlignmentFlag.AlignVCenter),
                    QFontMetricsF(small).elidedText(self.meta, Qt.TextElideMode.ElideRight, room))
+        if self.new and not self.on_screen:             # made in the background and not looked at yet
+            at = QPointF(PAD + THUMB.width() - 1.0, PAD + 1.0) if not self.panels else QPointF(self.width() - 44.0, 22.0)
+            for size, color in ((5.5, theme.CARD), (3.5, theme.FOCUS)):
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(color))
+                p.drawEllipse(at, size, size)
         spot = QPointF(self.width() - 22.0, 22.0 if self.panels else self.height() / 2)
         if on > 0:                                      # a small light: this one is on the stage
             c = QColor(theme.CONNECTED)
@@ -190,12 +206,28 @@ class VisualCard(QWidget):
         self.update()
 
 
+def written_by(made: dict, pt: bool = False) -> str:
+    """"Written by Qwen3.8 27B in 14 s (a diagram or chart)"; nothing for a visual that needed no model."""
+    model = str((made or {}).get("model", "")).removeprefix("Local · ").removeprefix("API · ")
+    if not model:
+        return ""
+    seconds, why = made.get("seconds"), str(made.get("why", ""))
+    took = (f" em {seconds:.0f} s" if pt else f" in {seconds:.0f} s") if isinstance(seconds, (int, float)) and seconds >= 1 else ""
+    why = why.split("~")[-1 if pt else 0]
+    return f"{'Escrito por' if pt else 'Written by'} {model}{took}" + (f" ({why})" if why else "")
+
+
 class PendingCard(QWidget):
-    """A visual on its way. The light passing over it moves only while the card can be seen."""
+    """A visual on its way. The light passing over it moves only while the card can be seen. One that is prepared in the
+    background can be sent away again (``dismissable``)."""
+
+    dismissed = Signal()
 
     def __init__(self, title: str, meta: str) -> None:
         super().__init__()
-        self.title, self.meta = title, meta
+        self.title, self.meta, self.dismissable = title, meta, False
+        self._over = False
+        self.setMouseTracking(True)
         self._token: Optional[int] = None
         self._phase = 0.0
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -210,6 +242,27 @@ class PendingCard(QWidget):
             self.title, self.meta = title, meta
             self.setAccessibleName(f"{title}. {meta}")
             self.update()
+
+    def _cross(self) -> QRectF:
+        return QRectF(self.width() - 34.0, self.height() / 2 - 12, 24, 24)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        super().mouseMoveEvent(event)
+        over = self.dismissable and self._cross().contains(event.position())
+        if over != self._over:
+            self._over = over
+            self.setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.ArrowCursor)
+            self.setToolTip("Do not prepare this one" if over else "")
+            self.update()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        super().leaveEvent(event)
+        self._over = False
+        self.update()
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.dismissable and self._cross().contains(event.position()):
+            self.dismissed.emit()
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -252,7 +305,10 @@ class PendingCard(QWidget):
         path.addRoundedRect(r.adjusted(1, 1, -1, -1), RADIUS - PAD - 1, RADIUS - PAD - 1)
         p.fillPath(path, self._light(r))
         left = r.right() + 12.0
-        room = self.width() - left - PAD
+        room = self.width() - left - (40 if self.dismissable else PAD)
+        if self.dismissable:
+            c = self._cross()
+            icons.paint(p, "close", QRectF(c.x() + 6, c.y() + 6, 12, 12), QColor(theme.TEXT if self._over else theme.MUTED))
         for size, dy, color, words in ((14, -18, theme.TEXT_2, self.title), (12, 0, theme.MUTED, self.meta)):
             font = theme.ui_font(size)
             p.setFont(font)
@@ -275,6 +331,7 @@ class VisualStrip(QWidget):
     """The cards of one reply."""
 
     opened = Signal(str, int)             # visual id, board view (-1: as a whole)
+    dismissed = Signal()                  # the visual that is being prepared is not wanted
 
     def __init__(self) -> None:
         super().__init__()
@@ -301,17 +358,20 @@ class VisualStrip(QWidget):
                 if r["id"] in self.cards:
                     continue
                 spec = r["spec"]
-                card = VisualCard(str(spec.get("title") or visual_sketch.name(spec, lang)), spec, lang)
+                card = VisualCard(str(spec.get("title") or visual_sketch.name(spec, lang)), spec, lang, r.get("made"), r.get("new", False))
                 card.opened.connect(lambda panel, vid=r["id"]: self.opened.emit(vid, panel))
                 self.cards[r["id"]] = card
                 self.box.insertWidget(i, card)
             self.set_on_screen(*self._here)
+        for r in records:
+            self.cards[r["id"]].set_new(r.get("new", False))
         self._settle()
 
-    def set_pending(self, title: str = "", meta: str = "") -> None:
+    def set_pending(self, title: str = "", meta: str = "", dismissable: bool = False) -> None:
         """The card of a visual on its way; without a title there is none."""
         if title and self.pending is None:
             self.pending = PendingCard(title, meta)
+            self.pending.dismissed.connect(self.dismissed)
             self.box.addWidget(self.pending)
         elif title:
             self.pending.say(title, meta)
@@ -321,6 +381,9 @@ class VisualStrip(QWidget):
             self.box.removeWidget(self.pending)
             self.pending.deleteLater()
             self.pending = None
+        if self.pending is not None and self.pending.dismissable != dismissable:
+            self.pending.dismissable = dismissable
+            self.pending.update()
         self._settle()
 
     def set_on_screen(self, visual_id: str, panel: int = -1) -> None:

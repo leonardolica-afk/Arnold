@@ -70,6 +70,7 @@ class VisualController(QObject):
         self._panel = -1                              # the board panel asked for with it (-1: as the board opens)
         self.chat.visual_ready.connect(self._on_visual_ready)
         self.chat.visual_more.connect(self._on_visual_more)
+        self.chat.visual_waiting.connect(self._on_visual_waiting)
         self.chat.visual_busy.connect(self._on_drawing)
         self.chat.conversation_changed.connect(self._on_conversation_changed)
         self.chat.message_added.connect(self._on_message_added)
@@ -113,6 +114,7 @@ class VisualController(QObject):
             return False
         spec, owner = found
         self._opening = message_id
+        self.chat.seen(message_id, owner["visual_id"])
         board = spec.get("kind") == "board"
         self._panel = panel if board and 0 <= panel < len(spec.get("panels", [])) else -1
         if self._panel >= 0 and self.context is not None and self.stage.graphic_visible and \
@@ -182,6 +184,11 @@ class VisualController(QObject):
             self.open_message(message_id, visual_id)
         else:
             self._show_history()                      # one more to page to; what is on screen stays
+
+    def _on_visual_waiting(self, conversation_id: str, _message_id: str, _visual_id: str) -> None:
+        """Arnold made one more on his own: nothing on the stage moves for it."""
+        if conversation_id == self.chat.conversation.id and self.stage.graphic_visible:
+            self._show_history()
 
     def _on_visual_ready(self, conversation_id: str, message_id: str, open_now: bool) -> None:
         if conversation_id != self.chat.conversation.id:

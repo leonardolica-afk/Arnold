@@ -14,14 +14,15 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QGraphicsEffect, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from . import icons, motion, theme
 from .animated import Anim, driver, ms, reduced_motion
 from .chrome import IconButton
+from .glass import Frost, Rest
 from .widgets import ScrollColumn
 
 EASE_OUT = motion.CubicBezier(0.22, 1.0, 0.36, 1.0)
@@ -376,65 +377,39 @@ class Drawer(QFrame):
 
 
 class FrostedDrawer(Drawer):
-    """A Drawer of frosted glass: what lies behind it on ``source`` (the Overview graph) shows through,
-    blurred and tinted rgba(13, 18, 28, 0.72), so the links keep glowing behind the inspector. Qt has
-    no backdrop filter: the part of ``source`` under the drawer is grabbed, scaled down and up (a cheap
-    blur) whenever the drawer moves or the source animates (``refresh_backdrop``)."""
+    """A Drawer of frosted glass: what lies behind it shows through, blurred and tinted (``glass.Frost``). It is made
+    from the frame just painted underneath, so it moves with a dragged canvas instead of behind it, and it rests while
+    nothing moves (``glass.Rest``)."""
 
-    TINT = QColor(13, 18, 28, 184)
+    rest = None
 
-    def __init__(self, host: QWidget, source: QWidget, width: int = 400, **kwargs) -> None:
+    def __init__(self, host: QWidget, width: int = 400, **kwargs) -> None:
         super().__init__(host, width=width, **kwargs)
-        self.source = source
-        self._frost: Optional[QPixmap] = None
-        self._frost_at = QPoint()
+        self.frost = Frost()
+        self.rest = Rest(self)
         self.setStyleSheet("QFrame#drawer { background: transparent; border: none; } "
                            "QFrame#drawer QFrame[role=\"card\"] { background: rgba(255, 255, 255, 0.035); "
                            "border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; }")
 
-    def refresh_backdrop(self) -> None:
-        if not self.isVisible() or self.source is None or not self.source.isVisible():
-            return
-        top_left = self.source.mapFrom(self.parentWidget(), self.pos())
-        rect = QRect(top_left, self.size()).intersected(self.source.rect())
-        if rect.isEmpty():
-            self._frost = None
-            return
-        grabbed = self.source.grab(rect)
-        dpr = grabbed.devicePixelRatio()
-        img = grabbed.toImage()
-        w, h = img.width(), img.height()
-        smooth, free = Qt.TransformationMode.SmoothTransformation, Qt.AspectRatioMode.IgnoreAspectRatio
-        small = img.scaled(max(1, w // 12), max(1, h // 12), free, smooth)
-        mid = small.scaled(max(1, w // 4), max(1, h // 4), free, smooth)
-        frost = QPixmap.fromImage(mid.scaled(w, h, free, smooth))
-        frost.setDevicePixelRatio(dpr)
-        self._frost, self._frost_at = frost, rect.topLeft() - top_left
-        self.update()
+    def _place(self, t: float) -> None:
+        if self.rest is not None and self.isVisible():
+            self.rest.wake()                       # it slides over the page: live glass
+        super()._place(t)
 
-    def _frame(self, now: float) -> None:
-        super()._frame(now)
-        self.refresh_backdrop()
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        if self.rest is not None:
+            self.rest.start()
 
-    def paintEvent(self, _e) -> None:  # noqa: N802
+    def hideEvent(self, e) -> None:  # noqa: N802
+        super().hideEvent(e)
+        if self.rest is not None:
+            self.rest.stop()
+
+    def paintEvent(self, e) -> None:  # noqa: N802
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        path = QPainterPath()
-        path.addRoundedRect(r, 18, 18)
-        p.setClipPath(path)
-        p.fillPath(path, QColor(theme.CANVAS))         # what lies outside the graph (the header) stays hidden
-        if self._frost is not None:
-            p.drawPixmap(self._frost_at, self._frost)
-        p.fillPath(path, self.TINT)
-        sheen = QLinearGradient(r.topLeft(), r.bottomLeft())
-        sheen.setColorAt(0.0, QColor(255, 255, 255, 12))
-        sheen.setColorAt(0.35, QColor(255, 255, 255, 0))
-        p.fillPath(path, sheen)
-        p.setClipping(False)
-        p.setPen(QPen(QColor(255, 255, 255, 30), 1))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(path)
+        self.frost.paint(self, p, e.region())
+        p.end()
 
 
 def section_title(text: str) -> QLabel:

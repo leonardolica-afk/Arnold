@@ -1,5 +1,24 @@
 # Status
 
+## Checkpoint 2026-12-28 (bg): 0.62 pre-alpha — a performance dial, a hardware panel, visuals made in the background
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and in the real window.**
+
+| item | result |
+|---|---|
+| Asked by the owner | a dial for how much of the computer Arnold takes (Settings, performance side panel, Home); a side button on every page that opens a translucent hardware panel; glass that keeps up with the map; more complex visuals made in the background and ready to review; an estimate of each visual's size that decides which model writes it (small, big, frontier API) |
+| Dial (`ui/dial.py`, `core/governor.py`) | five levels, by drag, click or keys; never by the mouse wheel (a scrolled page must not change a setting). Arnold steps back one level when another program is in front and to the lowest while one fills the screen, except at Full power (`ui/presence.py`) |
+| Hardware panel (`ui/monitor_panel.py`, `ui/meters.py`) | a tab at the right edge of every page, Ctrl+M. Graphics memory and RAM as one bar and one ring in the same colours per part, processor and graphics load as graphs, cores, temperature, power, layers on the card. The colours pass a colour-blindness check on the panel's surface. `core/advice.py` advises only another file of the same model, never a much smaller model |
+| Glass (`ui/glass.py`) | blurred in the same frame as the map; at rest a finished plate that looks again twice a second. Dragging the Overview with its panel open: 95 % of frames under 18.7 ms (30.0 before, with a blur that lagged) |
+| Overview at rest | only the pulses and the core repaint: 3.5 % of one core (34 to 38 % before). Measured offscreen at 2440 x 1330 |
+| Who writes a visual (`visual/router.py`) | nothing to write: no model. A short list the answer already holds: the small model, and what it wrote is held against the answer (a figure that is not there sends it to the big one). Diagrams and charts: the model that answers. Lessons, animations, 3D scenes and unusually large requests: the API profile named in Settings, if there is one. A visual that fails goes one hand up |
+| What such a profile receives (`visual/desk.py`) | the question, the answer and the outline of the visual on screen, without the user's name; nothing when they hold something from the open vault or from Arnold's memories (or when that cannot be checked). It never stands in for a local model that is not loaded, and what was said to a local model is not sent to an API later |
+| Background work (`visual/studio.py`, `ideas.py`) | after a longer explanation one or two richer visuals of the subject, one at a time; it stops the moment a message is sent, and waits for the voice, a browser task or a full-screen program. Nothing at the lowest level, nothing over an API unless allowed. A card shows how far it is and can be dismissed; a finished one has a light, and the bell opens it in whichever conversation it is. "... in the background" and a visual interrupted by a new message go there too; "never mind" drops it |
+| API profiles in Settings | provider list, and "Choose" asks the server for its models (a GET, nothing billed) |
+| Found on the way | a visual form chosen for the subject was checked again against the wording and could become a flowchart (`Job.settled`); a phone number typed without its country code was not recognised as the vault's |
+| Not checked | a real model writing in the background, the real Google API, the thresholds of the router. Everything here ran against scripted servers and staged hardware numbers |
+| Tests | 2911 of 2911 passed, five new test files (`test_advice`, `test_dial`, `test_monitor_panel`, `test_visual_desk`, `test_visual_desk_ui`) |
+
 ## Checkpoint 2026-12-27 (bf): 0.61 pre-alpha — first takes, an end to thinking, an eye that looks busy
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models.**

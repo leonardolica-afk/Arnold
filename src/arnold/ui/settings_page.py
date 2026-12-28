@@ -21,12 +21,12 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
 
 from ..core.logsetup import redact
 from ..core.paths import data_dir, logs_dir, playwright_chromium, runtimes_dir, venv_python
-from ..llm.endpoints import models_endpoint, validate_api_base_url
+from ..llm.endpoints import PROVIDERS, chat_models, models_endpoint, validate_api_base_url
 from ..models.registry import default_hf_cache, display_name
 from ..models.runtime import resolve_server
 from .widgets import Pill, ScrollColumn, button, label, row
 
-SECTIONS = ["General", "Voice & appearance", "Reasoning", "Web search", "Decision model", "Browser",
+SECTIONS = ["General", "Performance", "Voice & appearance", "Reasoning", "Web search", "Decision model", "Browser",
             "Downloads & storage", "Identity & privacy", "Diagnostics"]
 
 
@@ -70,7 +70,7 @@ class SettingsPage(QWidget):
         left.addWidget(self.nav, 1)
         outer.addLayout(left)
         outer.addWidget(self.stack, 1)
-        for build in (self._general, self._voice, self._reasoning, self._search, self._decision, self._browser,
+        for build in (self._general, self._performance, self._voice, self._reasoning, self._search, self._decision, self._browser,
                       self._storage, self._identity, self._diagnostics):
             page = ScrollColumn(spacing=20)
             page.body.setMaximumWidth(1100)  # forms stay readable on wide/maximized windows
@@ -202,6 +202,30 @@ class SettingsPage(QWidget):
         form.addRow("Runtimes", label(str(runtimes_dir()), "faint", selectable=True))
         page.add(box)
 
+    # -- Performance -----------------------------------------------------------------------------
+    def _performance(self, page: ScrollColumn) -> None:
+        from .dial import PerformanceDial
+
+        page.add(label("Performance", "subtitle"))
+        page.add(label("How much of the computer Arnold may take. A model that overfills the graphics card slows down "
+                       "every window and hardly writes at all, so each level keeps a part of the card's memory really "
+                       "free.", "muted"))
+        box = QGroupBox("Power")
+        lay = QVBoxLayout(box)
+        lay.setSpacing(18)
+        self._anchors["performance"] = ("Performance", box)
+        self.dial = PerformanceDial(self.s.governor, self.s.reload_local_model, side=184)
+        lay.addWidget(self.dial)
+        lay.addWidget(self._bind_check(QCheckBox("Step back while I use another program (full screen: to the lowest level)"),
+                                       "performance.step_back"))
+        lay.addWidget(self._bind_check(QCheckBox("Let the big model leave the memory after a while without work"),
+                                       "performance.sleep"))
+        lay.addWidget(label("The model comes back by itself with your next question; that takes a few seconds. A fixed "
+                            "number of layers or threads under Reasoning replaces what the dial would choose.", "faint"))
+        page.add(box)
+        page.add(row(button("Open the hardware panel", None, lambda: self.navigate.emit({"page": "settings",
+                                                                                        "panel": "monitor"})), None))
+
     # -- Voice & appearance --------------------------------------------------------------------
     def _voice(self, page: ScrollColumn) -> None:
         from ..voice import models as VM
@@ -252,13 +276,26 @@ class SettingsPage(QWidget):
             QComboBox(), "visual.mode", [("auto", "Whenever a visual helps (Arnold decides)"),
                                          ("request", "Only when I ask (\"show me\", \"plot\", \"how does … work?\")"),
                                          ("off", "Off")]))
+        form.addRow("Views in one reply", self._bind_combo(
+            QComboBox(), "visual.views", [(1, "One"), (2, "Up to two"), (3, "Up to three"), (4, "Up to four")]))
         form.addRow("", label("Charts, diagrams, globes and maps, 3D models and simulations, drawn locally beside the "
                               "stage. Science, math and places (solar system, atoms, simulations, function plots, a "
                               "globe of the countries you name) need no model at all. Other visuals cost one to four "
-                              "short extra requests to your reasoning model after the answer, local or API alike (on "
-                              "an API they are billed like any request). Figures that come from the model are "
-                              "labelled approximate; charts of your own numbers use exactly the values you typed.",
+                              "short extra requests, on an API billed like any request. Figures that come from the "
+                              "model are labelled approximate; charts of your own numbers use exactly the values you typed.",
                               "faint"))
+        self.frontier = QComboBox()
+        self.frontier.currentIndexChanged.connect(self._pick_frontier)
+        form.addRow("Complex visuals", self.frontier)
+        self.frontier_note = label("", "faint")
+        form.addRow("", self.frontier_note)
+        self.cfg.subscribe(lambda key: self._refresh_frontier() if key in ("reasoning.api_profiles", "visual.frontier_profile") else None)
+        self._refresh_frontier()
+        form.addRow("", self._bind_check(QCheckBox("Let the small model write the short lists an answer already holds"), "visual.small_model"))
+        form.addRow("", self._bind_check(QCheckBox("Prepare richer visuals in the background after an answer"), "visual.studio"))
+        form.addRow("", self._bind_check(QCheckBox("\u2026 also with an API, where each one is billed"), "visual.studio_api"))
+        form.addRow("", label("A lesson, an animation or a 3D scene of what was just explained, made while nobody is waiting. It appears "
+                              "as a card under its reply, never over what you are looking at, and stops the moment you write.", "faint"))
         form.addRow("", self._bind_check(QCheckBox("Show pictures from Wikimedia Commons when web search is on"),
                                          "visual.web_images"))
         for key, text, hint, pick in (
@@ -290,6 +327,27 @@ class SettingsPage(QWidget):
         form.addRow("Tuning", row(button("Reload tuning", None, self._reload_tuning), None))
         form.addRow("", self.tuning_note)
         page.add(box)
+
+    def _refresh_frontier(self) -> None:
+        """The API profiles there are, as the writers of complex visuals."""
+        chosen = self.cfg.get("visual.frontier_profile", "")
+        self.frontier.blockSignals(True)
+        self.frontier.clear()
+        self.frontier.addItem("The model that answers", "")
+        for p in self.cfg.api_profiles():
+            self.frontier.addItem(f"{p['name']} ({p.get('model', '')})", p["id"])
+        self.frontier.setCurrentIndex(max(0, self.frontier.findData(chosen)))
+        self.frontier.blockSignals(False)
+        name = self.frontier.currentText()
+        self.frontier_note.setText(
+            f"Lessons, animations, 3D scenes and very large diagrams are written by {name}. It is sent the question, the answer and what "
+            "the visual on screen shows, without your name; nothing is sent when they hold something from the vault or from Arnold's "
+            "memories about you. Everything else stays with the model that answers." if self.frontier.currentIndex() > 0 else
+            "Arnold estimates how much work each visual is. Name an API profile here (Reasoning \u2192 API profiles, for example Google) and "
+            "lessons, animations and 3D scenes go to it, while the rest stays with your own models.")
+
+    def _pick_frontier(self, _index: int) -> None:
+        self.cfg.set("visual.frontier_profile", self.frontier.currentData() or "")
 
     def _pick_file(self, field: QLineEdit, key: str, title: str, pattern: str) -> None:
         path, _ = QFileDialog.getOpenFileName(self, title, field.text(), pattern)
@@ -413,9 +471,23 @@ class SettingsPage(QWidget):
         self.p_remember = QCheckBox("Remember this key in the Windows credential store")
         self.p_remember.setEnabled(store.secure_storage_available)
         self.p_key_state = label("", "faint")
+        self.p_provider = QComboBox()
+        self.p_provider.addItem("Another server", "")
+        for name, url in PROVIDERS:
+            self.p_provider.addItem(name, url)
+        self.p_provider.activated.connect(self._pick_provider)
+        self.p_url.textChanged.connect(self._show_provider)
+        self.p_models = QListWidget()                      # what the server offers, once "Choose" has asked it
+        self.p_models.setMaximumHeight(168)
+        self.p_models.itemClicked.connect(self._pick_model)
+        self.p_models.itemActivated.connect(self._pick_model)
+        self.p_model.textEdited.connect(self._narrow_models)
+        pf.addRow("Provider", self.p_provider)
         pf.addRow("Name", self.p_name)
         pf.addRow("Base URL", self.p_url)
-        pf.addRow("Model id", self.p_model)
+        pf.addRow("Model id", row(self.p_model, button("Choose\u2026", None, self._list_models)))
+        pf.addRow("", self.p_models)
+        self.p_models.hide()
         pf.addRow("Context window", self.p_ctx)
         pf.addRow("API key", self.p_key)
         pf.addRow("", self.p_remember)
@@ -574,6 +646,8 @@ class SettingsPage(QWidget):
         else:
             self.p_key_state.setText("No key set (fine for local servers that need none).")
         self.p_test_result.setText("")
+        self.p_models.clear()
+        self.p_models.hide()
 
     def _new_profile(self) -> None:
         self.profiles.clearSelection()
@@ -617,6 +691,72 @@ class SettingsPage(QWidget):
             self.cfg.set("reasoning.active_api_profile", profile["id"])
         self._refresh_profiles(profile["id"])
 
+    def _pick_provider(self, _index: int) -> None:
+        url = self.p_provider.currentData()
+        if url:
+            self.p_url.setText(url)
+            if not self.p_name.text().strip():
+                self.p_name.setText(self.p_provider.currentText().split(" ")[0])
+            self.p_key.setFocus()
+
+    def _show_provider(self, url: str) -> None:
+        self.p_provider.setCurrentIndex(max(0, self.p_provider.findData(url.strip().rstrip("/"))))
+
+    def _ask_models(self, url: str, key: str, then) -> None:
+        """GET <base>/models (no inference, nothing billed): ``then(ids, status, error)``."""
+        request = QNetworkRequest(QUrl(models_endpoint(url)))
+        request.setTransferTimeout(15000)
+        if key:
+            request.setRawHeader(b"Authorization", f"Bearer {key}".encode())
+        reply = self._nam.get(request)
+
+        def done() -> None:
+            status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+            ids, error = [], ""
+            if reply.error() == QNetworkReply.NetworkError.NoError:
+                try:
+                    listing = json.loads(bytes(reply.readAll()).decode("utf-8"))
+                    ids = chat_models(listing)
+                except ValueError:
+                    pass
+            elif status in (401, 403):
+                error = f"The server rejected the key (HTTP {status})."
+            else:
+                error = f"Failed: {reply.errorString()}" + (f" (HTTP {status})" if status else "")
+            reply.deleteLater()
+            then(ids, status, error)
+
+        reply.finished.connect(done)
+
+    def _list_models(self) -> None:
+        """The models this server offers, to choose from (works before the profile is saved)."""
+        url, saved = self.p_url.text().strip(), self._current_profile()
+        key = self.p_key.text().strip() or (self.s.credentials.get(saved["id"], url) if saved and saved.get("base_url") == url else "")
+        problem = validate_api_base_url(url, bool(key))
+        if problem:
+            self.p_test_result.setText(problem)
+            return
+        self.p_test_result.setText("Asking the server for its models\u2026")
+
+        def then(ids: list, _status, error: str) -> None:
+            self.p_test_result.setText(error or (f"{len(ids)} models that can chat." if ids else "The server lists no models: type the id."))
+            self.p_models.clear()
+            self.p_models.addItems(ids)
+            self.p_models.setVisible(bool(ids))
+
+        self._ask_models(url, key, then)
+
+    def _narrow_models(self, text: str) -> None:
+        """Only the listed models with what is typed in their name."""
+        wanted = text.strip().lower()
+        for i in range(self.p_models.count()):
+            item = self.p_models.item(i)
+            item.setHidden(wanted not in item.text().lower())
+
+    def _pick_model(self, item: QListWidgetItem) -> None:
+        self.p_model.setText(item.text())
+        self.p_models.hide()
+
     def _forget_key(self) -> None:
         p = self._current_profile()
         if p:
@@ -641,29 +781,13 @@ class SettingsPage(QWidget):
         if problem:
             self.p_test_result.setText(problem)
             return
-        request = QNetworkRequest(QUrl(models_endpoint(p["base_url"])))
-        request.setTransferTimeout(15000)
-        if key:
-            request.setRawHeader(b"Authorization", f"Bearer {key}".encode())
         self.p_test_result.setText("Testing…")
-        reply = self._nam.get(request)
 
-        def done() -> None:
-            status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
-            if reply.error() == QNetworkReply.NetworkError.NoError:
-                try:
-                    ids = [m.get("id") for m in json.loads(bytes(reply.readAll()).decode("utf-8")).get("data", [])]
-                except ValueError:
-                    ids = []
-                listed = "listed" if p.get("model") in ids else "not listed (it may still work)"
-                self.p_test_result.setText(f"Reachable (HTTP {status}); {len(ids)} models; '{p.get('model')}' {listed}.")
-            elif status in (401, 403):
-                self.p_test_result.setText(f"The server rejected the key (HTTP {status}).")
-            else:
-                self.p_test_result.setText(f"Failed: {reply.errorString()}" + (f" (HTTP {status})" if status else ""))
-            reply.deleteLater()
+        def then(ids: list, status, error: str) -> None:
+            listed = "listed" if str(p.get("model")).removeprefix("models/") in ids else "not listed (it may still work)"
+            self.p_test_result.setText(error or f"Reachable (HTTP {status}); {len(ids)} models; '{p.get('model')}' {listed}.")
 
-        reply.finished.connect(done)
+        self._ask_models(p["base_url"], key, then)
 
     # -- Decision model ------------------------------------------------------------------------
     def _decision(self, page: ScrollColumn) -> None:

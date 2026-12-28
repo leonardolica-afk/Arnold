@@ -24,6 +24,7 @@ from ..models.choices import choose, core_choices
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
 from ..visual import claims, planner, records
+from ..visual.desk import kind_words
 from ..visual.planner import CODE_VIEW_LINES
 from ..visual.spec import VisualError, from_legacy_diagram
 from . import at_work, mdlite, motion, theme, visual_sketch
@@ -35,6 +36,15 @@ from .visual_cards import VisualStrip
 from .widgets import Pill, ScrollColumn, button, clear_layout, label
 
 SENDER_NAMES = {"notice": "Notice", "task": "Browser task"}
+
+
+def _an(what: str) -> str:
+    return f"{'an' if what[:1] in 'aeiou' else 'a'} {what}"
+
+
+def _so_far(count: int, last: str) -> str:
+    """"4 so far · Slope of a line": how much of a visual is written."""
+    return " \u00b7 ".join(p for p in (f"{count} so far" if count else "", last[:40]) if p)
 
 
 # -- small pieces ----------------------------------------------------------------------------------
@@ -502,6 +512,7 @@ class ChatPage(QWidget):
         self._heard_last: dict[str, Optional[int]] = {}
         self.submit = self.session.send      # replaced by the VisualController (adds visual context)
         self._drawing = ""                   # the reply a visual is being drawn for
+        self._written = ""                   # how far it has come, in words
         self._globe_mode = "off"             # the web search mode the globe was last set for
         self._on_screen = ("", "", -1)       # message id, visual id, board view of the visual on the stage
 
@@ -605,6 +616,8 @@ class ChatPage(QWidget):
         self.session.message_updated.connect(self._mark_dirty)
         self.session.busy_changed.connect(self._on_busy)
         self.session.visual_busy.connect(self._on_drawing)
+        self.session.composer.written.connect(self._on_written)
+        self.session.desk.changed.connect(self._say_pending)
         self.session.turn_ended.connect(self._reset_globe)      # also a turn answered at once, which is never busy
         self.s.runtime.state_changed.connect(lambda _s: self.refresh_backend())
         self.s.registry.changed.connect(self.refresh_backend)
@@ -770,6 +783,9 @@ class ChatPage(QWidget):
             bubble.at_work.can_answer = lambda: self.session.can_answer_now
             bubble.at_work.answer_now.connect(self.session.answer_now)
         self._bubbles[message["id"]] = bubble
+        if message.get("role") == "assistant":
+            bubble.visuals.dismissed.connect(lambda mid=message["id"]: self._dismiss_piece(mid))
+            self._say_pending(message["id"])
         if message["id"] == self._on_screen[0]:
             bubble.visuals.set_on_screen(*self._on_screen[1:])
         bubble.fit_to(self._transcript_width())
@@ -892,15 +908,44 @@ class ChatPage(QWidget):
         if busy and self._drawing not in ("", message_id) and self._drawing in self._bubbles:
             self._bubbles[self._drawing].visuals.set_pending()
         self._drawing = message_id if busy else ""
-        bubble = self._bubbles.get(message_id)
-        if bubble is None:
-            return
-        if not busy:
-            bubble.visuals.set_pending()
-        elif type_id == "pictures":
-            bubble.visuals.set_pending("Looking for pictures…", "Wikimedia Commons")
-        else:
-            bubble.visuals.set_pending("Drawing a visual…", visual_sketch.type_name(type_id) or "Choosing the best form")
+        self._written = ""
+        self._say_pending(message_id)
+
+    def _on_written(self, message_id: str, count: int, last: str) -> None:
+        """How far the visual being drawn has come."""
+        if message_id == self._drawing:
+            self._written = _so_far(count, last)
+            self._say_pending(message_id)
+
+    def _say_pending(self, message_id: str = "") -> None:
+        """The card of a reply's visual that is on its way: the one being drawn now, else the one being prepared in the
+        background ("" = of every reply)."""
+        for mid in [message_id] if message_id else list(self._bubbles):
+            bubble = self._bubbles.get(mid)
+            if bubble is None:
+                continue
+            if mid == self._drawing:
+                type_id = self.session.visual_work()[1]
+                if type_id == "pictures":
+                    bubble.visuals.set_pending("Looking for pictures…", "Wikimedia Commons")
+                else:
+                    form = visual_sketch.type_name(type_id) or "Choosing the best form"
+                    bubble.visuals.set_pending("Drawing a visual…", f"{form} · {self._written}" if self._written else form)
+                continue
+            piece = self.session.desk.of_message(mid)
+            if piece is None:
+                bubble.visuals.set_pending()
+                continue
+            what = kind_words(piece.type_id)
+            if piece.state == "working":
+                bubble.visuals.set_pending(f"Preparing {_an(what)}", _so_far(piece.written, piece.last) or "In the background", True)
+            else:
+                bubble.visuals.set_pending(f"Next: {_an(what)}", "In the background, when the model is free", True)
+
+    def _dismiss_piece(self, message_id: str) -> None:
+        piece = self.session.desk.of_message(message_id)
+        if piece is not None:
+            self.session.desk.cancel(piece.id)
 
     def _on_search_toggle(self, on: bool) -> None:
         self._tell_globe()

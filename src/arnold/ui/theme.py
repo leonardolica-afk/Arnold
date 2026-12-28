@@ -162,6 +162,13 @@ def ui_font(pixel_size: int = 14, weight: QFont.Weight = QFont.Weight.Normal) ->
     return font
 
 
+def number_font(pixel_size: int = 14, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
+    """The same letters with digits of one width: a live value does not wobble and columns line up."""
+    font = ui_font(pixel_size, weight)
+    font.setFeature(QFont.Tag("tnum"), 1)
+    return font
+
+
 def glyph_rules() -> str:
     """Stylesheet rules that point at the generated SVG glyphs (minimal chevrons, the checkmark)."""
     from .polish import glyph_url

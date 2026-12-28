@@ -44,6 +44,7 @@ log = logging.getLogger(__name__)
 
 MAX_TOKENS = 3000            # room for reasoning models, which think before they write the JSON
 API_ROOM = 6000              # on top of that for an API: its thinking counts against the same limit
+SMALL_TOKENS = 1200          # the small model only copies out short lists, in a context of 4096 tokens
 MAX_REQUESTS = 6             # per job: decide + panels + repairs
 WRITTEN_MS = 280             # how often what is being written is looked at
 # Errors that may mean "this provider/model does not take response_format json_schema" (400, 422,
@@ -302,6 +303,7 @@ class Job:
     illustrative: bool = False             # legacy example chart
     screen: str = ""                       # the visual on screen the request refers to ("split this into...")
     source: str = ""                       # the source label when the figures come from web results
+    settled: bool = False                  # the forms were chosen for this very subject: not second-guessed from the wording
     signals: Optional[fit.Signals] = None  # what the question and answer offer a picture (``fit``)
     hands: Optional[router.Hands] = None   # who may write it (None: the endpoint of the job, for everything)
     # running state
@@ -335,7 +337,7 @@ class VisualComposer(QObject):
         self._format = None
         self._tokens = MAX_TOKENS
         self.rest: list = []          # further visuals of the finished job (a lesson fills the stage: never on a board)
-        self.made: dict = {}          # of the finished job: {"by", "model", "level", "why", "seconds"} (empty: no model)
+        self._makers: list = []       # of the finished job: (kind, title, who made it) of every panel
         self.requests_made = 0        # observable for tests and logs
         self._look = QTimer(self)     # while a panel is streamed: what is there so far
         self._look.setSingleShot(True)
@@ -346,6 +348,21 @@ class VisualComposer(QObject):
     @property
     def busy(self) -> bool:
         return self._job is not None
+
+    @property
+    def job(self) -> Optional[Job]:
+        """What is being drawn (None at rest)."""
+        return self._job
+
+    def made(self, spec: dict) -> dict:
+        """Who wrote this visual of the finished job: {"by", "model", "level", "why", "seconds", "remote"}; of several views, the
+        one that took the most. Empty when no model was needed."""
+        views = [(v.get("kind"), v.get("title")) for v in (spec["panels"] if spec.get("kind") == "board" else [spec])]
+        written = [m for kind, title, m in self._makers if (kind, title) in views and m.get("by") not in (None, "none")]
+        if not written:
+            return {}
+        chief = max(written, key=lambda m: (m["by"] == "frontier", m["by"] == "big", m["level"]))
+        return dict(chief, seconds=round(sum(m["seconds"] for m in written), 1), remote=any(m["remote"] for m in written))
 
     def cancel(self) -> None:
         req, self._request, self._token, self._job = self._request, None, "", None
@@ -366,7 +383,7 @@ class VisualComposer(QObject):
 
     def run(self, token: str, endpoint, job: Job) -> None:
         self.cancel()
-        self.rest, self.made = [], {}
+        self.rest, self._makers = [], []
         self._token, self._endpoint, self._job = token, endpoint, job
         job.hands = job.hands or router.Hands(endpoint)
         if job.illustrative or job.base is not None or job.revise is not None:      # a change to one visual: the answering model
@@ -404,7 +421,7 @@ class VisualComposer(QObject):
                       f"{context_text(job.question, job.answer, 1500, job.screen)}\n\n{note}Return the JSON "
                       "object now.", catalog.decide_schema(types), "decide")
         else:
-            job.panels = fit.check_panels(job.panels, job.signals, job.force) or job.panels
+            job.panels = job.panels if job.settled else fit.check_panels(job.panels, job.signals, job.force) or job.panels
             self._next_panel()
 
     def _skip(self) -> None:
@@ -443,7 +460,8 @@ class VisualComposer(QObject):
         # own choosing or another name for the token limit
         bare = job.plain and remote
         req = self.client.send(endpoint, self._messages, stream=streamed, temperature=None if bare else 0.2,
-                               max_tokens=None if bare else self._tokens + (API_ROOM if remote else 0),
+                               max_tokens=None if bare else min(self._tokens, SMALL_TOKENS) if self._small else
+                               self._tokens + (API_ROOM if remote else 0),
                                response_format=None if job.plain else self._format, extra=structured_extra(endpoint))
         self._request, self._said = req, (0, "")
         token = self._token
@@ -674,12 +692,10 @@ class VisualComposer(QObject):
         self._job = None
         if job is None:
             return
-        written = [m for m in job.made if m.get("by") not in (None, "none")]
-        if written:                                       # several views: the one that took the most says who made them
-            self.made = max(written, key=lambda m: (m["by"] == "frontier", m["by"] == "big", m["level"]))
-            self.made["seconds"] = round(sum(m["seconds"] for m in written), 1)
+        self._makers = [(p.get("kind"), p.get("title"), m) for b, m in zip(job.built, job.made)
+                        for p in (b["panels"] if b.get("kind") == "board" else [b])]
         job.built = [p for b in job.built for p in (b["panels"] if b.get("kind") == "board" else [b])]
-        if not job.built and job.signals is not None and not (job.base or job.revise or job.illustrative):
+        if not job.built and job.signals is not None and not (job.base or job.revise or job.illustrative or job.settled):
             self._job = job                               # last resort: a fitting type the answer itself holds
             for type_id in fit.ranked(job.signals, job.force)[:4]:
                 if self._extracted(type_id):

@@ -135,7 +135,9 @@ reply and the floating chat show.
 memory that is really free by the driver's count: llama.cpp takes 90 % of the card for free whatever other programs hold,
 so `--fit-target` is set from the difference. The rest: `--threads`, `--poll 0`, `--sleep-idle-seconds`, and for the running
 process its priority, its cores and its graphics priority (`core/limits.py`), one level lower while another program is
-in front. `core/monitor.py` reads memory, load, temperature and what each of Arnold's processes holds.
+in front, the lowest while one fills the screen (`ui/presence.py`). `core/monitor.py` reads memory, load, temperature and
+what each of Arnold's processes holds, only while somebody watches; `core/advice.py` turns that into one sentence of advice.
+The level is one dial in three places (`ui/dial.py`) and the numbers are one panel on every page (`ui/monitor_panel.py`).
 
 ## Browser tasks
 
@@ -309,6 +311,14 @@ to a model is counted (an API request is billed).
   a board keeps the panels that succeeded. Structured requests switch a reasoning model's thinking
   off (`enable_thinking: false` when the GGUF template supports it); answers get a thinking allowance
   on top of Max tokens (`chat.THINK_ALLOWANCE`).
+* **Who writes it** (`router.py`, `desk.py`): each panel is estimated (nothing, a short list, a diagram, a design) and goes to
+  the smallest hand that can do it: no model, the Conversational Cortex, the model that answers, or the API profile named in
+  `visual.frontier_profile`. A failed panel goes one hand up. The desk decides what that profile may see: no vault value, no
+  memory about the user, not their name; it is never a stand-in for a local model that is not loaded.
+* **In the background** (`ideas.py`, `studio.py`, `desk.py`): when the chat is quiet the studio writes richer visuals of the last
+  answers, one at a time, and those the user asked for "in the background". A turn pauses it at once. A finished one is attached
+  to its reply in its own conversation (`new` until opened) and announced by `VisualDesk.finished`; nothing Arnold thought of opens
+  by itself. `Job.settled` marks forms that were chosen for the subject, so that the fit check does not second-guess them.
 * **Tolerant reading** (`lenient.py`, `normalize.py`): model text is parsed as data, never run:
   `<think>`, fences, comments, single/smart quotes, unquoted keys, `=`/`=>`, missing or trailing
   commas, Python literals, truncated output; depth ≤ 40, 200 000 characters. Numbers accept

@@ -422,9 +422,154 @@ def test_the_inspector_is_frosted_glass_over_the_graph(qapp, window):
     pump(qapp, 0.6)
     drawer = win.overview.inspector
     assert drawer.is_open
-    drawer.refresh_backdrop()
-    assert drawer._frost is not None and not drawer._frost.isNull()
-    assert drawer.TINT.alpha() == 184 and drawer.TINT.name() == "#0d121c"
+    glass = drawer.frost
+    assert glass.image is not None and not glass.image.isNull()
+    assert glass.tint.alpha() == 184 and glass.tint.name() == "#0d121c"
+
+
+def test_the_glass_moves_with_the_graph_in_the_same_frame(qapp, window):
+    """It was grabbed again 15 times a second and trailed behind the graph while the user dragged it."""
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QColor, QPainter
+    from PySide6.QtTest import QTest
+
+    from arnold.ui import overview_page as O
+
+    win, _services = window
+    win.show_page("overview")
+    pump(qapp, 0.1)
+    win.overview.inspect("motor")
+    pump(qapp, 0.6)
+    canvas, glass = win.overview.canvas, win.overview.inspector.frost
+    canvas._timer.stop()                                            # only the drag paints
+    wait_until(qapp, lambda: win.overview.inspector.rest.resting, 5)
+    QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=QPoint(30, canvas.height() - 30))      # the hand on the graph
+    assert not win.overview.inspector.rest.resting
+
+    def light(at_right: bool) -> float:                             # how bright the glass is with a lamp behind it
+        x = canvas.width() - 200 if at_right else 60
+        grid = canvas._paint_grid()
+        p = QPainter(grid)
+        p.fillRect(x - 90, 100, 180, 400, QColor("#ffffff"))
+        p.end()
+        canvas._grid = grid
+        canvas.pan = canvas._pan_to = QPointF(1.0 if at_right else 2.0, 0.0)
+        canvas.update()
+        qapp.processEvents()                                        # one pass: the graph and its glass
+        img = glass.image
+        return sum(img.pixelColor(img.width() // 2, y).lightness() for y in range(20, img.height() // 2, 5))
+
+    dark, lit = light(False), light(True)
+    assert lit > dark * 3 and light(False) == pytest.approx(dark, rel=0.05)
+    assert O.TopologyCanvas is type(canvas)
+    pump(qapp, 0.8)
+    assert not win.overview.inspector.rest.resting                  # held still, but held
+    QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=QPoint(30, canvas.height() - 30))
+    assert wait_until(qapp, lambda: win.overview.inspector.rest.resting, 5)
+
+
+def test_glass_at_rest_covers_the_page_and_still_looks_the_same(qapp):
+    """Live numbers on the panel painted the page under it, its blur and the panel 30 times a second."""
+    from PySide6.QtGui import QColor, QPainter
+    from PySide6.QtWidgets import QWidget
+
+    from arnold.ui.kit import FrostedDrawer
+
+    class Page(QWidget):
+        painted = 0
+
+        def paintEvent(self, _e):  # noqa: N802
+            self.painted += 1
+            p = QPainter(self)
+            for i in range(12):
+                p.fillRect(i * 80, 0, 40, 600, QColor("#3c86b4"))
+
+    host = Page()
+    host.resize(900, 600)
+    drawer = FrostedDrawer(host, width=400, backdrop=False)
+    host.show()
+    drawer.open_drawer()
+    assert wait_until(qapp, lambda: drawer.rest.resting, 5)
+    drawer.rest._timer.stop()                                       # no look underneath during this test
+    host.painted = 0
+    drawer.update()
+    qapp.processEvents()
+    assert host.painted == 0
+    at_rest = host.backingStore().paintDevice().copy()
+    drawer.rest.wake()
+    qapp.processEvents()
+    assert host.painted >= 1 and not drawer.rest.resting
+    live = host.backingStore().paintDevice().copy()
+    far = max(abs(at_rest.pixelColor(x, y).lightness() - live.pixelColor(x, y).lightness())
+              for x in range(480, 900, 7) for y in range(4, 600, 11))
+    assert far <= 2
+    drawer.close_drawer()
+    assert wait_until(qapp, lambda: not drawer.isVisible(), 5) and not drawer.rest._timer.isActive()
+    host.close()
+    host.deleteLater()
+
+
+def test_the_map_at_rest_paints_only_what_moves(qapp, window, monkeypatch):
+    """It painted everything 30 times a second: a third of a core while nobody did anything."""
+    from arnold.ui import motion
+
+    win, _services = window
+    win.show_page("overview", animated=False)
+    canvas = win.overview.canvas
+    pump(qapp, 0.3)
+    canvas._timer.stop()
+    now = {"t": motion.clock()}
+    monkeypatch.setattr(motion, "clock", lambda: now["t"])
+    canvas.nodes[0].state = canvas.nodes[1].state = "ok"
+    canvas.update()
+    qapp.processEvents()
+    canvas._tick()                                                  # the route as it is drawn
+    qapp.processEvents()
+    for _ in range(25):
+        now["t"] += 0.05
+        canvas._tick()
+        part = canvas._alive.boundingRect()
+        qapp.processEvents()
+    area = sum(r.width() * r.height() for r in canvas._alive)
+    assert canvas._pulses(canvas.nodes[0], canvas._now) and area < 0.12 * canvas.width() * canvas.height(), part
+
+    def picture():
+        return win.backingStore().paintDevice().copy(canvas.mapTo(win, canvas.rect().topLeft()).x(),
+                                                     canvas.mapTo(win, canvas.rect().topLeft()).y(), canvas.width(),
+                                                     canvas.height())
+
+    pieces = picture()
+    canvas.update()
+    qapp.processEvents()
+    whole = picture()
+    off = [(x, y) for x in range(canvas.width()) for y in range(canvas.height())
+           if abs((pieces.pixel(x, y) & 255) - (whole.pixel(x, y) & 255)) > 3]
+    assert not off, (len(off), off[0], off[-1])                     # no trail, no missing dot
+
+
+def test_a_small_repaint_keeps_the_last_frost(qapp):
+    """A button under the pointer repaints a corner of the panel: the panel's own pixels must not be blurred into it."""
+    from PySide6.QtWidgets import QWidget
+
+    from arnold.ui.kit import FrostedDrawer
+
+    host = QWidget()
+    host.resize(900, 600)
+    drawer = FrostedDrawer(host, width=400, backdrop=False)
+    host.show()
+    drawer.open_drawer()
+    pump(qapp, 0.6)
+    before = drawer.frost.image
+    assert before is not None
+    drawer.update(10, 10, 30, 30)
+    qapp.processEvents()
+    assert drawer.frost.image is before
+    drawer.rest.wake()
+    host.update()
+    qapp.processEvents()
+    assert drawer.frost.image is not before
+    host.close()
+    host.deleteLater()
 
 
 def test_the_showcase_result_survives_the_real_helper_process(qapp, monkeypatch):

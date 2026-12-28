@@ -34,8 +34,9 @@ from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
 from .llm.thinking import EFFORTS, no_thinking
 from .llm.thinking import budget as thinking_budget
-from .visual import asks, claims, ensemble, grounding, labs, onstage, planner, records, sets, tours
+from .visual import asks, claims, ensemble, grounding, ideas, labs, onstage, planner, records, sets, tours
 from .visual.composer import VisualComposer
+from .visual.desk import VisualDesk
 from .visual.spec import VisualError, checked_proposal, describe, item_ids
 
 log = logging.getLogger(__name__)
@@ -123,6 +124,7 @@ class ChatSession(QObject):
     visual_ready = Signal(str, str, bool)  # conversation id, message id, open it now (explicit request)
     visual_more = Signal(str, str, str)    # conversation id, message id, visual id: one more visual on a reply that
                                            # already shows one (it never covers what the user is looking at)
+    visual_waiting = Signal(str, str, str)  # the same for one Arnold made on his own: it only waits under its reply
     visual_busy = Signal(bool)             # the structured visual pass is running
     searching = Signal(str)                # the query being searched on the web ("" = done)
     memory_learned = Signal(list)          # memories / standing rules learned from a message (core.learn)
@@ -190,6 +192,7 @@ class ChatSession(QObject):
         if self.projects is not None and self.conversation.project and not self.projects.get(self.conversation.project):
             self.conversation.project = ""            # its project was deleted
         services.tasks.changed.connect(self._on_task_changed)
+        self.desk = VisualDesk(self)                      # who writes a visual, and what is made in the background
 
     def _timer(self, then) -> QTimer:
         timer = QTimer(self)
@@ -274,6 +277,7 @@ class ChatSession(QObject):
         return self._search_token is not None
 
     def new_conversation(self, project_id: Optional[str] = None) -> None:
+        self._set_aside()
         self.stop()
         if self.conversation.messages:
             self.store.save(self.conversation)
@@ -350,6 +354,7 @@ class ChatSession(QObject):
             return ""
 
     def open(self, conv_id: str) -> bool:
+        self._set_aside()
         conv = self.store.load(conv_id)
         if conv is None:
             return False
@@ -361,6 +366,7 @@ class ChatSession(QObject):
 
     def delete_current(self) -> None:
         self.stop()
+        self.desk.forget(self.conversation.id)
         self.store.delete(self.conversation.id)
         if self.memory is not None:
             try:
@@ -668,8 +674,10 @@ class ChatSession(QObject):
     def _send(self, text: str, via: str, visual: Optional[dict]) -> bool:
         self._recall = ([], [])                      # filled by _system when memories reach the prompt
         self._globe_now = self.globe
-        self.composer.cancel()                       # a new turn supersedes a visual still being drawn
+        self._set_aside(ideas.never_mind(text))      # a visual still being drawn for the last reply makes way
+        self.composer.cancel()
         self._end_visual_job()
+        self.desk.begin_turn()
         self._drop_opener()
         self._turn_t0 = time.monotonic()
         extra = {"via": via} if via else {}
@@ -688,8 +696,11 @@ class ChatSession(QObject):
             return self._generate_image(text, drawing, extra)     # local, no model request
         picture = images.wants_picture(text) if self.visual_mode != "off" else None
         person = not picture and self.visual_mode != "off" and images.wants_person(text)
-        plan = planner.plan(text, self.visual_mode, current, endpoint.kind if endpoint else "none", previous,
-                            self._recent_visual(), records.labs_shown(self.conversation.messages), said, showed)
+        later = ideas.wants_later(text)              # "... in the background": the same request, made after the answer
+        plan = planner.plan(ideas.without_later(text) if later else text, self.visual_mode, current, endpoint.kind if endpoint else "none",
+                            previous, self._recent_visual(), records.labs_shown(self.conversation.messages), said, showed)
+        if later and endpoint is not None and plan.action in ("pass", "maybe") and not (plan.edit_of or plan.revise or plan.illustrative):
+            plan = planner.for_later(plan, plan.question or ideas.without_later(text))
         if self.visual_mode != "off" and self.memory is not None and learn.wants_memory_visual(text):
             # "show me what you remember": the memory store drawn on the stage (local, no model, nothing sent)
             spec = checked_proposal(learn.memory_visual(self.memory, looks_portuguese_text(text)))
@@ -783,7 +794,7 @@ class ChatSession(QObject):
         # The note reaches the model only. A visual drawn first gets its note (what is on screen) once drawn.
         told = "" if self._visual_first(plan, current) else plan.note
         if not told and plan.action == "none" and self.visual_mode != "off":
-            told = onstage.stage_note(self.on_stage(), text)
+            told = self.desk.note(text) or onstage.stage_note(self.on_stage(), text)
         prompt = f"{text}\n\n{told}" if told else text
         if memo:
             prompt = f"{prompt}\n\n{memo}"
@@ -838,7 +849,7 @@ class ChatSession(QObject):
         # "now in 3D", "make it a line chart": the visual pass reads the request with the subject it borrowed
         self._turn_plan = (plan, plan.question or text, current, endpoint)
         self._turn_ctx = {"endpoint": endpoint, "system": system, "prompt": prompt, "max_tokens": max_tokens,
-                          "reserve": reserve, "searched": False, "query": query}
+                          "reserve": reserve, "searched": False, "query": query, "question": plan.question or text}
         if route is not None and route.opener:
             self._start_opener(cortex_ep, text, slow, query or "", plan, assistant)     # its first take
 
@@ -1096,7 +1107,15 @@ class ChatSession(QObject):
         return None
 
     def _after_answer(self, message: dict) -> None:
-        """The answer finished: start the structured visual pass when the plan calls for one."""
+        """The answer finished: its visual is drawn now, and the desk may prepare more once that is done."""
+        ctx = self._turn_ctx or {}
+        if message.get("status") == "ok" and ctx.get("question"):
+            self.desk.heard(message, ctx["question"], ctx.get("endpoint"))
+        self._visual_pass(message)
+        self.desk.settle()
+
+    def _visual_pass(self, message: dict) -> None:
+        """Start the structured visual pass when the plan calls for one."""
         turn, self._turn_plan = self._turn_plan, None
         self._picture_followup(message)
         if message.get("status") != "ok":
@@ -1110,6 +1129,9 @@ class ChatSession(QObject):
         found = (self._turn_ctx or {}).get("found", "")
         if found and plan.action in ("pass", "maybe"):
             answer = f"{answer}\n\n{found}"          # the web results the answer used: material for the visual
+        if plan.later:
+            self.desk.ask(self.conversation.id, message["id"], question, answer, plan.panels, endpoint, plan.pictures)
+            return
         # "Let me draw a bar chart of…": a reply that says it is drawing is kept to its word (it used to say
         # so and nothing appeared). The promise goes with the question, so the kind it named is drawn.
         promised = claims.promise(answer) if self.visual_mode != "off" and plan.action in ("none", "maybe") \
@@ -1152,7 +1174,7 @@ class ChatSession(QObject):
         self._visual_retry = False
         if busy:
             self.visual_busy.emit(True)
-        self.composer.run(message["id"], endpoint, job)
+        self.composer.run(message["id"], endpoint, self.desk.equip(job, endpoint))
 
     def _show_code(self, message: dict) -> bool:
         """Long code in the answer goes to the view, as text (built here: no request, never run); the bubble
@@ -1191,7 +1213,7 @@ class ChatSession(QObject):
         panels = list(plan.panels) if plan.panels and plan.action == "pass" else None
         # A new visual of the one on screen ("split this into a timeline") is told what that one shows.
         screen = describe(current["spec"])[:700] if current is not None else ""
-        return Job(question, answer, pt, panels=panels, force=plan.explicit or plan.action == "pass", screen=screen)
+        return Job(question, answer, pt, panels=panels, force=plan.explicit or plan.action == "pass", screen=screen, settled=plan.settled)
 
     def _previous_query(self, turns: int = 8) -> str:
         """What the conversation searched last, for a follow-up to continue: the query a reply recorded (or,
@@ -1220,7 +1242,7 @@ class ChatSession(QObject):
     @staticmethod
     def _visual_first(plan, current: Optional[dict]) -> bool:
         """Explicit new visuals are drawn before the answer; edits of the visual on screen keep their order."""
-        return plan.action == "pass" and plan.explicit and not plan.edit_of and plan.revise is None and not plan.heavy
+        return plan.action == "pass" and plan.explicit and not plan.edit_of and plan.revise is None and not (plan.heavy or plan.later)
 
     def _draw_first(self, plan, text: str, current: Optional[dict], endpoint, assistant: dict,
                     material: str = "", sources: Optional[list] = None) -> None:
@@ -1239,7 +1261,7 @@ class ChatSession(QObject):
                             "web": (page_figures(material), list(sources)) if sources and material else None}
         self.visual_busy.emit(True)
         self.busy_changed.emit(True)
-        self.composer.run(assistant["id"], endpoint, job)     # may finish at once (templates): see the handlers
+        self.composer.run(assistant["id"], endpoint, self.desk.equip(job, endpoint))     # may finish at once (templates): see the handlers
 
     def _answer_after_visual(self, note: str) -> None:
         """The visual of an explicit request is on screen (or could not be drawn): now the answer."""
@@ -1263,6 +1285,29 @@ class ChatSession(QObject):
             return self._illustrating, "pictures"
         plan = job.get("plan")
         return job["message_id"], planner.being_drawn(plan) if plan is not None else ""
+
+    def _set_aside(self, unwanted: bool = False) -> None:
+        """The visual of the last reply is still being drawn and something else begins: one that was asked for or
+        promised is finished in the background, unless the user no longer wants it."""
+        work, job = self._visual_job, self.composer.job
+        if unwanted:
+            last = next((m for m in reversed(self.conversation.messages) if m.get("role") == "assistant"), None)
+            piece = self.desk.of_message(last["id"]) if last is not None else None
+            if piece is not None:
+                self.desk.cancel(piece.id)
+        if work is None or work.get("first"):
+            return
+        self.composer.cancel()
+        self._end_visual_job()
+        if not unwanted:
+            self.desk.keep(work, job)
+
+    def seen(self, message_id: str, visual_id: str) -> None:
+        """A visual that was made in the background has been looked at."""
+        record = records.find(self.conversation.find(message_id), visual_id)
+        if record is not None and record.pop("new", None):
+            self._save()
+            self.message_updated.emit(message_id)
 
     def _end_visual_job(self) -> Optional[dict]:
         job, self._visual_job = self._visual_job, None
@@ -1330,8 +1375,13 @@ class ChatSession(QObject):
             record = _visual_record(whole, origin)
         if hosts and grounding.figures(spec):
             record["hosts"] = hosts                       # where its figures came from, for later edits
+        others = [_visual_record(extra, origin) for extra in alone]
+        for r in (record, *others):
+            made = self.composer.made(r["spec"])
+            if made:
+                r["made"] = made                          # who wrote it, for its card
         records.add(message, record)
-        others = [r for r in (_visual_record(extra, origin) for extra in alone) if records.add(message, r)]
+        others = [r for r in others if records.add(message, r)]
         self.store.save(conv)
         if conv is self.conversation:
             self.message_updated.emit(message["id"])
@@ -1724,8 +1774,7 @@ class ChatSession(QObject):
 
     def _speed(self) -> Optional[float]:
         """How many tokens a second the loaded model wrote last time, if it was measured."""
-        key = getattr(self.s.runtime, "model_key", "")
-        return next((e.get("tok_s") for e in self.s.config.get("models.speed", []) or [] if e.get("key") == key), None) if key else None
+        return self.s.config.measured_speed(getattr(self.s.runtime, "model_key", ""))
 
     # -- a model that says nothing ---------------------------------------------------------------------------------
     def _look_into(self) -> None:

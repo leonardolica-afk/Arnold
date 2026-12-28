@@ -3,6 +3,16 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-28: 0.62, the panels and the background studio
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| A live panel cost most of a processor core over pages that were at rest | every small repaint of a widget above repaints the page below, its blur and the panel | A translucent panel at rest is opaque and paints a finished plate; it looks through again on a slow beat, and at once when something is touched |
+| Dashed lines jumped when only a part of the map was repainted | Qt restarts the dash pattern at the edge of the clip | Draw dashes as shapes of their own |
+| A lesson prepared for a "how does it work" question came out as a second flowchart | the check that protects against a model's wrong choice also judged choices made for the subject | A check needs to know who made the choice (`Job.settled`) |
+| A phone number from the vault was not recognised without its country code | the comparison asked for all digits | Test privacy filters with the forms people really type |
+| A test run crashed when a window closed | a completer's popup is a window of its own that two owners delete | Prefer a list inside the page to a floating popup |
+
 ## 2026-12-27: 0.59 and 0.60, the visual engine and the computer's performance
 
 | What went wrong | Why | Rule |

@@ -51,7 +51,7 @@ LEVELS = (
           4096, 1 / 3, 1 / 3, limits.IDLE, limits.IDLE, 5),
     Level("light", "Light", "Plenty of room for games, video and heavy programs beside Arnold.",
           3072, 1 / 3, 1 / 2, limits.BELOW, limits.BELOW, 15),
-    Level("balanced", "Balanced", "Smooth screen, steady answers. Two gigabytes of graphics memory stay free.",
+    Level("balanced", "Balanced", "Smooth screen, steady answers: the right place for most days.",
           2048, 1 / 2, 2 / 3, limits.BELOW, limits.BELOW, 30),
     Level("strong", "Strong", "Faster answers from models that do not fit completely on the graphics card.",
           1536, 2 / 3, 1.0, limits.NORMAL, limits.NORMAL, 60),
@@ -71,6 +71,15 @@ def threads_for(level: Level, role: str = CORE, real_cores: int = 0) -> int:
     if role == CORTEX:                      # the small model speaks first: a few quick threads
         return max(2, min(8, round(real * min(0.5, level.threads))))
     return max(2, round(real * level.threads))
+
+
+def facts(level: Level) -> list[str]:
+    """What a level does, in numbers of this computer."""
+    real = limits.physical_cpus()
+    return [f"{level.reserve_mb / 1024:.0f} GB of graphics memory stay free" if level.reserve_mb % 1024 == 0
+            else f"{level.reserve_mb / 1024:.1f} GB of graphics memory stay free",
+            f"computes with {threads_for(level)} of {real} cores",
+            f"leaves the memory after {level.sleep_min} min without work" if level.sleep_min else "stays in the memory"]
 
 
 def believed_free(text: str) -> Optional[int]:
@@ -98,7 +107,9 @@ class Governor(QObject):
         self._graphics = graphics or _graphics          # () -> monitor.Gpu or None
         self._believed: dict[str, int] = {}             # llama-server -> MB it counts as free on an unused card
         self._running: dict[int, str] = {}              # process id -> role
-        self._away = False                              # another program is in front
+        self.loaded: dict[str, str] = {}                # role -> the level its model was loaded at
+        self._away = False                              # another program is in front ...
+        self._covered = False                           # ... and fills the whole screen (a game, a film)
         config.subscribe(self._on_config)
 
     # -- the dial --------------------------------------------------------------------------------------------
@@ -115,23 +126,40 @@ class Governor(QObject):
 
     @property
     def now(self) -> Level:
-        """The level whose live limits count right now: one lower while another program is in front."""
+        """The level whose live limits count right now: one lower while another program is in front, the lowest while
+        that program fills the screen. Full power never steps back."""
         i = self.index
-        back = self._away and bool(self.config.get("performance.step_back", True)) and self.level.id != "full"
-        return LEVELS[max(0, i - 1)] if back else LEVELS[i]
+        if not self._away or self.level.id == "full" or not self.config.get("performance.step_back", True):
+            return LEVELS[i]
+        return LEVELS[0 if self._covered else max(0, i - 1)]
+
+    @property
+    def covered(self) -> bool:
+        """Another program fills the screen (a game, a film)."""
+        return self._covered
+
+    @property
+    def busy(self) -> bool:
+        """Some model is running."""
+        return bool(self._running)
+
+    @property
+    def outdated(self) -> bool:
+        """A big model is running that was loaded at another level: its reserve and threads are still the old ones."""
+        return CORE in self._running.values() and self.loaded.get(CORE, self.level.id) != self.level.id
 
     def _on_config(self, key: str) -> None:
         if key.startswith("performance."):
             self._apply_all()
             self.changed.emit()
 
-    def set_away(self, away: bool) -> None:
-        """Another program came to the front (or Arnold did): step back by one level, or return."""
-        if away != self._away:
-            before, self._away = self.now, away
-            if self.now is not before:
-                self._apply_all()
-                self.changed.emit()
+    def set_away(self, away: bool, covered: bool = False) -> None:
+        """Another program came to the front, perhaps full screen (or Arnold did): step back, or return."""
+        before = self.now
+        self._away, self._covered = away, away and covered
+        if self.now is not before:
+            self._apply_all()
+            self.changed.emit()
 
     # -- loading a model -------------------------------------------------------------------------------------
     def learn(self, exe) -> None:
@@ -144,6 +172,7 @@ class Governor(QObject):
     def server_args(self, role: str, exe="", gpu_layers: int = -1, threads: int = 0, cpu_only: bool = False) -> list[str]:
         """The extra llama-server arguments of this level. A number of threads chosen in Settings is kept."""
         level = self.level
+        self.loaded[role] = level.id
         args = ["--threads", str(threads if threads > 0 else threads_for(level, role))]
         if level.id != "full":
             args += ["--poll", "0"]                     # wait for work asleep instead of spinning

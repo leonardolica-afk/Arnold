@@ -66,6 +66,17 @@ def models_endpoint(base_url: str) -> str:
     return _versioned_base(base_url) + "/models"
 
 
+# Models a provider lists beside those that chat (Google's list alone has embeddings, pictures, video and speech).
+_NO_CHAT = re.compile(r"embed|aqa|imagen|image|veo|lyria|tts|audio|live|whisper|dall-e|sora|moderation|transcribe|realtime|rerank|robotics", re.I)
+
+
+def chat_models(listing: object) -> list[str]:
+    """The ids in a provider's answer to GET /models that can chat, without Google's "models/" in front."""
+    data = listing.get("data") if isinstance(listing, dict) else None
+    ids = [str(m.get("id") or "").removeprefix("models/") for m in data if isinstance(m, dict)] if isinstance(data, list) else []
+    return sorted({i for i in ids if i and not _NO_CHAT.search(i)})
+
+
 def validate_api_base_url(url: str, has_key: bool) -> Optional[str]:
     """Return an error message, or None when the URL is acceptable."""
     try:

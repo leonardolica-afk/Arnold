@@ -108,7 +108,7 @@ CUES = [
     (r"\b(animate|animations? (?:of|showing|that|to)|animated (?:explanations?|proofs?|diagrams?|videos?|versions?)|anim(?:e|ar) (?:o|a|os|as|um|uma)|"
      r"anima[cç](?:[aã]o|[oõ]es) (?:d[aeo]s?|sobre|que|mostrando)|(?:explica[cç][aã]o|prova|demonstra[cç][aã]o) animada|3 ?blue ?1 ?brown|3b1b|manim\w*)\b", {"motion": 3}),
     (r"\b(teach me(?! how to| to\b)|(?:interactive |short |quick )?lessons? (?:on|about|in|for)|quiz(?:zes)?(?: me)?|(?:test|check) (?:me|my knowledge)|"
-     r"practi[cs]e (?:problems?|questions?|exercises?|with me)|exercises? (?:on|about|for)|(?:me )?ensin(?:e|a)(?:-me)?|aulas? (?:de|sobre)|"
+     r"practi[cs]e (?:problems?|questions?|exercises?|with me)|exercises? (?:on|about|for)|(?:me )?ensin(?:e|a)(?:-me)?|aulas? (?:de|sobre)|li[cç](?:[aã]o|[oõ]es) (?:sobre|d[aeo])|"
      r"exerc[ií]cios? (?:de|sobre)|me teste|teste(?: os)? meus conhecimentos|help me (?:learn|practi[cs]e|study)|me ajud[ae] a (?:aprender|praticar|estudar))\b", {"lesson": 5}),
     (r"\b(spread ?sheets?|planilhas?|data sheets?|csv|excel (?:sheet|table|file)|(?:budget|expense|expenses|data|cost) (?:table|sheet)|"
      r"tabela de (?:or[cç]amento|gastos|dados|custos)|analy[sz]e (?:this|these|my|the) (?:data|figures|numbers)|analis[ea]r? (?:estes|esses|os|meus) (?:dados|n[uú]meros))\b", {"sheet": 4}),

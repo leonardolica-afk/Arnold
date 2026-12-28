@@ -102,6 +102,20 @@ def cpu_priority(pid: int) -> str:
     return next((k for k, v in _CPU.items() if v == value), "")
 
 
+def full_screen_program() -> bool:
+    """Does some program fill the whole screen right now (a game, a film, a presentation)?"""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    state = ctypes.c_int(0)
+    try:
+        ok = ctypes.WinDLL("shell32").SHQueryUserNotificationState(ctypes.byref(state)) == 0
+    except Exception:  # noqa: BLE001 - see the module's docstring
+        return False
+    return ok and state.value in (2, 3, 4)         # busy (full screen), Direct3D full screen, presentation
+
+
 def set_cores(pid: int, count: int) -> bool:
     """The process may use ``count`` logical cores, counted from the last one down: Windows and most programs put
     their own busiest threads on the first cores."""

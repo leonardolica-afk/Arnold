@@ -58,6 +58,10 @@ DEFAULTS: dict[str, Any] = {
         "web_images": True,               # illustrate with images from Wikimedia when web search is on
         "image_runtime": "",              # stable-diffusion.cpp "sd" executable (image generation)
         "image_model": "",                # its model file (.gguf / .safetensors); both set = images on
+        "small_model": True,              # the small model copies out short lists the answer already holds
+        "frontier_profile": "",           # an API profile for demanding visuals (lessons, animations, 3D); "" = none
+        "studio": True,                   # prepare richer visuals of an answer while nobody is waiting
+        "studio_api": False,              # ... also when that costs API requests
     },
     "memory": {
         "auto": True,                     # learn memories and standing rules from conversations
@@ -253,6 +257,11 @@ class ConfigStore:
             node = node[part]
         return copy.deepcopy(node)
 
+    def measured_speed(self, model_key: str) -> Optional[float]:
+        """How many tokens a second a model of the library wrote in its last reply, if that was measured."""
+        rows = self.get("models.speed", []) or []
+        return next((r.get("tok_s") for r in rows if r.get("key") == model_key), None) if model_key else None
+
     def set(self, dotted: str, value: Any, save: bool = True) -> None:
         parts = dotted.split(".")
         node = self._data
@@ -305,8 +314,9 @@ class ConfigStore:
 
     def remove_api_profile(self, profile_id: str) -> None:
         self.set("reasoning.api_profiles", [p for p in self.api_profiles() if p.get("id") != profile_id])
-        if self.get("reasoning.active_api_profile") == profile_id:
-            self.set("reasoning.active_api_profile", "")
+        for key in ("reasoning.active_api_profile", "visual.frontier_profile"):
+            if self.get(key) == profile_id:
+                self.set(key, "")
 
     # -- validation -------------------------------------------------------
     def _sanitize(self) -> None:

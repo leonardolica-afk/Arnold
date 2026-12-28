@@ -17,14 +17,29 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.61"
+VERSION = "0.62"
 STAGE = "pre-alpha"
-RELEASED = "2026-12-27"
+RELEASED = "2026-12-28"
 
 TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 events
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.62", "2026-12-28", [
+        "A dial for how much of the computer Arnold may take, from Background to Full power: in Settings, in the hardware "
+        "panel and in a corner of Home; one level lower while another program is in front, the lowest while one fills the screen",
+        "A hardware panel behind a tab at the right edge of every page (Ctrl+M): graphics memory and RAM split by model and "
+        "part of Arnold, processor and graphics load, temperature, live graphs, and advice when another file of the model fits better",
+        "Each visual goes to the smallest model that can write it: short lists the answer already holds to the small model, "
+        "diagrams to the model that answers, lessons, animations and 3D scenes to an API profile the user may name for them",
+        "While nobody is waiting, Arnold prepares a richer visual of what it just explained; it appears as a card with a small "
+        "light under its reply. Asked for in the background, or interrupted by a new message, a visual is finished there too",
+        "The frosted side panels move in step with the map behind them, and the Overview at rest takes a tenth of the "
+        "processor time it took before",
+        "API profiles: a list of providers (Google, OpenAI, OpenRouter) fills in the address, and the server's models can be "
+        "chosen from a list",
+        "Fixed: another view of the same subject could turn into a flowchart, whatever form had been chosen for it",
+    ]),
     ("0.61", "2026-12-27", [
         "The small model now answers first with a real guess of its own, playful and honest that it is one; the big model "
         "reads that first take beside the message and builds on it or corrects it. Filler such as \"let me think\" is gone",
@@ -625,7 +640,10 @@ CAN = [
     "formulas, animated system diagrams, maths worked step by step, animations, logic circuits, short lessons with "
     "questions, and 54 live labs that simulate physics, maths and light; each can show the code behind it",
     "explain any of its 54 labs in a guided tour without a model, in English and Portuguese",
-    "stay out of the way: the performance setting limits graphics memory, processor and priority of its models",
+    "prepare lessons, animations and 3D scenes of its answers in the background while nobody is waiting, and let the smallest "
+    "model that can do it (small, big, or an API profile the user names) write each visual",
+    "stay out of the way: a performance dial limits graphics memory, processor and priority of its models, and a hardware "
+    "panel shows live what each model and part of Arnold takes",
     "run browser tasks the user authorizes, in an isolated browser",
     "search the web when the user turns on the header switch (off at every start), and say so when a "
     "question needs it",
@@ -672,7 +690,8 @@ ARCHITECTURE = [
     ("chat", "Chat session", "Builds each request: identity, self-knowledge, profile, projects, vault"),
     ("models", "Language models", "llama.cpp on this computer or an API; replaceable parts of the core; one "
      "hardware-fit verdict per model"),
-    ("visual", "Visual engine", "Planner, fit check, composer, labs; validated data drawn in a sandboxed page"),
+    ("visual", "Visual engine", "Planner, fit check, router (who writes it), composer, studio (background work), labs; validated "
+     "data drawn in a sandboxed page"),
     ("voice", "Voice", "Speech recognition and synthesis in their own process"),
     ("browser", "Browser tasks", "Rules, then Laya System 1, then a reasoning model; isolated browser"),
     ("memory", "Memory", "Event log and SQLite memory store in .Brain, up to 10 GB, the least needed forgotten "

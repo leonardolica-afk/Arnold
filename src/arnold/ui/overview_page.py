@@ -43,8 +43,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap,
-                           QRadialGradient)
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen,
+                           QRadialGradient, QRegion)
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolTip, QVBoxLayout, QWidget
 
 from ..models import choices as model_choices
@@ -52,7 +52,7 @@ from ..models import fit
 from ..models.hub import format_params
 from ..models.registry import display_name
 from . import icons, motion, theme
-from .animated import reduced_motion
+from .animated import driver, reduced_motion
 from .chrome import IconButton
 from .kit import FrostedDrawer, MeterBar, TierPill, card, section_title, stagger_in
 from .model_detail import Switch
@@ -434,7 +434,6 @@ class TopologyCanvas(QWidget):
     picker_clicked = Signal(str, QPoint)   # a node's model drop-down (node id, global point for the menu)
     link_menu_requested = Signal(str, QPoint)   # a right-click on a link or a node (node id, global point)
     layout_changed = Signal()
-    ticked = Signal()                   # one animation frame (the frosted inspector refreshes from it)
     view_changed = Signal(float)        # zoom
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -451,8 +450,14 @@ class TopologyCanvas(QWidget):
         self._pan_drag: Optional[tuple] = None    # (press point, pan at the press)
         self.zoom, self.pan = 1.0, QPointF()
         self._zoom_to, self._pan_to = 1.0, QPointF()
-        self._grid: Optional[QPixmap] = None
+        self._grid: Optional[QImage] = None
+        self._cards: dict[str, tuple] = {}         # node id -> (what it shows, its drawn card): most frames only move it
+        self._glide_token: Optional[int] = None    # the frame clock while the view travels to a new place
+        self._glide_at = 0.0
         self._t0 = motion.clock()
+        self._now = 0.0                            # the moment the picture on screen shows
+        self._alive = QRegion()                    # where it moves by itself: the core's rings and the pulses
+        self._shown: tuple = ()                    # the turn's route as it is drawn
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
@@ -506,17 +511,37 @@ class TopologyCanvas(QWidget):
         self._zoom_to, self._pan_to = zoom, pan
         if reduced_motion() or not self._timer.isActive():
             self.zoom, self.pan = zoom, QPointF(pan)
+        elif self._glide_token is None:             # every frame of the screen until the view is there
+            self._glide_at = motion.clock()
+            self._glide_token = driver().register(self._glide)
+            driver().wake()
         self.view_changed.emit(self._zoom_to)
         self.update()
 
-    def _approach(self) -> None:
+    def _glide(self, now: float) -> bool:
+        moving = self.isVisible() and self._approach(min(0.1, max(0.0, now - self._glide_at)))
+        self._glide_at = now
+        self.update()
+        if not moving:
+            self._rest()
+        return moving
+
+    def _rest(self) -> None:
+        if self._glide_token is not None:
+            driver().unregister(self._glide_token)
+            self._glide_token = None
+
+    def _approach(self, dt: float) -> bool:
+        """Closer to where the view is going (the same path at any frame rate); False once it is there."""
         dz = self._zoom_to - self.zoom
         dp = self._pan_to - self.pan
         if abs(dz) < 1e-3 and abs(dp.x()) + abs(dp.y()) < 0.3:
             self.zoom, self.pan = self._zoom_to, QPointF(self._pan_to)
-            return
-        self.zoom += dz * 0.28
-        self.pan = self.pan + dp * 0.28
+            return False
+        k = 1.0 - 0.72 ** (dt / 0.033)
+        self.zoom += dz * k
+        self.pan = self.pan + dp * k
+        return True
 
     def core_rect(self) -> QRectF:
         c = self.center()
@@ -650,10 +675,43 @@ class TopologyCanvas(QWidget):
                 if n.pos != DEFAULT_POS.get(n.id)]
 
     def _tick(self) -> None:
-        if not self.window().isMinimized():          # pulses and breathing only while someone can see them
-            self._approach()
+        """Breathing, only while someone can see it, and only where something breathes: painting the whole map 30 times
+        a second took a third of a processor core while nobody did anything."""
+        if self.window().isMinimized() or self._glide_token is not None:
+            return
+        shown = (self.route_text(), tuple(self._route_state(n.id) for n in self.nodes), self._route_state("core"))
+        if shown != self._shown:
+            self._shown = shown
             self.update()
-            self.ticked.emit()
+            return
+        before = self._alive
+        self._step()
+        self.update(before | self._alive)
+
+    def _step(self) -> None:
+        self._now = motion.clock() - self._t0
+        c = self.to_screen(self.center())
+        r = (CORE_R + 32) * self.zoom + 3
+        alive = QRegion(QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r).toAlignedRect())
+        size = 3.2 * self.zoom + 2
+        for n in self.nodes:
+            for path, at, _alpha, _fast in self._pulses(n, self._now):
+                pt = self.to_screen(path.pointAtPercent(at))
+                alive += QRectF(pt.x() - size, pt.y() - size, 2 * size, 2 * size).toAlignedRect()
+        self._alive = alive
+
+    def _pulses(self, n: Node, now: float) -> list[tuple]:
+        """(link, place on it, opacity, whether the part works now) of the dots that run along a link."""
+        used = self._route_state(n.id)
+        if n.link is False or reduced_motion() or not (used == "running" or n.state == "ok"):
+            return []
+        path, seed = self.link_path(n), (sum(map(ord, n.id)) % 97) / 97.0
+        if used == "running":                                                 # working now: a fast stream
+            outward = n.id in OUTWARD or (n.id == "auditory" and self.route.doing("auditory") == "speaking")
+            spots = [(now * 0.9 + seed + k) % 1.0 for k in (0.0, 1 / 3, 2 / 3)]
+            return [(path, 1.0 - t if outward else t, 0.95 * math.sin(math.pi * t), True) for t in spots]
+        spots = [(now * 0.28 + seed + k) % 1.0 for k in (0.0, 0.5)]           # data pulses toward the core
+        return [(path, t, 0.55 * math.sin(math.pi * t), False) for t in spots]
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
@@ -663,6 +721,8 @@ class TopologyCanvas(QWidget):
     def hideEvent(self, e) -> None:  # noqa: N802
         super().hideEvent(e)
         self._timer.stop()
+        self._rest()
+        self.zoom, self.pan = self._zoom_to, QPointF(self._pan_to)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -774,9 +834,9 @@ class TopologyCanvas(QWidget):
         p.drawPath(chevron)
 
     # painting
-    def _paint_grid(self) -> QPixmap:
+    def _paint_grid(self) -> QImage:
         dpr = self.devicePixelRatioF()
-        pm = QPixmap(int(self.width() * dpr), int(self.height() * dpr))
+        pm = QImage(int(self.width() * dpr), int(self.height() * dpr), QImage.Format.Format_RGB32)   # opaque: copied, not blended
         pm.setDevicePixelRatio(dpr)
         pm.fill(QColor(theme.CANVAS))
         p = QPainter(pm)
@@ -799,13 +859,15 @@ class TopologyCanvas(QWidget):
         p.end()
         return pm
 
-    def paintEvent(self, _e) -> None:  # noqa: N802
+    def paintEvent(self, e) -> None:  # noqa: N802
+        if e.region().rectCount() == 1 and e.rect() == self.rect():
+            self._step()                                    # the whole map: it shows this very moment
         if self._grid is None or self._grid.size() != self.size() * self.devicePixelRatioF():
             self._grid = self._paint_grid()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.drawPixmap(0, 0, self._grid)
-        now = motion.clock() - self._t0
+        p.drawImage(0, 0, self._grid)
+        now = self._now
         c = self.center()
         p.translate(c.x() + self.pan.x(), c.y() + self.pan.y())
         p.scale(self.zoom, self.zoom)
@@ -819,7 +881,7 @@ class TopologyCanvas(QWidget):
             if compact:
                 self._paint_badge(p, n)
             else:
-                self._paint_node(p, n)
+                self._place_card(p, n)
             if n.id in numbers:
                 r = self.node_rect(n)
                 at = QPointF(r.left() + r.width() * 0.15, r.top()) if compact else QPointF(r.left() + 2, r.top() + 2)
@@ -868,19 +930,22 @@ class TopologyCanvas(QWidget):
         col = QColor(theme.MUTED)
         col.setAlphaF(0.45)
         pen = QPen(col, 1.2, Qt.PenStyle.DashLine)
-        p.setPen(pen)
-        p.setBrush(Qt.BrushStyle.NoBrush)
         for a, b in ((0.0, 0.42), (0.58, 1.0)):
             half = QPainterPath(path.pointAtPercent(a))
             for i in range(1, 17):
                 half.lineTo(path.pointAtPercent(a + (b - a) * i / 16))
-            p.drawPath(half)
+            self._dash(p, half, pen)
         mid = path.pointAtPercent(0.5)
         cross = QColor(STATE_COLORS["bad"])
         cross.setAlphaF(0.75)
         p.setPen(QPen(cross, 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         for dx, dy in ((4, 4), (4, -4)):
             p.drawLine(QPointF(mid.x() - dx, mid.y() - dy), QPointF(mid.x() + dx, mid.y() + dy))
+
+    @staticmethod
+    def _dash(p: QPainter, path: QPainterPath, pen: QPen) -> None:
+        """A dashed line as a shape: Qt starts its own dashes anew at the edge of what is repainted."""
+        p.fillPath(QPainterPathStroker(pen).createStroke(path), pen.color())
 
     def _paint_link(self, p: QPainter, n: Node, now: float) -> None:
         path = self.link_path(n)
@@ -897,9 +962,12 @@ class TopologyCanvas(QWidget):
         pen = QPen(col, 2.4 if used == "running" else 1.9 if used else 1.6 if hot else 1.2)
         if n.state in ("off", "planned") and not used:
             pen.setStyle(Qt.PenStyle.DashLine)
-        p.setPen(pen)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(path)
+        if pen.style() == Qt.PenStyle.DashLine:
+            self._dash(p, path, pen)
+        else:
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(path)
         for end in (path.pointAtPercent(0.0), path.pointAtPercent(1.0)):        # terminal anchors
             glow = QColor(col)
             glow.setAlphaF(0.18)
@@ -910,26 +978,11 @@ class TopologyCanvas(QWidget):
             dot.setAlphaF(min(1.0, col.alphaF() + 0.35))
             p.setBrush(dot)
             p.drawEllipse(end, 2.6, 2.6)
-        if used == "running" and not reduced_motion():                       # working now: a fast stream
-            seed = (sum(map(ord, n.id)) % 97) / 97.0
-            outward = n.id in OUTWARD or (n.id == "auditory" and self.route.doing("auditory") == "speaking")
-            for k in (0.0, 1 / 3, 2 / 3):
-                t = (now * 0.9 + seed + k) % 1.0
-                pt = path.pointAtPercent(1.0 - t if outward else t)
-                pulse = QColor(ROUTE_COLOR)
-                pulse.setAlphaF(0.95 * math.sin(math.pi * t))
-                p.setBrush(pulse)
-                p.drawEllipse(pt, 3.0, 3.0)
-        elif live and not reduced_motion():                                   # data pulses toward the core
-            seed = (sum(map(ord, n.id)) % 97) / 97.0
-            for k in (0.0, 0.5):
-                t = (now * 0.28 + seed + k) % 1.0
-                pt = path.pointAtPercent(t)
-                a = math.sin(math.pi * t)
-                pulse = QColor(ROUTE_COLOR)
-                pulse.setAlphaF(0.55 * a)
-                p.setBrush(pulse)
-                p.drawEllipse(pt, 2.2, 2.2)
+        for _path, at, alpha, fast in self._pulses(n, now):
+            pulse = QColor(ROUTE_COLOR)
+            pulse.setAlphaF(alpha)
+            p.setBrush(pulse)
+            p.drawEllipse(path.pointAtPercent(at), 3.0 if fast else 2.2, 3.0 if fast else 2.2)
 
     def _paint_core(self, p: QPainter, now: float) -> None:
         c = self.center()
@@ -981,6 +1034,36 @@ class TopologyCanvas(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(state_col)
         p.drawEllipse(QPointF(c.x(), c.y() + CORE_R - 12), 3, 3)
+
+    def _place_card(self, p: QPainter, n: Node) -> None:
+        """A node's card, drawn once and then only moved: dragging the view redraws no text and no icon."""
+        if self._glide_token is not None:                   # the size changes every frame
+            self._paint_node(p, n)
+            return
+        dpr, r = self.devicePixelRatioF(), self.node_rect(n)
+        pill = self.picker_geometry(n)
+        held = self._drag is not None and self._drag[0] == n.id
+        shows = (n.title, n.engine, n.status, n.state, n.icon, n.color, n.id == self.hover or held, n.id == self.selected,
+                 self.hover_pick == n.id, pill[1] if pill else "", round(self.zoom, 4), dpr)
+        margin, scale = 14.0, self.zoom * dpr
+        if self._cards.get(n.id, (None,))[0] != shows:
+            img = QImage(math.ceil((r.width() + 2 * margin) * scale), math.ceil((r.height() + 2 * margin) * scale),
+                         QImage.Format.Format_ARGB32_Premultiplied)
+            img.fill(0)
+            q = QPainter(img)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
+            q.scale(scale, scale)
+            q.translate(margin - r.left(), margin - r.top())
+            self._paint_node(q, n)
+            q.end()
+            img.setDevicePixelRatio(dpr)                    # copied pixel by pixel, never scaled
+            self._cards[n.id] = (shows, img)
+        at = self.to_screen(QPointF(r.left() - margin, r.top() - margin))
+        img = self._cards[n.id][1]
+        p.save()
+        p.resetTransform()                                  # on whole device pixels: the text stays sharp
+        p.drawImage(QPointF(round(at.x() * dpr) / dpr, round(at.y() * dpr) / dpr), img)
+        p.restore()
 
     def _paint_node(self, p: QPainter, n: Node) -> None:
         r = self.node_rect(n)
@@ -1113,10 +1196,8 @@ class OverviewPage(QWidget):
         self.btn_zoom_in.clicked.connect(lambda: self.canvas.zoom_by(1.25))
         self.btn_fit.clicked.connect(self.canvas.reset_view)
         self.canvas.view_changed.connect(lambda z: self.zoom_label.setText(f"{z * 100:.0f}%"))
-        self.inspector = FrostedDrawer(self, self.canvas, width=390, backdrop=False)
+        self.inspector = FrostedDrawer(self, width=390, backdrop=False)
         self.inspector.closed.connect(self._deselect)
-        self._frames = 0
-        self.canvas.ticked.connect(self._on_canvas_frame)
         self._current: Optional[str] = None
         self._refresh_timer = QTimer(self)
         self._refresh_timer.setSingleShot(True)
@@ -1152,11 +1233,6 @@ class OverviewPage(QWidget):
 
     def _save_layout(self) -> None:
         self.s.config.set("overview.layout", self.canvas.positions())
-
-    def _on_canvas_frame(self) -> None:
-        self._frames += 1
-        if self.inspector.isVisible() and self._frames % 2 == 0:    # the glass follows the graph at 15 fps
-            self.inspector.refresh_backdrop()
 
     # -- the model drop-downs -------------------------------------------------------------------------------
     def model_menu(self, node_id: str) -> Optional[QMenu]:
@@ -1304,7 +1380,6 @@ class OverviewPage(QWidget):
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         self.inspector.relayout()
-        self.inspector.refresh_backdrop()
 
     # -- inspector ------------------------------------------------------------------------------------------
     def inspect(self, node_id: str, animate: bool = True) -> None:
