@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.70"
+VERSION = "0.71"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-28"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.71", "2026-12-28", [
+        "Arnold Updates: every version now leaves a report, from which Arnold explains it later: how it works, what there was before, why, what "
+        "it cost, how it was checked and what nobody has checked yet",
+        "Each report brings three or more diagrams of its own, the first with a walk through how the change works; the tests refuse a version "
+        "without one. 0.70 and 0.71 are the first two",
+    ]),
     ("0.70", "2026-12-28", [
         "The Resource Profile of the reasoning core and of every model's page is live and in colour, like the hardware panel: which part of "
         "Arnold holds how much graphics memory and memory, what other programs take, and what is kept free",

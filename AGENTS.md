@@ -22,7 +22,10 @@ Each step must end with:
    Each version gets a short name in `src/arnold/record/titles.py`; an important change also its entry in Arnold's own record (`src/arnold/record/`: a decision with its
    reason and cost, a part, a chapter; what no longer holds is corrected). `tests/test_record.py` checks that every
    diagram is valid, every file named exists, every link leads somewhere and nothing personal about the owner is in it.
-6. Then stop - wait for next instruction
+6. The version's report written with the skill `version-report` (`.claude/skills/version-report/SKILL.md`): one file in
+   `src/arnold/record/reports/` with how it works, why, how it was checked, and three or more diagrams from which Arnold
+   explains the version later. `tests/test_reports.py` fails without it.
+7. Then stop - wait for next instruction
 
 ### Task Status Labels
 - **completed**: Fully working, verified end-to-end

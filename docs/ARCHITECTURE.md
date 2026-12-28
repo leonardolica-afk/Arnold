@@ -150,6 +150,8 @@ What Arnold says about itself comes from entries written by hand, never from a m
   scope); the versions come from `core/about.py`. Every entry has a plain text, a deep one, and where it matters the reason,
   the cost and what it replaced. `draw.py` builds its diagrams as ordinary visual specs, which pass `checked_proposal`.
   `anatomy.py` knows which part existed at which version, so any past Arnold can be drawn without a stored picture.
+* `reports/` (0.71) has one file per version since 0.70: how it works, why, the cost, how it was checked, and its own diagrams.
+  `entries._version_entry` merges it with the changelog lines. Written with the skill `version-report`.
 * `library.py` copies all of it into `record.db` when the fingerprint of the entries changes, and searches it.
 * `speak.py` decides whether a message is about Arnold (`subject`), how deep it goes (`depth`), which entries answer it
   (`find`, those called by name first), and fits them to the reader: about 5,500 characters for the big model, 1,500 when it

@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-28 (bp): 0.71 pre-alpha — a report for every version
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); an answer of a real model from a report is unseen.**
+
+| item | result |
+|---|---|
+| Asked by the owner | "Make a skill that every time claude finishes an iteration creates a new version's report, with details about what has been done and beautiful visuals to explain them later on, available to Arnold in the Arnold Updates database" |
+| Skill | `.claude/skills/version-report/SKILL.md`; step 6 of the checklist in `AGENTS.md` |
+| Where a report goes | `src/arnold/record/reports/v0_NN.py`, merged into the entry `version.0.NN`: Updates page, `record.db`, both minds, diagrams on the stage |
+| What makes it happen every time | `tests/test_reports.py`: a version without a complete report and three valid pictures fails the suite |
+| First reports | 0.70 and 0.71. Versions up to 0.69 have none |
+| Not checked | the skill in another session; no trial with separate agents was made |
+| Tests | 3306 of 3306 passed |
+
 ## Checkpoint 2026-12-28 (bo): 0.70 pre-alpha — memory in colour, and a quicker eye
 
 **Status: acceptance pending (the owner's own eyes on both) on branch `claude/sweet-mendel-ohfal2` (PR #2).**

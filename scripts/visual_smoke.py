@@ -4,7 +4,7 @@
 
 A name is a fixture (tests/fixtures/visual/<name>.json), ``lab:<id>`` / ``lab:<id>:<preset>`` or ``tour:<id>`` (the set
 of views that answers "show me", taken through every part of its talk); ``labs`` is every lab, ``presets`` every preset
-of every lab and ``tours`` every tour. ``record:<entry>:<n>`` is a picture of Arnold's own record and ``record`` all of them. --fps watches the page for one second and prints its frame times; for a tour that
+of every lab and ``tours`` every tour. ``record:<entry>:<n>`` is a picture of Arnold's own record, ``record:<entry>`` all of that entry, and ``record`` all of them. --fps watches the page for one second and prints its frame times; for a tour that
 is the second in which it moves to its next part.
 
 Offscreen by default (software rendering, WebGL off: the 2D fallbacks are used). With --gpu the
@@ -56,6 +56,9 @@ def expand(names: list[str]) -> list[str]:
             out += [f"lab:{x['id']}" for x in LABS]
         elif n == "tours":
             out += [f"tour:{x['id']}" for x in LABS]
+        elif n.startswith("record:") and n.count(":") == 1:        # every picture of one entry: record:version.0.70
+            ident = n.split(":")[1]
+            out += [f"{n}:{i}" for i in range(len(entries.by_id()[ident].draw))]
         elif n == "record":
             out += [f"record:{e.id}:{i}" for e in entries.every() for i in range(len(e.draw))]
         elif n == "presets":
