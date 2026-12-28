@@ -1,6 +1,6 @@
 {
   "page": "arnold-visual-board",
-  "stage_sha256": "42d589aeb47813f3e9e5c7e511ec4903263c8fd6996cec3b52e0164e36c75de8",
+  "stage_sha256": "dfd2a5108bd8126f1b72582200d939b3d8d96b22ad87cbcf7db7d9bb695f93f6",
   "script_hashes": [
     "sha256-xdt7NcWE7oHWTCAhEcSrdLNvWYW82jiMPUzziPYv1cM=",
     "sha256-3tnsoaw43erohP65nVHyt8konvJKmaIADqT90CKnwC4=",
@@ -13,7 +13,7 @@
     "sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=",
     "sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=",
     "sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=",
-    "sha256-cZZbvkd8TU6Q/IsTe+7wPzyfwDKq3wXv7MtVxU50BRc="
+    "sha256-mCnIBzcH8emHTLvwBpr9UcAH8R2XW/hwBsPaOC4/Pyg="
   ],
   "libraries": {
     "echarts": "6.1.0",
@@ -28,8 +28,8 @@
   },
   "sources": {
     "page.html": "b479251910e1956ab1863b705e4bd1c01a10a598f03340d0c1619e7a8df33712",
-    "board.css": "8401bf7d250aae44db5dc5f0fe659ebed52dcc600b7b1d444f35c75829350044",
-    "core.js": "3350e3fbc713b4b7c7dea6fd2d5832b59477a571a146f5e6c923ce0dac40d08d",
+    "board.css": "1da37610ef27ecd3028cf7697bd3fbe4417ddf7adc25a92fc5bea3853282ddce",
+    "core.js": "bf77c57243ab1d04cc828cd2910cb55e8c292c9f806cb354e762d2ecfe0e0827",
     "expr.js": "959f87c373cf8d7abc1aa3e9489765c27a6e1accd734b2e61b543e68eb70d133",
     "tex.js": "f5e1b79d60575090739b3624e3da61435dbe69fbb84f7d5bc326787525a64513",
     "type.js": "0575d5d804250bf3c77f65587ecf2c2d92f2916d4dab5e41510c1ecd8a4d97c4",
@@ -53,7 +53,8 @@
     "labs_sight.js": "3c6520ae55dda143d1168efc1f6ebf3246b54903215c4a7e042684c398891e56",
     "labs_space.js": "dc33b577ea08e85525ea3ab123528e1f563b7a5e0f2784c5ad36ea7fd9b33c94",
     "r_space.js": "0a17929c9b32a8941cd348cda9673edc7b3232831b0042936a83636e7b1175b6",
-    "r_system.js": "66ca6377e57f27b5df7afee9bac7eb34d59cc921a61b64b348364644de2c99e5",
+    "lanes.js": "f01a980b7b9cfbbc180f841604159e9722bd163fd1e99b67b4c9743ab2271adf",
+    "r_system.js": "07b9ad063f326df6e121bf3fa84e9346a6f24fe1bdeb3d8d8daf43e2d31f3158",
     "r_dynamics.js": "835079db269c3276e67dbee56e039020cdaaa1b505862ff693d9512820c83a73",
     "r_math.js": "1fa7837e0731f7d1d76db39446b372d5699020d9758a504b666810e3babac2a5",
     "r_motion.js": "72df98b6093e991356e3d0aee3deb8e1e1cc168bf5846f084d70a876642d10a1",

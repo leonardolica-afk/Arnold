@@ -1,5 +1,25 @@
 # Status
 
+## Checkpoint 2026-12-28 (bm): 0.68 pre-alpha — measured in the real window, and lighter
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and the real voice.**
+
+| item | result |
+|---|---|
+| Asked by the owner | "Glass morphism is good looking, but must perform well, the blurred background in the left side panel from the Overview main tab lags behind when the canvas moves" |
+| How it was measured | `scripts/window_check.py`: the whole window, really on the screen (1800 × 1050 at 150 %, 120 Hz), with a scripted model on 127.0.0.1 and data of its own. Nothing here is a run of a real model |
+| Overview dragged with its panel open | 45–50 → 78–87 pictures a second, p95 22–35 → 13–16 ms (map drawn once per drag, glass tinted once, no scaling step) |
+| Eye | 5.3 → 0.8 ms per frame; Home at rest 31–42 % of a core → 15–29 % in five runs |
+| While it thinks, with the map open | 58 → 95–101 pictures a second; while it writes 90 → 107–112 |
+| Visual page beside all that | 60 frames a second, p95 16.8 ms |
+| Links in system diagrams (`web/lanes.js`) | 1,145 links ran behind another part (173 diagrams at four sizes); 0 now, and no word stands on a part or on another word. Layout at most 2.4 ms |
+| Hardware panel | graphics memory per part from Windows' "Local Usage"; "Dedicated Usage" climbed to 11.7 GB for a window that held 0.3–0.6. Checked against the driver, for the window and for a dummy model on the card |
+| A set of visuals | says the title of its first view once |
+| The rare abort (again) | root cause found: the double delete of 0.60 also existed for model searches, downloads, model servers and web requests. `core/qtlife.py`; four cases in processes of their own; with the old way of deleting they aborted 16 of 16 times |
+| Limit | Overview at rest takes 23–33 % of a core in the real window (offscreen 3.5 %); while another program is in front it draws a third of the pictures |
+| Not checked | with a real model's answer, with the real voice, on a screen at another scale |
+| Tests | 3285 of 3285 passed |
+
 ## Checkpoint 2026-12-28 (bl): 0.67 pre-alpha — diagrams that follow the voice, the globe on the graphics card
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and the real voice.**

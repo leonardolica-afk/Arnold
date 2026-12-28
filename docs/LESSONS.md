@@ -3,6 +3,20 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-28: 0.68, the real window
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| The Overview with its panel open was "smooth" in every measurement and ran at 50 pictures a second for the owner | all measurements were offscreen at 100 %: no upload to the graphics card, no scaling at 150 % | Measure the whole window on the graphics card at the owner's scale before calling something smooth |
+| A cache for the panel's rows (`QGraphicsEffect`) brought nothing | Qt keeps an effect's picture only for scene items, not for widgets | Try an idea in a scratch script and measure it before it goes into the source |
+| Long single frames of 200 to 340 ms in the first run | they came from the script's own `grab()` just before | Look at what the measuring does itself; wait a moment after each picture |
+| The hardware panel said Arnold's window holds 7.7 GB of graphics memory; the whole card held 1.9 | Windows' counter "Dedicated Usage" of a program that keeps uploading pictures only climbs (11.7 GB after 40 s); "Local Usage" stays true and is exact for CUDA too (5,824 MB against 5,828 from the driver) | Compare a number with a second source before showing it; a part can never hold more than the whole |
+| The first fix for a link behind a part changed the order of the parts, its test passed, and the link still ran behind a part | the test checked the order, not the picture; the curve below did not fit and the one above was taken | Look at the picture after the test passes. Then count over everything there is: it was 1,145 links in 173 diagrams at four sizes, not one |
+| The new ways round ran straight through the parts at first | a corner stands twice in the found way, and removing points on a straight line removed both | Remove doubles first, then points on a line |
+| The suite aborted again, once in many runs, in the test after a model search | the double delete of 0.60 had been fixed for chat requests only; a model search, a download, a model server and a plain web request had the same shape, and a comment in `tests/test_downloads_runtime.py` even described how to dodge it | When a cause is a shape and not a place, search for the shape everywhere (`core/qtlife.py`, `tests/test_qtlife.py`). A test that has to step around a crash has found a bug |
+| 16 "parallel" runs that seemed to hang | `a; b &` puts only `b` in the background | Braces round what belongs together; look at the start times before drawing a conclusion |
+| "30 pictures a second" were 24 on a 120 Hz screen | 4 x 1/120 is a hair less than 1/30 | A frame limit gets a tolerance of a few milliseconds |
+
 ## 2026-12-28: 0.67, pictures that keep pace
 
 | What went wrong | Why | Rule |

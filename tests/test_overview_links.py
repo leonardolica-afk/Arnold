@@ -191,3 +191,67 @@ def test_a_switch_in_the_inspector_finishes_its_way_and_an_open_list_stays_open(
     pump(qapp, 0.4)
     assert not set(_rows(page)) & set(after)
     page.close()
+
+
+def test_a_dragged_map_is_drawn_once_and_then_moved(qapp, services, monkeypatch):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    from arnold.ui import motion
+    from arnold.ui.overview_page import OverviewPage
+
+    page = OverviewPage(services)
+    page.resize(1200, 760)
+    page.show()
+    pump(qapp, 0.2)
+    canvas, drawn = page.canvas, []
+    real = canvas._paint_core
+    monkeypatch.setattr(canvas, "_paint_core", lambda p, now: (drawn.append(now), real(p, now))[1])
+
+    def mouse(kind, x, y, button=Qt.MouseButton.LeftButton):
+        at = QPointF(x, y)
+        qapp.sendEvent(canvas, QMouseEvent(kind, at, canvas.mapToGlobal(at), button, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+
+    corner = (canvas.width() * 0.03, canvas.height() * 0.95)
+    assert canvas.hit(QPointF(*corner)) is None
+    canvas._timer.stop()
+    mouse(QEvent.Type.MouseButtonPress, *corner)
+    drawn.clear()
+    for i in range(1, 13):
+        mouse(QEvent.Type.MouseMove, corner[0] + 9 * i, corner[1] - 5 * i, Qt.MouseButton.NoButton)
+        canvas.repaint()
+    assert len(drawn) == 1 and canvas.pan == QPointF(108, -60)
+    moved = canvas.grab().toImage()
+    stood = canvas._now
+    canvas._held_at, held = None, canvas._held_at                 # the same view, drawn afresh at the same moment
+    monkeypatch.setattr(canvas, "_step", lambda: None)
+    fresh = canvas.grab().toImage()
+    apart = [abs(moved.pixelColor(x, y).lightness() - fresh.pixelColor(x, y).lightness()) for x in range(0, moved.width(), 7) for y in range(0, moved.height(), 7)]
+    assert max(apart) <= 6 and max(fresh.pixelColor(x, y).lightness() for x in range(0, moved.width(), 7) for y in range(0, moved.height(), 7)) > 90
+    monkeypatch.undo()
+    canvas._held_at = held
+    pump(qapp, 0.3)
+    mouse(QEvent.Type.MouseButtonRelease, corner[0] + 108, corner[1] - 60)
+    canvas._step()
+    assert canvas._sheet is None and canvas._now - stood < 0.1     # it breathes on from where it stood
+    assert motion.clock() - canvas._t0 - canvas._now < 0.05
+    page.close()
+
+
+def test_the_map_breathes_slower_while_another_program_is_in_front(qapp, services, monkeypatch):
+    from arnold.ui.overview_page import OverviewPage
+
+    page = OverviewPage(services)
+    page.resize(1200, 760)
+    page.show()
+    canvas, drawn = page.canvas, []
+    canvas._timer.stop()
+    canvas._tick()                                                # settles what the turn's route shows
+    monkeypatch.setattr(canvas, "update", lambda *a: drawn.append(1))
+    for front, pictures in ((True, 30), (False, 10)):
+        monkeypatch.setattr(canvas, "isActiveWindow", lambda front=front: front)
+        drawn.clear()
+        for _ in range(30):
+            canvas._tick()
+        assert len(drawn) == pictures
+    page.close()

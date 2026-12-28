@@ -183,6 +183,34 @@ def test_reduced_motion_is_respected(qapp, page):
     assert wait_until(qapp, lambda: js(qapp, host, "AV.quiet()") is False, 5)
 
 
+def test_a_set_named_after_a_view_says_the_name_once(qapp, page):
+    """A set takes the title of its first view: the page showed both, one right above the other."""
+    from arnold.visual import sets
+
+    host, log = page
+    first, second = fixture("system_plain"), fixture("system_thought")
+    show(qapp, host, log, sets.combine([first, second]))
+    heads = ("[].slice.call(document.querySelectorAll('.av-scene.on .av-panel-head')).map(function (h) {"
+             " return getComputedStyle(h).display !== 'none'; })")
+    ask(qapp, page, "document.querySelector('.av-scene.on').classList.contains('av-story') ? document.getElementById('av-mode').click() : 1")
+    assert wait_until(qapp, lambda: ask(qapp, page, heads) == [False, True], 5), ask(qapp, page, heads)
+    show(qapp, host, log, {**sets.combine([first, second]), "title": "Two ways to look at it"})
+    ask(qapp, page, "document.querySelector('.av-scene.on').classList.contains('av-story') ? document.getElementById('av-mode').click() : 1")
+    assert wait_until(qapp, lambda: ask(qapp, page, heads) == [True, True], 5), ask(qapp, page, heads)
+
+
+def test_what_sends_a_link_back_stands_on_the_side_where_it_leaves(qapp, page):
+    """The way back runs below the parts: from a part with a brother under it, it would run behind that brother."""
+    parts = [{"id": i, "label": i} for i in ("air", "evap", "comp", "cond", "valve", "house")]
+    links = [{"from": a, "to": b} for a, b in (("air", "evap"), ("evap", "comp"), ("comp", "cond"), ("cond", "valve"), ("cond", "house"))]
+    back = {"from": "valve", "to": "evap", "kind": "back"}
+    for order in (links + [back], [back] + links):
+        for listed in (parts, [parts[i] for i in (0, 1, 2, 3, 5, 4)]):
+            plan = ask(qapp, page, f"AV.systemLayout({json.dumps({'parts': listed, 'links': order})})")
+            spot = {p["id"]: xy for p, xy in zip(listed, plan["pos"])}
+            assert spot["valve"][0] == spot["house"][0] and spot["valve"][1] > spot["house"][1]
+
+
 # -- scenes of formulas and systems of parts -------------------------------------------------------------------------------
 def test_a_system_lays_out_its_parts_without_overlaps(qapp, page):
     for name in ("system_arnold", "system_plain", "system_thought"):
@@ -196,6 +224,42 @@ def test_a_system_lays_out_its_parts_without_overlaps(qapp, page):
             for p, (x, y) in zip(spec["parts"], spots):
                 inside = g["lo"] <= x <= g["hi"] and g["y0"] < y < g["y1"]
                 assert inside == (p.get("group") == g["id"]), (name, g["id"], p["id"])
+
+
+def test_no_link_runs_behind_another_part(qapp, page):
+    """The densest diagrams there are: every link finds a free way, and no word stands on a part or on another word."""
+    from arnold.record import entries
+
+    host, log = page
+    kept = entries.by_id()
+    dense = [v for i in ("chapter.record", "chapter.mirror", "decision.two-speeds", "version.0.65", "part.voice", "part.chat")
+             for v in kept[i].visuals if v["kind"] == "system"]
+    assert len(dense) >= 6
+    said = 0
+    for spec in (*dense, fixture("system_arnold"), fixture("system_thought")):
+        show(qapp, host, log, spec)
+        g = ask(qapp, page, "AV.activePanel().inst.geometry()")
+        cards = [(c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]) for c in g["cards"]]
+        for link in g["links"]:
+            pts = list(zip(link["points"][::2], link["points"][1::2]))
+            for i, (x0, y0, x1, y1) in enumerate(cards):
+                assert i in (link["a"], link["b"]) or not any(x0 < x < x1 and y0 < y < y1 for x, y in pts), (spec["title"], link["a"], link["b"], i)
+        words = [link["word"] for link in g["links"] if link["word"]]
+        meet = lambda p, q: p[0] < q[2] and p[2] > q[0] and p[1] < q[3] and p[3] > q[1]        # noqa: E731
+        assert not [1 for i, p in enumerate(words) for q in (*words[:i], *cards) if meet(p, q)], spec["title"]
+        said += len(words)
+    assert said >= 25                                                                   # a very small diagram leaves them out
+
+
+def test_a_way_round_leaves_and_arrives_straight(qapp, page):
+    """Three in a row and one link past the middle one: it takes the lane, and its last piece runs straight into the side."""
+    cards = [{"a": 100, "b": 100}, {"a": 260, "b": 100}, {"a": 420, "b": 100}]
+    size = {"ha": 50, "hb": 40, "ma": 18, "mb": 18, "room": [0, 0, 520, 220], "titles": []}
+    way = ask(qapp, page, f"AV.lanes({json.dumps(cards)}, {json.dumps(size)}).way(2, 0, true)")
+    assert way[0][1] == way[-1][1] and way[0][1] in (60, 140) and way[1][0] == way[0][0] and way[-2][0] == way[-1][0]
+    assert all(a[0] == b[0] or a[1] == b[1] for a, b in zip(way, way[1:])) and abs(way[1][1] - 100) >= 58
+    shut = {**size, "room": [40, 55, 480, 145]}                                        # no lane fits: the caller keeps its curve
+    assert ask(qapp, page, f"AV.lanes({json.dumps(cards)}, {json.dumps(shut)}).way(2, 0, true)") is None
 
 
 def test_a_system_walks_through_its_steps(qapp, page):

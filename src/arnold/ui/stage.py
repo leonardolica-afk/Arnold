@@ -36,7 +36,8 @@ from .tuning import T
 from .visual_host import VisualHost
 
 
-CALM_FRAME_S = 1.0 / 30.0
+CALM_FRAME_S = 1.0 / 30.0 - 0.002      # (a little less, or rounding makes every fourth frame of 120 the fifth)
+AWAY_FRAME_S = 1.0 / 12.0 - 0.002      # the same drift while another program is in front
 WORK_FRAME_S = 1.0 / 75.0              # at work: every frame of a 60 Hz screen, every second one at 120 Hz
 COVERED_CALM_S = 1.0 / 12.0
 COVERED_BUSY_S = 1.0 / 30.0
@@ -131,7 +132,7 @@ class Stage(QWidget):
             if busy and now - self._last_paint < (COVERED_CALM_S if calm else COVERED_BUSY_S):
                 return True
         elif busy and not self.p.active(now) and now - self._last_paint < (
-                CALM_FRAME_S if calm else WORK_FRAME_S if self.eye.activity == "thinking" else 0.0):
+                (CALM_FRAME_S if self.isActiveWindow() else AWAY_FRAME_S) if calm else WORK_FRAME_S if self.eye.activity == "thinking" else 0.0):
             return True                             # the idle drift: 30 frames a second is plenty; at work: 60
         if self.isVisible():
             self._last_paint = now
@@ -340,7 +341,6 @@ class Stage(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setClipRegion(event.region())
-        painter.fillRect(event.rect(), QColor(theme.CANVAS))
         dpr = self.devicePixelRatioF()
         dims = self.dims()
         center = self.center()
@@ -348,7 +348,7 @@ class Stage(QWidget):
         self.eye.eye_visible = ch["p"] < 0.5
         pose = self.eye.sample(now)
         self._pose = (now, pose)
-        self.renderer.paint_atmosphere(painter, center, dims, dpr, QRectF(event.rect()))
+        self.renderer.paint_ground(painter, self.size(), center, dims, dpr, QColor(theme.CANVAS))
         if ch["shell"] > 0.002 or ch["eye_point"] > 0.002:
             self.renderer.paint_eye(painter, center, dims, pose, dpr, shell_alpha=ch["shell"],
                                     point_alpha=ch["eye_point"])

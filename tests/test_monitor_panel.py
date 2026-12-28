@@ -37,6 +37,55 @@ def test_shared_pages_never_make_more_than_what_is_in_use():
     assert sum(f["ram"].values()) == pytest.approx(3000) and "rest" not in f["ram"]
 
 
+class Counted:
+    """Windows' counters: "Dedicated Usage" of a window that sends pictures to the card climbs and never falls again."""
+
+    def __init__(self, **values):
+        self.of = values
+
+    def collect(self):
+        pass
+
+    def values(self, key):
+        return self.of.get(key, [])
+
+
+def reader(**values) -> M.Reader:
+    r = M.Reader.__new__(M.Reader)
+    r._counters = Counted(**values)
+    return r
+
+
+def test_a_counter_that_only_climbs_is_not_believed():
+    mb = 2.0 ** 20
+    vram, shared, _engine = reader(
+        vram=[("pid_1_luid_0x0_0xAA_phys_0", 11709 * mb), ("pid_3_luid_0x0_0xAA_phys_0", 5824 * mb)],
+        local=[("pid_1_luid_0x0_0xAA_phys_0", 276 * mb), ("pid_3_luid_0x0_0xAA_phys_0", 5824 * mb)],
+        shared=[("pid_1_luid_0x0_0xAA_phys_0", 40 * mb)])._gpu_by_process()
+    assert vram == {1: 276.0, 3: 5824.0} and shared == {1: 40.0}
+
+
+def test_a_chip_without_memory_of_its_own_counts_for_nothing():
+    """There "local" is the computer's ordinary memory; its dedicated share is what counts."""
+    mb = 2.0 ** 20
+    vram, _shared, _engine = reader(vram=[("pid_1_luid_0x0_0xBB_phys_0", 0.0), ("pid_1_luid_0x0_0xAA_phys_0", 300 * mb)],
+                                    local=[("pid_1_luid_0x0_0xBB_phys_0", 900 * mb),
+                                           ("pid_1_luid_0x0_0xAA_phys_0", 250 * mb)])._gpu_by_process()
+    assert vram == {1: 250.0}
+
+
+def test_a_windows_without_the_second_counter_still_answers():
+    vram, _shared, _engine = reader(vram=[("pid_1_luid_0x0_0xAA_phys_0", 300 * 2.0 ** 20)])._gpu_by_process()
+    assert vram == {1: 300.0}
+
+
+def test_the_table_never_says_more_than_the_bar():
+    s = shot(ram_used_mb=3000.0)
+    f = monitor_panel.figures(s, M.parts(s, OWNERS))
+    for key, _label, cells in f["rows"]:
+        assert cells[1] == meters.gb(f["ram"].get(key, 0.0)) and cells[0] == meters.gb(f["vram"].get(key, 0.0))
+
+
 def test_no_graphics_card_is_said_and_not_drawn():
     s = shot(gpu=None)
     f = monitor_panel.figures(s, M.parts(s, OWNERS))

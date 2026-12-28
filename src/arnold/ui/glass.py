@@ -20,11 +20,12 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRegion
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRegion, QTransform
 from PySide6.QtWidgets import QApplication, QWidget
 
 from . import motion, theme
+from .blit import blit, plain
 
 TINT = QColor(13, 18, 28, 184)
 CORNER = 0.12                  # a repaint of less than this share of the panel cannot change its blur visibly
@@ -75,6 +76,7 @@ class Frost:
         self.image: Optional[QImage] = None        # the blur, a quarter of the size
         self._seen: Optional[QImage] = None        # what lies under the panel, in device pixels
         self._plate: Optional[QImage] = None       # the finished glass on top of it, for a panel at rest
+        self._pane: Optional[QBrush] = None        # the blur with its tint and sheen, still a quarter of the size
 
     def paint(self, widget: QWidget, p: QPainter, region: QRegion) -> None:
         if widget.testAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent) and self._seen is not None:
@@ -84,8 +86,9 @@ class Frost:
                 q = QPainter(self._plate)
                 self._glass(widget, q)
                 q.end()
+                plain(self._plate)
             p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
-            p.drawImage(QPoint(0, 0), self._plate)
+            blit(p, QPointF(), self._plate, widget.devicePixelRatioF())
             p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
             return
         fresh, self._plate = self._seen is None, None
@@ -93,7 +96,21 @@ class Frost:
         painted = sum(r.width() * r.height() for r in region)
         if self._seen is not None and (fresh or self.image is None or painted > CORNER * widget.width() * widget.height()):
             self.image = blur(self._seen)
+            self._pane = self._tinted(self.image)
         self._glass(widget, p)
+
+    def _tinted(self, blurred: QImage) -> QBrush:
+        """Tint and sheen on the small picture: a sixteenth of the points, and the panel is then filled once, not four times."""
+        pane = blurred.convertToFormat(QImage.Format.Format_RGB32)
+        w, h = pane.width(), pane.height()
+        q = QPainter(pane)
+        q.fillRect(pane.rect(), self.tint)
+        sheen = QLinearGradient(QPointF(0, 0), QPointF(0, h))
+        sheen.setColorAt(0.0, QColor(255, 255, 255, 12))
+        sheen.setColorAt(0.35, QColor(255, 255, 255, 0))
+        q.fillRect(QRect(0, 0, w, h), sheen)
+        q.end()
+        return QBrush(pane)
 
     def _glass(self, widget: QWidget, p: QPainter) -> None:
         r = QRectF(widget.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
@@ -101,16 +118,13 @@ class Frost:
         path.addRoundedRect(r, self.radius, self.radius)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.fillPath(path, QColor(theme.CANVAS))
-        if self.image is not None:
-            p.setClipPath(path)
-            p.drawImage(QRectF(widget.rect()), self.image, QRectF(self.image.rect()))
-            p.setClipping(False)
-        p.fillPath(path, self.tint)
-        sheen = QLinearGradient(r.topLeft(), r.bottomLeft())
-        sheen.setColorAt(0.0, QColor(255, 255, 255, 12))
-        sheen.setColorAt(0.35, QColor(255, 255, 255, 0))
-        p.fillPath(path, sheen)
+        if self._pane is None:
+            p.fillPath(path, QColor(theme.CANVAS))
+            p.fillPath(path, self.tint)
+        else:
+            size = self._pane.textureImage().size()
+            self._pane.setTransform(QTransform.fromScale(widget.width() / size.width(), widget.height() / size.height()))
+            p.fillPath(path, self._pane)
         p.setPen(QPen(QColor(255, 255, 255, 30), 1))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)

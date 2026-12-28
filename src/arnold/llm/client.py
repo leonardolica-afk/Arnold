@@ -20,6 +20,7 @@ from typing import Callable, Optional
 from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
+from ..core.qtlife import retire
 from .endpoints import Endpoint
 from .protocol import build_chat_request, extract_assistant_text, extract_reasoning_text
 from .sse import SSEParser
@@ -127,7 +128,7 @@ class ChatRequest(QObject):
                 done = reply.error() == QNetworkReply.NetworkError.NoError and body.get("success") is True
             except (ValueError, AttributeError):
                 done = False
-            reply.deleteLater()
+            retire(reply)
             if then is not None:
                 then(done)
 
@@ -143,10 +144,9 @@ class ChatRequest(QObject):
     def release(self) -> None:
         """Delete a request that is over, instead of a bare ``deleteLater()``.
 
-        It leaves its owner first. A slot connected to this request may hold the last reference to that owner: the owner
-        would then die inside this object's destructor and delete it a second time, which aborts the process."""
-        self.setParent(None)
-        self.deleteLater()
+        It leaves its owner first (``core/qtlife.py``): a slot connected to this request may hold the last reference to that
+        owner."""
+        retire(self)
 
     # -- streaming -------------------------------------------------------------
     def _status_code(self) -> int:
@@ -229,7 +229,7 @@ class ChatRequest(QObject):
         result["elapsed_s"] = round(time.monotonic() - self._started, 3)
         result["first_token_s"] = round(self._first_token, 3) if self._first_token is not None else None
         self._done = True
-        reply.deleteLater()
+        retire(reply)
         self.finished.emit(result)
 
 

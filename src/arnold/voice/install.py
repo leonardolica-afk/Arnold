@@ -16,6 +16,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, Signal
 
 from ..core.childproc import JsonLineProcess
+from ..core.qtlife import retire
 from ..models.hub_client import HUB_CLI, HUB_ENV
 
 ROLE_KEYS = {"stt": "voice.stt_dir", "tts": "voice.tts_dir"}
@@ -79,7 +80,7 @@ class VoiceInstaller(QObject):
     def _on_exit(self, code: int, tail: str) -> None:
         proc, self._proc = self._proc, None
         if proc is not None:
-            proc.deleteLater()
+            retire(proc)
         result = self._result or {}
         if result.get("ok") and result.get("local_path"):
             self.config.set(REPO_KEYS[self.role], self.repo)

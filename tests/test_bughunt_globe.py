@@ -131,8 +131,9 @@ def test_no_label_appears_while_the_globe_turns_to_a_place(qapp, env):  # noqa: 
     record(qapp, host, 2.4)                                 # the turn to Asia, and its labels settling
     js(qapp, host, "window.ArnoldViz.focus('country-392'); true")                  # Japan, in the east
     record(qapp, host, 2.4)
-    js(qapp, host, "window.ArnoldViz.focus('country-792'); true")                  # Turkey: a long turn west
-    drawn = [f for f in record(qapp, host, 1.0) if f["texts"]]                     # inside its 1.3 s
+    start = js(qapp, host, "window.ArnoldViz.focus('country-792'); performance.now()")     # Turkey: a long turn west
+    # inside its 1.3 s by the page's own clock: on a busy machine the answer to this question comes later than asked
+    drawn = [f for f in record(qapp, host, 1.3) if f["texts"] and start <= f["t"] <= start + 1250]
     assert len(drawn) >= 3
     before = set(drawn[0]["texts"])
     for f in drawn[1:]:

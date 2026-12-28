@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
 
 from ..core.logsetup import redact
 from ..core.paths import data_dir, logs_dir, playwright_chromium, runtimes_dir, venv_python
+from ..core.qtlife import retire
 from ..llm.endpoints import PROVIDERS, chat_models, models_endpoint, validate_api_base_url
 from ..models.registry import default_hf_cache, display_name
 from ..models.runtime import resolve_server
@@ -725,7 +726,7 @@ class SettingsPage(QWidget):
                 error = f"The server rejected the key (HTTP {status})."
             else:
                 error = f"Failed: {reply.errorString()}" + (f" (HTTP {status})" if status else "")
-            reply.deleteLater()
+            retire(reply)
             then(ids, status, error)
 
         reply.finished.connect(done)

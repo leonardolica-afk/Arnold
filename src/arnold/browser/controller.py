@@ -23,6 +23,7 @@ from PySide6.QtCore import QObject, Signal
 from ..core import tasks as T
 from ..core.childproc import JsonLineProcess
 from ..core.paths import browser_data_dir, playwright_chromium, venv_python
+from ..core.qtlife import retire
 from ..llm.endpoints import EndpointUnavailable, resolve
 from .policy import is_private_network, normalize_url, validate_navigation_target
 from .worker.rules import goal_urls
@@ -372,7 +373,7 @@ class BrowserController(QObject):
     def _on_exit(self, code: int, tail: str) -> None:
         proc, self._proc = self._proc, None
         if proc is not None:
-            proc.deleteLater()
+            retire(proc)
         for task_id in (self.running_task, self._queued_task):
             if task_id:
                 self.s.tasks.update(task_id, status=T.FAILED,

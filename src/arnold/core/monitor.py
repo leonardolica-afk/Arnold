@@ -297,7 +297,10 @@ def graphics() -> Optional[Gpu]:
 
 
 _PID = re.compile(r"pid_(\d+)_")
-_COUNTERS = {"vram": r"\GPU Process Memory(*)\Dedicated Usage", "shared": r"\GPU Process Memory(*)\Shared Usage",
+# "Dedicated Usage" of a window that keeps sending pictures to the card only climbs (11.7 GB after half a minute, while
+# the driver saw 1.9 GB in use); "Local Usage" stays true, but on a chip without memory of its own it is ordinary memory.
+_COUNTERS = {"vram": r"\GPU Process Memory(*)\Dedicated Usage", "local": r"\GPU Process Memory(*)\Local Usage",
+             "shared": r"\GPU Process Memory(*)\Shared Usage",
              "engine": r"\GPU Engine(*)\Utilization Percentage",
              "heat": r"\Thermal Zone Information(*)\High Precision Temperature"}
 
@@ -356,11 +359,14 @@ class Reader:
         if self._counters is None:
             return {}, {}, {}
         self._counters.collect()
+        local = dict(self._counters.values("local"))
         out = []
         for key, unit in (("vram", MB), ("shared", MB), ("engine", 1.0)):
             total: dict[int, float] = {}
             for name, value in self._counters.values(key):
                 m = _PID.match(name)
+                if key == "vram":
+                    value = min(value, local.get(name, value))
                 if m and value > 0:
                     total[int(m.group(1))] = total.get(int(m.group(1)), 0.0) + value / unit
             out.append(total)

@@ -436,6 +436,10 @@
      its longest text, so that turning a page never changes the size of the stage. */
   function headOf(sc) { var p = storyMode(sc) ? sc.panels[sc.page] : null; return p ? p.spec : sc.spec; }
   function drawHead(sc) {
+    // a set is mostly named after its first view: that view does not say the same again right under it
+    sc.panels.forEach(function (p) {
+      p.el.classList.toggle("av-told", isBoard(sc) && p.spec.title === sc.spec.title && p.spec.summary === sc.spec.summary);
+    });
     var q = headOf(sc), key = q.title + "\n" + q.summary, live = sc.el.classList.contains("on") && !AV.quiet();
     var W = sc.stage.clientWidth;
     function put(s) { sc.h1.textContent = s.title; sc.sum.textContent = sc.sum.title = s.summary; }

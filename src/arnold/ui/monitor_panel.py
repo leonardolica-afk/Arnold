@@ -41,8 +41,8 @@ def figures(shot: monitor.Snapshot, parts: list[monitor.Part]) -> dict:
                 sizes[key] *= whole / mine
         elif whole - mine > 0:
             sizes["rest"] = whole - mine
-    rows = [(p.key, p.label, (gb(p.vram_mb) if shot.gpu else "–", gb(p.ram_mb), percent(p.cpu), percent(p.gpu)))
-            for p in parts]
+    rows = [(p.key, p.label, (gb(vram.get(p.key, 0.0)) if shot.gpu else "–", gb(ram.get(p.key, 0.0)), percent(p.cpu),
+                              percent(p.gpu))) for p in parts]
     busy = max(0.0, (shot.cpu or 0.0) - sum(p.cpu for p in parts))
     rows.append(("rest", names["rest"], (gb(vram.get("rest", 0.0)), gb(ram.get("rest", 0.0)), percent(busy), "–")))
     return {"names": names, "vram": vram, "ram": ram, "vram_used": used, "vram_total": shot.gpu.total_mb if shot.gpu else 0.0,

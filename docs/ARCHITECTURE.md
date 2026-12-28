@@ -287,6 +287,25 @@ working guide with every tunable is `docs/UI.md`.
   services and pages and only repaints (no event reaches a half-built window); `leave()` fades it out. If it cannot be shown,
   Arnold starts without it.
 
+### What is over leaves by itself (0.68)
+
+A child process, a request or a server that is over goes through `core/qtlife.retire(obj)`, never through a bare `deleteLater()`:
+it first moves to a neutral parent. Otherwise a connection that holds the last reference to its owner lets the owner die inside
+the child's destructor and delete it again, which aborts the process. `tests/test_qtlife.py` runs each case in its own process.
+
+### Kept pictures (0.68)
+
+* `ui/blit.py`: an image that carries a `devicePixelRatio` goes through Qt's scaling code on screens at 125 to 200 % although no
+  pixel changes its size (2.0 ms for 2700 x 1491 pixels, 0.2 to 0.6 ms without). What is painted in every frame is kept with
+  `plain(image)` and drawn with `blit(p, at, image, ratio)`, on whole pixels.
+* The window is shown through Direct3D as soon as it holds a web view (Qt's choice): each changed area is uploaded as a texture,
+  about 5.5 ms for a whole Overview at 2700 x 1491. So the size of an update counts, not only what is painted in it.
+* `overview_page.TopologyCanvas`: while the view is dragged the map is one picture (`_paint_sheet`) and its clock stands still
+  (`_held_at`); a change of what it shows, or a zoom, makes it anew. `glass.Frost` puts tint and sheen on the small blurred image.
+* `eye/renderer.py`: `paint_ground` (canvas, atmosphere, dither) is one opaque picture; `_paint_kept_shell` draws the rays again
+  only when an end has moved by a quarter of a device pixel.
+* Measure in the real window: `scripts/window_check.py`. Offscreen runs show neither the upload nor the scaling.
+
 ### Formulas, tables and code in a reply (0.66)
 
 * `maths/` has no Qt in it. `find.formulas(text, more)` tells formulas from money and code (`more`: the text is still being
@@ -344,6 +363,10 @@ to a model is counted (an API request is billed).
   Names light up by themselves: `story.mentions` finds the parts of the picture that the reply names, again whenever the reply
   has grown, and the voice's place chooses the part (`_advance_cues`). In a `system` the page moves the light to the next step
   at that part and holds it (`focus` in `r_system.js`); what the user selects never moves the light.
+* **Ways for the links (0.68).** `lay()` in `r_system.js` first tries curves; a link whose best curve still meets a part or leaves
+  the stage takes a way from `AV.lanes` (`web/lanes.js`): the cheapest one along the lanes beside the parts (length, turns, lanes in
+  use, group names), drawn with round corners by `AV.rounded`. `named()` then finds a free place for the word of each link, once per
+  layout. `inst.geometry()` reports parts, ways and words, so tests can count what meets. At most 2.4 ms for 18 parts.
 * **Large drawings on the graphics card (0.67).** `web/earth.js`: `AV.earthMesh` cuts the countries into triangles in slices of
   a few milliseconds and keeps them for the page's life; `AV.earth` draws land, borders, selection and glow of the globe and of
   the flat map with the projection in the shader, and fades from the light outlines to the detailed ones. `r_geo.js` keeps

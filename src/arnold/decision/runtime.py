@@ -32,6 +32,7 @@ from ..core.background import run_in_background
 from ..core.childproc import JsonLineProcess
 from ..core.logsetup import register_secret, unregister_secret
 from ..core.paths import venv_python
+from ..core.qtlife import retire
 from ..models.hub_client import HUB_CLI, HUB_ENV
 from ..models.registry import default_hf_cache
 
@@ -211,7 +212,7 @@ class DecisionRuntime(QObject):
     def _on_download_exit(self, code: int, _tail: str) -> None:
         proc, self._download = self._download, None
         if proc is not None:
-            proc.deleteLater()
+            retire(proc)
         error = self.error if code != 0 else ""
         if proc is not None and proc.killed:
             error = "Download cancelled."
@@ -279,7 +280,7 @@ class DecisionRuntime(QObject):
         self._start_timer.stop()
         proc, self._proc = self._proc, None
         if proc is not None:
-            proc.deleteLater()
+            retire(proc)
         unregister_secret(self._token)
         self._token, self._port = "", 0
         stopping = self.state == "stopping"

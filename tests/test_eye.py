@@ -630,3 +630,100 @@ def test_the_ring_is_painted_inside_the_opening(qapp):
     assert len(changed) > 100
     cx, cy = 200 + pose.hx * DIMS.R, 200 + pose.hy * DIMS.R
     assert max(math.hypot(x - cx, y - cy) for x, y in changed) <= limit
+
+
+# -- kept pictures (0.68) ---------------------------------------------------------------------------------
+def _eye_picture(renderer, pose, ratio=1.5, kept=True):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    img = QImage(450, 450, QImage.Format.Format_ARGB32_Premultiplied)
+    img.setDevicePixelRatio(ratio)
+    img.fill(QColor("#06080B"))
+    p = QPainter(img)
+    dims = G.dimensions(1000, 1000, T.eye)
+    if kept:
+        renderer.paint_eye(p, QPointF(150, 150), dims, pose, ratio)
+    else:
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        renderer._paint_shell(p, QPointF(150, 150), dims, pose, pose.shell)
+    p.end()
+    return img
+
+
+def _pose(**changes):
+    from arnold.ui.eye.choreography import EyePose
+
+    values = dict(focus=1.0, gx=0.0, gy=0.0, hx=0.0, hy=0.0, intensity=0.0, red=0.0, point_alpha=0.0, activity=IDLE)
+    return EyePose(**{**values, **changes})
+
+
+def test_the_rays_are_drawn_again_only_when_they_moved(qapp, monkeypatch):
+    from arnold.ui.eye.renderer import EyeRenderer
+
+    renderer, drawn = EyeRenderer(), []
+    real = EyeRenderer._paint_rays
+    monkeypatch.setattr(EyeRenderer, "_paint_rays", lambda self, *a, **k: (drawn.append(1), real(self, *a, **k))[1])
+    for i in range(20):                                     # a drift of a hundredth of a pixel in all
+        _eye_picture(renderer, _pose(hx=i * 1e-6, focus=1.0 + i * 1e-6))
+    assert len(drawn) == 1
+    for change in (dict(hx=0.02), dict(focus=0.9), dict(spin=0.1), dict(red=0.5), dict(shell=0.5)):
+        before = len(drawn)
+        _eye_picture(renderer, _pose(**change))
+        assert len(drawn) == before + 1, change
+    renderer.invalidate()                                   # the tuning changed
+    _eye_picture(renderer, _pose(shell=0.5))
+    assert len(drawn) == 7
+
+
+@pytest.mark.parametrize("change", [{}, dict(hx=0.05, hy=-0.03), dict(focus=0.8), dict(spin=0.3, red=0.4)])
+def test_the_kept_rays_look_like_freshly_drawn_ones(qapp, monkeypatch, change):
+    from arnold.ui.eye.renderer import EyeRenderer
+
+    monkeypatch.setattr(T.eye, "guide_min_d", 10_000.0)      # no guide lines: only the shell
+    kept, fresh = _eye_picture(EyeRenderer(), _pose(**change)), _eye_picture(EyeRenderer(), _pose(**change), kept=False)
+    worst = max(abs(kept.pixelColor(x, y).lightness() - fresh.pixelColor(x, y).lightness()) for x in range(0, 450, 3) for y in range(0, 450, 3))
+    assert worst <= 3 and max(fresh.pixelColor(x, y).lightness() for x in range(0, 450, 3) for y in range(0, 450, 3)) > 60
+
+
+def test_the_ground_behind_the_eye_is_painted_once(qapp, monkeypatch):
+    from helpers import pump
+
+    from arnold.ui import motion
+    from arnold.ui.eye.renderer import EyeRenderer
+    from arnold.ui.stage import Stage
+
+    made = []
+    real = EyeRenderer.paint_atmosphere
+    monkeypatch.setattr(EyeRenderer, "paint_atmosphere", lambda self, *a, **k: (made.append(1), real(self, *a, **k))[1])
+    stage = Stage(seed=1)
+    stage.resize(800, 600)
+    stage.show()
+    stage.eye.on_usable(motion.clock())
+    stage.kick()
+    pump(qapp, 0.6)
+    assert len(stage.paint_times) > 3 and len(made) == 1
+    stage.resize(820, 600)
+    pump(qapp, 0.1)
+    assert len(made) == 2
+    stage.close()
+
+
+def test_the_eye_drifts_slower_while_another_program_is_in_front(qapp, monkeypatch):
+    from arnold.ui import stage as S
+
+    stage = S.Stage(seed=1)
+    stage.resize(400, 300)
+    stage.show()
+    monkeypatch.setattr(stage.eye, "animating", lambda now: True)
+    monkeypatch.setattr(stage.eye, "calm", lambda now: True)
+    painted = []
+    monkeypatch.setattr(stage, "update", lambda *a: painted.append(1))
+    for front, least, most in ((True, 28, 31), (False, 10, 13)):
+        monkeypatch.setattr(stage, "isActiveWindow", lambda front=front: front)
+        painted.clear()
+        stage._last_paint = 99.0
+        for i in range(120):
+            stage._tick(100.0 + i / 120)
+        assert least <= len(painted) <= most, (front, len(painted))
+    stage.close()

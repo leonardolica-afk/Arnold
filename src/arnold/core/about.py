@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.67"
+VERSION = "0.68"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-28"
 
@@ -25,6 +25,22 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.68", "2026-12-28", [
+        "Smoother in the real window: the Overview with its glass panel open follows the hand at about 80 pictures a second instead of 50, "
+        "because the map is drawn once when a drag begins and then only moved; it breathes on from where it stood",
+        "Arnold's eye needs a seventh of the work: its rays are drawn again only when they have moved by a quarter of a pixel, so Home "
+        "at rest takes about 20 % of one processor core instead of 31 to 42, and less while another program is in front",
+        "In system diagrams no link runs behind another part any more: where the direct curve is blocked, it takes the free lanes "
+        "between the parts, with round corners. Counted over all 173 diagrams of this kind at four sizes: 1,145 such links before, "
+        "none now; the words on the links keep clear of the parts and of each other",
+        "On screens at 125, 150 or 200 % every kept picture went through a slow scaling step that changed nothing; without it page "
+        "changes, the map of the thought, the glass and the eye are all lighter",
+        "Fixed: a rare crash when something Arnold had started (a search for models, a download, a model server, a web request) was over "
+        "and the part that started it was closed at the same moment; it could be deleted twice",
+        "Fixed: the hardware panel's table said Arnold's window holds 7.7 GB of graphics memory while the whole card held 1.9 (one of "
+        "Windows' counters only climbs); a set of visuals showed the title of its first view twice; at 120 pictures a second the "
+        "eye's calm drift ran at 24 instead of 30",
+    ]),
     ("0.67", "2026-12-28", [
         "System diagrams follow the voice: the light goes to the part Arnold is talking about, waits there for the words and then "
         "walks on; names also light up while the answer is still being written, and every time they are said again",

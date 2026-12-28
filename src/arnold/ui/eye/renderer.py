@@ -22,10 +22,11 @@ import math
 from functools import lru_cache
 from typing import Optional
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QImage, QPainter, QPainterPath, QPen, QPolygonF,
                            QRadialGradient, QTransform)
 
+from ..blit import blit, plain
 from ..motion import clamp, smoothstep
 from ..tuning import T
 from . import geometry as G
@@ -108,10 +109,12 @@ class EyeRenderer:
         self._guides: Optional[QImage] = None
         self._atmo_key = None
         self._atmo: Optional[QImage] = None
+        self._ground: Optional[tuple] = None         # (what it was made for, canvas + atmosphere + dither as one picture)
+        self._shell: Optional[tuple] = None          # (where everything stood, the rays as a picture)
 
     def invalidate(self) -> None:
         """Tuning changed: drop every cache."""
-        self._rows_key = self._polys_key = self._guides_key = self._atmo_key = None
+        self._rows_key = self._polys_key = self._guides_key = self._atmo_key = self._ground = self._shell = None
 
     # -- caches ---------------------------------------------------------------------------
     def rows(self) -> list[G.Row]:
@@ -184,7 +187,7 @@ class EyeRenderer:
             p.drawEllipse(QPointF(c.x() + math.cos(t) * e.registration_radius * R,
                                   c.y() + math.sin(t) * e.registration_radius * R), 1.15, 1.15)
         p.end()
-        self._guides, self._guides_key = img, key
+        self._guides, self._guides_key = plain(img), key
         return img
 
     def _atmosphere_image(self, R: float, dpr: float) -> QImage:
@@ -208,7 +211,7 @@ class EyeRenderer:
         p.setBrush(g)
         p.drawEllipse(QPointF(rad, rad), rad, rad)
         p.end()
-        self._atmo, self._atmo_key = img, key
+        self._atmo, self._atmo_key = plain(img), key
         return img
 
     # -- drawing ----------------------------------------------------------------------------
@@ -216,11 +219,25 @@ class EyeRenderer:
                          region: Optional[QRectF] = None) -> None:
         img = self._atmosphere_image(dims.R, dpr)
         half = img.width() / dpr / 2
-        p.drawImage(QPointF(center.x() - half, center.y() - half), img)
+        blit(p, QPointF(center.x() - half, center.y() - half), img, dpr)
         if region is not None:
             # the wash spans ~10 code values over hundreds of pixels: dither the steps away
             # (fixed tile anchored at the widget origin, so partial repaints line up)
             p.fillRect(region, QBrush(dither_pixmap()))
+
+    def paint_ground(self, p: QPainter, size: QSize, center: QPointF, dims: G.Dimensions, dpr: float, canvas: QColor) -> None:
+        """Everything behind the eye. It never moves, so it is one opaque picture and each frame copies a piece of it."""
+        key = (size.width(), size.height(), center.x(), center.y(), dims.R, dpr, canvas.rgb())
+        if self._ground is None or self._ground[0] != key:
+            img = QImage(math.ceil(size.width() * dpr), math.ceil(size.height() * dpr), QImage.Format.Format_RGB32)
+            img.setDevicePixelRatio(dpr)
+            img.fill(canvas)
+            q = QPainter(img)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
+            self.paint_atmosphere(q, center, dims, dpr, QRectF(0, 0, size.width(), size.height()))
+            q.end()
+            self._ground = (key, plain(img))
+        blit(p, QPointF(0, 0), self._ground[1], dpr)
 
     def paint_eye(self, p: QPainter, center: QPointF, dims: G.Dimensions, pose: EyePose, dpr: float,
                   shell_alpha: float = 1.0, point_alpha: float = 1.0) -> None:
@@ -235,9 +252,12 @@ class EyeRenderer:
                 img = self._guides_image(R, dpr)
                 half = img.width() / dpr / 2
                 p.setOpacity(guide_alpha)
-                p.drawImage(QPointF(center.x() - half, center.y() - half), img)
+                blit(p, QPointF(center.x() - half, center.y() - half), img, dpr)
                 p.setOpacity(1.0)
-            self._paint_shell(p, center, dims, pose, shell_alpha)
+            if e.stroke_width > 1.0:
+                self._paint_kept_shell(p, center, dims, pose, shell_alpha, dpr)
+            else:
+                self._paint_shell(p, center, dims, pose, shell_alpha)
         if point_alpha > 0.002 and pose.point_alpha > 0.002:
             if pose.work > 0.002:
                 self.paint_orbit(p, QPointF(center.x() + pose.hx * R, center.y() + pose.hy * R),
@@ -257,6 +277,31 @@ class EyeRenderer:
         limit = dims.opening(pose.focus) - dims.core_d / 2 - T.glance.padding
         dx, dy = G.soft_limit(gx - hx, gy - hy, max(0.0, limit))
         return QPointF(center.x() + hx + dx, center.y() + hy + dy)
+
+    def _paint_kept_shell(self, p: QPainter, center: QPointF, dims: G.Dimensions, pose: EyePose, shell_alpha: float,
+                          dpr: float) -> None:
+        """The rays, drawn again only when one of their ends has moved by a quarter of a pixel of the screen or their light
+        by a step nobody sees: at rest they drift by less from one frame to the next, and drawing them is most of the
+        eye's work (3.6 of 4.2 ms)."""
+        e, R, fine = T.eye, dims.R, 4.0 * dpr
+        rows = self.rows()
+        opening = R * G.row_radius(rows[0], pose.focus, e)
+        half = 1.15 * R + 8.0
+        at = QPointF(math.floor((center.x() - half) * dpr) / dpr, math.floor((center.y() - half) * dpr) / dpr)
+        stands = (R, dpr, center.x() - at.x(), center.y() - at.y(), round(pose.hx * R * fine), round(pose.hy * R * fine),
+                  round(opening * fine), round((pose.spin + e.aperture_twist * aperture_contraction(pose.focus)) * opening * fine),
+                  round(pose.red * 64), round(shell_alpha * 128))
+        if self._shell is None or self._shell[0] != stands:
+            side = math.ceil(2.0 * half * dpr) + 2
+            img = QImage(side, side, QImage.Format.Format_ARGB32_Premultiplied)
+            img.setDevicePixelRatio(dpr)
+            img.fill(Qt.GlobalColor.transparent)
+            q = QPainter(img)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
+            self._paint_shell(q, center - at, dims, pose, shell_alpha)
+            q.end()
+            self._shell = (stands, plain(img))
+        blit(p, at, self._shell[1], dpr)
 
     def _paint_shell(self, p: QPainter, center: QPointF, dims: G.Dimensions, pose: EyePose,
                      shell_alpha: float) -> None:

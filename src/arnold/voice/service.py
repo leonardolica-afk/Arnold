@@ -25,6 +25,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from ..core.childproc import JsonLineProcess
 from ..core.paths import venv_python
+from ..core.qtlife import retire
 from . import models as M
 from .capture import MicRecorder
 from .playback import AudioPlayer, FakeOutput
@@ -237,7 +238,7 @@ class VoiceService(QObject):
         proc, self._proc = self._proc, None
         self._loaded = None
         if proc is not None:
-            proc.deleteLater()
+            retire(proc)
         self.tts = self.stt = False
         if self.state == "stopping" or not self.enabled():
             self.state = ""

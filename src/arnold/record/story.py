@@ -10,7 +10,7 @@ from .model import Entry
 # counted from the repository at each commit: (label, date, lines of source, test functions, tests that passed that day)
 GROWTH = (("Dec 14", "2026-12-14", 9299, 276, 300), ("Rebuild", "2026-12-15", 10002, 234, 305), ("0.01", "2026-12-17", 23998, 448, 760), ("0.03", "2026-12-18", 29629, 616, 983),
           ("0.06", "2026-12-23", 34360, 668, 1103), ("0.22", "2026-12-23", 37481, 742, 1227), ("0.35", "2026-12-25", 39851, 934, 1641), ("0.56", "2026-12-26", 41755, 1066, 1910),
-          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237), ("0.67", "2026-12-28", 66269, 1503, 3263))
+          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237), ("0.67", "2026-12-28", 66269, 1503, 3263), ("0.68", "2026-12-28", 66482, 1519, 3285))
 
 _ASK = draw.system(
     "What happens when you ask me something", "Two minds, one memory and a stage. Everything inside the frame runs on this computer.",
@@ -249,7 +249,8 @@ CHAPTERS = (
     Entry("chapter.pace", "chapter", "Pictures that keep pace", date="2026-12-28", version="0.67",
           plain="A good teacher points at the thing while naming it. My diagrams had their own rhythm: the light went round while I was somewhere else in my sentence. Now it goes where my voice is and waits for me. And the globe, the oldest of my pictures, no longer stumbles when you turn it.",
           deep="story.mentions finds the names of a picture's parts in the reply, also while it is still being written; the voice's place in the text chooses the part, and the page moves the light to the next step there and holds it for about seven seconds. web/earth.js turns the outlines of the countries into triangles, in slices of a few milliseconds, "
-               "and does the projection in the shader, so that turning the globe costs the processor next to nothing; the old drawing stays for computers without WebGL 2. AV.threads in gl.js does the same for thousands of short lines.",
+               "and does the projection in the shader, so that turning the globe costs the processor next to nothing; the old drawing stays for computers without WebGL 2. AV.threads in gl.js does the same for thousands of short lines. In 0.68 the whole window was measured with a scripted model on the graphics card, "
+               "and three habits went: painting the map anew while it is only dragged, drawing the eye's rays when they had not moved, and sending kept pictures through Qt's scaling at 150 %.",
           why="My owner asked for smooth movement everywhere, without rough transitions, and for visuals that change while I explain them.", cost="The Earth is now drawn in two ways, and both have to look alike.",
           words="globe map webgl shader frames smooth follow voice system diagram 0.67 globo mapa fluido quadros acompanhar voz", see=("part.visual", "decision.no-acting", "decision.leave-room"),
           files=("src/arnold/visual/web/earth.js", "src/arnold/visual/web/r_geo.js", "src/arnold/visual/story.py"),
@@ -262,7 +263,7 @@ CHAPTERS = (
 )
 
 _SHELF = {"chapter.sketch": "An idea and four pages", "chapter.audit": "Rebuilt in two days", "chapter.face": "Eye, voice, notebook", "chapter.seeing": "Published as 0.01", "chapter.mirror": "0.04 to 0.06",
-          "chapter.world": "0.07 to 0.26", "chapter.bugs": "0.27 to 0.32", "chapter.minds": "0.33 to 0.51", "chapter.route": "0.52 to 0.58", "chapter.lab": "0.59 and 0.60", "chapter.manners": "0.60 to 0.62", "chapter.record": "0.63", "chapter.open": "0.64", "chapter.dress": "0.65", "chapter.formulas": "0.66", "chapter.pace": "0.67"}
+          "chapter.world": "0.07 to 0.26", "chapter.bugs": "0.27 to 0.32", "chapter.minds": "0.33 to 0.51", "chapter.route": "0.52 to 0.58", "chapter.lab": "0.59 and 0.60", "chapter.manners": "0.60 to 0.62", "chapter.record": "0.63", "chapter.open": "0.64", "chapter.dress": "0.65", "chapter.formulas": "0.66", "chapter.pace": "0.67 and 0.68"}
 
 
 def timeline() -> dict:

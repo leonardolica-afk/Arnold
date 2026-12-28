@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QToolTip, QWidget
 from ..core.mind import Mind, Node
 from . import icons, motion, theme
 from .animated import driver, reduced_motion
+from .blit import blit, plain
 
 # kind -> (icon, colour, radius, name). Few hues, each with a meaning: silver for who thinks, cyan for thought, blue for the
 # web, violet for what was remembered, amber for a doubt, green for what became the answer.
@@ -826,8 +827,8 @@ class MindView(QWidget):
                 q.setBrush(QColor(170, 200, 220, int(10 + 26 * s)))
                 q.drawEllipse(QPointF(u * w, v * h), 0.5 + 0.5 * s, 0.5 + 0.5 * s)
             q.end()
-            self._back = image
-        p.drawImage(QPointF(0, 0), self._back)
+            self._back = plain(image)
+        blit(p, QPointF(0, 0), self._back, dpr)
 
     def _paint_wire(self, p: QPainter, w: Wire, c: tuple, now: float) -> None:
         a, b = self.bodies[w.a], self.bodies[w.b]

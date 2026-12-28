@@ -55,6 +55,7 @@ from ..models.hub import format_params
 from ..models.registry import display_name
 from . import icons, motion, theme
 from .animated import driver, reduced_motion
+from .blit import blit, plain
 from .chrome import IconButton
 from .kit import FrostedDrawer, MeterBar, TierPill, card, section_title, stagger_in
 from .model_detail import Switch
@@ -468,6 +469,7 @@ class TopologyCanvas(QWidget):
         super().__init__(parent)
         self.setMouseTracking(True)
         self.setMinimumSize(520, 420)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)     # its ground covers everything: nothing is painted below it
         self.nodes: list[Node] = []
         self.core: dict = {"title": "", "lines": [], "verdict": None, "state": "off"}
         self.hover: Optional[str] = None
@@ -476,6 +478,8 @@ class TopologyCanvas(QWidget):
         self.selected: Optional[str] = None
         self._drag: Optional[tuple] = None        # (node id, offset, press point, moved)
         self._pan_drag: Optional[tuple] = None    # (press point, pan at the press)
+        self._held_at: Optional[float] = None     # while the view is dragged the map stands still, and is one picture that moves
+        self._sheet: Optional[tuple] = None       # (what it shows, the picture, its corner at pan 0)
         self.zoom, self.pan = 1.0, QPointF()
         self._zoom_to, self._pan_to = 1.0, QPointF()
         self._grid: Optional[QImage] = None
@@ -486,6 +490,7 @@ class TopologyCanvas(QWidget):
         self._now = 0.0                            # the moment the picture on screen shows
         self._alive = QRegion()                    # where it moves by itself: the core's rings and the pulses
         self._shown: tuple = ()                    # the turn's route as it is drawn
+        self._beat = 0
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
@@ -730,12 +735,15 @@ class TopologyCanvas(QWidget):
             self._shown = shown
             self.update()
             return
+        self._beat = (self._beat + 1) % 3
+        if self._beat and not self.isActiveWindow():        # another program is in front: a third of the pictures will do
+            return
         before = self._alive
         self._step()
         self.update(before | self._alive)
 
     def _step(self) -> None:
-        self._now = motion.clock() - self._t0
+        self._now = (motion.clock() if self._held_at is None else self._held_at) - self._t0
         c = self.to_screen(self.center())
         r = (CORE_R + 32) * self.zoom + 3
         alive = QRegion(QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r).toAlignedRect())
@@ -768,6 +776,7 @@ class TopologyCanvas(QWidget):
         super().hideEvent(e)
         self._timer.stop()
         self._rest()
+        self._let_go()
         self.zoom, self.pan = self._zoom_to, QPointF(self._pan_to)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
@@ -793,6 +802,8 @@ class TopologyCanvas(QWidget):
         if self._pan_drag is not None:
             start, pan = self._pan_drag
             self.pan = self._pan_to = pan + (pos - start)
+            if self._held_at is None:
+                self._held_at = motion.clock()
             self.update()
             return
         if self._drag and self._drag[0] != "core":
@@ -830,6 +841,7 @@ class TopologyCanvas(QWidget):
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         if self._pan_drag is not None:
             self._pan_drag = None
+            self._let_go()
             self.setCursor(Qt.CursorShape.ArrowCursor)
             return
         drag, self._drag = self._drag, None
@@ -845,6 +857,13 @@ class TopologyCanvas(QWidget):
         else:
             self.selected = nid
             self.node_clicked.emit(nid)
+            self.update()
+
+    def _let_go(self) -> None:
+        """The view is no longer dragged: the map lives on from where it stood."""
+        if self._held_at is not None:
+            self._t0 += motion.clock() - self._held_at
+            self._held_at = self._sheet = None
             self.update()
 
     def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
@@ -903,7 +922,7 @@ class TopologyCanvas(QWidget):
         g.setColorAt(1.0, QColor(6, 8, 11, 0))
         p.fillRect(QRectF(0, 0, self.width(), self.height()), g)
         p.end()
-        return pm
+        return plain(pm)
 
     def paintEvent(self, e) -> None:  # noqa: N802
         if e.region().rectCount() == 1 and e.rect() == self.rect():
@@ -912,10 +931,45 @@ class TopologyCanvas(QWidget):
             self._grid = self._paint_grid()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.drawImage(0, 0, self._grid)
+        blit(p, QPointF(), self._grid, self.devicePixelRatioF())
+        if not self._paint_sheet(p):
+            self._paint_world(p, self.pan)
+        self._paint_strip(p)
+
+    def _paint_sheet(self, p: QPainter) -> bool:
+        """The map while the view is dragged: drawn once, then only moved."""
+        if self._held_at is None or self._glide_token is not None:
+            return False
+        dpr = self.devicePixelRatioF()
+        shows = (self.nodes, self.core, self.zoom, self.size(), dpr, self.hover, self.hover_pick, self.selected, self.route_text(),
+                 tuple(self._route_state(n.id) for n in self.nodes))
+        if self._sheet is None or self._sheet[0] != shows:
+            c = self.center()
+            world = QRectF(c.x() - 2 * CORE_R, c.y() - 2 * CORE_R, 4 * CORE_R, 4 * CORE_R)
+            for n in self.nodes:
+                world = world.united(self.node_rect(n).adjusted(-24, -24, 24, 24))
+            at = self.to_screen(world.topLeft()) - self.pan
+            at = QPointF(math.floor(at.x() * dpr) / dpr, math.floor(at.y() * dpr) / dpr)
+            w, h = math.ceil(world.width() * self.zoom * dpr) + 2, math.ceil(world.height() * self.zoom * dpr) + 2
+            if w * h > 4 * self.width() * self.height() * dpr * dpr:       # zoomed far in: most of it would never be seen
+                return False
+            sheet = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+            sheet.setDevicePixelRatio(dpr)
+            sheet.fill(0)
+            q = QPainter(sheet)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
+            self._paint_world(q, -at)
+            q.end()
+            self._sheet = (shows, plain(sheet), at)
+        blit(p, self._sheet[2] + self.pan, self._sheet[1], dpr)
+        return True
+
+    def _paint_world(self, p: QPainter, pan: QPointF) -> None:
+        """Links, core and nodes, the view moved by ``pan``."""
         now = self._now
         c = self.center()
-        p.translate(c.x() + self.pan.x(), c.y() + self.pan.y())
+        p.save()
+        p.translate(c.x() + pan.x(), c.y() + pan.y())
         p.scale(self.zoom, self.zoom)
         p.translate(-c.x(), -c.y())
         compact = self.compact()
@@ -930,7 +984,7 @@ class TopologyCanvas(QWidget):
             if compact:
                 self._paint_badge(p, n)
             else:
-                self._place_card(p, n)
+                self._place_card(p, n, pan)
             if n.id in numbers:
                 r = self.node_rect(n)
                 at = QPointF(r.left() + r.width() * 0.15, r.top()) if compact else QPointF(r.left() + 2, r.top() + 2)
@@ -939,8 +993,7 @@ class TopologyCanvas(QWidget):
             c = self.center()
             self._paint_number(p, QPointF(c.x() + CORE_R * 0.74, c.y() - CORE_R * 0.74), numbers["core"], ROUTE_COLOR,
                                self._route_state("core") == "running")
-        p.resetTransform()
-        self._paint_strip(p)
+        p.restore()
 
     def _paint_number(self, p: QPainter, at: QPointF, number: int, color: str, running: bool) -> None:
         """A step number on a part the turn used: filled in its colour while it works, outlined after."""
@@ -1107,7 +1160,7 @@ class TopologyCanvas(QWidget):
         p.setBrush(state_col)
         p.drawEllipse(QPointF(c.x(), c.y() + CORE_R - 12), 3, 3)
 
-    def _place_card(self, p: QPainter, n: Node) -> None:
+    def _place_card(self, p: QPainter, n: Node, pan: QPointF) -> None:
         """A node's card, drawn once and then only moved: dragging the view redraws no text and no icon."""
         if self._glide_token is not None:                   # the size changes every frame
             self._paint_node(p, n)
@@ -1128,13 +1181,11 @@ class TopologyCanvas(QWidget):
             q.translate(margin - r.left(), margin - r.top())
             self._paint_node(q, n)
             q.end()
-            img.setDevicePixelRatio(dpr)                    # copied pixel by pixel, never scaled
             self._cards[n.id] = (shows, img)
-        at = self.to_screen(QPointF(r.left() - margin, r.top() - margin))
-        img = self._cards[n.id][1]
+        at = self.to_screen(QPointF(r.left() - margin, r.top() - margin)) - self.pan + pan
         p.save()
-        p.resetTransform()                                  # on whole device pixels: the text stays sharp
-        p.drawImage(QPointF(round(at.x() * dpr) / dpr, round(at.y() * dpr) / dpr), img)
+        p.resetTransform()
+        blit(p, at, self._cards[n.id][1], dpr)              # on whole device pixels: the text stays sharp
         p.restore()
 
     def _paint_node(self, p: QPainter, n: Node) -> None:

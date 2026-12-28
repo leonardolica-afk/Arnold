@@ -33,6 +33,7 @@ from ..core import procjob
 from ..core.childproc import sanitized_environment
 from ..core.logsetup import redact, register_secret, unregister_secret
 from ..core.paths import bundled_llama_servers
+from ..core.qtlife import retire
 
 log = logging.getLogger(__name__)
 
@@ -324,7 +325,7 @@ class LlamaServer(QObject):
             return
         if err == QProcess.ProcessError.FailedToStart:
             self._proc = None
-            proc.deleteLater()
+            retire(proc)
             self._fail(f"Could not start llama-server: {proc.errorString()}")
 
     def _on_finished(self, proc: QProcess, gen: int, code: int, status) -> None:
@@ -334,10 +335,10 @@ class LlamaServer(QObject):
             return
         self._drain(proc)
         if proc is not self._proc:
-            proc.deleteLater()
+            retire(proc)
             return
         self._proc = None
-        proc.deleteLater()
+        retire(proc)
         self._poll.stop()
         self._set_asleep(False)
         self._abort_pending()
@@ -391,7 +392,7 @@ class LlamaServer(QObject):
         self._pending = None
         if reply is not None:
             reply.abort()
-            reply.deleteLater()
+            retire(reply)
 
     def _request(self, path: str, auth: bool, handler) -> None:
         req = QNetworkRequest(QUrl(self.base_url + path))
@@ -408,7 +409,7 @@ class LlamaServer(QObject):
             status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
             body = bytes(reply.readAll())
             error = reply.error()
-            reply.deleteLater()
+            retire(reply)
             if gen != self._generation or self._proc is None:
                 return
             handler(int(status) if status is not None else 0, body, error)

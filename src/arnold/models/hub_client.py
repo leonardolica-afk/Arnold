@@ -13,6 +13,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from ..core.childproc import JsonLineProcess
+from ..core.qtlife import retire
 from .hub import KIND_INTERNAL, KIND_TIMEOUT, build_error
 
 HUB_CLI = Path(__file__).resolve().with_name("hub_cli.py")
@@ -80,7 +81,7 @@ class _Request(QObject):
         self._finished = True
         self._timer.stop()
         self.done.emit(payload)
-        self.deleteLater()
+        retire(self)
 
 
 class HubClient(QObject):

@@ -95,13 +95,15 @@
     function near(b) { var s = 0, c = 0; links.forEach(function (l) { var o = ofPart[l.a] === b ? ofPart[l.b] : ofPart[l.b] === b ? ofPart[l.a] : null; if (o && o !== b && o.y != null) { var w = l.back ? 0.3 : 1; s += w * o.y; c += w; } }); return c ? s / c : 0; }
     function free(b, y) { return blocks.every(function (o) { return o === b || o.y == null || o.hi < b.lo || o.lo > b.hi || Math.abs(o.y - y) >= (o.size + b.size) / 2 + (o.group || b.group ? 0.12 : 0) - 1e-6; }); }
     function place(b) { var want = near(b), best = null; b.y = null; for (var d = 0; d < 80 && best == null; d++) [want + d * 0.125, want - d * 0.125].forEach(function (y) { if (best == null && free(b, y)) best = y; }); b.y = best == null ? 0 : best; }
-    // brothers fan out evenly round what feeds them, in the order they are listed
+    // brothers fan out evenly round what feeds them, in the order they are listed; one that sends or gets a link back stands
+    // at the outer end, where that link runs: otherwise it would pass behind its brothers
+    function turns(b) { return links.some(function (l) { return l.back && (ofPart[l.a] === b) !== (ofPart[l.b] === b); }) ? 1 : 0; }
     var done = {};
     blocks.forEach(function (b) {
       if (done[blocks.indexOf(b)]) return;
       var kin = blocks.filter(function (o) { return !done[blocks.indexOf(o)] && !o.group && !b.group && o.lo === b.lo && o.hi === b.hi; });
       if (kin.length < 2) { place(b); done[blocks.indexOf(b)] = 1; return; }
-      var mid = kin.reduce(function (s, o) { return s + near(o); }, 0) / kin.length, order = kin.map(function (o, k) { return {o: o, w: near(o), k: k}; }).sort(function (x, y) { return x.w - y.w || x.k - y.k; });
+      var mid = kin.reduce(function (s, o) { return s + near(o); }, 0) / kin.length, order = kin.map(function (o, k) { return {o: o, w: Math.round(near(o) * 4), t: turns(o), k: k}; }).sort(function (x, y) { return x.w - y.w || x.t - y.t || x.k - y.k; });
       order.forEach(function (q, k) { q.o.y = null; done[blocks.indexOf(q.o)] = 1; var want = mid + (k - (order.length - 1) / 2) * ROW, best = null; for (var d = 0; d < 80 && best == null; d++) [want + d * 0.125, want - d * 0.125].forEach(function (y) { if (best == null && free(q.o, y)) best = y; }); q.o.y = best == null ? want : best; });
     });
     for (i = 0; i < 3; i++) blocks.slice().reverse().forEach(function (b) { if (blocks.some(function (o) { return o !== b && o.lo === b.lo && !b.group; })) return; place(b); });
@@ -138,7 +140,7 @@
     (spec.groups || []).forEach(function (q, i) { ofGroup[q.id] = COLOURS[tones[i % 5]]; });
     var sends = P.map(function (_, i) { return plan.links.some(function (l) { return l.a === i && !l.back; }); });
     var color = P.map(function (p, i) { return p.color ? COLOURS[p.color] : p.group ? ofGroup[p.group] : !sends[i] && N > 2 ? COLOURS.green : COLOURS.blue; });
-    var flip = false, S = 1, strip = 0, box = [], names = [], frames = [], curves = [], lit = P.map(function () { return 0; }), warm = P.map(function () { return 0; }), used = plan.links.map(function () { return 0; }), hover = -1, born = null, still = 0;
+    var flip = false, S = 1, strip = 0, box = [], names = [], frames = [], curves = [], tags = [], lit = P.map(function () { return 0; }), warm = P.map(function () { return 0; }), used = plan.links.map(function () { return 0; }), hover = -1, born = null, still = 0;
     var way = null, dist = 0, long = 0, spot = [0, 0], here = M.length ? at[M[0].steps[0].at] : -1, wait = 0, led = 0, shownStep = 0, vals = F.map(function () { return 0; }), said = 1, sayNow = "", sayOld = "";
 
     function mode() { return M[Math.min(M.length - 1, +L.p.mode || 0)]; }
@@ -170,25 +172,56 @@
       function sampled(c) { var o = []; for (var i = 0; i <= 44; i++) { var t = i / 44, u = 1 - t, a = u * u * u * c[0] + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t * t * t * c[6], b = u * u * u * c[1] + 3 * u * u * t * c[3] + 3 * u * t * t * c[5] + t * t * t * c[7], q = pt(a, b); o.push(q[0], q[1]); } return o; }
       function hits(o, l) { var n = 0; for (var i = 4; i < o.length - 4; i += 2) for (var v = 0; v < N; v++) if (v !== l.a && v !== l.b && Math.abs(o[i] - box[v].x) < box[v].w / 2 + 5 && Math.abs(o[i + 1] - box[v].y) < box[v].h / 2 + 5) n++; return n; }
       function outside(o) { var n = 0, top = (flip ? 6 : 6 + head), end = (flip ? W : head + H) + 8; for (var i = flip ? 0 : 1; i < o.length; i += 2) if (o[i] < top || o[i] > end) n++; return n; }
-      var bends = 0, gap = 5;
+      var bends = 0, gap = 5, blocked = [];
       curves = plan.links.map(function (l, k) {
         var A = box[l.a], B = box[l.b], c, o, best = null, i;
         if (!l.back && plan.rank[l.a] < plan.rank[l.b]) {
           var a0 = A.a + half + gap, b0 = A.b + slot(outs[l.a], k, "b"), a1 = B.a - half - gap - 3, b1 = B.b + slot(ins[l.b], k, "a"), d = Math.max(16, (a1 - a0) * 0.46);
           for (i = 0; i < 9 && (best == null || best.n); i++) { var bow = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * side * 0.62; o = sampled([a0, b0, a0 + d, b0 + bow, a1 - d, b1 + bow, a1, b1]); var n = hits(o, l) + outside(o); if (best == null || n < best.n) best = {n: n, o: o}; }
+          if (best.n) blocked.push(k);
           return best.o;
         }
         if (plan.rank[l.a] === plan.rank[l.b] && Math.abs(A.b - B.b) < side * 2.2) {              // neighbours in one column
           var s = B.b > A.b ? 1 : -1, off = l.back ? half * 0.36 : 0; return sampled([A.a + off, A.b + s * (side / 2 + gap), A.a + off, A.b + s * (side / 2 + 14), B.a + off, B.b - s * (side / 2 + 14), B.a + off, B.b - s * (side / 2 + gap + 3)]);
         }
         // back to an earlier part: round the outside, below the row (or above it when that is clearer)
-        [1, -1].forEach(function (s) { for (i = 0; i < 4; i++) { var deep = side * (0.75 + 0.42 * i + 0.16 * bends), y0 = A.b + s * (side / 2 + gap), y1 = B.b + s * (side / 2 + gap + 3), far = (s > 0 ? Math.max(y0, y1) : Math.min(y0, y1)) + s * deep;
-          var limit = s > 0 ? roomB + 8 + (flip ? 0 : head) : 14 + (flip ? 0 : head); o = sampled([A.a - half * 0.2, y0, A.a - half * 0.2 - Math.abs(A.a - B.a) * 0.16, far, B.a + half * 0.2 + Math.abs(A.a - B.a) * 0.16, far, B.a + half * 0.2, y1]); var over = 0; for (var q = 0; q < o.length; q += 2) { var b = flip ? o[q] : o[q + 1]; if (s > 0 ? b > limit : b < limit) over++; } var cost = hits(o, l) + over * 0.6 + i * 0.4 + (s < 0 ? 0.3 : 0); if (best == null || cost < best.n) best = {n: cost, o: o}; } });
-        bends++;
+        [1, -1].forEach(function (s) { for (i = 0; i < 5; i++) { var deep = side * ([0.75, 0.45, 1.17, 1.59, 2.01][i] + 0.16 * bends), y0 = A.b + s * (side / 2 + gap), y1 = B.b + s * (side / 2 + gap + 3), far = (s > 0 ? Math.max(y0, y1) : Math.min(y0, y1)) + s * deep;
+          var limit = s > 0 ? roomB + 8 + (flip ? 0 : head) : 14 + (flip ? 0 : head); o = sampled([A.a - half * 0.2, y0, A.a - half * 0.2 - Math.abs(A.a - B.a) * 0.16, far, B.a + half * 0.2 + Math.abs(A.a - B.a) * 0.16, far, B.a + half * 0.2, y1]); var over = 0; for (var q = 0; q < o.length; q += 2) { var b = flip ? o[q] : o[q + 1]; if (s > 0 ? b > limit : b < limit) over++; } var bad = hits(o, l) + over, cost = bad + i * 0.4 + (s < 0 ? 0.3 : 0); if (best == null || cost < best.n) best = {n: cost, o: o, bad: bad}; } });
+        if (best.bad) blocked.push(k); else bends++;
         return best.o;
       });
+      if (blocked.length) {                                                                    // no curve is free: along the lanes between the parts
+        var lanes = AV.lanes(box, {ha: half, hb: side / 2, ma: AV.clamp((stepA - 2 * half) * 0.38, 8, 20), mb: AV.clamp((stepB - side) * 0.42, 8, 20),
+          room: flip ? [head + 4, 6, head + H + 10, W + 14] : [4, head + 8, W + 16, head + H + 10],
+          titles: plan.groups.map(function (q, i) { var f = frames[i], w = Math.min(f.w, AV.textWidth(f.label, 12.5, 600) + 10) / 2, x = f.x + f.w / 2, r = [x - w, f.y, x + w, f.y + topline() + 5]; return flip ? [r[1], r[0], r[3], r[2]] : r; })});
+        plan.links.forEach(function (l, k) { if (!outs[l.a] || outs[l.a].indexOf(k) < 0) return; lanes.uses(l.a, 0, Math.abs(slot(outs[l.a], k, "b")) + 3); lanes.uses(l.b, 1, Math.abs(slot(ins[l.b], k, "a")) + 3); });
+        blocked.forEach(function (k) { var l = plan.links[k], w = lanes.way(l.a, l.b, l.back, l.back ? null : [slot(outs[l.a], k, "b"), slot(ins[l.b], k, "a")]); if (w) curves[k] = [].concat.apply([], AV.rounded(w, 16 * Math.min(1.2, S + 0.2), gap, gap + 3).map(function (p) { return pt(p[0], p[1]); })); });
+      }
+      tags = named();
       if (here >= 0 && !way) spot = rest(here);
       way = null;
+    }
+    /* Where the word of each link stands: near the middle of its way, over no part and no other word, and if it can be beside the
+       other links and the names of the groups. */
+    function named() {
+      var words = [], heads = frames.map(function (f) { var w = AV.textWidth(f.label, 12.5, 600) / 2 + 4; return [f.x + f.w / 2 - w, f.y, f.x + f.w / 2 + w, f.y + topline() + 5]; });
+      function meet(r, q) { return r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]; }
+      return spec.links.map(function (l, k) {
+        if (!l.label || S <= 0.5) return null;
+        var o = curves[k], last = o.length / 2 - 1, size = Math.max(10.5, 11 * Math.min(1.1, S)), tw = AV.textWidth(l.label, size, 400) / 2 + 3, best = null;
+        [0.5, 0.41, 0.59, 0.32, 0.68, 0.23, 0.77, 0.15, 0.85].forEach(function (f, n) {
+          var i = Math.round(f * last), x = o[2 * i], y = o[2 * i + 1], p = Math.max(0, i - 2), q = Math.min(last, i + 2), lies = Math.abs(o[2 * q] - o[2 * p]) >= Math.abs(o[2 * q + 1] - o[2 * p + 1]);
+          (lies ? plan.links[k].back ? [[0, 14], [0, -7]] : [[0, -7], [0, 14]] : [[tw + 5, 4], [-tw - 5, 4], [0, 4]]).forEach(function (d, m) {
+            var X = x + d[0], Y = y + d[1], r = [X - tw, Y - size, X + tw, Y + 3], cost = n * 0.8 + m * 1.2;
+            if (r[0] < 2 || r[2] > L.w - 2 || box.some(function (b) { return meet(r, [b.x - b.w / 2 - 2, b.y - b.h / 2 - 3, b.x + b.w / 2 + 2, b.y + b.h / 2 + 3]); }) || words.some(function (w) { return meet(r, w); })) return;
+            if (heads.some(function (h) { return meet(r, h); })) cost += 8;
+            curves.forEach(function (c, v) { if (v === k && lies) return; for (var j = 0; j < c.length; j += 2) if (c[j] > r[0] && c[j] < r[2] && c[j + 1] > r[1] && c[j + 1] < r[3]) { cost += v === k ? 1 : 3; return; } });
+            if (best == null || cost < best.cost) best = {cost: cost, x: X, y: Y, size: size, r: r};
+          });
+        });
+        if (best) words.push(best.r);
+        return best;
+      });
     }
     function topline() { return strip ? 15 : 8 + 9 * Math.min(1, S); }                      // the baseline of a group's name, under the top of its frame
     function rest(i) { return [box[i].x, box[i].y - box[i].h / 2 + 11 * Math.min(1, S)]; }
@@ -241,14 +274,10 @@
       if (dash) { g.lineDashOffset = quiet() ? 0 : -t * 16; }
       pen.line(o, c, lw, {n: n, dash: dash, alpha: a, glow: u > 0.3, cap: "butt"}); g.lineDashOffset = 0;
       if (grown < 1) return;
-      var e = o.length, x = o[e - 2], y = o[e - 1], dx = x - o[e - 8], dy = y - o[e - 7], m = Math.hypot(dx, dy) || 1, s = 8 * Math.min(1.1, 0.5 + S * 0.6); dx /= m; dy /= m;
+      var e = o.length, x = o[e - 2], y = o[e - 1], dx = x - o[e - 4], dy = y - o[e - 3], m = Math.hypot(dx, dy) || 1, s = 8 * Math.min(1.1, 0.5 + S * 0.6); dx /= m; dy /= m;
       g.save(); g.globalAlpha = Math.min(1, a + 0.2); g.fillStyle = c; g.beginPath(); g.moveTo(x + dx * 4, y + dy * 4); g.lineTo(x - dx * s - dy * s * 0.5, y - dy * s + dx * s * 0.5); g.lineTo(x - dx * s + dy * s * 0.5, y - dy * s - dx * s * 0.5); g.closePath(); g.fill(); g.restore();
       if (!M.length && !dash && !quiet()) { var d = ((t * 0.32 + k * 0.37) % 1), i = Math.min(e / 2 - 2, Math.floor(d * (e / 2 - 1))), f = d * (e / 2 - 1) - i; g.globalAlpha = Math.sin(Math.PI * d); pen.dot(AV.lerp(o[2 * i], o[2 * i + 2], f), AV.lerp(o[2 * i + 1], o[2 * i + 3], f), 2.6, "#dff1ff", {glow: true}); g.globalAlpha = 1; }
-      if (l.label && S > 0.5) {
-        var size = Math.max(10.5, 11 * Math.min(1.1, S)), tw = AV.textWidth(l.label, size, 400) / 2 + 3, spotAt = null;
-        [22, 18, 26, 14, 30, 10, 34].some(function (i) { var X = o[2 * i], Y = o[2 * i + 1] + (flip ? 0 : back ? 13 : -7); if (box.every(function (b) { return Math.abs(b.x - X) > b.w / 2 + tw || Math.abs(b.y - Y + 4) > b.h / 2 + 8; })) { spotAt = [X, Y]; return true; } return false; });
-        if (spotAt) pen.text(l.label, spotAt[0], spotAt[1], {size: size, align: "center", color: u > 0.4 ? AV.INK.text : AV.INK.soft});
-      }
+      if (tags[k]) pen.text(l.label, tags[k].x, tags[k].y, {size: tags[k].size, align: "center", color: u > 0.4 ? AV.INK.text : AV.INK.soft});
     }
     function chip(s, x, y, k) {
       if (!s) return;
@@ -272,7 +301,7 @@
         if (wait < 1.1 + (s.say || s.do).length / 21 + (last ? 1.6 : 0)) return;
         own = true; if (last) warm = warm.map(function () { return 0; }); L.set("step", last ? 1 : step() + 2); own = false;
       },
-      geometry: function () { return {flip: flip, scale: S, cards: box.map(function (b, i) { var l = names[i]; return {id: P[i].id, x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h, size: l.size, wide: Math.max.apply(null, l.lines.map(function (s) { return AV.textWidth(s, l.size, 500); }))}; }), frames: frames.map(function (f) { return {x: f.x, y: f.y, w: f.w, h: f.h, title: f.y + topline()}; })}; },
+      geometry: function () { return {flip: flip, scale: S, cards: box.map(function (b, i) { var l = names[i]; return {id: P[i].id, x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h, size: l.size, wide: Math.max.apply(null, l.lines.map(function (s) { return AV.textWidth(s, l.size, 500); }))}; }), frames: frames.map(function (f) { return {x: f.x, y: f.y, w: f.w, h: f.h, title: f.y + topline()}; }), links: plan.links.map(function (l, k) { return {a: l.a, b: l.b, back: !!l.back, points: curves[k], word: tags[k] ? tags[k].r : null}; })}; },
       hover: function (x, y) { var h = -1; if (x != null) box.forEach(function (b, i) { if (Math.abs(x - b.x) < b.w / 2 && Math.abs(y - b.y) < b.h / 2) h = i; }); if (h !== hover) { hover = h; L.dirty = true; } },
       cursor: function () { return hover >= 0 ? "pointer" : ""; },
       /* Arnold names a part while it explains: the light goes to the next step that happens there, and waits for the words. */
