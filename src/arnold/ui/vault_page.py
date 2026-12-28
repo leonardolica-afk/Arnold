@@ -64,7 +64,7 @@ class VaultPage(QWidget):
         self._custom_rows: list[tuple[QLineEdit, QLineEdit, QWidget]] = []
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(32, 24, 32, 20)
+        outer.setContentsMargins(*theme.PAGE)
         outer.setSpacing(12)
         outer.addWidget(page_header("Vault", "Personal details Arnold can use to fill in forms. Encrypted on this "
                                     "computer with your password; never sent to API models."))
@@ -76,9 +76,9 @@ class VaultPage(QWidget):
         lv = QVBoxLayout(locked)
         lv.addStretch(1)
         card = Card(margins=24, spacing=12)
-        card.setFixedWidth(440)              # centred cards get their hint width: fix it so wrapped text fits
+        card.setFixedWidth(500)              # centred cards get their hint width: fix it so wrapped text fits
         card.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
-        card.box.addWidget(label("The vault is locked", "section"))
+        card.box.addWidget(label("The vault is locked", "heading"))
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.password.setPlaceholderText("Password")
@@ -114,11 +114,11 @@ class VaultPage(QWidget):
                                   " QWidget#scrollBody { background: transparent; }")
         self.scroll.box.setContentsMargins(0, 0, 14, 0)
         details = Card(margins=20, spacing=10)
-        details.box.addWidget(label("About me", "section"))
+        details.box.addWidget(label("About me", "heading"))
         self.form = QFormLayout()
         self.form.setHorizontalSpacing(16)
         self.form.setVerticalSpacing(10)
-        self.form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        self.form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         for key, text, multi in FIELDS:
             editor: QWidget
             if multi:
@@ -135,7 +135,7 @@ class VaultPage(QWidget):
         self.scroll.add(details)
 
         custom = Card(margins=20, spacing=10)
-        custom.box.addWidget(label("More fields", "section"))
+        custom.box.addWidget(label("More fields", "heading"))
         custom.box.addWidget(label("Anything else a form may ask for (passport number, T-shirt size…).", "faint"))
         self.custom_box = QVBoxLayout()
         self.custom_box.setSpacing(8)
@@ -145,7 +145,7 @@ class VaultPage(QWidget):
         self.scroll.add(custom)
 
         use = Card(margins=20, spacing=10)
-        use.box.addWidget(label("Use", "section"))
+        use.box.addWidget(label("Use", "heading"))
         self.share = QCheckBox("Let local models read these details while the vault is unlocked "
                                "(API models never receive them)")
         self.share.setChecked(bool(self.s.config.get("vault.share_with_local", False)))

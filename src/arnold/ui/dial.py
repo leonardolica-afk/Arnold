@@ -268,7 +268,7 @@ class PerformanceDial(QWidget):
         words = QVBoxLayout()
         words.setSpacing(4)
         self.name = QLabel()
-        self.name.setFont(theme.ui_font(20 if side >= 150 else 18, QFont.Weight.Medium))
+        self.name.setFont(theme.ui_font(20 if side >= 150 else 18, QFont.Weight.DemiBold))
         self.name.setStyleSheet(f"color: {theme.TEXT}; font-size: {20 if side >= 150 else 18}px;")
         self.note = label("", "muted")
         self.numbers = label("", "faint")

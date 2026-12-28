@@ -138,11 +138,11 @@ class _Switch(QAbstractButton):
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         p.setPen(QPen(QColor(theme.FOCUS if self.hasFocus() else theme.HAIRLINE), 1))
         p.setBrush(QColor(12, 17, 23, 215))
-        p.drawRoundedRect(r, 9, 9)
+        p.drawRoundedRect(r, theme.R_CONTROL, theme.R_CONTROL)
         half = r.width() / 2
         p.setPen(QPen(QColor(theme.SELECTED_EDGE), 1))
         p.setBrush(QColor(theme.SELECTED))
-        p.drawRoundedRect(QRectF(r.x() + 2 + self.anim.value("at") * (half - 1), r.y() + 2, half - 3, r.height() - 4), 7, 7)
+        p.drawRoundedRect(QRectF(r.x() + 2 + self.anim.value("at") * (half - 1), r.y() + 2, half - 3, r.height() - 4), theme.R_MARK, theme.R_MARK)
         p.setFont(theme.ui_font(12, theme.QFont.Weight.DemiBold))
         for i, word in enumerate(self.words):
             p.setPen(QColor(theme.TEXT if (i == 1) == self.isChecked() else theme.MUTED))
@@ -233,7 +233,7 @@ class ThoughtPanel(QWidget):
         self._get = (lambda key, default: config.get(key, default)) if config is not None else (lambda _key, default: default)
 
         self.title = QLabel("Chain of thought")
-        self.title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 500;")
+        self.title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600;")
         self.state = QLabel("")
         self.state.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
         names = QVBoxLayout()
@@ -738,7 +738,7 @@ class ThoughtTab(QAbstractButton):
         hover = max(self.anim.value("hover"), 1.0 if self.hasFocus() else 0.0)
         wide = self.SLIM + (self.WIDE - self.SLIM) * hover
         shape = QPainterPath()
-        shape.addRoundedRect(QRectF(-12.5, 0.5, wide + 12, self.TALL - 1.0), 9, 9)
+        shape.addRoundedRect(QRectF(-12.5, 0.5, wide + 12, self.TALL - 1.0), theme.R_CONTROL, theme.R_CONTROL)
         fill = QColor("#16202A")
         fill.setAlphaF(0.78 + 0.14 * hover)
         p.fillPath(shape, fill)

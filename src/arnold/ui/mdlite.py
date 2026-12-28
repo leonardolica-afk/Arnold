@@ -17,6 +17,8 @@ import json
 import re
 from typing import Optional
 
+from .theme import MONO_CSS
+
 _INLINE = re.compile(r"`([^`\n]+)`|\*\*([^*\n]+)\*\*|__([^_\n]+)__|(?<![\w*])\*(?!\s)([^*\n]+)(?<!\s)\*(?![\w*])|(?<![\w])_([^_\n]+)_(?![\w])|"
                      r"\[([^\]\n]+)\]\(([^)\s]+)\)")
 _LIST = re.compile(r"^([ \t]*)([-*+]|\d+[.)])[ \t]+")
@@ -53,7 +55,7 @@ def _inline(out: _Out, line: str, offset: int) -> None:
     for m in _INLINE.finditer(line):
         out.text(line[pos:m.start()], offset + pos)
         if m.group(1) is not None:
-            out.raw('<code style="font-family: Cascadia Mono, Consolas, monospace; background:#1A2027;">')
+            out.raw('<code style="font-family: ' + MONO_CSS + '; background:#1A2027;">')
             out.text(m.group(1), offset + m.start(1))
             out.raw("</code>")
         elif m.group(2) is not None or m.group(3) is not None:
@@ -127,7 +129,7 @@ def render(raw: str, heard: Optional[int] = None, full: str = "#F1F4F7", dim_alp
                 if lang:
                     out.raw('<p style="margin-top:2px; margin-bottom:0px; font-size:11px; color:#8FA3B8;">'
                             f'{html.escape(lang)}</p>')
-                out.raw('<pre style="font-family: Cascadia Mono, Consolas, monospace; font-size: 13px; '
+                out.raw(f'<pre style="font-family: {MONO_CSS}; font-size: 13px; '
                         'background:#12171D; margin-top:2px; margin-bottom:8px;">')
                 for n, (text, toff) in enumerate(shown):
                     if n:

@@ -70,7 +70,7 @@ def blur(image: QImage) -> QImage:
 class Frost:
     """The glass of one panel: ``paint`` from the panel's paint event."""
 
-    def __init__(self, radius: float = 18, tint: QColor = TINT) -> None:
+    def __init__(self, radius: float = theme.R_SHEET, tint: QColor = TINT) -> None:
         self.radius, self.tint = radius, tint
         self.image: Optional[QImage] = None        # the blur, a quarter of the size
         self._seen: Optional[QImage] = None        # what lies under the panel, in device pixels

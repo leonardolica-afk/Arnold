@@ -14,7 +14,7 @@ from typing import Optional
 from PySide6.QtCore import QUrl, Qt, Signal
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
                                QGraphicsDropShadowEffect, QGroupBox,
                                QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
                                QProgressBar, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
@@ -24,19 +24,18 @@ from ..core.paths import data_dir, logs_dir, playwright_chromium, runtimes_dir, 
 from ..llm.endpoints import PROVIDERS, chat_models, models_endpoint, validate_api_base_url
 from ..models.registry import default_hf_cache, display_name
 from ..models.runtime import resolve_server
-from .widgets import Pill, ScrollColumn, button, label, row
+from .forms import Group, SwitchRow
+from .skeleton import Skeleton
+from .widgets import Choice, OneLine, Pill, ScrollColumn, button, flow, label, row
 
 SECTIONS = ["General", "Performance", "Voice & appearance", "Reasoning", "Web search", "Decision model", "Browser",
             "Downloads & storage", "Identity & privacy", "Diagnostics"]
 
 
-def _group(title: str) -> tuple[QGroupBox, QFormLayout]:
-    box = QGroupBox(title)
-    form = QFormLayout(box)
-    form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
-    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-    form.setSpacing(8)
-    return box, form
+def _group(title: str) -> tuple[Group, Group]:
+    """A titled group, and the thing rows are added to (itself)."""
+    box = Group(title)
+    return box, box
 
 
 def _open_folder(path: Path) -> None:
@@ -58,23 +57,28 @@ class SettingsPage(QWidget):
         self._attention: Optional[QGroupBox] = None
         self.cfg.subscribe(self._on_config_changed)
         outer = QHBoxLayout(self)
-        outer.setContentsMargins(32, 24, 32, 20)
-        outer.setSpacing(24)
+        outer.setContentsMargins(20, 28, 32, 0)
+        outer.setSpacing(28)
         self.nav = QListWidget()
-        self.nav.setFixedWidth(210)
+        self.nav.setObjectName("sectionNav")
+        self.nav.setFixedWidth(196)
         for name in SECTIONS:
             self.nav.addItem(QListWidgetItem(name))
         self.stack = QStackedWidget()
         left = QVBoxLayout()
-        left.addWidget(label("Settings", "title", wrap=False))
+        left.setSpacing(8)
+        caption = label("Settings", "section", wrap=False)
+        caption.setContentsMargins(12, 8, 0, 0)
+        left.addWidget(caption)
         left.addWidget(self.nav, 1)
         outer.addLayout(left)
         outer.addWidget(self.stack, 1)
         for build in (self._general, self._performance, self._voice, self._reasoning, self._search, self._decision, self._browser,
                       self._storage, self._identity, self._diagnostics):
-            page = ScrollColumn(spacing=20)
-            page.body.setMaximumWidth(1100)  # forms stay readable on wide/maximized windows
+            page = ScrollColumn(spacing=12)
+            page.body.setMaximumWidth(860)   # a name and its control stay close on a wide window
             build(page)
+            page.box.insertSpacing(page.box.count() - 1, 28)
             self.stack.addWidget(page)
         self.nav.currentRowChanged.connect(self._on_section)
         self.nav.setCurrentRow(0)
@@ -169,24 +173,24 @@ class SettingsPage(QWidget):
 
     # -- General ---------------------------------------------------------------------------
     def _general(self, page: ScrollColumn) -> None:
-        page.add(label("General", "subtitle"))
+        page.add(label("General", "title"))
         box, form = _group("Start-up and window")
-        start = self._bind_combo(QComboBox(), "general.startup_page",
+        start = self._bind_combo(Choice(), "general.startup_page",
                                  [("chat", "Home (Arnold)"), ("overview", "Overview"), ("models", "Models"),
                                   ("browser", "Browser")])
         form.addRow("Open on start", start)
-        form.addRow("", self._bind_check(QCheckBox("Remember window size and position"), "general.remember_window"))
-        form.addRow("", self._bind_check(QCheckBox("Load the last local model at start-up"),
+        form.addRow("", self._bind_check(SwitchRow("Remember window size and position"), "general.remember_window"))
+        form.addRow("", self._bind_check(SwitchRow("Load the last local model at start-up"),
                                          "general.autoload_model"))
-        form.addRow("", self._bind_check(QCheckBox("Arnold says hello when it opens"), "general.greet_on_start"))
+        form.addRow("", self._bind_check(SwitchRow("Arnold says hello when it opens"), "general.greet_on_start"))
         gap = QSpinBox()
         gap.setRange(1, 24 * 60)
         gap.setSuffix(" min")
         form.addRow("New conversation after", self._bind_spin(gap, "general.new_chat_after_min"))
         page.add(box)
         box, form = _group("Where Arnold keeps its data")
-        form.addRow("Data folder", row(label(str(data_dir()), selectable=True, wrap=False),
-                                       button("Open", None, lambda: _open_folder(data_dir())), None))
+        form.addRow("Data folder", row(OneLine(str(data_dir())),
+                                       button("Open", None, lambda: _open_folder(data_dir()))))
         cap = QSpinBox()
         cap.setRange(1, 1000)
         cap.setSuffix(" GB")
@@ -206,21 +210,19 @@ class SettingsPage(QWidget):
     def _performance(self, page: ScrollColumn) -> None:
         from .dial import PerformanceDial
 
-        page.add(label("Performance", "subtitle"))
+        page.add(label("Performance", "title"))
         page.add(label("How much of the computer Arnold may take. A model that overfills the graphics card slows down "
                        "every window and hardly writes at all, so each level keeps a part of the card's memory really "
                        "free.", "muted"))
-        box = QGroupBox("Power")
-        lay = QVBoxLayout(box)
-        lay.setSpacing(18)
+        box = Group("Power")
         self._anchors["performance"] = ("Performance", box)
         self.dial = PerformanceDial(self.s.governor, self.s.reload_local_model, side=184)
-        lay.addWidget(self.dial)
-        lay.addWidget(self._bind_check(QCheckBox("Step back while I use another program (full screen: to the lowest level)"),
+        box.add(self.dial)
+        box.add(self._bind_check(SwitchRow("Step back while I use another program (full screen: to the lowest level)"),
                                        "performance.step_back"))
-        lay.addWidget(self._bind_check(QCheckBox("Let the big model leave the memory after a while without work"),
+        box.add(self._bind_check(SwitchRow("Let the big model leave the memory after a while without work"),
                                        "performance.sleep"))
-        lay.addWidget(label("The model comes back by itself with your next question; that takes a few seconds. A fixed "
+        box.add(label("The model comes back by itself with your next question; that takes a few seconds. A fixed "
                             "number of layers or threads under Reasoning replaces what the dial would choose.", "faint"))
         page.add(box)
         page.add(row(button("Open the hardware panel", None, lambda: self.navigate.emit({"page": "settings",
@@ -231,7 +233,7 @@ class SettingsPage(QWidget):
         from ..voice import models as VM
         from . import tuning
 
-        page.add(label("Voice & appearance", "subtitle"))
+        page.add(label("Voice & appearance", "title"))
         page.add(label("Speech runs on this computer: Whisper (faster-whisper, small) listens and Kokoro-82M speaks, "
                        "in a separate worker process on the CPU. Nothing is sent anywhere.", "muted"))
         box, form = _group("Voice")
@@ -240,15 +242,15 @@ class SettingsPage(QWidget):
         form.addRow("Status", self.voice_state)
         self.s.voice.state_changed.connect(lambda _s: self._update_voice_state())
         self._update_voice_state()
-        form.addRow("", self._bind_check(QCheckBox("Speak replies aloud"), "voice.output"))
-        form.addRow("", self._bind_check(QCheckBox("Listen with the microphone (Ctrl+Space)"), "voice.input"))
-        form.addRow("", self._bind_check(QCheckBox("Mute (keep the text highlight without sound)"), "voice.muted"))
+        form.addRow("", self._bind_check(SwitchRow("Speak replies aloud"), "voice.output"))
+        form.addRow("", self._bind_check(SwitchRow("Listen with the microphone (Ctrl+Space)"), "voice.input"))
+        form.addRow("", self._bind_check(SwitchRow("Mute (keep the text highlight without sound)"), "voice.muted"))
         english = [(k, f"{v[0]}") for k, v in VM.VOICES.items() if not k.startswith("p")]
         portuguese = [(k, f"{v[0]}") for k, v in VM.VOICES.items() if k.startswith("p")]
-        form.addRow("Voice", self._bind_combo(QComboBox(), "voice.voice", english))
-        form.addRow("", self._bind_check(QCheckBox("Answer Portuguese text with a Portuguese voice"),
+        form.addRow("Voice", self._bind_combo(Choice(), "voice.voice", english))
+        form.addRow("", self._bind_check(SwitchRow("Answer Portuguese text with a Portuguese voice"),
                                          "voice.auto_language"))
-        form.addRow("Portuguese voice", self._bind_combo(QComboBox(), "voice.voice_pt", portuguese))
+        form.addRow("Portuguese voice", self._bind_combo(Choice(), "voice.voice_pt", portuguese))
         speed = QDoubleSpinBox()
         speed.setRange(0.6, 1.6)
         speed.setSingleStep(0.05)
@@ -258,7 +260,7 @@ class SettingsPage(QWidget):
         volume.setSingleStep(0.05)
         form.addRow("Volume", self._bind_spin(volume, "voice.volume"))
         form.addRow("Recognition language", self._bind_combo(
-            QComboBox(), "voice.stt_language", [("", "Detect automatically"), ("en", "English"),
+            Choice(), "voice.stt_language", [("", "Detect automatically"), ("en", "English"),
                                                 ("pt", "Portuguese")]))
         self.voice_models = label("", "faint", selectable=True)
         form.addRow("Models", self.voice_models)
@@ -273,30 +275,30 @@ class SettingsPage(QWidget):
         box, form = _group("Visual answers")
         self._anchors["visual"] = ("Voice & appearance", box)
         form.addRow("Show visuals", self._bind_combo(
-            QComboBox(), "visual.mode", [("auto", "Whenever a visual helps (Arnold decides)"),
+            Choice(), "visual.mode", [("auto", "Whenever a visual helps (Arnold decides)"),
                                          ("request", "Only when I ask (\"show me\", \"plot\", \"how does … work?\")"),
                                          ("off", "Off")]))
         form.addRow("Views in one reply", self._bind_combo(
-            QComboBox(), "visual.views", [(1, "One"), (2, "Up to two"), (3, "Up to three"), (4, "Up to four")]))
+            Choice(), "visual.views", [(1, "One"), (2, "Up to two"), (3, "Up to three"), (4, "Up to four")]))
         form.addRow("", label("Charts, diagrams, globes and maps, 3D models and simulations, drawn locally beside the "
                               "stage. Science, math and places (solar system, atoms, simulations, function plots, a "
                               "globe of the countries you name) need no model at all. Other visuals cost one to four "
                               "short extra requests, on an API billed like any request. Figures that come from the "
                               "model are labelled approximate; charts of your own numbers use exactly the values you typed.",
                               "faint"))
-        self.frontier = QComboBox()
+        self.frontier = Choice()
         self.frontier.currentIndexChanged.connect(self._pick_frontier)
         form.addRow("Complex visuals", self.frontier)
         self.frontier_note = label("", "faint")
         form.addRow("", self.frontier_note)
         self.cfg.subscribe(lambda key: self._refresh_frontier() if key in ("reasoning.api_profiles", "visual.frontier_profile") else None)
         self._refresh_frontier()
-        form.addRow("", self._bind_check(QCheckBox("Let the small model write the short lists an answer already holds"), "visual.small_model"))
-        form.addRow("", self._bind_check(QCheckBox("Prepare richer visuals in the background after an answer"), "visual.studio"))
-        form.addRow("", self._bind_check(QCheckBox("\u2026 also with an API, where each one is billed"), "visual.studio_api"))
+        form.addRow("", self._bind_check(SwitchRow("Let the small model write the short lists an answer already holds"), "visual.small_model"))
+        form.addRow("", self._bind_check(SwitchRow("Prepare richer visuals in the background after an answer"), "visual.studio"))
+        form.addRow("", self._bind_check(SwitchRow("\u2026 also with an API, where each one is billed"), "visual.studio_api"))
         form.addRow("", label("A lesson, an animation or a 3D scene of what was just explained, made while nobody is waiting. It appears "
                               "as a card under its reply, never over what you are looking at, and stops the moment you write.", "faint"))
-        form.addRow("", self._bind_check(QCheckBox("Show pictures from Wikimedia Commons when web search is on"),
+        form.addRow("", self._bind_check(SwitchRow("Show pictures from Wikimedia Commons when web search is on"),
                                          "visual.web_images"))
         for key, text, hint, pick in (
                 ("visual.image_runtime", "Image generator", "sd-cli.exe from stable-diffusion.cpp (optional)",
@@ -318,13 +320,12 @@ class SettingsPage(QWidget):
         page.add(box)
         box, form = _group("Appearance and motion")
         form.addRow("Reduce motion", self._bind_combo(
-            QComboBox(), "ui.reduced_motion", [("system", "Follow Windows (Animation effects)"), ("on", "On"),
+            Choice(), "ui.reduced_motion", [("system", "Follow Windows (Animation effects)"), ("on", "On"),
                                                ("off", "Off")]))
-        form.addRow("", self._bind_check(QCheckBox("Use the standard Windows title bar (restart to apply)"),
+        form.addRow("", self._bind_check(SwitchRow("Use the standard Windows title bar (restart to apply)"),
                                          "ui.native_title_bar"))
-        self.tuning_note = label(f"Fine-tuning file: {tuning.tuning_path()} (python -m arnold.ui.tuning prints "
-                                 "every value).", "faint", selectable=True)
-        form.addRow("Tuning", row(button("Reload tuning", None, self._reload_tuning), None))
+        self.tuning_note = label("python -m arnold.ui.tuning prints every value the file can set.", "faint", selectable=True)
+        form.addRow("Tuning file", row(OneLine(str(tuning.tuning_path())), button("Reload", None, self._reload_tuning)))
         form.addRow("", self.tuning_note)
         page.add(box)
 
@@ -387,16 +388,16 @@ class SettingsPage(QWidget):
 
     # -- Reasoning ---------------------------------------------------------------------------
     def _reasoning(self, page: ScrollColumn) -> None:
-        page.add(label("Reasoning (System 2)", "subtitle"))
+        page.add(label("Reasoning (System 2)", "title"))
         page.add(label("The model that chats and plans browser steps. The choice is explicit: Arnold never switches "
                        "between local and API inference on its own.", "muted"))
         box, form = _group("Backend")
         self._anchors["reasoning"] = ("Reasoning", box)
-        mode = self._bind_combo(QComboBox(), "reasoning.mode",
+        mode = self._bind_combo(Choice(), "reasoning.mode",
                                 [("disabled", "Disabled"), ("local", "Local model (llama.cpp on this computer)"),
                                  ("api", "API profile (OpenAI-compatible server)")])
         form.addRow("Use", mode)
-        form.addRow("", self._bind_check(QCheckBox("Stream replies token by token"), "reasoning.stream"))
+        form.addRow("", self._bind_check(SwitchRow("Stream replies token by token"), "reasoning.stream"))
         temp = QDoubleSpinBox()
         temp.setRange(0.0, 2.0)
         temp.setSingleStep(0.1)
@@ -405,7 +406,7 @@ class SettingsPage(QWidget):
         tokens.setRange(16, 32768)
         tokens.setSingleStep(256)
         form.addRow("Max reply tokens", self._bind_spin(tokens, "reasoning.max_tokens"))
-        form.addRow("Thinking effort", self._bind_combo(QComboBox(), "reasoning.effort",
+        form.addRow("Thinking effort", self._bind_combo(Choice(), "reasoning.effort",
                                                         [("low", "Low (quickest)"), ("medium", "Medium"),
                                                          ("xhigh", "Highest (slowest)"), ("", "The model's own default")]))
         limit = QSpinBox()
@@ -445,22 +446,20 @@ class SettingsPage(QWidget):
         page.add(box)
         self._cortex(page)
 
-        box = QGroupBox("API profiles")
-        v = QVBoxLayout(box)
+        box = Group("API profiles")
         store = self.s.credentials
         if store.secure_storage_available:
-            v.addWidget(label(f"Keys you choose to remember are stored in the Windows credential store "
+            box.add(label(f"Keys you choose to remember are stored in the Windows credential store "
                               f"({store.backend_description}), one entry per profile and host. They are never written "
                               "to config files, logs or diagnostics.", "faint"))
         else:
-            v.addWidget(label(f"No secure credential store is available ({store.backend_description}). API keys "
+            box.add(label(f"No secure credential store is available ({store.backend_description}). API keys "
                               "you enter stay in memory for this session only and must be re-entered after a "
                               "restart.", "error"))
         self.profiles = QListWidget()
         self.profiles.setMaximumHeight(120)
         self.profiles.currentRowChanged.connect(self._load_profile)
-        v.addWidget(self.profiles)
-        pf = QFormLayout()
+        box.add(self.profiles)
         self.p_name, self.p_url, self.p_model = QLineEdit(), QLineEdit(), QLineEdit()
         self.p_url.setPlaceholderText("https://api.example.com/v1  (http:// only for this computer)")
         self.p_ctx = QSpinBox()
@@ -468,10 +467,10 @@ class SettingsPage(QWidget):
         self.p_ctx.setSingleStep(1024)
         self.p_key = QLineEdit()
         self.p_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.p_remember = QCheckBox("Remember this key in the Windows credential store")
+        self.p_remember = SwitchRow("Remember this key in the Windows credential store")
         self.p_remember.setEnabled(store.secure_storage_available)
         self.p_key_state = label("", "faint")
-        self.p_provider = QComboBox()
+        self.p_provider = Choice()
         self.p_provider.addItem("Another server", "")
         for name, url in PROVIDERS:
             self.p_provider.addItem(name, url)
@@ -482,24 +481,26 @@ class SettingsPage(QWidget):
         self.p_models.itemClicked.connect(self._pick_model)
         self.p_models.itemActivated.connect(self._pick_model)
         self.p_model.textEdited.connect(self._narrow_models)
-        pf.addRow("Provider", self.p_provider)
-        pf.addRow("Name", self.p_name)
-        pf.addRow("Base URL", self.p_url)
-        pf.addRow("Model id", row(self.p_model, button("Choose\u2026", None, self._list_models)))
-        pf.addRow("", self.p_models)
+        box.addRow("Provider", self.p_provider)
+        box.addRow("Name", self.p_name)
+        box.addRow("Base URL", self.p_url)
+        box.addRow("Model id", row(self.p_model, button("Choose\u2026", None, self._list_models)))
+        box.addRow("", self.p_models)
         self.p_models.hide()
-        pf.addRow("Context window", self.p_ctx)
-        pf.addRow("API key", self.p_key)
-        pf.addRow("", self.p_remember)
-        pf.addRow("", self.p_key_state)
-        v.addLayout(pf)
+        self.p_wait = Skeleton("lines", 5)                 # where the list will be
+        box.addRow("", self.p_wait)
+        self.p_wait.hide()
+        box.addRow("Context window", self.p_ctx)
+        box.addRow("API key", self.p_key)
+        box.addRow("", self.p_remember)
+        box.addRow("", self.p_key_state)
         self.p_test_result = label("", "faint")
-        v.addLayout(row(button("New profile", None, self._new_profile), button("Save profile", "primary",
-                                                                                   self._save_profile),
-                        button("Forget stored key", None, self._forget_key),
-                        button("Test connection", None, self._test_profile),
-                        button("Delete profile", "danger", self._delete_profile), None))
-        v.addWidget(self.p_test_result)
+        box.add("", flow(button("Save profile", "primary", self._save_profile),
+                         button("Test connection", None, self._test_profile),
+                         button("New profile", None, self._new_profile),
+                         button("Forget stored key", None, self._forget_key),
+                         button("Delete profile", "danger", self._delete_profile)))
+        box.add("", self.p_test_result)
         page.add(box)
         self._refresh_profiles()
 
@@ -511,8 +512,8 @@ class SettingsPage(QWidget):
                               "alone, and says one short line at once while a slow answer is prepared. It never "
                               "states facts, numbers or names, and its words are never kept as context or memory. "
                               "It runs on this computer only.", "faint"))
-        form.addRow("", self._bind_check(QCheckBox("Enable the Conversational Cortex"), "cortex.enabled"))
-        model = QComboBox()
+        form.addRow("", self._bind_check(SwitchRow("Enable the Conversational Cortex"), "cortex.enabled"))
+        model = Choice()
 
         def fill() -> None:
             from ..cortex.runtime import candidates
@@ -532,15 +533,15 @@ class SettingsPage(QWidget):
         self.s.registry.changed.connect(fill)
         model.currentIndexChanged.connect(lambda _i: self.cfg.set("cortex.model", model.currentData() or ""))
         form.addRow("Model", model)
-        form.addRow("Device", self._bind_combo(QComboBox(), "cortex.device",
+        form.addRow("Device", self._bind_combo(Choice(), "cortex.device",
                                                [("auto", "Automatic (GPU only when 3 GB stay free)"), ("cpu", "CPU"),
                                                 ("gpu", "GPU")]))
-        form.addRow("", self._bind_check(QCheckBox("Answer small talk alone"), "cortex.small_talk"))
-        form.addRow("", self._bind_check(QCheckBox("Answer simple questions alone (the big model is not called)"),
+        form.addRow("", self._bind_check(SwitchRow("Answer small talk alone"), "cortex.small_talk"))
+        form.addRow("", self._bind_check(SwitchRow("Answer simple questions alone (the big model is not called)"),
                                          "cortex.answers"))
-        form.addRow("", self._bind_check(QCheckBox("Give a quick first take while the big model thinks"),
+        form.addRow("", self._bind_check(SwitchRow("Give a quick first take while the big model thinks"),
                                          "cortex.openers"))
-        form.addRow("", self._bind_check(QCheckBox("Say what the big model is on when it takes long"), "cortex.narrate"))
+        form.addRow("", self._bind_check(SwitchRow("Say what the big model is on when it takes long"), "cortex.narrate"))
         self.cx_state = label("", "faint", selectable=True)
         form.addRow("Status", self.cx_state)
         self.s.cortex.state_changed.connect(lambda _s: self._cortex_refresh())
@@ -560,17 +561,17 @@ class SettingsPage(QWidget):
 
     # -- Web search ----------------------------------------------------------------------------
     def _search(self, page: ScrollColumn) -> None:
-        page.add(label("Web search", "subtitle"))
+        page.add(label("Web search", "title"))
         box, form = _group("Let the reasoning model look things up")
         self._anchors["search"] = ("Web search", box)
         form.addRow("", label("Turn it on and off with the Web search switch in the header. It is off every "
                               "time Arnold starts; while it is off, a question that needs live facts gets a "
                               "one-click \u201cEnable Web Search\u201d instead of a guess.", "faint"))
-        mode = self._bind_combo(QComboBox(), "search.mode",
+        mode = self._bind_combo(Choice(), "search.mode",
                                 [("auto", "Automatically, when a question needs current facts"),
                                  ("ask", "Only when I press the globe in the chat")])
         form.addRow("When it is on", mode)
-        form.addRow("Search", self._bind_combo(QComboBox(), "search.provider", [
+        form.addRow("Search", self._bind_combo(Choice(), "search.provider", [
             ("web", "The whole web (DuckDuckGo results, pages read as text)"),
             ("wikipedia", "Wikipedia only")]))
         results = QSpinBox()
@@ -580,7 +581,7 @@ class SettingsPage(QWidget):
         pages.setRange(0, 5)
         pages.setSuffix(" pages")
         form.addRow("Read the top", self._bind_spin(pages, "search.fetch_pages"))
-        lang = self._bind_combo(QComboBox(), "search.language",
+        lang = self._bind_combo(Choice(), "search.language",
                                 [("en", "English"), ("pt", "Português"), ("es", "Español"), ("fr", "Français"),
                                  ("de", "Deutsch")])
         form.addRow("Wikipedia language", lang)
@@ -646,6 +647,7 @@ class SettingsPage(QWidget):
         else:
             self.p_key_state.setText("No key set (fine for local servers that need none).")
         self.p_test_result.setText("")
+        self.p_wait.hide()
         self.p_models.clear()
         self.p_models.hide()
 
@@ -737,9 +739,12 @@ class SettingsPage(QWidget):
             self.p_test_result.setText(problem)
             return
         self.p_test_result.setText("Asking the server for its models\u2026")
+        self.p_models.hide()
+        self.p_wait.show()
 
         def then(ids: list, _status, error: str) -> None:
             self.p_test_result.setText(error or (f"{len(ids)} models that can chat." if ids else "The server lists no models: type the id."))
+            self.p_wait.hide()
             self.p_models.clear()
             self.p_models.addItems(ids)
             self.p_models.setVisible(bool(ids))
@@ -792,7 +797,7 @@ class SettingsPage(QWidget):
     # -- Decision model ------------------------------------------------------------------------
     def _decision(self, page: ScrollColumn) -> None:
         d = self.s.decision
-        page.add(label("Decision model (System 1)", "subtitle"))
+        page.add(label("Decision model (System 1)", "title"))
         page.add(label("Laya (laya-browser checkpoint) picks the next browser operation in ~0.1 s. It runs in its own "
                        "process and only sees the page's elements, a short page excerpt, the goal and recent actions "
                        "— never your profile or conversations. Its probabilities are used as an experimental routing "
@@ -803,25 +808,25 @@ class SettingsPage(QWidget):
         self.d_state = Pill("", "idle")
         form.addRow("Status", self.d_state)
         form.addRow("Repository", label(f"{d.repo} @ {d.revision[:12]} (pinned)", selectable=True))
-        form.addRow("Weights SHA-256", label(d.sha256, "faint", selectable=True))
-        form.addRow("Runtime", label(str(d.python()), "faint", selectable=True))
+        form.addRow("Weights SHA-256", OneLine(d.sha256))
+        form.addRow("Runtime", OneLine(str(d.python())))
         self.d_progress = QProgressBar()
         self.d_progress.hide()
         form.addRow("", self.d_progress)
-        device = self._bind_combo(QComboBox(), "decision.device",
+        device = self._bind_combo(Choice(), "decision.device",
                                   [("auto", "Automatic (GPU only when 3 GB stay free)"), ("cuda", "GPU (CUDA)"), ("cpu", "CPU")])
         form.addRow("Device", device)
         threshold = QDoubleSpinBox()
         threshold.setRange(0.0, 0.99)
         threshold.setSingleStep(0.05)
         form.addRow("Routing threshold (experimental)", self._bind_spin(threshold, "decision.min_probability"))
-        form.addRow("", self._bind_check(QCheckBox("Enable the decision model"), "decision.enabled"))
-        form.addRow("", self._bind_check(QCheckBox("Start it when Arnold starts"), "decision.autostart"))
+        form.addRow("", self._bind_check(SwitchRow("Enable the decision model"), "decision.enabled"))
+        form.addRow("", self._bind_check(SwitchRow("Start it when Arnold starts"), "decision.autostart"))
         self.d_download = button("Download checkpoint (≈0.7 GB)", None, self._decision_download)
         self.d_start = button("Start", "primary", self._decision_start)
         self.d_stop = button("Stop", None, d.stop)
         self.d_test = button("Test decision", None, d.test_decision)
-        form.addRow("", row(self.d_download, self.d_start, self.d_stop, self.d_test, None))
+        form.addRow("", flow(self.d_download, self.d_start, self.d_stop, self.d_test))
         self.d_detail = label("", "faint", selectable=True)
         form.addRow("", self.d_detail)
         self.d_test_result = label("", "faint", selectable=True)
@@ -893,17 +898,17 @@ class SettingsPage(QWidget):
 
     # -- Browser -------------------------------------------------------------------------------
     def _browser(self, page: ScrollColumn) -> None:
-        page.add(label("Browser", "subtitle"))
+        page.add(label("Browser", "title"))
         box, form = _group("Defaults for new tasks")
-        form.addRow("Mode", self._bind_combo(QComboBox(), "browser.mode",
+        form.addRow("Mode", self._bind_combo(Choice(), "browser.mode",
                                              [("read_only", "Read-only (follow links, read)"),
                                               ("interactive", "Interactive (type/select; asks before submitting)")]))
-        form.addRow("Routing", self._bind_combo(QComboBox(), "browser.router",
+        form.addRow("Routing", self._bind_combo(Choice(), "browser.router",
                                                 [("hybrid", "Hybrid: rules → decision model → reasoning model"),
                                                  ("reasoning", "Reasoning model only"),
                                                  ("decision", "Rules + decision model only"),
                                                  ("deterministic", "Rules only")]))
-        form.addRow("", self._bind_check(QCheckBox("Run the browser headless (no window)"), "browser.headless"))
+        form.addRow("", self._bind_check(SwitchRow("Run the browser headless (no window)"), "browser.headless"))
         steps = QSpinBox()
         steps.setRange(1, 100)
         form.addRow("Max steps per task", self._bind_spin(steps, "browser.max_steps"))
@@ -924,9 +929,9 @@ class SettingsPage(QWidget):
         form.addRow("", button("Save allowed sites", None, self._save_domains))
         form.addRow("", label("A task may also visit public sites the user names in the task itself. Everything else "
                               "is blocked, before and after each action.", "faint"))
-        form.addRow("", self._bind_check(QCheckBox("Allow sending page content to a remote API reasoning model"),
+        form.addRow("", self._bind_check(SwitchRow("Allow sending page content to a remote API reasoning model"),
                                          "browser.allow_remote_page_content"))
-        form.addRow("", self._bind_check(QCheckBox("Allow local test sites (127.0.0.1 / localhost)"),
+        form.addRow("", self._bind_check(SwitchRow("Allow local test sites (127.0.0.1 / localhost)"),
                                          "browser.allow_loopback"))
         form.addRow("", label("Always blocked: password fields, file uploads, downloads, non-web URLs (file:, "
                               "javascript:, data:), private network addresses. Form submissions and actions such as "
@@ -952,13 +957,13 @@ class SettingsPage(QWidget):
 
     # -- Downloads & storage ---------------------------------------------------------------------
     def _storage(self, page: ScrollColumn) -> None:
-        page.add(label("Downloads & storage", "subtitle"))
+        page.add(label("Downloads & storage", "title"))
         box, form = _group("Model downloads")
         cache = QLineEdit(self.cfg.get("downloads.cache_dir", ""))
         cache.setPlaceholderText(f"blank = standard Hugging Face cache ({default_hf_cache()})")
         cache.editingFinished.connect(lambda: self.cfg.set("downloads.cache_dir", cache.text().strip()))
         form.addRow("Model cache folder", row(cache, button("Browse…", None, lambda: self._pick_cache(cache))))
-        form.addRow("", self._bind_check(QCheckBox("Verify SHA-256 after each download"), "downloads.verify_sha256"))
+        form.addRow("", self._bind_check(SwitchRow("Verify SHA-256 after each download"), "downloads.verify_sha256"))
         form.addRow("", label("Downloads use the official huggingface_hub library, pinned to a commit, anonymously "
                               "(no account token is sent). Cancelling deletes only that download's partial file.",
                               "faint"))
@@ -1011,7 +1016,7 @@ class SettingsPage(QWidget):
     # -- Identity & privacy ---------------------------------------------------------------------
     def _identity(self, page: ScrollColumn) -> None:
         brain = self.s.brain
-        page.add(label("Identity & privacy", "subtitle"))
+        page.add(label("Identity & privacy", "title"))
         page.add(label(f"Arnold's identity lives in {brain.path} and stays the same whichever model answers. "
                        "Nothing is added to it automatically.", "muted"))
         ident, persona, user = brain.get("identity"), brain.get("persona"), brain.get("user")
@@ -1042,7 +1047,7 @@ class SettingsPage(QWidget):
         form.addRow("Your name", self.u_name)
         form.addRow("Preferred language", self.u_lang)
         form.addRow("Notes", self.u_notes)
-        form.addRow("", self._bind_check(QCheckBox("Share this private section with API (remote) models too"),
+        form.addRow("", self._bind_check(SwitchRow("Share this private section with API (remote) models too"),
                                          "privacy.share_profile_with_api"))
         form.addRow("", label("Local models always receive it. API models receive it only with this option. The "
                               "decision model never receives it.", "faint"))
@@ -1069,7 +1074,7 @@ class SettingsPage(QWidget):
 
     # -- Diagnostics -----------------------------------------------------------------------------
     def _diagnostics(self, page: ScrollColumn) -> None:
-        page.add(label("Diagnostics", "subtitle"))
+        page.add(label("Diagnostics", "title"))
         self.diag = QPlainTextEdit()
         self.diag.setReadOnly(True)
         self.diag.setMinimumHeight(260)

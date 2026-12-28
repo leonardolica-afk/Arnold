@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.64"
+VERSION = "0.65"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-28"
 
@@ -25,6 +25,18 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.65", "2026-12-28", [
+        "A typeface of its own in the whole window, the one the visuals already use: Hubot Sans for words, JetBrains Mono for "
+        "code, digits of one width wherever a number is live; the letters come with Arnold and are not installed in Windows",
+        "One scale for everything: four corner sizes, one page margin, fewer lines, boxes and capsules, calmer colours in place "
+        "of the stock ones; settings are rows with the name at the left and a switch or a choice at the right",
+        "While something loads, placeholders in the shape of what is coming stand in its place, with one soft light passing over "
+        "them: the search in Discover, the recommendations, a model's files, the models of an API",
+        "Arnold is on screen from the first moments of a start: an outline of the window in its last place, with a line that "
+        "moves on only when a part of the start is done",
+        "Fixed: in the smallest window some settings ran past the right edge, the browser's form overlapped itself, and long "
+        "choices, paths and notices were cut in the middle of a letter",
+    ]),
     ("0.64", "2026-12-28", [
         "A chain of thought beside the stage (Ctrl+T, the tab at the left edge of Home, or the new button under a reply): what "
         "Arnold remembered, the small model's first take, the search and its pages, the thoughts as they are written, code as "
@@ -647,6 +659,8 @@ MILESTONES = [
     ("2026-12-28", "Arnold Updates", "A database of its own development, in plain words and in depth, with diagrams, that "
      "either model can read and Arnold can discuss (0.63)", "done"),
     ("2026-12-28", "Thinking in the open", "The chain of thought beside the stage, in words and code and as a living map (0.64)", "done"),
+    ("2026-12-28", "A face of one piece", "One typeface, one scale of sizes and corners, settings as rows, placeholders and an "
+     "outline while things load (0.65)", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),

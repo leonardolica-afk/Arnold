@@ -8,10 +8,13 @@ memory or rule (it stops reaching the model at once); "Learn as we talk" turns l
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
+from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
                                QWidget)
 
 from ..core.memory import human_bytes
+from . import theme
+from .forms import Group, SwitchRow
+from .lists import two_lines
 from .widgets import button, label, page_header
 
 
@@ -27,19 +30,22 @@ class MemoryPage(QWidget):
         self.s = services
         self.store = services.memory
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(32, 24, 32, 20)
+        outer.setContentsMargins(*theme.PAGE)
         outer.setSpacing(10)
         outer.addWidget(page_header("Memory", "Everything Arnold remembers lives in .Brain/arnold.db on this computer. "
                                     "Arnold learns facts about you and the rules you give it (\u201cnever \u2026\u201d, "
                                     "\u201calways \u2026\u201d) as you talk; forget any of them here. Near its size "
                                     "limit (Settings) it forgets the least needed records first, never your facts and "
                                     "rules."))
-        self.auto = QCheckBox("Learn memories and standing rules as we talk")
+        habits = Group()
+        self.auto = SwitchRow("Learn memories and standing rules as we talk")
         self.auto.toggled.connect(lambda on: services.config.set("memory.auto", bool(on)))
-        outer.addWidget(self.auto)
-        self.recall = QCheckBox("Give them to the model (local models; API models only if you share your profile)")
+        habits.add(self.auto)
+        self.recall = SwitchRow("Give them to the model (local models; API models only if you share your profile)")
         self.recall.toggled.connect(lambda on: services.config.set("memory.recall", bool(on)))
-        outer.addWidget(self.recall)
+        habits.add(self.recall)
+        outer.addWidget(habits)
+        outer.addSpacing(8)
         self._follow_switches()
         services.config.subscribe(lambda key: self._follow_switches() if key.startswith("memory.") else None)
         self.q = QLineEdit()
@@ -55,23 +61,22 @@ class MemoryPage(QWidget):
         outer.addWidget(self.summary)
 
         cols = QHBoxLayout()
-        cols.setSpacing(16)
+        cols.setSpacing(theme.GAP_L)
         left = QVBoxLayout()
+        left.setSpacing(theme.GAP_S)
         left.addWidget(label("Skills and standing rules", "section"))
-        self.rules = QListWidget()
-        self.rules.setWordWrap(True)
+        self.rules = two_lines(QListWidget())
         left.addWidget(self.rules, 2)
         left.addWidget(label("Memories", "section"))
-        self.memories = QListWidget()
-        self.memories.setWordWrap(True)
+        self.memories = two_lines(QListWidget())
         left.addWidget(self.memories, 3)
         self.btn_accept = button("Accept", "primary", lambda: self._set_status("accepted"))
         self.btn_reject = button("Forget", None, lambda: self._set_status("rejected"))
         left.addLayout(_row(self.btn_accept, self.btn_reject))
         right = QVBoxLayout()
+        right.setSpacing(theme.GAP_S)
         right.addWidget(label("Event log", "section"))
-        self.events = QListWidget()
-        self.events.setWordWrap(True)
+        self.events = two_lines(QListWidget())
         right.addWidget(self.events, 1)
         cols.addLayout(left, 1)
         cols.addLayout(right, 1)
@@ -130,7 +135,8 @@ class MemoryPage(QWidget):
         self.events.clear()
         for e in events:
             text = (e.get("text") or "").strip().replace("\n", " ")
-            self.events.addItem(f"{e['ts'][:16].replace('T', ' ')} · {e['kind']}\n{text[:220]}")
+            when = f"{e['ts'][:16].replace('T', ' ')} · {e['kind'].replace('_', ' ')}"
+            self.events.addItem(f"{text[:220]}\n{when}" if text else when)
         if not events:
             empty = QListWidgetItem("Nothing matches." if query else "Nothing logged yet: what you say, Arnold's "
                                     "replies and browser tasks appear here as they happen.")

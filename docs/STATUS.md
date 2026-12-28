@@ -1,5 +1,23 @@
 # Status
 
+## Checkpoint 2026-12-28 (bj): 0.65 pre-alpha — one typeface, one scale, placeholders while things load
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending in the real window.**
+
+| item | result |
+|---|---|
+| Asked by the owner | an interface that stops looking generated (spacing, corners), a more charismatic font that stays easy to read, and instead of an empty or white window while something loads a simple animation with placeholders in the shape of the final page |
+| Letters (`ui/typeface.py`) | Hubot Sans for words, JetBrains Mono for code, the same as in the visuals since 0.59; read from the bundled files for this program only; without them the system's letters take over |
+| Sizes and colours (`ui/theme.py`) | four corners (6, 8, 12, 16), six type sizes, six gaps, one page margin; no borders on buttons, no capsules round every word, no stock web colours. The colours of model tiers and categories changed with it. A test reads the sources and names whatever breaks the rule |
+| Settings, lists (`ui/forms.py`, `ui/lists.py`) | rows: name left, control at the right edge, switches for what acts at once, notes under their row; lists with a large first line and quiet details |
+| Loading (`ui/skeleton.py`) | placeholders for the Discover search, the recommended models, a model's files and the models of an API profile |
+| Start (`ui/boot.py`, `app.py`) | measured offscreen: the window is complete after about 2.1 s, and until now nothing was visible before that; an outline now stands in its place after about 0.2 s. Its line moves only for work that is done |
+| Smallest window (960 × 620) | every page looked at; fixed: settings that ran past the edge, the overlapping form of the Browser page, the Downloaded tab without room for its list (the runtime log now opens on request), cut choices, paths and notices |
+| Choices to confirm | corners of 8 and 12 where the older brief says 10 to 14; settings at most 860 px wide; the runtime log hidden until asked for |
+| Tests changed | `tests/test_overhaul.py`: the expected colours of tiers and categories, because the colours changed on purpose |
+| Not checked | the start-up outline and the new letters in the real window on the graphics card (all pictures are offscreen) |
+| Tests | 3127 of 3127 passed; 43 new ones in `tests/test_look.py`; 3 new record diagrams looked at |
+
 ## Checkpoint 2026-12-28 (bi): 0.64 pre-alpha — the chain of thought, in words and as a living map
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and in the real window.**

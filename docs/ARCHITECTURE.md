@@ -273,6 +273,20 @@ working guide with every tunable is `docs/UI.md`.
   behaviour (resize borders, snap, shadow, rounded corners, caption drag over empty header
   space) via `WM_NCCALCSIZE`/`WM_NCHITTEST`; a native title bar can be chosen in Settings.
 
+### Look and loading (0.65)
+
+* `ui/theme.py` is the only list of sizes and colours; `tests/test_look.py` reads the sources of `ui/` and fails on a corner size
+  that is not on it and on stock web colours. `ui/typeface.py` hands the bundled font files to Qt once per process, from bytes.
+* `ui/forms.py`: `Group.add(name, control)` makes a `Row`; a row leaves with its control and a note with its last word, so pages
+  hide and show controls and never rows. `ui/lists.py` draws an item's first line large and the rest small; the item keeps plain
+  text. `widgets.flow` breaks buttons into a second line, `widgets.OneLine` shortens paths, `widgets.Choice` ends in "…".
+* `ui/skeleton.py`: a shape is a function (width, count) → blocks; the light is read from `motion.clock` and is off when the
+  widget is hidden or motion is reduced. The Models page keeps "a search is under way" as a state, so that other events do not
+  replace the placeholders with an empty list.
+* `ui/boot.py`: `app.main` opens `BootWindow` right after the theme, from `config.json` alone; `step()` is called between imports,
+  services and pages and only repaints (no event reaches a half-built window); `leave()` fades it out. If it cannot be shown,
+  Arnold starts without it.
+
 ## Visual answers (`visual/`, `ui/visual_host.py`, `ui/visual_controller.py`)
 
 Arnold can answer with interactive visuals beside its words. Spec v2 has 25 kinds: `graph`

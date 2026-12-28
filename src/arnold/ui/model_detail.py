@@ -24,9 +24,11 @@ from ..models.tested import tested_for
 from . import icons, theme
 from .brands import BrandBadge
 from .kit import CategoryBadge, Gauge, MeterBar, TierPill, card, section_title, stagger_in
+from .skeleton import Skeleton
+from .switches import SWITCH, paint_switch
 from .widgets import Pill, ScrollColumn, button, label
 
-BLUE = "#38BDF8"
+BLUE = theme.GLOW
 STATUS_SUFFIX = {"recommended": "Fits in GPU VRAM", "full": "100% GPU", "ram": "System RAM spillover",
                  "slow": "Heavy spillover", "beyond": "", "unknown": ""}
 
@@ -38,26 +40,15 @@ class Switch(QAbstractButton):
         super().__init__(parent)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(42, 24)
+        self.setFixedSize(SWITCH)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(42, 24)
+        return SWITCH
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        on = self.isChecked()
-        enabled = self.isEnabled()
-        track = QColor(BLUE if on else theme.RAISED)
-        if not enabled:
-            track.setAlphaF(0.45)
-        p.setPen(QColor(theme.HAIRLINE))
-        p.setBrush(track)
-        p.drawRoundedRect(QRectF(0.5, 0.5, 41, 23), 11.5, 11.5)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.TEXT if enabled else theme.FAINT))
-        x = 29.5 if on else 12.5
-        p.drawEllipse(QRectF(x - 8, 4, 16, 16))
+        paint_switch(p, QRectF(self.rect()), 1.0 if self.isChecked() else 0.0, self.isEnabled())
 
 
 def hw_line(hw) -> str:
@@ -145,23 +136,23 @@ class ModelTile(QFrame):
         self.view = view
         self.setObjectName("modelTile")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        edge = "#38BDF8" if selected else theme.HAIRLINE
-        self.setStyleSheet(f"QFrame#modelTile {{ background: {theme.CHAT}; border: 1px solid {edge}; "
-                           f"border-radius: 14px; }} QFrame#modelTile:hover {{ border-color: {theme.SELECTED_EDGE}; "
+        edge = theme.GLOW if selected else theme.HAIRLINE_SOFT
+        self.setStyleSheet(f"QFrame#modelTile {{ background: {theme.PANEL}; border: 1px solid {edge}; "
+                           f"border-radius: {theme.R_CARD}px; }} QFrame#modelTile:hover {{ border-color: {theme.SELECTED_EDGE}; "
                            f"background: #121820; }}")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(18, 14, 16, 14)
-        lay.setSpacing(16)
-        lay.addWidget(BrandBadge(view["model"], view["cat"], view["cat_color"], 52))
+        lay.setContentsMargins(14, 12, 12, 12)
+        lay.setSpacing(14)
+        lay.addWidget(BrandBadge(view["model"], view["cat"], view["cat_color"], 44))
         col = QVBoxLayout()
-        col.setSpacing(6)
+        col.setSpacing(4)
         name = QLabel(view["model"].get("id") if not view["installed"] and view["model"].get("id") else view["name"])
-        name.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; background: transparent;")
+        name.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 500; background: transparent;")
         name.setToolTip(name.text())
         name.setWordWrap(True)
         col.addWidget(name)
         pills = QHBoxLayout()
-        pills.setSpacing(8)
+        pills.setSpacing(14)
         pills.addWidget(CategoryBadge(view["cat"], view["cat_label"], view["cat_color"]))
         verdict = view["verdict"]
         pill = TierPill(verdict["label"], verdict["color"])
@@ -189,7 +180,7 @@ class ModelTile(QFrame):
         lay.addLayout(col, 1)
         for b in extra or []:
             lay.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.btn_more = button("More info  →", None, lambda: self.clicked.emit(view["model"]))
+        self.btn_more = button("More info  →", "quiet", lambda: self.clicked.emit(view["model"]))
         lay.addWidget(self.btn_more, 0, Qt.AlignmentFlag.AlignVCenter)
         for w in self.findChildren(QLabel):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -384,7 +375,7 @@ class ModelDetailPage(QWidget):
         title = QLabel(v["name"])
         title.setWordWrap(True)
         title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        title.setStyleSheet(f"color: {theme.TEXT}; font-size: 22px; font-weight: 500;")
+        title.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.TITLE}px; font-weight: 600; letter-spacing: -0.3px;")
         col.addWidget(title)
         pills = QHBoxLayout()
         pills.setSpacing(10)
@@ -472,7 +463,7 @@ class ModelDetailPage(QWidget):
         box.layout().addWidget(label("Hardware allocation & bottlenecks", "section", wrap=False))
         host = QLabel(f"Detected system: {hw_line(self.s.hardware)}")
         host.setWordWrap(True)
-        host.setStyleSheet(f"background: {theme.RAISED}; border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: 10px; "
+        host.setStyleSheet(f"background: {theme.RAISED}; border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: {theme.R_CONTROL}px; "
                            f"padding: 10px 12px; color: {theme.TEXT_2}; font-size: 12px;")
         box.layout().addWidget(host)
         if verdict["need_gb"] is None:
@@ -491,7 +482,7 @@ class ModelDetailPage(QWidget):
         ram_total = verdict["ram_total_gb"] or 1
         spill = MeterBar(f"{verdict['ram_gb']:.1f} GB / {verdict['ram_total_gb']:.1f} GB system RAM" +
                          (" (no spillover)" if verdict["ram_gb"] <= 0 else " (offloaded)"))
-        spill.set(verdict["ram_gb"] / ram_total, "", "#FBBF24" if verdict["ram_gb"] > 0 else theme.FAINT, animate)
+        spill.set(verdict["ram_gb"] / ram_total, "", theme.WARN if verdict["ram_gb"] > 0 else theme.FAINT, animate)
         box.layout().addWidget(spill)
         how = f"≈{verdict['need_gb']:.1f} GB needed at your context size (weights + KV cache + buffers)"
         if v["estimated_at"]:
@@ -553,6 +544,9 @@ class ModelDetailPage(QWidget):
         if self.details is None:
             box.layout().addWidget(label(self._repo_error or "Loading the repository's files from Hugging Face…",
                                          "error" if self._repo_error else "faint"))
+            if not self._repo_error:
+                box.layout().addSpacing(6)
+                box.layout().addWidget(Skeleton("table", 6))          # where the files will be
             return box
         files = self.details.get("files") or []
         if not files:
@@ -692,6 +686,8 @@ class ModelDetailPage(QWidget):
             layout = d.get("voice") if d else None
             if not d:
                 lay.addWidget(label(self._repo_error or "Reading the repository's files from Hugging Face…", "muted"))
+                if not self._repo_error:
+                    lay.addWidget(Skeleton("lines", 4))
             elif not layout:
                 lay.addWidget(label("This repository is not in a format Arnold's Voice Engine reads: hearing needs a "
                                     "faster-whisper (CTranslate2) model, speech a Kokoro ONNX model.", "muted"))

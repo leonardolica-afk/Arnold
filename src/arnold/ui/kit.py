@@ -23,7 +23,7 @@ from . import icons, motion, theme
 from .animated import Anim, driver, ms, reduced_motion
 from .chrome import IconButton
 from .glass import Frost, Rest
-from .widgets import ScrollColumn
+from .widgets import ScrollColumn, flow
 
 EASE_OUT = motion.CubicBezier(0.22, 1.0, 0.36, 1.0)
 STAGGER_MS, ENTER_MS, ENTER_LIFT = 45, 320, 8
@@ -90,7 +90,7 @@ def stagger_in(widgets: list[QWidget], step_ms: float = STAGGER_MS, duration_ms:
 
 # -- pills and badges -----------------------------------------------------------------------------
 class TierPill(QWidget):
-    """The compatibility verdict: a coloured dot and label in a tinted capsule."""
+    """The compatibility verdict: a coloured dot and its word."""
 
     def __init__(self, label: str = "", color: str = theme.MUTED, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -105,30 +105,21 @@ class TierPill(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.fontMetrics().horizontalAdvance(self.text) + 36, 26)
+        return QSize(self.fontMetrics().horizontalAdvance(self.text) + 16, 20)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        c = QColor(self.color)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        fill = QColor(c)
-        fill.setAlphaF(0.12)
-        edge = QColor(c)
-        edge.setAlphaF(0.45)
-        p.setPen(QPen(edge, 1))
-        p.setBrush(fill)
-        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        r = QRectF(self.rect())
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(c)
-        p.drawEllipse(QPointF(14, r.center().y()), 3.5, 3.5)
-        text = QColor(c).lighter(115)
-        p.setPen(text)
-        p.drawText(QRectF(24, 0, r.width() - 28, r.height()), Qt.AlignmentFlag.AlignVCenter, self.text)
+        p.setBrush(QColor(self.color))
+        p.drawEllipse(QPointF(4, r.center().y()), 3, 3)
+        p.setPen(QColor(theme.TEXT_2))
+        p.drawText(QRectF(14, 0, r.width() - 14, r.height()), Qt.AlignmentFlag.AlignVCenter, self.text)
 
 
 class CategoryBadge(QWidget):
-    """A functional category: its icon in its colour and the name, in a quiet capsule."""
+    """A functional category: its icon in its colour and the name."""
 
     ICONS = {"conversational": "chat", "image": "image", "multimodal": "cube", "coder": "code",
              "agentic": "cursor", "voice": "wave", "decision": "chip"}
@@ -140,18 +131,15 @@ class CategoryBadge(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.fontMetrics().horizontalAdvance(self.text) + 44, 26)
+        return QSize(self.fontMetrics().horizontalAdvance(self.text) + 26, 20)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QPen(QColor(theme.HAIRLINE), 1))
-        p.setBrush(QColor(theme.RAISED))
-        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
-        icons.paint(p, self.ICONS.get(self.cat, "chat"), QRectF(9, 5, 16, 16), QColor(self.color), 1.4)
+        r = QRectF(self.rect())
+        icons.paint(p, self.ICONS.get(self.cat, "chat"), QRectF(0, 2, 16, 16), QColor(self.color), 1.4)
         p.setPen(QColor(theme.TEXT_2))
-        p.drawText(QRectF(30, 0, r.width() - 34, r.height()), Qt.AlignmentFlag.AlignVCenter, self.text)
+        p.drawText(QRectF(22, 0, r.width() - 22, r.height()), Qt.AlignmentFlag.AlignVCenter, self.text)
 
 
 class CategoryIcon(QWidget):
@@ -170,7 +158,7 @@ class CategoryIcon(QWidget):
         fill.setAlphaF(0.14)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(fill)
-        p.drawRoundedRect(QRectF(0, 0, 32, 32), 9, 9)
+        p.drawRoundedRect(QRectF(0, 0, 32, 32), theme.R_CONTROL, theme.R_CONTROL)
         icons.paint(p, CategoryBadge.ICONS.get(self.cat, "chat"), QRectF(7, 7, 18, 18), c, 1.5)
 
 
@@ -291,7 +279,7 @@ class Drawer(QFrame):
         self.host = host
         self.setObjectName("drawer")
         self.setStyleSheet(f"QFrame#drawer {{ background: {SURFACE}; border: 1px solid {theme.HAIRLINE}; "
-                           f"border-radius: 18px; }}")
+                           f"border-radius: {theme.R_SHEET}px; }}")
         self.drawer_w = width
         self.bottom = bottom            # room under the drawer for the floating chat button
         self.backdrop = _Backdrop(host) if backdrop else None
@@ -389,7 +377,7 @@ class FrostedDrawer(Drawer):
         self.rest = Rest(self)
         self.setStyleSheet("QFrame#drawer { background: transparent; border: none; } "
                            "QFrame#drawer QFrame[role=\"card\"] { background: rgba(255, 255, 255, 0.035); "
-                           "border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; }")
+                           "border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 12px; }")
 
     def _place(self, t: float) -> None:
         if self.rest is not None and self.isVisible():
@@ -414,7 +402,7 @@ class FrostedDrawer(Drawer):
 
 def section_title(text: str) -> QLabel:
     lab = QLabel(text)
-    lab.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 500;")
+    lab.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600;")
     return lab
 
 
@@ -441,10 +429,10 @@ __all__ = ["EASE_OUT", "TierPill", "CategoryBadge", "CategoryIcon", "MeterBar", 
 
 
 # -- filters: popover and chips (Models → My models and Discover) -----------------------------------
-FILTER_GROUPS = [("cat", "MODEL TYPE"), ("tier", "HARDWARE COMPATIBILITY"), ("state", "AVAILABILITY")]
+FILTER_GROUPS = [("cat", "Model type"), ("tier", "On this computer"), ("state", "Availability")]
 # Discover adds a "Chat models only" option (on by default): models that cannot chat are hidden unless
 # their type (Image Generation, Voice Engine, System 1) is picked on purpose.
-DISCOVER_GROUPS = FILTER_GROUPS + [("opt", "SHOW")]
+DISCOVER_GROUPS = FILTER_GROUPS + [("opt", "Show")]
 
 
 def filter_options() -> dict:
@@ -458,7 +446,7 @@ def filter_options() -> dict:
 
 
 class _Check(QWidget):
-    """One checkbox row: box, coloured icon (category) or tinted label (tier), text."""
+    """One checkbox row: box, coloured icon (category) or dot (tier), text."""
 
     toggled = Signal(bool)
 
@@ -485,7 +473,7 @@ class _Check(QWidget):
         box = QRectF(2, 8, 16, 16)
         if self.checked:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#38BDF8"))
+            p.setBrush(QColor(theme.GLOW))
             p.drawRoundedRect(box, 4, 4)
             pen = QPen(QColor("#04111A"), 2)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -502,18 +490,11 @@ class _Check(QWidget):
             p.setPen(QColor(theme.TEXT_2))
             p.drawText(QRectF(x + 24, 0, self.width() - x - 24, 32), Qt.AlignmentFlag.AlignVCenter, self.text)
         elif self.group == "tier":
-            w = p.fontMetrics().horizontalAdvance(self.text) + 18
-            pill = QRectF(x, 5, w, 22)
-            c = QColor(self.color)
-            fill = QColor(c)
-            fill.setAlphaF(0.14)
-            edge = QColor(c)
-            edge.setAlphaF(0.5)
-            p.setPen(QPen(edge, 1))
-            p.setBrush(fill)
-            p.drawRoundedRect(pill, 6, 6)
-            p.setPen(c.lighter(115))
-            p.drawText(pill, Qt.AlignmentFlag.AlignCenter, self.text)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(self.color))
+            p.drawEllipse(QPointF(x + 8, 16), 3.5, 3.5)
+            p.setPen(QColor(theme.TEXT_2))
+            p.drawText(QRectF(x + 24, 0, self.width() - x - 24, 32), Qt.AlignmentFlag.AlignVCenter, self.text)
         else:
             p.setPen(QColor(theme.TEXT_2))
             p.drawText(QRectF(x, 0, self.width() - x, 32), Qt.AlignmentFlag.AlignVCenter, self.text)
@@ -531,7 +512,7 @@ class FilterPopover(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setObjectName("filterPop")
         self.setStyleSheet(f"QFrame#filterPopInner {{ background: #121821; border: 1px solid {theme.HAIRLINE}; "
-                           f"border-radius: 14px; }}")
+                           f"border-radius: {theme.R_CARD}px; }}")
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         inner = QFrame()
@@ -542,7 +523,7 @@ class FilterPopover(QFrame):
         box.setSpacing(6)
         head = QHBoxLayout()
         title = QLabel("Filters")
-        title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 500;")
+        title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600;")
         head.addWidget(title)
         head.addStretch(1)
         reset = QPushButton("Reset all")
@@ -560,7 +541,7 @@ class FilterPopover(QFrame):
             box.addWidget(line)
             box.addSpacing(6)
             h = QLabel(heading)
-            h.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px; letter-spacing: 1px;")
+            h.setStyleSheet(f"color: {theme.MUTED}; font-size: {theme.SMALL}px;")
             box.addWidget(h)
             for value, text, color in filter_options()[group]:
                 c = _Check(group, value, text, color)
@@ -682,21 +663,24 @@ def matches(view: dict, filters: dict) -> bool:
 
 # -- the "Recommended for this PC" banner and segmented tabs ----------------------------------------
 class RecBanner(QFrame):
-    """A slim card with a cyan-to-magenta hairline: "Recommended for this PC" and "More info →"."""
+    """A slim card: "Recommended for this PC", why, and "More info →"."""
 
     clicked = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(76)
+        self.setMinimumHeight(68)
+        self.anim = Anim(self)
+        self.anim.track("hover")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(24, 14, 20, 14)
+        lay.setContentsMargins(56, 12, 16, 12)
         lay.setSpacing(16)
         texts = QVBoxLayout()
         texts.setSpacing(3)
+        texts.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         self.title = QLabel("Recommended for this PC")
-        self.title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 500; background: transparent;")
+        self.title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600; background: transparent;")
         self.sub = QLabel("")
         self.sub.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
         texts.addWidget(self.title)
@@ -713,22 +697,28 @@ class RecBanner(QFrame):
         if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
             self.clicked.emit()
 
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self.anim.go("hover", 1.0, T.motion.hover_ms, EASE_OUT)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self.anim.go("hover", 0.0, T.motion.hover_ms, EASE_OUT)
+        super().leaveEvent(event)
+
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
-        bg = QLinearGradient(r.topLeft(), r.topRight())
-        bg.setColorAt(0.0, QColor(34, 211, 238, 18))
-        bg.setColorAt(1.0, QColor(232, 121, 249, 14))
-        edge = QLinearGradient(r.topLeft(), r.topRight())
-        edge.setColorAt(0.0, QColor(34, 211, 238, 150))
-        edge.setColorAt(1.0, QColor(232, 121, 249, 150))
-        p.setBrush(QColor(SURFACE))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawRoundedRect(r, 14, 14)
-        p.setBrush(bg)
-        p.setPen(QPen(QBrush(edge), 1.2))
-        p.drawRoundedRect(r, 14, 14)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        hover = self.anim.value("hover")
+        p.setBrush(QColor(theme.SELECTED if hover > 0.99 else theme.PANEL))
+        p.setPen(QPen(QColor(theme.HAIRLINE_SOFT), 1))
+        p.drawRoundedRect(r, theme.R_CARD, theme.R_CARD)
+        if 0.0 < hover <= 0.99:
+            p.setOpacity(hover)
+            p.setBrush(QColor(theme.SELECTED))
+            p.drawRoundedRect(r, theme.R_CARD, theme.R_CARD)
+            p.setOpacity(1.0)
+        icons.paint(p, "spark", QRectF(20, r.center().y() - 10, 20, 20), QColor(theme.FOCUS), 1.5)
 
 
 class Segmented(QWidget):
@@ -738,24 +728,24 @@ class Segmented(QWidget):
 
     def __init__(self, items: list, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay = flow(spacing=4)                        # a second line rather than words cut in half
+        self.setLayout(lay)
+        policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
         self.buttons: dict[str, QPushButton] = {}
         for key, text, icon_name, color in items:
             b = QPushButton(f"  {text}")
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setIcon(icons.icon(icon_name, color, 16))
-            b.setStyleSheet(f"QPushButton {{ background: transparent; border: 1px solid {theme.HAIRLINE}; "
-                            f"border-radius: 10px; padding: 7px 14px; color: {theme.TEXT_2}; }} "
-                            f"QPushButton:hover {{ border-color: {theme.SELECTED_EDGE}; color: {theme.TEXT}; }} "
-                            f"QPushButton:checked {{ background: {theme.SELECTED}; border-color: #38BDF8; "
-                            f"color: {theme.TEXT}; }}")
+            b.setStyleSheet(f"QPushButton {{ background: transparent; border: 1px solid transparent; "
+                            f"border-radius: {theme.R_CONTROL}px; padding: 6px 12px; color: {theme.TEXT_2}; }} "
+                            f"QPushButton:hover {{ background: {theme.RAISED}; color: {theme.TEXT}; }} "
+                            f"QPushButton:checked {{ background: {theme.SELECTED}; color: {theme.TEXT}; }}")
             b.clicked.connect(lambda _c=False, k=key: self.select(k))
             lay.addWidget(b)
             self.buttons[key] = b
-        lay.addStretch(1)
         self.current = items[0][0] if items else ""
         if items:
             self.buttons[self.current].setChecked(True)

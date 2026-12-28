@@ -30,8 +30,8 @@ dependencies are pinned in `requirements/*.txt` and `scripts/setup_runtimes.py`.
 | KaTeX (+ mhchem) | npm `katex` | **0.19.4** | MIT (fonts: SIL OFL 1.1) | Formulas in the visual page (`visual/web/tex.js`), rendered with `trust: false`. |
 | matter-js | npm `matter-js` | **0.20.0** | MIT | 2D rigid bodies in the labs that stack, collide and swing. |
 | cannon-es | npm `cannon-es` | **0.20.0** | MIT | 3D rigid bodies in the labs. |
-| Hubot Sans | https://github.com/github/hubot-sans | release **v1.0.1** | SIL OFL 1.1 | The typeface of the visual page (`ui/assets/fonts/`, licence beside it). The release publishes no digest: downloaded over HTTPS, not checked against one. |
-| JetBrains Mono | https://github.com/JetBrains/JetBrainsMono | release **2.304** | SIL OFL 1.1 | Code in the visual page (same folder, same note on digests). |
+| Hubot Sans | https://github.com/github/hubot-sans | release **v1.0.1** | SIL OFL 1.1 | The typeface of the visual page and, since 0.65, of the whole window (`ui/typeface.py`; `ui/assets/fonts/`, licence beside it). The release publishes no digest: downloaded over HTTPS, not checked against one. |
+| JetBrains Mono | https://github.com/JetBrains/JetBrainsMono | release **2.304** | SIL OFL 1.1 | Code in the visual page and, since 0.65, in the window (same folder, same note on digests). |
 | world-atlas (Natural Earth 1:110m countries) | npm `world-atlas` | **2.0.2** | ISC (data: Natural Earth, public domain) | Country shapes; `visual/countries.json` (ISO numeric id + name) is generated from it. |
 | Qt WebEngine / Qt WebChannel | with PySide6 | **6.11.2** (matched) | LGPL-3.0 | Shows the page (`ui/visual_host.py`) in an isolated off-the-record profile; Chromium's own sandbox stays on. |
 | Hermes Agent | https://github.com/NousResearch/hermes-agent | `3158e077` (2026-12-14) | MIT | **Reference only.** Read for agent-loop and memory design ideas; no code copied. Its memory/skills features are Phase 2 material. |

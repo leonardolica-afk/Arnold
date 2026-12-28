@@ -111,7 +111,7 @@ class LiveView(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         frame = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         clip = QPainterPath()
-        clip.addRoundedRect(frame, 14, 14)
+        clip.addRoundedRect(frame, theme.R_CARD, theme.R_CARD)
         p.fillPath(clip, QColor(theme.CANVAS))
         if self.image is None:
             p.setPen(QColor(theme.MUTED))
@@ -145,11 +145,11 @@ class LiveView(QWidget):
             p.restore()
         p.setPen(QPen(QColor(theme.HAIRLINE), 1))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(frame, 14, 14)
+        p.drawRoundedRect(frame, theme.R_CARD, theme.R_CARD)
 
     def _paint_target(self, p: QPainter, rect: QRectF, box: dict, now: float) -> None:
         pulse = 0.5 + 0.5 * abs(((now * 1.6) % 2.0) - 1.0)
-        accent = QColor("#E879F9")
+        accent = QColor("#F2A65A")                      # the one warm mark on a page of cool links
         glow = QColor(accent)
         glow.setAlphaF(0.18 + 0.18 * pulse)
         p.setPen(QPen(glow, 7))
@@ -159,7 +159,7 @@ class LiveView(QWidget):
         fill = QColor(accent)
         fill.setAlphaF(0.12)
         p.setBrush(fill)
-        p.drawRoundedRect(rect.adjusted(-3, -2, 3, 2), 5, 5)
+        p.drawRoundedRect(rect.adjusted(-3, -2, 3, 2), 6, 6)
         word = ACTION_WORDS.get(str(box.get("action") or self.focus.get("type") or ""), "Acting on")
         text = f"{word}: {box.get('label') or 'this element'}"[:70]
         p.setFont(theme.ui_font(12, QFont.Weight.Medium))
@@ -168,9 +168,9 @@ class LiveView(QWidget):
         text = fm.elidedText(text, Qt.TextElideMode.ElideRight, int(tag.width()) - 14)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(17, 22, 32, 235))
-        p.drawRoundedRect(tag, 7, 7)
+        p.drawRoundedRect(tag, theme.R_MARK, theme.R_MARK)
         p.setPen(QPen(accent, 1))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(tag, 7, 7)
+        p.drawRoundedRect(tag, theme.R_MARK, theme.R_MARK)
         p.setPen(QColor(theme.TEXT))
         p.drawText(tag, Qt.AlignmentFlag.AlignCenter, text)

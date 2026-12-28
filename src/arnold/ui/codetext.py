@@ -240,7 +240,7 @@ class CodeBlock(QFrame):
     def __init__(self, code: str = "", lang: str = "", size: int = 13, limit: int = 0, note: str = "", parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setObjectName("codeBlock")
-        self.setStyleSheet(f"QFrame#codeBlock {{ background: #0B1016; border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: 10px; }}")
+        self.setStyleSheet(f"QFrame#codeBlock {{ background: #0B1016; border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: {theme.R_CONTROL}px; }}")
         self.code, self.lang, self.limit, self.note = "", lang, limit, note
         self._cut = False
         box = QVBoxLayout(self)

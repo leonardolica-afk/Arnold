@@ -52,10 +52,7 @@ class _Rows(QStyledItemDelegate):
         p.setPen(Qt.PenStyle.NoPen)
         if chosen or over:
             p.setBrush(QColor(theme.SELECTED if chosen else "#121820"))
-            p.drawRoundedRect(r, 9, 9)
-        if chosen:
-            p.setBrush(QColor(theme.FOCUS))
-            p.drawRoundedRect(QRectF(r.left(), r.top() + 14, 2.5, r.height() - 28), 1.2, 1.2)
+            p.drawRoundedRect(r, theme.R_CONTROL, theme.R_CONTROL)
         ident = index.data(_ID)
         room = r.width() - 26
         for size, top, color, words in ((14, 8, theme.TEXT if chosen or ident else theme.MUTED, index.data(Qt.ItemDataRole.DisplayRole) or ""),
@@ -207,7 +204,7 @@ class UpdatesPage(QWidget):
         self.setObjectName("page")
         self.s, self.entry, self._deep, self._trail = services, None, False, []
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(32, 24, 32, 20)
+        outer.setContentsMargins(*theme.PAGE)
         outer.setSpacing(12)
         head = QHBoxLayout()
         head.setSpacing(24)
@@ -381,7 +378,7 @@ class UpdatesPage(QWidget):
         box.setSpacing(4)
         box.addWidget(label(" \u00b7 ".join(x for x in (KINDS[e.kind][0], meta_of(e)) if x), "faint"))
         title = label(e.title)
-        title.setStyleSheet(f"color: {theme.TEXT}; font-size: 24px; font-weight: 500;")
+        title.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.TITLE}px; font-weight: 600; letter-spacing: -0.3px;")
         box.addWidget(title)
         add(top)
         if e.deep:
@@ -465,7 +462,7 @@ class UpdatesPage(QWidget):
             grid.addWidget(left, 2 * i + 1, 0, Qt.AlignmentFlag.AlignTop)
             right = label(value, "muted", selectable=True)
             if mono:
-                right.setStyleSheet(f"color: {theme.TEXT_2}; font-family: 'Cascadia Mono', Consolas; font-size: 12px;")
+                right.setStyleSheet(f"color: {theme.TEXT_2}; font-family: {theme.MONO_CSS}; font-size: 12px;")
             grid.addWidget(right, 2 * i + 1, 1)
         return holder
 

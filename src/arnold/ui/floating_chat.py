@@ -46,7 +46,7 @@ class ChatBubble(QAbstractButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("Chat with Arnold")
         self.setAccessibleName("Open the chat")
-        self.status = "#34D399"
+        self.status = theme.GOOD
         self._hover = False
 
     def enterEvent(self, e) -> None:  # noqa: N802
@@ -61,7 +61,7 @@ class ChatBubble(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(1, 1, BUBBLE - 2, BUBBLE - 2)
-        glow = QColor("#38BDF8")
+        glow = QColor(theme.GLOW)
         glow.setAlphaF(0.55 if self._hover else 0.32)
         p.setPen(QPen(glow, 1.2))
         p.setBrush(QColor("#111620"))
@@ -82,14 +82,14 @@ class FloatingChat(QFrame):
         self.submit = submit
         self.setObjectName("floatChat")
         self.setStyleSheet(f"QFrame#floatChat {{ background: #111620; border: 1px solid {theme.HAIRLINE}; "
-                           f"border-radius: 18px; }}")
+                           f"border-radius: {theme.R_SHEET}px; }}")
         box = QVBoxLayout(self)
         box.setContentsMargins(16, 14, 12, 14)
         box.setSpacing(12)
         head = QHBoxLayout()
         head.setSpacing(8)
         title = QLabel("Arnold")
-        title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 500;")
+        title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600;")
         head.addWidget(title)
         head.addStretch(1)
         self.btn_home = QPushButton("Go to Home Visuals")

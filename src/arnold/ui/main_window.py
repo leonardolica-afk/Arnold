@@ -17,6 +17,8 @@ Layout (ARNOLD_UI.md section 02)::
 """
 from __future__ import annotations
 
+from typing import Callable, Optional
+
 from PySide6.QtCore import QByteArray, QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QVBoxLayout, QWidget
@@ -24,7 +26,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QVBoxLayout, QWi
 from ..core import about
 from ..core.notices import FINDS
 from ..models.registry import display_name
-from . import tuning, winframe
+from . import theme, tuning, winframe
 from .activity import ActivityAdapter
 from .browser_page import BrowserPage
 from .dial import CornerDial
@@ -61,8 +63,10 @@ ALIASES = {"chat": "home"}
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, services) -> None:
+    def __init__(self, services, step: Optional[Callable[[], None]] = None) -> None:
+        """``step`` is called after each part that takes a while (the start-up outline, ``boot.py``)."""
         super().__init__()
+        step = step or (lambda: None)
         self.s = services
         self.setWindowTitle(services.brain.name or "Arnold")
         self.setMinimumSize(MIN_WINDOW_W, MIN_WINDOW_H)
@@ -91,16 +95,21 @@ class MainWindow(QMainWindow):
         self.thoughts = ThoughtPanel(services.mind, services.config)
         self.side = SideHost(self.stage, self.thoughts, services.config)
         self.home = SplitHost(self.side, self.chat, services.config)
+        step()
         self.memory = MemoryPage(services)
         self.models = ModelsPage(services)
+        step()
         self.browser = BrowserPage(services)
         self.vault = VaultPage(services)
+        step()
         self.settings = SettingsPage(services)
+        step()
         self.updates = UpdatesPage(services)
         self.updates.show_visual.connect(self._show_record_visual)
         self.updates.asked.connect(self._ask_about_record)
         self.logs = LogsPage(services)
         self.overview = OverviewPage(services)
+        step()
         self.stack = PageStack()
         self.pages = {"overview": self.overview, "home": self.home, "memory": self.memory, "models": self.models, "browser": self.browser,
                       "vault": self.vault, "settings": self.settings, "updates": self.updates, "logs": self.logs}
@@ -116,6 +125,7 @@ class MainWindow(QMainWindow):
         body.addWidget(self.content, 1)
         outer.addLayout(body, 1)
         self.setCentralWidget(root)
+        step()
 
         # status details (one truthful line per subsystem) behind the header status
         self.status_panel = StatusPanel(self)
@@ -510,7 +520,7 @@ class MainWindow(QMainWindow):
         self.status_reasoning.setText(text)
         if hasattr(self, "bubble"):          # the floating chat's dot: can Arnold answer right now?
             can = (mode == "local" and s.runtime.state == "ready") or mode == "api"
-            self.bubble.status = "#34D399" if can else "#FBBF24" if mode == "local" else "#8A949E"
+            self.bubble.status = theme.GOOD if can else theme.WARN if mode == "local" else theme.MUTED
             self.bubble.update()
         self.status_decision.setText(f"Decision model: {s.decision.state.replace('_', ' ')}")
         self.status_browser.setText(f"Browser: {s.browser.session_state}")

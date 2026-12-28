@@ -119,6 +119,7 @@ class MemoryBar(Meter):
         super().__init__(46, parent)
         self.title, self.shared = title, shared
         self.total = self.used = self.reserve = 0.0
+        self.fed = False                             # nothing looked at yet
         self.names: dict[str, str] = {}
         self.sizes: dict[str, float] = {}
         self.setMouseTracking(True)
@@ -126,6 +127,7 @@ class MemoryBar(Meter):
 
     def feed(self, sizes: dict[str, float], names: dict[str, str], used: float, total: float, reserve: float = 0.0) -> None:
         self.sizes, self.names, self.used, self.total, self.reserve = dict(sizes), names, used, total, reserve
+        self.fed = True
         for key in PART_COLORS:
             self.flow.to(key, sizes.get(key, 0.0) / total if total else 0.0)
         self.setAccessibleName(f"{self.title}: {gb(used)} of {gb(total)} in use")
@@ -157,7 +159,7 @@ class MemoryBar(Meter):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p, w = self.painter(), float(self.width())
         _text(p, QRectF(0, 0, w, 20), self.title, 13, theme.TEXT_2)
-        said = f"{self.used / 1024:.1f} of {self.total / 1024:.0f} GB" if self.total else "not reported"
+        said = f"{self.used / 1024:.1f} of {self.total / 1024:.0f} GB" if self.total else "not reported" if self.fed else "…"
         _text(p, QRectF(0, 0, w, 20), said, 13, theme.TEXT, right=True)
         bar = QRectF(0, 28, w, 14)
         clip = QPainterPath()

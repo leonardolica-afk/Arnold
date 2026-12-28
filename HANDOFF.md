@@ -32,7 +32,8 @@ This file is written by the project's `handoff` skill (section 11).
   the big model, a limit on thinking, an eye that looks busy; (bf)); 0.62 (a performance dial, the hardware
   panel, visuals routed to the model that suits them and made in the background; (bg)); 0.63 (Arnold Updates: the
   record of its own development, `src/arnold/record/`, with a page and a node of its own; (bh)); 0.64 (the chain of thought beside
-  the stage, in words and as a living map in 2D or 3D, `core/mind.py`; (bi)). The sections below describe 0.58.
+  the stage, in words and as a living map in 2D or 3D, `core/mind.py`; (bi)); 0.65 (one typeface and one
+  scale for the whole window, settings as rows, placeholders and a start-up outline; (bj)). The sections below describe 0.58.
 * The full suite passed: 1914 tests (section 0).
 
 **What to do, in order.**

@@ -10,7 +10,7 @@ from .model import Entry
 # counted from the repository at each commit: (label, date, lines of source, test functions, tests that passed that day)
 GROWTH = (("Dec 14", "2026-12-14", 9299, 276, 300), ("Rebuild", "2026-12-15", 10002, 234, 305), ("0.01", "2026-12-17", 23998, 448, 760), ("0.03", "2026-12-18", 29629, 616, 983),
           ("0.06", "2026-12-23", 34360, 668, 1103), ("0.22", "2026-12-23", 37481, 742, 1227), ("0.35", "2026-12-25", 39851, 934, 1641), ("0.56", "2026-12-26", 41755, 1066, 1910),
-          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084))
+          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127))
 
 _ASK = draw.system(
     "What happens when you ask me something", "Two minds, one memory and a stage. Everything inside the frame runs on this computer.",
@@ -223,13 +223,22 @@ CHAPTERS = (
           why="My owner asked to see how I arrive at what I say. It also shows where I go wrong, long before the answer does.", cost="A busy map takes about a third of one processor core while I think. Closed, it takes nothing.",
           words="chain of thought mind view map bubbles neurons 0.64 cadeia de pensamento mapa mental bolhas neurônios", see=("part.mind-view", "decision.thoughts-stay"), files=("src/arnold/core/mind.py", "src/arnold/ui/mind_view.py"),
           draw=(lambda: anatomy.at("0.64"),)),
+    Entry("chapter.dress", "chapter", "Dressed by one tailor", date="2026-12-28", version="0.65",
+          plain="My window had grown for two months, and every page had brought its own corners, its own margins and its own idea of a button. It worked, and it looked like nobody in particular. Then I got letters of my own and one set of measures for everything. "
+                "I also stopped keeping you in front of an empty screen: whatever is still on its way shows its outline first.",
+          deep="ui/theme.py holds the only sizes: four corners (6, 8, 12, 16), six type sizes, six gaps, one page margin. ui/forms.py lays settings out as rows, ui/lists.py draws two-line entries, ui/skeleton.py paints placeholders in the shape of what will come, ui/boot.py shows the window's outline about 0.2 seconds after the start instead of nothing for about 2.1. "
+               "tests/test_look.py reads the sources and fails when a fifth corner size or a stock web colour appears.",
+          why="My owner said I looked like every other generated interface, with odd spacing and odd corners. They were right.", cost="Two typefaces travel with the program, and every page had to be taken apart once.",
+          words="look design typeface font corners spacing settings rows skeleton placeholders start 0.65 aparência fonte letras cantos espaçamento carregando", see=("part.window", "decision.one-scale", "retired.green"), files=("src/arnold/ui/theme.py", "src/arnold/ui/forms.py", "src/arnold/ui/skeleton.py", "src/arnold/ui/boot.py"),
+          draw=(draw.versus("What a new dress changed", "The same window before and after December 28.", ["0.64", "0.65"], [("Letters", "Segoe UI, as everywhere", "Hubot Sans, as in my pictures"), ("Corner sizes", "More than a dozen", "Four"), ("A setting", "Label and box, side by side", "A row, the control at its end"), ("While it loads", "An empty place", "The shape of what will come"), ("First sign of life", "About 2.1 seconds", "About 0.2 seconds")]),
+                lambda: anatomy.at("0.65"))),
 )
 
 _SHELF = {"chapter.sketch": "An idea and four pages", "chapter.audit": "Rebuilt in two days", "chapter.face": "Eye, voice, notebook", "chapter.seeing": "Published as 0.01", "chapter.mirror": "0.04 to 0.06",
-          "chapter.world": "0.07 to 0.26", "chapter.bugs": "0.27 to 0.32", "chapter.minds": "0.33 to 0.51", "chapter.route": "0.52 to 0.58", "chapter.lab": "0.59 and 0.60", "chapter.manners": "0.60 to 0.62", "chapter.record": "0.63", "chapter.open": "0.64"}
+          "chapter.world": "0.07 to 0.26", "chapter.bugs": "0.27 to 0.32", "chapter.minds": "0.33 to 0.51", "chapter.route": "0.52 to 0.58", "chapter.lab": "0.59 and 0.60", "chapter.manners": "0.60 to 0.62", "chapter.record": "0.63", "chapter.open": "0.64", "chapter.dress": "0.65"}
 
 
 def timeline() -> dict:
     """The whole story on one line."""
-    return draw.timeline("My story so far", "Thirteen chapters from the first sketch to this day. Select one for a word about it.",
+    return draw.timeline("My story so far", "Fourteen chapters from the first sketch to this day. Select one for a word about it.",
                          [(c.date, c.title, f"{_SHELF[c.id]}. " + c.plain.split(". ")[0] + ".", c.until if c.until != c.date else "") for c in CHAPTERS])()

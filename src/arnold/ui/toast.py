@@ -10,15 +10,16 @@ from typing import Optional
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from . import icons, theme
 from .animated import Anim
 from .chrome import IconButton
 from .kit import EASE_OUT
+from .widgets import OneLine
 
 SHOW_S = 9
-LEVEL_COLORS = {"warning": "#FBBF24", "error": "#F87171"}
+LEVEL_COLORS = {"warning": theme.WARN, "error": theme.BAD}
 
 
 class _WarnIcon(QWidget):
@@ -45,9 +46,16 @@ class ActionToast(QWidget):
         lay.setSpacing(14)
         self.icon = _WarnIcon(self.color)
         lay.addWidget(self.icon)
+        words = QVBoxLayout()
+        words.setSpacing(1)
         self.text = QLabel("")
-        self.text.setStyleSheet(f"color: {theme.TEXT}; font-size: 14px;")
-        lay.addWidget(self.text, 1)
+        self.text.setTextFormat(Qt.TextFormat.PlainText)
+        self.text.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.BODY}px; font-weight: 500;")
+        self.detail = OneLine("", None, Qt.TextElideMode.ElideRight)
+        self.detail.setStyleSheet(f"color: {theme.MUTED}; font-size: {theme.SMALL}px;")
+        words.addWidget(self.text)
+        words.addWidget(self.detail)
+        lay.addLayout(words, 1)
         self.button = QPushButton("")
         self.button.setProperty("variant", "link")
         self.button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -68,9 +76,11 @@ class ActionToast(QWidget):
         self.color = LEVEL_COLORS.get(notice.level, LEVEL_COLORS["warning"])
         self.icon.color = self.color
         self.icon.update()
-        full = f"{notice.title}: {notice.detail}" if notice.detail and notice.detail != notice.title else notice.title
-        self.text.setText(full if len(full) <= 96 else full[:95] + "…")
-        self.text.setToolTip(notice.detail)
+        self.text.setText(notice.title if len(notice.title) <= 72 else notice.title[:71] + "…")
+        self.text.setToolTip(notice.title)
+        more = " ".join(notice.detail.split()) if notice.detail != notice.title else ""
+        self.detail.setText(more)
+        self.detail.setVisible(bool(more))
         self.button.setText(f"{self.target.get('action') or 'Open'} →")
         self.adjustSize()
         self.place()
@@ -85,7 +95,7 @@ class ActionToast(QWidget):
             return
         w = min(max(self.sizeHint().width(), 420), 760, parent.width() - 48)
         t = self.anim.value("show")
-        self.setGeometry((parent.width() - w) // 2, int(12 + 10 * (t - 1)), w, 48)
+        self.setGeometry((parent.width() - w) // 2, int(12 + 10 * (t - 1)), w, 48 if self.detail.isHidden() else 60)
 
     def _frame(self, _now: float) -> None:
         self.place()
@@ -117,4 +127,4 @@ class ActionToast(QWidget):
         edge.setAlphaF(0.55)
         p.setPen(QPen(edge, 1))
         p.setBrush(QColor(17, 22, 32, 245))
-        p.drawRoundedRect(r, 14, 14)
+        p.drawRoundedRect(r, theme.R_CARD, theme.R_CARD)

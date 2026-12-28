@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPlainTextEdit, QProgressBar, QSizePolicy, QSplitter, QStackedWidget,
                                QTabWidget, QVBoxLayout, QWidget)
 
@@ -25,22 +25,18 @@ from ..models.hub import format_params, format_size, recommend_file  # noqa: F40
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
 from . import icons, theme
+from .forms import Group
 from .kit import DISCOVER_GROUPS, FilterChips, FilterPopover, RecBanner, matches, stagger_in
 from .model_detail import ModelDetailPage, ModelTile, hw_line, model_view
+from .lists import two_lines
 from .model_library import LibraryView, count_text, filter_button
 from .model_showcase import RecommendedPage
-from .widgets import Card, Pill, ScrollColumn, button, format_duration, label, page_header, row
+from .skeleton import Skeleton
+from .widgets import Card, Choice, OneLine, Pill, ScrollColumn, button, flow, format_duration, label, page_header, row
 
 SORTS = [("Sort: Most downloads", "downloads"), ("Sort: Most likes", "likes"),
          ("Sort: Recently updated", "lastModified"), ("Sort: Trending", "trendingScore")]
 LEVEL_STATE = {"ok": "ok", "warn": "warn", "bad": "bad", "unknown": "idle"}
-
-
-def _wrap_list(widget: QListWidget) -> None:
-    """Rows wrap to the list's width instead of widening it (which starved the details pane)."""
-    widget.setWordWrap(True)
-    widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    widget.setResizeMode(QListWidget.ResizeMode.Adjust)
 
 
 def _split_two_to_three(split: QSplitter) -> None:
@@ -95,6 +91,7 @@ class ModelsPage(QWidget):
         self._results: list[dict] = []
         self._search_seq = 0
         self._searched_once = False
+        self._awaited = False              # a search has no answer yet
         self._job_widgets: dict[str, dict] = {}
         self.tiles: list[ModelTile] = []
         self.filters: dict[str, set] = {"cat": set(), "tier": set(), "state": set(), "opt": {"chat"}}
@@ -102,7 +99,7 @@ class ModelsPage(QWidget):
         self._back_to = 0
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(32, 24, 32, 20)
+        outer.setContentsMargins(*theme.PAGE)
         outer.setSpacing(0)
         self.stack = QStackedWidget()
         outer.addWidget(self.stack, 1)
@@ -202,8 +199,8 @@ class ModelsPage(QWidget):
     def _build_discover(self) -> QWidget:
         page = QWidget()
         box = QVBoxLayout(page)
-        box.setContentsMargins(4, 20, 4, 4)
-        box.setSpacing(14)
+        box.setContentsMargins(0, 20, 0, 0)
+        box.setSpacing(12)
         self.banner = RecBanner()
         self.banner.clicked.connect(self.open_showcase)
         box.addWidget(self.banner)
@@ -211,11 +208,10 @@ class ModelsPage(QWidget):
         self.q.setPlaceholderText(PLACEHOLDERS["gguf"])
         self.q.setToolTip("Empty = the most popular. \"publisher/words\" searches one publisher.")
         self.q.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
-        self.q.setMinimumHeight(40)
         self.q.returnPressed.connect(self.search)
         box.addWidget(self.q)
         line = QHBoxLayout()
-        line.setSpacing(10)
+        line.setSpacing(8)
         self.chips = FilterChips()
         self.chips.removed.connect(self._remove_filter)
         self.chips.reset.connect(lambda: self.set_filters({}))
@@ -227,7 +223,7 @@ class ModelsPage(QWidget):
         self.popover.applied.connect(self.set_filters)
         self.btn_filter.clicked.connect(lambda: self.popover.open_at(self.btn_filter, self.filters))
         line.addWidget(self.btn_filter)
-        self.sort = QComboBox()
+        self.sort = Choice()
         for text, value in SORTS:
             self.sort.addItem(text, value)
         self.sort.currentIndexChanged.connect(lambda _i: self.search() if self._searched_once else None)
@@ -237,7 +233,7 @@ class ModelsPage(QWidget):
         box.addLayout(line)
         self.search_status = label("", "muted")
         box.addWidget(self.search_status)
-        self.results = ScrollColumn(spacing=12)
+        self.results = ScrollColumn(spacing=8)
         self.results.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         self.results.body.setStyleSheet("background: transparent;")
         box.addWidget(self.results, 1)
@@ -278,6 +274,10 @@ class ModelsPage(QWidget):
         self._search_seq = self.s.hub.search(query, author, self.sort.currentData(), limit=50, kind=self._kind)
         what = {"voice": "Voice Engine models", "decision": "System 1 decision models"}.get(self._kind, "GGUF models")
         self.search_status.setText(f"Searching Hugging Face for {what}…")
+        self.results.clear()
+        self.tiles = []
+        self.results.add(Skeleton("tiles", 7))              # where the results will be
+        self._awaited = True
 
     def _on_hub_busy(self, kind: str, busy: bool) -> None:
         if kind == "search":
@@ -286,6 +286,7 @@ class ModelsPage(QWidget):
     def _on_search(self, seq: int, payload: dict) -> None:
         if seq != self._search_seq:
             return
+        self._awaited = False
         if not payload.get("ok"):
             self._results = []
             self.results.clear()
@@ -314,6 +315,8 @@ class ModelsPage(QWidget):
         return out
 
     def _render_results(self, animate: bool = True) -> None:
+        if self._awaited:                      # a search is under way: its own results come next
+            return
         self.results.clear()
         self.tiles = []
         views = self._visible_results()
@@ -339,12 +342,12 @@ class ModelsPage(QWidget):
     def _build_downloaded(self) -> QWidget:
         page = QWidget()
         box = QVBoxLayout(page)
-        box.setContentsMargins(4, 20, 4, 4)
+        box.setContentsMargins(0, 20, 0, 0)
         box.setSpacing(16)
         self.rt_pill = Pill("", "idle")
         self.rt_text = label("", "muted")
         self.btn_unload = button("Unload model", None, self.s.unload_local_model)
-        box.addLayout(row(label("Local runtime:", "subtitle", wrap=False), self.rt_pill, self.rt_text, None,
+        box.addLayout(row(label("Local runtime", "heading", wrap=False), self.rt_pill, self.rt_text, None,
                           self.btn_unload))
         split = QSplitter(Qt.Orientation.Horizontal)
         left = QWidget()
@@ -352,10 +355,10 @@ class ModelsPage(QWidget):
         lbox.setContentsMargins(0, 0, 0, 0)
         self.library = QListWidget()
         self.library.currentItemChanged.connect(lambda *_: self._render_library_details())
-        _wrap_list(self.library)
+        two_lines(self.library)          # rows wrap instead of widening the list (which starved the details)
         lbox.addWidget(self.library, 1)
-        lbox.addLayout(row(button("Rescan Hugging Face cache", None, self._rescan),
-                           button("Add GGUF file…", None, self._add_file), None))
+        lbox.addLayout(flow(button("Rescan Hugging Face cache", None, self._rescan),
+                            button("Add GGUF file…", None, self._add_file)))
         left.setMinimumWidth(300)
         split.addWidget(left)
         self.lib_details = ScrollColumn(spacing=12, margins=12)
@@ -368,7 +371,10 @@ class ModelsPage(QWidget):
         self.rt_log.setMaximumBlockCount(300)
         self.rt_log.setPlaceholderText("llama-server output appears here while a model loads or runs.")
         self.rt_log.setMaximumHeight(130)
-        box.addWidget(label("Runtime log", "faint"))
+        self.rt_log.hide()
+        self.rt_log_toggle = QCheckBox("Show the runtime log")
+        self.rt_log_toggle.toggled.connect(self.rt_log.setVisible)
+        box.addWidget(self.rt_log_toggle)
         box.addWidget(self.rt_log)
         return page
 
@@ -386,7 +392,7 @@ class ModelsPage(QWidget):
             line2 = " · ".join(x for x in [e.get("quant") or "", format_size(e.get("size")),
                                            format_params(e.get("parameters")) + " params" if e.get("parameters") else "",
                                            e.get("architecture") or "", e.get("repo_id") or "local file"] if x)
-            item = QListWidgetItem(f"{display_name(e)}{state}\n     {line2}")
+            item = QListWidgetItem(f"{display_name(e)}{state}\n{line2}")
             item.setData(Qt.ItemDataRole.UserRole, e["key"])
             self.library.addItem(item)
             if e["key"] == current:
@@ -418,7 +424,7 @@ class ModelsPage(QWidget):
         gpu = hw.best_gpu if hw else None
         fit = compat.estimate_fit(e.get("size"), ctx, gpu.vram_free_mb if gpu else None,
                                   hw.ram_free_mb if hw else None, kv)
-        card = Card()
+        card = Group()
         facts = [
             ("File", e.get("path", "")),
             ("Repository", f"{e.get('repo_id') or 'local file'}" + (f" @ {e['revision'][:12]}" if e.get("revision") else "")),
@@ -435,10 +441,10 @@ class ModelsPage(QWidget):
             ("Licence", e.get("license") or "see the model card"),
         ]
         for name, value in facts:
-            card.box.addLayout(row(label(f"{name}:", "muted", wrap=False), label(str(value), selectable=True), None))
+            card.add(name, OneLine(str(value), None) if name in ("File", "Repository") else label(str(value), selectable=True))
         self.lib_details.add(card)
         is_this = rt.model_key == e["key"]
-        actions = QHBoxLayout()
+        actions = flow()
         if is_this and rt.state in ("starting", "loading"):
             b = button("Loading…", None)
             b.setEnabled(False)
@@ -453,8 +459,7 @@ class ModelsPage(QWidget):
             use = button("Load and use in chat", "accent", lambda k=e["key"]: self._load(k, True))
             use.setEnabled(not e.get("missing"))
             actions.addWidget(use)
-        actions.addStretch(1)
-        actions.addWidget(button("Show file", "link", lambda p=e["path"]: _open_folder(p)))
+        actions.addWidget(button("Show file", None, lambda p=e["path"]: _open_folder(p)))
         actions.addWidget(button("Remove from library", None, lambda k=e["key"]: self._remove(k, False)))
         actions.addWidget(button("Delete file", "danger", lambda k=e["key"]: self._remove(k, True)))
         holder = QWidget()
@@ -541,7 +546,7 @@ class ModelsPage(QWidget):
     def _build_downloads(self) -> QWidget:
         page = QWidget()
         box = QVBoxLayout(page)
-        box.setContentsMargins(4, 20, 4, 4)
+        box.setContentsMargins(0, 20, 0, 0)
         box.setSpacing(16)
         self.jobs_hint = label("No downloads yet. Pick a file in Discover.", "muted")
         box.addWidget(self.jobs_hint)
@@ -558,7 +563,7 @@ class ModelsPage(QWidget):
         self.jobs_hint.setVisible(not jobs)
         for job in jobs:
             card = Card()
-            title = label(f"{job.filename.rsplit('/', 1)[-1]}", "subtitle", selectable=True)
+            title = label(f"{job.filename.rsplit('/', 1)[-1]}", "heading", selectable=True)
             sub = label(f"{job.repo_id} @ {job.revision[:12]}", "faint")
             bar = QProgressBar()
             bar.setRange(0, 1000)

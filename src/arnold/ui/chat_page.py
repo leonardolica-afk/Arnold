@@ -33,7 +33,7 @@ from .at_work import AtWork
 from .chrome import IconButton
 from .tuning import T
 from .visual_cards import VisualStrip
-from .widgets import Pill, ScrollColumn, button, clear_layout, label
+from .widgets import Choice, Pill, ScrollColumn, button, clear_layout, label
 
 SENDER_NAMES = {"notice": "Notice", "task": "Browser task"}
 
@@ -159,7 +159,7 @@ class _ComposerFrame(QFrame):
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         p.setBrush(QColor(theme.INPUT))
         p.setPen(QPen(QColor(theme.SELECTED_EDGE if self.focused else theme.HAIRLINE), 1.0))
-        p.drawRoundedRect(r, 14, 14)
+        p.drawRoundedRect(r, theme.R_CARD, theme.R_CARD)
 
 
 class _Chip(QLabel):
@@ -282,7 +282,7 @@ class MessageBubble(QFrame):
         if self.role == "user":
             self.surface.setObjectName("userBubble")
             self.surface.setStyleSheet(f"QFrame#userBubble {{ background: {theme.USER_BUBBLE}; "
-                                       f"border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: 14px; }}")
+                                       f"border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: {theme.R_CARD}px; }}")
             box.setContentsMargins(14, 9, 14, 10)
             self.body.setTextFormat(Qt.TextFormat.PlainText)
             self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -549,7 +549,7 @@ class ChatPage(QWidget):
         outer.addLayout(top)
 
         # backend row: selector, status, load
-        self.selector = QComboBox()
+        self.selector = Choice()
         self.selector.setMinimumWidth(150)
         self.selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.selector.setMinimumContentsLength(14)

@@ -57,9 +57,9 @@ from .animated import driver, reduced_motion
 from .chrome import IconButton
 from .kit import FrostedDrawer, MeterBar, TierPill, card, section_title, stagger_in
 from .model_detail import Switch
-from .widgets import button, label
+from .widgets import Choice, button, label
 
-STATE_COLORS = {"ok": "#34D399", "warn": "#FBBF24", "bad": "#F87171", "off": "#8A949E", "planned": "#8A949E"}
+STATE_COLORS = {"ok": theme.GOOD, "warn": theme.WARN, "bad": theme.BAD, "off": "#8A949E", "planned": "#8A949E"}
 STATE_WORDS = {"ok": "Running", "warn": "Needs attention", "bad": "Failed", "off": "Off", "planned": "Planned"}
 NODE_W, NODE_H = 236, 64
 CORE_R = 74.0
@@ -968,7 +968,7 @@ class TopologyCanvas(QWidget):
         box = QRectF((self.width() - w) / 2, self.height() - 44, w, 30)
         p.setPen(QPen(QColor(255, 255, 255, 26), 1))
         p.setBrush(QColor(10, 15, 23, 225))
-        p.drawRoundedRect(box, 15, 15)
+        p.drawRoundedRect(box, theme.R_CARD, theme.R_CARD)
         live = self.route is not None and not self.route.done
         p.setPen(QColor(theme.TEXT_2 if live else theme.MUTED))
         p.drawText(box, Qt.AlignmentFlag.AlignCenter, shown)
@@ -1073,7 +1073,7 @@ class TopologyCanvas(QWidget):
         p.drawEllipse(c, CORE_R * 1.9, CORE_R * 1.9)
         for i, (extra, alpha) in enumerate(((22, 0.10), (12, 0.20), (0, 0.85))):
             r = CORE_R + extra + (breathe * (3 - i) * 1.2 if extra else 0)
-            ring = QColor("#38BDF8")
+            ring = QColor(theme.GLOW)
             ring.setAlphaF(alpha)
             pen = QPen(ring, 1.0 if extra else 2.2)
             if extra == 22:
@@ -1160,10 +1160,10 @@ class TopologyCanvas(QWidget):
         box = QRectF(r.left() + 24, r.center().y() - 17, 34, 34)
         p.setPen(QPen(QColor(255, 255, 255, 26), 1))
         p.setBrush(QColor(theme.RAISED))
-        p.drawRoundedRect(box, 9, 9)
+        p.drawRoundedRect(box, theme.R_CONTROL, theme.R_CONTROL)
         icons.paint(p, n.icon, box.adjusted(8, 8, -8, -8), QColor(theme.TEXT_2), 1.4)
         p.setPen(QColor(theme.TEXT))
-        p.setFont(theme.ui_font(14, QFont.Weight.Medium))
+        p.setFont(theme.ui_font(13, QFont.Weight.Medium))
         tx = box.right() + 12
         p.drawText(QRectF(tx, r.top() + 11, r.right() - tx - 22, 20), Qt.AlignmentFlag.AlignVCenter, n.title)
         pill = self.picker_geometry(n)
@@ -1224,7 +1224,7 @@ class OverviewPage(QWidget):
         self.setObjectName("page")
         self.s = services
         box = QVBoxLayout(self)
-        box.setContentsMargins(32, 24, 32, 24)
+        box.setContentsMargins(*theme.PAGE)
         box.setSpacing(16)
         head = QHBoxLayout()
         head.setSpacing(16)
@@ -1433,7 +1433,7 @@ class OverviewPage(QWidget):
         line.setContentsMargins(0, 8, 0, 2)
         line.setSpacing(10)
         line.addWidget(label("Model", "muted", wrap=False))
-        combo = QComboBox()
+        combo = Choice()
         combo.setToolTip("The model this part runs")
         combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         combo.setMinimumContentsLength(12)
@@ -1479,7 +1479,7 @@ class OverviewPage(QWidget):
     def _inspect_node(self, n: Node) -> None:
         d = self.inspector
         title = QLabel(n.title)
-        title.setStyleSheet(f"color: {theme.TEXT}; font-size: 20px; font-weight: 500;")
+        title.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.HEADING}px; font-weight: 600;")
         pick = self._model_row(n.id, n.choices)
         d.set_title(*[w for w in (title, pick, label(n.engine, "faint"),
                                   _pill_row(TierPill(STATE_WORDS[n.state] + f" • {n.status}", STATE_COLORS[n.state])))
@@ -1550,7 +1550,7 @@ class OverviewPage(QWidget):
         d = self.inspector
         core = core_info(self.s)
         title = QLabel("Core")
-        title.setStyleSheet(f"color: {theme.TEXT}; font-size: 20px; font-weight: 500;")
+        title.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.HEADING}px; font-weight: 600;")
         entry = core.get("entry")
         sub = core["title"] + (f" • {format_params(entry.get('parameters'))} • {entry.get('quant') or ''}"
                                if entry else "")
@@ -1567,11 +1567,11 @@ class OverviewPage(QWidget):
             vram = MeterBar("VRAM allocation")
             vram.set(v["vram_gb"] / total if total else 0,
                      f"{v['vram_gb']:.1f} GB / {total:.0f} GB" + (f" ({v['vram_gb'] / total * 100:.0f}%)" if total
-                                                                  else ""), "#38BDF8", animate)
+                                                                  else ""), theme.GLOW, animate)
             box.layout().addWidget(vram)
             spill = MeterBar("System RAM spillover")
             spill.set(v["ram_gb"] / (v["ram_total_gb"] or 1), f"{v['ram_gb']:.1f} GB",
-                      "#FBBF24" if v["ram_gb"] else theme.FAINT, animate)
+                      theme.WARN if v["ram_gb"] else theme.FAINT, animate)
             box.layout().addWidget(spill)
             if v["ram_gb"]:
                 box.layout().addWidget(label("Slower execution: part of the model runs from system RAM.", "faint"))

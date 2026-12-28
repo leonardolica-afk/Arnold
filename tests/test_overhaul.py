@@ -31,8 +31,8 @@ def test_unknown_size_or_hardware_gives_no_verdict_and_every_tier_has_its_colour
     assert fit.model_compatibility({}, HW_4070TI)["tier"] == "unknown"
     assert fit.model_compatibility({"size": GB}, None)["tier"] == "unknown"
     colours = {t: fit.TIERS[t][1] for t in fit.TIER_ORDER}
-    assert colours["recommended"] == "#E879F9" and colours["full"] == "#34D399" and colours["ram"] == "#FBBF24"
-    assert colours["slow"] == "#FB923C" and colours["beyond"] == "#F87171"
+    assert colours["recommended"] == "#8FD3F4" and colours["full"] == "#5FD39A" and colours["ram"] == "#E3B26A"
+    assert colours["slow"] == "#E98A55" and colours["beyond"] == "#FF8F8F" and len(set(colours.values())) == len(colours)
 
 
 def test_the_profile_splits_the_model_between_vram_and_ram():

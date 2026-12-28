@@ -20,7 +20,7 @@ from .chrome import _mixc
 
 PAD = 8                       # inside the card, and between it and its miniature
 THUMB = QSize(78, 50)
-RADIUS = 14                   # the card's; what sits inside it is rounded by RADIUS - PAD
+RADIUS, INNER = theme.R_CARD, theme.R_MARK      # the card's corners, and those of what sits inside it
 GAP = 6
 STRIP = 46                    # height of a board's row of views
 
@@ -130,11 +130,11 @@ class VisualCard(QWidget):
             text_left, top = PAD + 3.0, 7.0
             for i, r in enumerate(self._strip()):
                 live = i == self.panel and self.on_screen
-                _surface(p, r, RADIUS - PAD, theme.CANVAS, theme.FOCUS if live else "#3a4652" if i == self._hot else theme.HAIRLINE_SOFT)
+                _surface(p, r, INNER, theme.CANVAS, theme.FOCUS if live else "#3a4652" if i == self._hot else theme.HAIRLINE_SOFT)
                 self._thumbs[i].draw(p, r, ratio)
         else:
             r = QRectF(PAD, PAD, THUMB.width(), THUMB.height())
-            _surface(p, r, RADIUS - PAD, theme.CANVAS, theme.HAIRLINE_SOFT)
+            _surface(p, r, INNER, theme.CANVAS, theme.HAIRLINE_SOFT)
             self._thumbs[0].draw(p, r, ratio)
             text_left, top = PAD + THUMB.width() + 12.0, self.height() / 2 - 18
         room = self.width() - text_left - 40
@@ -300,9 +300,9 @@ class PendingCard(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         _surface(p, QRectF(self.rect()), RADIUS, theme.CARD, theme.HAIRLINE_SOFT)
         r = QRectF(PAD, PAD, THUMB.width(), THUMB.height())
-        _surface(p, r, RADIUS - PAD, theme.CANVAS, theme.HAIRLINE_SOFT)
+        _surface(p, r, INNER, theme.CANVAS, theme.HAIRLINE_SOFT)
         path = QPainterPath()
-        path.addRoundedRect(r.adjusted(1, 1, -1, -1), RADIUS - PAD - 1, RADIUS - PAD - 1)
+        path.addRoundedRect(r.adjusted(1, 1, -1, -1), INNER - 1, INNER - 1)
         p.fillPath(path, self._light(r))
         left = r.right() + 12.0
         room = self.width() - left - (40 if self.dismissable else PAD)

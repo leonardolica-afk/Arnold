@@ -3,6 +3,16 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-28: 0.65, one look
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| Settings ran past the edge of the smallest window, though every page had been looked at | the pictures were taken at 1600 × 900 | Look at every page at the smallest size the window allows, and let a test compare what each row needs with what there is |
+| The same test failed only when the whole suite ran | a long temporary path in one label widened the page: a word without spaces cannot wrap | A label never sets the width of a page; paths and checksums go on one line that gives way in the middle |
+| A note's last line was cut off | the height was computed for the full width, then a maximum width made the text wrap once more | Give text a margin, not a maximum width, when its height depends on its width |
+| Nothing was on screen for the first two seconds | the window was shown when it was finished | Show the outline first and build behind it; move its line only for work that is done |
+| Placeholders vanished in the middle of a search | another event drew the (empty) results again | "Waiting" is a state of its own, not an empty list |
+
 ## 2026-12-28: 0.64, the chain of thought
 
 | What went wrong | Why | Rule |

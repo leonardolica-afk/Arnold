@@ -21,9 +21,10 @@ from . import theme
 from .brands import BrandBadge
 from .kit import CategoryBadge, Segmented, TierPill, stagger_in
 from .model_detail import hw_line, model_view
+from .skeleton import Skeleton
 from .widgets import ScrollColumn, button, label
 
-TABS = [("all", "All Picks", "star", "#E879F9")] + [
+TABS = [("all", "All Picks", "star", theme.FOCUS)] + [
     (k, text, CategoryBadge.ICONS[k], color) for k, (text, color) in fit.CATEGORIES.items()]
 HEADINGS = {"conversational": "Conversational & Reasoning", "image": "Image Generation", "multimodal": "Multi-Modal",
             "coder": "Coder", "agentic": "Agentic", "voice": "Voice Engine (hearing and speech)",
@@ -38,8 +39,8 @@ class SpotlightCard(QFrame):
         self.item = item
         self.setObjectName("spotlight")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setStyleSheet(f"QFrame#spotlight {{ background: {theme.CHAT}; border: 1px solid {theme.HAIRLINE}; "
-                           f"border-radius: 16px; }} QFrame#spotlight:hover {{ border-color: {theme.SELECTED_EDGE}; }}")
+        self.setStyleSheet(f"QFrame#spotlight {{ background: {theme.PANEL}; border: 1px solid {theme.HAIRLINE_SOFT}; "
+                           f"border-radius: {theme.R_CARD}px; }} QFrame#spotlight:hover {{ border-color: {theme.SELECTED_EDGE}; }}")
         v = model_view(services, item)
         hw = services.hardware
         gpu = hw.best_gpu.name.replace("NVIDIA GeForce ", "") if hw is not None and hw.best_gpu else ""
@@ -48,7 +49,7 @@ class SpotlightCard(QFrame):
         lay.setContentsMargins(22, 20, 22, 18)
         lay.setSpacing(12)
         head = QLabel(HEADINGS.get(v["cat"], v["cat_label"]))
-        head.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 500;")
+        head.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600;")
         lay.addWidget(head)
         top = QHBoxLayout()
         top.setSpacing(16)
@@ -74,8 +75,7 @@ class SpotlightCard(QFrame):
         pills.addWidget(rec)
         pills.addWidget(CategoryBadge(v["cat"], v["cat_label"], v["cat_color"]))
         speed = QLabel(showcase.speed_text(item, v["speed"]) + (" (est.)" if v["speed"] else ""))
-        speed.setStyleSheet(f"color: {theme.TEXT_2}; font-size: 12px; border: 1px solid {theme.HAIRLINE}; "
-                            f"border-radius: 13px; padding: 4px 10px;")
+        speed.setStyleSheet(f"color: {theme.TEXT_2}; font-size: 12px;")
         speed.setToolTip(v["speed_how"])
         pills.addWidget(speed)
         pills.addStretch(1)
@@ -86,16 +86,16 @@ class SpotlightCard(QFrame):
                      f"<br><span style='color:{theme.FAINT}; font-size:11px'>from the model card's tags</span>")
         box.setWordWrap(True)
         box.setTextFormat(Qt.TextFormat.RichText)
-        box.setStyleSheet(f"background: {theme.RAISED}; border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: 10px; "
+        box.setStyleSheet(f"background: {theme.RAISED}; border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: {theme.R_CONTROL}px; "
                           f"padding: 10px 12px; color: {theme.TEXT_2}; font-size: 13px;")
         lay.addWidget(box)
         cols = QHBoxLayout()
         cols.setSpacing(18)
-        for title, rows, mark, color in (("PROS", pros, "✓", "#34D399"), ("CONS", cons, "✕", "#F87171")):
+        for title, rows, mark, color in (("Pros", pros, "✓", theme.GOOD), ("Cons", cons, "✕", theme.BAD)):
             col = QVBoxLayout()
             col.setSpacing(6)
             t = QLabel(title)
-            t.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px; letter-spacing: 1px;")
+            t.setStyleSheet(f"color: {theme.MUTED}; font-size: {theme.SMALL}px;")
             col.addWidget(t)
             for r in rows or ["—"]:
                 line = QLabel(f"<span style='color:{color}'>{mark}</span>&nbsp; {r}" if r != "—" else "—")
@@ -150,7 +150,7 @@ class RecommendedPage(QWidget):
         self.btn_back.clicked.connect(self.back.emit)
         outer.addWidget(self.btn_back, 0, Qt.AlignmentFlag.AlignLeft)
         title = QLabel("Recommended for this PC")
-        title.setStyleSheet(f"color: {theme.TEXT}; font-size: 26px; font-weight: 500;")
+        title.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.TITLE}px; font-weight: 600; letter-spacing: -0.3px;")
         outer.addWidget(title)
         self.sub = label("", "muted")
         outer.addWidget(self.sub)
@@ -212,8 +212,10 @@ class RecommendedPage(QWidget):
             self.scroll.add(holder)
         else:
             holder.deleteLater()
-            text = ("Looking…" if sc.busy else
-                    "No pick in this category fits this computer yet." if sc.items else
+            if sc.busy:
+                self.scroll.add(Skeleton("spotlights", 4))       # where the picks will be
+                return
+            text = ("No pick in this category fits this computer yet." if sc.items else
                     "No picks yet. They need an internet connection (Check again).")
             self.scroll.add(label(text, "muted"))
         if animate and self.isVisible():

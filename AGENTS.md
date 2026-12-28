@@ -120,6 +120,8 @@ Each step must end with:
   unasked reaches an API only with `visual.studio_api`, never opens by itself, and stops when a message is sent.
 - The chain of thought shows only what happened (no invented bubbles, names cut from the thought's own words); traces live in
   memory only and are never stored with a conversation, logged or sent anywhere.
+- The window's sizes, corners and colours come from `ui/theme.py` only (`tests/test_look.py` reads the sources); settings are rows
+  of `ui/forms.py`; nothing may ask for more width than the smallest window (960 x 620) has.
 - Vault: contents never reach an API model, a local model only with `vault.share_with_local` while
   unlocked; nothing logs the password or the details. Web search is off by default (the header
   switch, every start); since 0.07 the user authorised searching the whole web (DuckDuckGo Lite, then

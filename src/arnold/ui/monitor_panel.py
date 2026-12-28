@@ -108,7 +108,7 @@ class _Rule(QFrame):
 
 def heading(text: str) -> QWidget:
     lab = label(text, wrap=False)
-    lab.setStyleSheet(f"color: {theme.TEXT}; font-size: 14px; font-weight: 500;")
+    lab.setStyleSheet(f"color: {theme.TEXT}; font-size: 14px; font-weight: 600;")
     return lab
 
 
@@ -153,7 +153,7 @@ class MonitorPanel(FrostedDrawer):
         for key, text in (("vram", "Graphics memory"), ("ram", "Memory")):
             b = button(text, "choice", lambda k=key: self.show_kind(k))
             b.setCheckable(True)
-            b.setStyleSheet("QPushButton { background: transparent; border: none; border-radius: 7px; padding: 5px 10px; "
+            b.setStyleSheet("QPushButton { background: transparent; border: none; border-radius: 6px; padding: 5px 10px; "
                             f"text-align: left; color: {theme.MUTED}; }} QPushButton:hover {{ color: {theme.TEXT}; }} "
                             f"QPushButton:checked {{ background: rgba(255, 255, 255, 0.07); color: {theme.TEXT}; }}")
             self.picks[key] = b
@@ -212,7 +212,7 @@ class MonitorPanel(FrostedDrawer):
     @staticmethod
     def _title(text: str) -> QWidget:
         lab = label(text, wrap=False)
-        lab.setStyleSheet(f"color: {theme.TEXT}; font-size: 18px; font-weight: 500;")
+        lab.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.HEADING}px; font-weight: 600;")
         return lab
 
     # -- open, closed, seen --------------------------------------------------------------------------------

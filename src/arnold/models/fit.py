@@ -29,28 +29,28 @@ from .recommend import CONTEXT, Q4_BITS
 GB = 2**30
 
 TIERS = {
-    "recommended": ("Recommended", "#E879F9",
+    "recommended": ("Recommended", "#8FD3F4",
                     "Picked for this PC: good answers at full GPU speed."),
-    "full": ("Fully Supported", "#34D399",
+    "full": ("Fully Supported", "#5FD39A",
              "Model and context fit in GPU memory (100% GPU resident)."),
-    "ram": ("System RAM (Slower)", "#FBBF24",
+    "ram": ("System RAM (Slower)", "#E3B26A",
             "Slightly larger than GPU memory: part runs from system RAM, noticeably slower."),
-    "slow": ("Resource Intensive", "#FB923C",
+    "slow": ("Resource Intensive", "#E98A55",
              "Heavy spill into system RAM: painfully slow."),
-    "beyond": ("Beyond Hardware Reach", "#F87171",
+    "beyond": ("Beyond Hardware Reach", "#FF8F8F",
                "Needs more than GPU memory plus usable system RAM."),
     "unknown": ("Size unknown", "#8A949E", "No file size or parameter count to judge from."),
 }
 TIER_ORDER = ["recommended", "full", "ram", "slow", "beyond", "unknown"]
 
 CATEGORIES = {                      # functional categories with their colour
-    "conversational": ("Conversational", "#22D3EE"),
-    "image": ("Image Generation", "#A78BFA"),
-    "multimodal": ("Multi-Modal", "#FBBF24"),
-    "coder": ("Coder", "#34D399"),
-    "agentic": ("Agentic", "#FB7185"),
-    "voice": ("Voice Engine", "#818CF8"),        # speech recognition / synthesis for the Auditory Cortex
-    "decision": ("System 1", "#2DD4BF"),         # fast typed-decision models for the Brainstem
+    "conversational": ("Conversational", "#65D8E7"),
+    "image": ("Image Generation", "#9887EF"),
+    "multimodal": ("Multi-Modal", "#D9A441"),
+    "coder": ("Coder", "#4FC79A"),
+    "agentic": ("Agentic", "#E77FA6"),
+    "voice": ("Voice Engine", "#7FA3F2"),        # speech recognition / synthesis for the Auditory Cortex
+    "decision": ("System 1", "#3DBBA4"),         # fast typed-decision models for the Brainstem
 }
 CPU_CATEGORIES = {"voice"}                      # run on the CPU worker: judged against system RAM only
 CHAT_CATEGORIES = {"conversational", "multimodal", "coder", "agentic"}   # what the reasoning core can load
