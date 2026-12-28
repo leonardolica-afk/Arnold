@@ -152,7 +152,7 @@
         sel = id; var x = E.filter(function (q) { return q.id === id; })[0]; if (!x) { draw(0); return; }
         if (day == null || day < x.a || day > x.b) day = x.a; var home = view === "week" ? weekOf(day) : monthOf(day), was = view === "week" ? weekOf(at) : monthOf(at);
         if (view !== "agenda" && home !== was) { at = view === "week" ? day : home; draw(home > was ? 1 : -1); } else draw(0);
-        if (view === "agenda" && nodes[id]) nodes[id][0].scrollIntoView({block: "nearest"});
+        if (view === "agenda" && nodes[id]) AV.bring(nodes[id][0]);
       },
       reset: function () { sel = null; view = spec.view || "month"; modes.set(view); at = view === "week" ? firstWeek() : start; day = body.clientWidth >= 820 ? (today != null && monthOf(today) === start ? today : busiest(start)) : null; draw(0); },
       resize: function () { if (Math.abs(size[0] - body.clientWidth) + Math.abs(size[1] - body.clientHeight) > 6) { size = [body.clientWidth, body.clientHeight]; draw(0); } },

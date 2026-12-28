@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 from ..core import about, clock, websearch
+from ..visual.sets import views
 from ..voice.segmenter import looks_portuguese
 
 
@@ -184,14 +185,17 @@ def score(case: Case, message: dict) -> tuple[bool, str]:
         if not isinstance(spec, dict):
             return False, "nothing was drawn"
         kind, _, want = case.visual.partition(":")
+        shown = views(spec)                         # a reply's visuals are one set: the case is about one of them
         if kind == "values":
-            got = _spec_values(spec)
+            got = next((v for v in map(_spec_values, shown) if v), {})
             for pair in want.split(","):
                 label, _, value = pair.partition("=")
                 if got.get(label) is None or float(got[label]) != float(value):
                     return False, f"the chart does not show {label} = {value} ({got})"
-        elif kind == "nodes" and len(spec.get("nodes") or []) < int(want):
-            return False, f"a diagram of {len(spec.get('nodes') or [])} nodes"
+        elif kind == "nodes":
+            most = max(len(v.get("nodes") or []) for v in shown)
+            if most < int(want):
+                return False, f"a diagram of {most} nodes"
     return True, ""
 
 
@@ -235,7 +239,7 @@ def run_case(chat, case: Case, pump: Callable[[float], None], timeout: float = 3
             "reply": str(message.get("content") or "")[:600], "status": message.get("status"),
             "first_word_s": first_word, "total_s": round(time.monotonic() - t_last, 2),
             "tokens_per_s": message.get("tokens_per_s"), "thinking_cut": bool(message.get("thinking_cut")),
-            "visual": ((message.get("visual") or {}).get("spec") or {}).get("kind")
+            "visual": next((v.get("kind") for v in views((message.get("visual") or {}).get("spec"))), None)
             if isinstance(message.get("visual"), dict) else None}
 
 

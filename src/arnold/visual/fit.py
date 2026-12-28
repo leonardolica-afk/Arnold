@@ -232,8 +232,8 @@ TIME_TYPES = ("line", "area", "area_stacked", "bar_race")
 FAMILIES = {
     # a surface plot is a plot too ("plot z = sin(x)*cos(y)")
     "chart": tuple(t for t, e in catalog.CATALOG.items() if e["kind"] == "plot") + ("stats", "proportion", "surface"),
-    "3d": ("model", "molecule", "surface", "solar_system", "atom", "shapes", "globe", "lab"),
-    "sim": tuple(t for t, e in catalog.CATALOG.items() if e["kind"] in ("sim", "orbit")) + ("lab", "dynamics"),
+    "3d": ("model", "molecule", "surface", "solar_system", "atom", "shapes", "globe", "lab", "space"),
+    "sim": tuple(t for t, e in catalog.CATALOG.items() if e["kind"] in ("sim", "orbit")) + ("lab", "dynamics", "space"),
 }
 # a map of the same figures may accompany a chart, never stand in for it
 COMPANIONS = {"chart": ("map",)}
@@ -313,9 +313,21 @@ CHANGES = re.compile(r"\b(populations?|species|rabbits?|foxes|wolves|bacteria|gr
                      r"drugs?|doses?|medicine|caffeine|blood|reactions?|reactants?|tanks?|reservoirs?|lakes?|predators?|prey|ecosystems?|supply and demand|"
                      r"popula[cç](?:[aã]o|[oõ]es)|esp[eé]cies?|coelhos?|raposas?|lobos?|bact[eé]rias?|cresc\w+|deca\w+|resfria\w*|esfria\w*|aquec\w+|poupan[cç]a|juros|d[ií]vidas?|"
                      r"empr[eé]stimos?|rem[eé]dios?|cafe[ií]na|sangue|rea[cç](?:[aã]o|[oõ]es)|tanques?|reservat[oó]rios?|predador\w*|presas?|ecossistemas?|oferta e demanda)\b", _F)
-OWN_KINDS = ("dynamics", "math", "motion", "lesson", "logic", "sheet", "calendar")      # kind_catalog.py: asked for by name or by subject
+# What moves or bends in space by a law ("simulate a tornado", "a 3D simulation of a satellite"): written as a scene.
+MOVES = re.compile(r"\b(tornado\w*|hurricanes?|cyclones?|whirlpools?|vort(?:ex|ices)|galax(?:y|ies)|comets?|asteroids?|satellites?|moons?|planets?|rings? of saturn|saturn'?s rings?|eclipses?|tides?|rockets?|"
+                   r"(?:bouncing|falling|rolling|spinning|thrown) \w+|balls?|spinning tops?|roller ?coasters?|ferris wheels?|carousels?|wheels?|gears?|pistons?|cranks?|engines?|turbines?|propellers?|fans?|windmills?|"
+                   r"cannons?|catapults?|trebuchets?|springs?|ropes?|chains?|bridges?|magnets?|electrons?|protons?|ions?|dna|helix|helices|proteins?|crystals?|lattices?|jellyfish|"
+                   r"earthquakes?|seismic|solar flares?|fountains?|fireworks?|rain|snow\w*|smoke|sand|swarms?|schools? of fish|kites?|flags?|"
+                   r"furac(?:[aã]o|[oõ]es)|ciclones?|redemoinhos?|v[oó]rtices?|gal[aá]xias?|cometas?|aster[oó]ides?|sat[eé]lites?|luas?|planetas?|an[eé]is de saturno|mar[eé]s?|foguetes?|bolas?|pi[aã]o|montanha[- ]russa|"
+                   r"roda[- ]gigante|rodas?|engrenagens?|pist(?:[aã]o|[oõ]es)|manivelas?|motor(?:es)?|turbinas?|h[eé]lices?|canh(?:[aã]o|[oõ]es)|molas?|cordas?|pontes?|[ií]m[aã]s?|el[eé]trons?|pr[oó]tons?|prote[ií]nas?|cristais|"
+                   r"terremotos?|chafariz(?:es)?|fogos de artif[ií]cio|chuva|neve|fuma[cç]a|areia|enxames?|pipas?|bandeiras?)\b", _F)
+OWN_KINDS = ("dynamics", "space", "system", "math", "motion", "lesson", "logic", "sheet", "calendar")      # kind_catalog.py: asked for by name or by subject
+
+SIMULATED = re.compile(r"\bsimulat(?:e|es|ed|ing|ion|ions|or)\b|\bsimul(?:e|ar|a[cç][aã]o|a[cç][oõ]es|ador)\b", _F)
 
 _NAMED = [
+    ("system", r"system diagrams?|block diagrams?|architecture diagrams?|diagramas? de (?:blocos|sistema|arquitetura)|data[- ]?flow diagrams?|pipeline diagrams?"),
+    ("space", r"interactive (?:3d )?scenes?|cenas? (?:3d )?interativas?|3d simulations?|simula[cç](?:[aã]o|[oõ]es) (?:em )?3d|parametric (?:curves?|surfaces?|plots?)|(?:curvas?|superf[ií]cies?) param[eé]tricas?"),
     ("logic", r"truth[- ]tables?|tabelas?[- ]verdade|logic(?:al)? circuits?|circuitos? l[oó]gicos?"),
     ("calendar", r"(?:as|in|on|into|to) (?:a |the |my )?calendar|calendar (?:of|for|with|view)|(?:no|num|em|como)(?: um)? calend[aá]rio|calend[aá]rio (?:de|com|para)"),
     ("sheet", r"spread ?sheets?|planilhas?|data sheets?"),
@@ -483,6 +495,8 @@ def _fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
     kind = entry["kind"]
     cue = s.cues.get(type_id, 0)
     if type_id in OWN_KINDS:
+        if type_id == "space" and s.family in ("sim", "3d") and explicit and SIMULATED.search(s.question):
+            return cue >= 3 or bool(MOVES.search(s.question))      # "simulate a tornado"; "a 3D model of a rocket" is solids
         return cue >= 3 or (type_id == "dynamics" and s.family == "sim" and explicit and bool(CHANGES.search(s.question)))
     if type_id == "model" and s.family == "3d":
         return True                                   # "a 3D visualization of X": built from solids, whatever X is

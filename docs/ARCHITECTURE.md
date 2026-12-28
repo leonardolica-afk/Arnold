@@ -105,6 +105,14 @@ model becomes usable Arnold greets once (`general.greet_on_start`): a local mode
 greeting itself (and it is not replayed as context); with an API profile or reasoning disabled the
 greeting is a fixed line, so no paid request is made just to say hello.
 
+## Room for the computer
+
+`core/governor.py` holds one setting with five levels (`performance.level`). A level is above all a reserve of graphics
+memory that is really free by the driver's count: llama.cpp takes 90 % of the card for free whatever other programs hold,
+so `--fit-target` is set from the difference. The rest: `--threads`, `--poll 0`, `--sleep-idle-seconds`, and for the running
+process its priority, its cores and its graphics priority (`core/limits.py`), one level lower while another program is
+in front. `core/monitor.py` reads memory, load, temperature and what each of Arnold's processes holds.
+
 ## Browser tasks
 
 ```
@@ -208,20 +216,20 @@ working guide with every tunable is `docs/UI.md`.
 
 ## Visual answers (`visual/`, `ui/visual_host.py`, `ui/visual_controller.py`)
 
-Arnold can answer with interactive visuals beside its words. Spec v2 has 23 kinds: `graph`
+Arnold can answer with interactive visuals beside its words. Spec v2 has 25 kinds: `graph`
 (flowchart, cycle, tree, mind map, network), `chart` and `orbit` (v1, kept), `plot` (28 chart
 types on ECharts), `globe` and `map` (Natural Earth countries, capitals, arcs), `scene` (solar
 system, basic 3D shapes, atoms, molecules, models built from solids, surfaces z = f(x, y)), `sim` (double slit, pendulum, projectile, vectorscope,
 harmonics, spring, wave), `stats`, `timeline`, `compare`, `proportion`, `code` (a code listing, shown
 as text), `image` (web pictures and generated images: the spec carries content references only, the bytes
-go through `VisualHost._send_images`), the eight of 0.59 (below), and `board` (2–4 panels
+go through `VisualHost._send_images`), the eight of 0.59 and the two of 0.60 (below), and `board` (2–4 panels
 shown side by side, in a grid or as pages, re-laid out with an animation when the window size
 changes). Setting `visual.mode`: `auto` (default since v2: a visual when it helps, not for prices,
 single facts, greetings, arithmetic or code), `request` (only when asked or for process
 questions), `off`. The same rules apply to a local model and an API profile; every visual request
 to a model is counted (an API request is billed).
 
-* **The kinds of 0.59.** `lab` names one of the 39 live labs and its settings; `dynamics` holds written rates of
+* **The kinds of 0.59.** `lab` names one of the 54 live labs and its settings; `dynamics` holds written rates of
   change (`expr.py`: a small formula language read the same way in Python and in the page, `expr.js`), solved in
   the page; `math` worked steps in TeX and an optional plot; `motion` objects and timed steps of an animation;
   `lesson` steps to read and answer; `logic` inputs and boolean outputs (`logic_expr.py`); `sheet` columns, rows
@@ -232,10 +240,22 @@ to a model is counted (an API request is billed).
   presets, texts, code listing, words that lead to it) is written once in Python and embedded in the page by the
   build; the engine of each lab registers itself with `AV.lab(id, make)`. A lab named outright is shown at once
   without a model; a lab that helps an explanation is shown beside it.
-* **Several visuals in one reply** (`records.py`). The first is `message["visual"]`, the others
-  `message["visuals"]`, at most six, each a validated spec with an id. `ui/visual_cards.py` shows a card for each;
-  the miniature is painted from the visual's own data (`ui/visual_sketch.py`). A visual that is ready late is
-  announced by its card and never covers what is on screen.
+* **The kinds of 0.60.** `space` (`space.py`, `web/space.js`, `web/r_space.js`): a flat or 3D scene whose objects are
+  formulas (curves, surfaces, particles, arrows, fields) over the user's sliders and, when it has state, over solved
+  rates of change. `system` (`system.py`, `web/r_system.js`): parts with a small picture each, links, groups and one or
+  more ways through them; a light walks the steps, figures count along, the user's hand on the step slider stops it.
+* **One set per reply** (`sets.py`, `ensemble.py`, `records.py`). What a reply shows is one record: a visual, or a board
+  of up to four views. `ensemble.companions` works out further views from the first one by code, never by a model.
+  A visual a model finishes later joins the set as the record's next revision; the page adds the view and leaves the
+  others alone (`growth` in `core.js`). Only a lesson, a picture or a full set gives a second record
+  (`message["visuals"]`, at most six). `ui/visual_cards.py` shows a card per record; the miniature is painted from the
+  visual's own data (`ui/visual_sketch.py`). `onstage.choose` settles which view a message is about.
+* **The stage follows the words** (`tours.py`, `story.py`, `VisualController`). A beat is a place in the reply, a view and
+  a simulation's settings. A guided tour brings its beats; for a model's answer they are read from its sentences. They
+  play as the voice reaches them (or at a reading pace), and reach the page as one checked command (`beatRequested`).
+* **What a message says about visuals** (`asks.py`) is read before any subject: any visual, another one, a missing one,
+  or only praise. A lab asked for by name, "something cool" and "another one" are answered by a guided tour without a
+  model. An answer that shows nothing is told what is really on the stage (`onstage.stage_note`).
 * **The code panel** (`web/codegen.js`, `web/kit.js`) writes listings from the spec (matplotlib, pandas, SciPy,
   Manim, Mermaid, LaTeX, CSV, ICS and others) and shows the engine's own source and the data. It is text: nothing
   in it is run by Arnold.
@@ -259,7 +279,7 @@ to a model is counted (an API request is billed).
 * **Stage 2, with the model** (`composer.VisualComposer.run`): an explicit request ("show me", "draw",
   "plot") is drawn *before* the answer, which is then told what is on screen (or that nothing could be
   drawn); otherwise the pass runs after the answer. If the cues are not enough, one
-  small *decide* request picks visual yes/no and up to 3 types from `catalog.CATALOG` (60 types);
+  small *decide* request picks visual yes/no and up to 3 types from `catalog.CATALOG` (62 types);
   then one narrow-schema request per panel (`response_format` json_schema of that type only;
   a plain retry if the backend refuses it). At most 6 requests per turn; one repair per panel;
   a board keeps the panels that succeeded. Structured requests switch a reasoning model's thinking
@@ -278,7 +298,7 @@ to a model is counted (an API request is billed).
   examples "Illustrative example". More than 20 graph nodes is repaired, and cut only on the
   last attempt.
 * **Validation** (`spec.checked_proposal`, also re-run on every stored visual before it is shown):
-  the schema (`visual/visual.schema.json`, 23 branches) plus per-kind semantics (series lengths,
+  the schema (`visual/visual.schema.json`, 25 branches) plus per-kind semantics (series lengths,
   unique labels, parts ≥ 0, boxplot order, gauge range, acyclic sankey, existing country ids,
   electrons = protons, ...), unknown keys, duplicate ids, dangling edges, non-finite numbers,
   markup, control characters, URLs, 64 KB per visual (192 KB per board). The page checks again.

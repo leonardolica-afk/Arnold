@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from arnold.visual import catalog, choose, composer, geo, lenient, normalize, planner, templates
+from arnold.visual import catalog, choose, composer, geo, lenient, normalize, planner, sets, templates
 from arnold.visual.spec import VisualError, checked_proposal, item_ids
 
 FIX = Path(__file__).parent / "fixtures" / "visual"
@@ -263,7 +263,7 @@ def test_auto_mode_shows_templates_at_once_and_skips_single_facts():
                        ("what does a carbon atom look like?", "scene"), ("plot y = x^2 - 4", "plot"),
                        ("explain fourier series", "lab"), ("show me a pendulum", "sim")):
         p = planner.plan(text, "auto")
-        assert p.action == "show" and p.spec["kind"] == kind, text
+        assert p.action == "show" and sets.views(p.spec)[0]["kind"] == kind, text      # (a simulation opens as a set of views)
         checked_proposal(p.spec)
     assert planner.plan("how much costs a lamburgini", "auto").action == "none"
     assert planner.plan("Where is Italy located?", "request").action == "none"      # request: only when asked

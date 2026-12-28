@@ -13,6 +13,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, Signal
 
+from ..core.governor import CORTEX
 from ..decision.runtime import GPU_HEADROOM_MB, free_vram_mb
 from ..llm.endpoints import Endpoint, chat_endpoint
 from ..models import compat, fit
@@ -23,6 +24,7 @@ log = logging.getLogger(__name__)
 
 ALIAS = "arnold-cortex"
 MAX_PARAMS = 4e9
+THREADS = 6                         # the setting's default: the performance dial decides instead
 OVERHEAD_MB = 300                   # context and compute buffers of a small model at 4k
 
 
@@ -61,9 +63,10 @@ class CortexRuntime(QObject):
     state_changed = Signal(str)
 
     def __init__(self, config, registry, free_vram: Callable[[], Optional[int]] = free_vram_mb,
-                 parent: Optional[QObject] = None) -> None:
+                 parent: Optional[QObject] = None, governor=None) -> None:
         super().__init__(parent)
         self.config = config
+        self.governor = governor              # the performance dial, or None
         self.registry = registry
         self._free_vram = free_vram
         self.server = LlamaServer(self)
@@ -117,9 +120,11 @@ class CortexRuntime(QObject):
         self.on_gpu = layers != 0
         self.model = dict(entry)
         exe = resolve_server(str(self.config.get("reasoning.local.runtime_path", "") or ""))
+        threads = int(self.config.get("cortex.threads", THREADS))
+        extra = self.governor.server_args(CORTEX, exe, layers, 0 if threads == THREADS else threads,
+                                          layers == 0) if self.governor else []
         ok = self.server.start(entry, exe, ctx_size=int(self.config.get("cortex.ctx_size", 4096)),
-                               gpu_layers=layers, threads=int(self.config.get("cortex.threads", 6)), alias=ALIAS,
-                               cpu_only=layers == 0)
+                               gpu_layers=layers, threads=threads, alias=ALIAS, cpu_only=layers == 0, extra=extra)
         log.info("Conversational Cortex: %s on %s", display_name(entry), self.device_note)
         return ok, ("Loading…" if ok else self.server.error)
 

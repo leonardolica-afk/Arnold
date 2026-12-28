@@ -207,7 +207,7 @@
         b.appendChild(tr); rows.push(tr);
       })(m);
     })();
-    function row() { var m = names.reduce(function (s, n) { return s * 2 + (on[n] ? 1 : 0); }, 0); rows.forEach(function (r, i) { r.classList.toggle("sel", i === m); }); if (rows[m] && !ctx.quiet()) rows[m].scrollIntoView({block: "nearest"}); }
+    function row() { var m = names.reduce(function (s, n) { return s * 2 + (on[n] ? 1 : 0); }, 0); rows.forEach(function (r, i) { r.classList.toggle("sel", i === m); }); if (rows[m] && !ctx.quiet()) AV.bring(rows[m]); }
 
     var seg = AV.segmented(AV.tools(body), [["circuit", T("Circuit~Circuito")], ["both", T("Both~Os dois")], ["table", T("Table~Tabela")]], mode, function (v) { mode = v; AV.morph(layout, wrap, null); });
     seg.field.classList.add("bare");

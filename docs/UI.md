@@ -81,7 +81,7 @@ Useful knobs:
 * **Inside the visual** (chart, diagram, globe, scene and simulation styles, colours, fonts, the
   cyan focus accent, the board layout and paging): Arnold's own page source in
   `src/arnold/visual/web/` (`board.css`, `core.js`, `r_chart.js`, `r_graph.js`, `r_geo.js`,
-  `r_scene.js`, `r_sim.js`, `r_info.js`). Edit there, then run
+  `r_scene.js`, `r_sim.js`, `r_info.js`, and since 0.59 one file per newer kind). Edit there, then run
   `.venv\Scripts\python.exe -I scripts\build_visual_stage.py` (after `fetch_visual_libs.py` once)
   and check with `scripts\visual_smoke.py --shots <dir>`.
 * **The stage around it** (hand-off timing, eye fade, corner light, atmosphere): `ui/tuning.py`

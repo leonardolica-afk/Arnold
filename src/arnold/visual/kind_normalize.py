@@ -1,7 +1,7 @@
 """Turn a model's imperfect reply for one of the newer kinds into a valid visual (pure).
 
 The companion of ``normalize.py``: the same idea (map what the model meant, clip, drop what is broken, never invent)
-for ``dynamics``, ``math``, ``motion``, ``lesson``, ``logic``, ``sheet`` and ``calendar``. Three things are special here:
+for ``dynamics``, ``math``, ``motion``, ``lesson``, ``logic``, ``sheet``, ``calendar``, ``space`` (in ``space.py``) and ``system`` (in ``system.py``). Three things are special here:
 
 * **TeX inside JSON.** ``"\\frac"`` written with one backslash reads as a form feed and "rac". ``tex_escapes`` repairs
   the raw reply before it is parsed.
@@ -16,7 +16,7 @@ import re
 from datetime import date
 from typing import Any, Optional
 
-from . import expr, kinds, labs, logic_expr
+from . import expr, kinds, labs, logic_expr, space, system
 from .kind_catalog import COLOURS
 from .normalize import MODEL_SOURCE, _first, clean, num
 
@@ -853,5 +853,5 @@ def normalize(kind: str, obj: dict, *, pt: bool = False, question: str = "", tit
     if pt:
         head["lang"] = "pt"
     body = {"dynamics": lambda: dynamics(obj, pt), "math": lambda: maths(obj, pt), "motion": lambda: motion(obj, pt), "lesson": lambda: lesson(obj, pt, question), "logic": lambda: logic(obj, pt),
-            "sheet": lambda: sheet(obj, pt, source, illustrative), "calendar": lambda: calendar(obj, pt, date.today())}[kind]()
+            "sheet": lambda: sheet(obj, pt, source, illustrative), "calendar": lambda: calendar(obj, pt, date.today()), "space": lambda: space.normalize(obj, pt), "system": lambda: system.normalize(obj, pt)}[kind]()
     return {**head, **body}

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import compat
 from .registry import display_name
 
 
@@ -27,7 +28,7 @@ def core_choices(config, registry) -> list[Choice]:
     profile = config.get("reasoning.active_api_profile", "")
     items = [Choice("off", "", "Disabled (no model)", mode == "disabled")]
     items += [Choice("local", e["key"], f"Local · {display_name(e)}", mode == "local" and e["key"] == key)
-              for e in registry.entries() if not e.get("missing")]
+              for e in registry.entries() if not e.get("missing") and compat.runs_alone(e)]
     items += [Choice("api", p["id"], f"API · {p['name']} ({p.get('model') or '?'})",
                      mode == "api" and p["id"] == profile) for p in config.api_profiles()]
     return items

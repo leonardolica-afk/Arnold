@@ -1,0 +1,200 @@
+{
+ "version": 2,
+ "kind": "system",
+ "title": "What happens when you ask Arnold something",
+ "summary": "Two minds, one memory and a stage, all on this computer.",
+ "groups": [
+  {
+   "id": "minds",
+   "label": "Two minds"
+  },
+  {
+   "id": "stage",
+   "label": "What you notice"
+  }
+ ],
+ "parts": [
+  {
+   "id": "you",
+   "label": "You",
+   "detail": "You type or you speak.",
+   "look": "person"
+  },
+  {
+   "id": "hear",
+   "label": "Hearing",
+   "detail": "Speech becomes text on this computer.",
+   "look": "mic"
+  },
+  {
+   "id": "route",
+   "label": "Router",
+   "detail": "Decides who answers and what to draw.",
+   "look": "filter"
+  },
+  {
+   "id": "cortex",
+   "label": "Quick mind",
+   "detail": "A small model on the processor: the first take.",
+   "look": "idea",
+   "group": "minds"
+  },
+  {
+   "id": "core",
+   "label": "Big mind",
+   "detail": "A large model on the graphics card: the thorough answer.",
+   "look": "brain",
+   "group": "minds"
+  },
+  {
+   "id": "memory",
+   "label": "Memory",
+   "detail": "What you told Arnold, stored on your disk.",
+   "look": "database"
+  },
+  {
+   "id": "web",
+   "label": "Web search",
+   "detail": "Only when you switch it on.",
+   "look": "globe"
+  },
+  {
+   "id": "draw",
+   "label": "Visual engine",
+   "detail": "Checks the data, then draws it.",
+   "look": "chart",
+   "group": "stage"
+  },
+  {
+   "id": "voice",
+   "label": "Voice",
+   "detail": "Reads the answer aloud.",
+   "look": "speaker",
+   "group": "stage"
+  }
+ ],
+ "links": [
+  {
+   "from": "you",
+   "to": "hear"
+  },
+  {
+   "from": "hear",
+   "to": "route"
+  },
+  {
+   "from": "route",
+   "to": "cortex"
+  },
+  {
+   "from": "route",
+   "to": "core"
+  },
+  {
+   "from": "memory",
+   "to": "core",
+   "label": "facts"
+  },
+  {
+   "from": "web",
+   "to": "core",
+   "label": "pages"
+  },
+  {
+   "from": "cortex",
+   "to": "core",
+   "label": "first take",
+   "kind": "control"
+  },
+  {
+   "from": "core",
+   "to": "draw"
+  },
+  {
+   "from": "cortex",
+   "to": "voice"
+  },
+  {
+   "from": "core",
+   "to": "voice"
+  },
+  {
+   "from": "voice",
+   "to": "you",
+   "label": "your next question",
+   "kind": "back"
+  }
+ ],
+ "modes": [
+  {
+   "label": "A hard question",
+   "steps": [
+    {
+     "at": "you",
+     "do": "Ask",
+     "say": "Why do bridges hum in the wind?"
+    },
+    {
+     "at": "hear",
+     "do": "Listen",
+     "say": "Your voice becomes text without leaving the computer."
+    },
+    {
+     "at": "route",
+     "do": "Route",
+     "say": "Needs thought and a picture: both minds."
+    },
+    {
+     "at": "cortex",
+     "do": "First take",
+     "say": "A quick guess, said aloud at once."
+    },
+    {
+     "at": "core",
+     "do": "Think it through",
+     "say": "It reads the guess too, and may disagree."
+    },
+    {
+     "at": "draw",
+     "do": "Draw",
+     "say": "Two or three views, checked before they appear."
+    },
+    {
+     "at": "voice",
+     "do": "Explain",
+     "say": "The visuals move along with the words."
+    }
+   ]
+  },
+  {
+   "label": "Small talk",
+   "steps": [
+    {
+     "at": "you",
+     "do": "Say hello",
+     "say": "Nothing here needs a big model."
+    },
+    {
+     "at": "hear",
+     "do": "Listen",
+     "say": "Same ears."
+    },
+    {
+     "at": "route",
+     "do": "Route",
+     "say": "One mind is enough."
+    },
+    {
+     "at": "cortex",
+     "do": "Reply",
+     "say": "The quick mind answers by itself."
+    },
+    {
+     "at": "voice",
+     "do": "Speak",
+     "say": "About a second later."
+    }
+   ]
+  }
+ ]
+}

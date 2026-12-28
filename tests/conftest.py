@@ -115,6 +115,58 @@ def fail_on_slot_exceptions(request):
         pytest.fail("exception raised inside a Qt callback during the test:\n" + caught[0], pytrace=False)
 
 
+_STRAY: list = []
+
+
+def _watch_stray_windows() -> None:
+    """Note every plain window that Arnold's own code opens (the main window and popups aside)."""
+    import traceback
+
+    from PySide6.QtCore import QEvent, QObject, Qt
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    class Watch(QObject):
+        def eventFilter(self, obj, event) -> bool:  # noqa: N802
+            if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.windowType() == \
+                    Qt.WindowType.Window and obj.parentWidget() is None and type(obj).__name__ != "MainWindow":
+                caller = traceback.extract_stack()[-2]
+                if "arnold" in Path(caller.filename).parts and "src" in Path(caller.filename).parts:
+                    _STRAY.append(f"{type(obj).__name__} {obj.width()}x{obj.height()} shown by "
+                                  f"{Path(caller.filename).name}:{caller.lineno}")
+            return False
+
+    started = QApplication.__init__
+
+    def init(self, *args) -> None:
+        started(self, *args)
+        self._stray_watch = Watch()
+        self.installEventFilter(self._stray_watch)
+
+    QApplication.__init__ = init
+
+
+_watch_stray_windows()
+
+
+@pytest.fixture(autouse=True)
+def no_stray_windows():
+    """``setVisible(True)`` on a widget that is in no window yet opens one: the owner saw small white windows flash
+    over Arnold whenever a list was rebuilt while something loaded (the fit badge of each model row, until 0.60)."""
+    _STRAY.clear()
+    yield
+    found, _STRAY[:] = list(dict.fromkeys(_STRAY)), []
+    if found:
+        pytest.fail("Arnold opened a stray window: " + "; ".join(found), pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def no_graphics_card(monkeypatch):
+    """What is free on this computer's graphics card must not decide a test: the ones about it bring their own."""
+    from arnold.core import monitor
+
+    monkeypatch.setattr(monitor, "graphics", lambda: None)
+
+
 @pytest.fixture(autouse=True)
 def visual_host_kind(request, monkeypatch):
     """The stage uses a fake visual host unless the test is marked ``webengine``."""

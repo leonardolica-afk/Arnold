@@ -83,6 +83,23 @@ CUES = [
      r"(?:law of|newton'?s) cooling|lei do resfriamento|(?:radioactive|exponential) decay|decaimento (?:radioativo|exponencial)|half[- ]li(?:fe|ves)(?!\s*(?:\d|alyx|game))|"
      r"meia[- ]vida|compound interest|juros compostos|(?:differential|rate) equations?|equa[cç](?:[aã]o|[oõ]es) diferencia(?:l|is)|chemical kinetics|"
      r"cin[eé]tica qu[ií]mica|pharmacokinetic\w*|farmacocin[eé]tic\w*|population dynamics|din[aâ]mica populacional)\b", {"dynamics": 4}),
+    # what happens inside a thing that has parts
+    (r"\b(pipelines?|architecture of (?!(?:an? |the )?(?:\w+ )?neural)|arquitetura d[aeo] (?!(?:uma )?rede neural)|(?:software|system|network|computer|model|cloud) architecture|arquitetura de (?:software|sistemas?|redes?)|block diagrams?|system diagrams?|"
+     r"under the hood|por baixo do cap[oô]|inner workings|inside (?:an?|the|my|your)|por dentro d[aeo]|what happens (?:inside|when (?:i|you|we) (?:type|click|press|open|send|visit|search|turn|flip))|"
+     r"o que acontece (?:dentro|quando (?:eu|voc[eê]|a gente))|data ?flow|fluxo de dados)\b", {"system": 3}),
+    (r"\b(?:how (?:does|do|is|are)|explain(?: (?:to )?me)? (?:how|the)|show me how|como (?:funcionam?|[eé] que)|expli(?:que|ca)(?: como)?)\b.{0,30}?\b((?:jet |car |steam |combustion |electric |diesel |rocket |stirling )?(?:engine|motor)s?|"
+     r"cpus?|gpus?|processors?|computers?|internet|wi-?fi|bluetooth|gps|routers?|servers?|browsers?|search engines?|compilers?|operating systems?|databases?|blockchains?|bitcoin|"
+     r"transformers?|language models?|llms?|chatgpt|gemini|chatbots?|voice assistants?|speech recognition|image generators?|diffusion models?|refrigerators?|fridges?|air conditioners?|heat pumps?|microwaves?|"
+     r"batter(?:y|ies)|solar panels?|nuclear (?:reactor|power plant)s?|power (?:plant|grid)s?|wind turbines?|dams?|toilets?|locks?|cameras?|telescopes?|microscopes?|printers?|radars?|radios?|televisions?|speakers?|microphones?|"
+     r"hearts?|lungs?|kidneys?|liver|stomach|digestive system|nervous system|immune system|circulatory system|brains?|eyes?|ears?|supply chains?|credit cards?|elevators?|escalators?|dishwashers?|washing machines?|"
+     r"motor(?:es)?|computador(?:es)?|processador(?:es)?|navegador(?:es)?|compilador(?:es)?|geladeiras?|ar[- ]condicionado|micro-?ondas|baterias?|pain(?:el|[eé]is) solar(?:es)?|usinas?|reator(?:es)?|c[aâ]meras?|cora[cç][aã]o|pulm(?:[aã]o|[oõ]es)|rins?|est[oô]mago|sistema (?:digestivo|nervoso|imunol[oó]gico|circulat[oó]rio)|c[eé]rebro|olhos?|ouvidos?|elevador(?:es)?|cart(?:[aã]o|[oõ]es) de cr[eé]dito)\b", {"system": 4}),
+    # a shape or a motion that formulas describe, seen in 3D with its sliders
+    (r"\b(parametric (?:curves?|surfaces?|equations?|plots?)|(?:curvas?|superf[ií]cies?|equa[cç][oõ]es) param[eé]tricas?|(?:double |triple )?helix|helices|(?:dupla |tripla )?h[eé]lices?|tor(?:us|i)\b(?! knots?)|"
+     r"toroids?|toroides?|hyperboloids?|hiperboloides?|hiperbol[oó]ides?|helicoids?|helicoides?|catenoids?|minimal surfaces?|superf[ií]cies? m[ií]nimas?|"
+     r"polar (?:curves?|equations?)|curvas? polar(?:es)?|cardioids?|cardi[oó]ides?|lemniscates?|lemniscatas?|(?:archimedean|logarithmic|golden|fibonacci) spirals?|"
+     r"espira(?:l|is) (?:de arquimedes|logar[ií]tmicas?|[aá]ureas?|de fibonacci)|fibonacci sphere|esfera de fibonacci|phyllotaxis|filotaxia|crystal (?:lattices?|structures?)|"
+     r"(?:rede|estrutura)s? cristalinas?|(?:3d|three[- ]dimensional) vector fields?|campos? vetoria(?:l|is) (?:em )?3d|(?:crank|piston|slider[- ]crank|cam|gear) mechanisms?|mecanismos? biela[- ]manivela|"
+     r"solenoids?|solenoides?|spirographs?|space curves?|curvas? espacia(?:l|is))\b", {"space": 4}),
     (r"\b(derivations? of|derive (?:the|this|it|that|an?|newton\w*|einstein\w*)|dedu[cç][aã]o d[aeo]|deduz(?:a|ir)|prove (?:that|the|it|this)|"
      r"(?:mathematical|formal|geometric|visual) proofs?|proofs? (?:that|by \w+)|proofs? of (?:the |a |an )?(?:[\w']+ ){0,3}?(?:theorems?|formulas?|identity|inequality|lemma|law|irrationality|infinitude|sum)|prove que|demonstr(?:e|ar|a[cç][aã]o) (?:que|d[aeo]|o|a)|"
      r"solve (?:the |this |an? )?(?:equation|system|integral|inequality|problem)|resolv(?:a|er) (?:a |o |uma? )?(?:equa[cç][aã]o|sistema|integral|inequa[cç][aã]o)|"
@@ -374,7 +391,7 @@ def suggest(text: str) -> Suggestion:
 
 
 _ORDER = ("double_slit", "pendulum", "projectile", "vectorscope", "harmonics", "spring", "wave", "orbit",
-          "solar_system", "molecule", "atom", "logic", "dynamics", "math", "lesson", "calendar", "sheet", "surface", "model", "shapes", "function", "motion", "globe", "map", "line", "bar_race", "donut", "proportion",
+          "solar_system", "molecule", "atom", "logic", "space", "system", "dynamics", "math", "lesson", "calendar", "sheet", "surface", "model", "shapes", "function", "motion", "globe", "map", "line", "bar_race", "donut", "proportion",
           "bar_horizontal", "dumbbell", "histogram", "boxplot", "scatter", "sankey", "funnel", "waterfall", "pareto",
           "heatmap", "radar", "stats", "timeline", "flowchart", "cycle", "hierarchy", "mind_map", "compare",
           "bar_grouped", "network", "gauge", "bar", "treemap")

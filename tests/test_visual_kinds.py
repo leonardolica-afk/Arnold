@@ -30,7 +30,8 @@ def read(kind: str, obj: dict, question: str = "", pt: bool = False) -> dict:
 
 # -- the strict door ---------------------------------------------------------------------------------------
 @pytest.mark.parametrize("name", ["calendar", "dynamics", "dynamics_one", "dynamics_units", "lesson", "logic", "math", "math_plot", "motion", "motion_shapes",
-                                  "sheet", "timeline_lanes", "timeline_scale"])
+                                  "sheet", "space_attractor", "space_current", "space_curve", "space_helix", "space_knot", "space_particle", "space_waves", "system_arnold", "system_plain", "system_thought",
+                                  "timeline_lanes", "timeline_scale"])
 def test_the_fixtures_of_the_new_kinds_are_valid_and_described(name):
     spec = fixture(name)
     assert checked_proposal(copy.deepcopy(spec)) == spec
@@ -42,6 +43,22 @@ def test_the_fixtures_of_the_new_kinds_are_valid_and_described(name):
     ("dynamics", lambda s: s["variables"][0].update(rate="a*r"), "unknown name r"),            # R is not r
     ("dynamics", lambda s: s["parameters"][0].update(value=99), "range"),
     ("dynamics", lambda s: s["variables"][1].update(id="R"), "repeats a name"),
+    ("space_knot", lambda s: s["objects"][0].update(x="__import__('os')"), ""),
+    ("space_knot", lambda s: s["objects"][0].update(x="R*cos(q9)"), "unknown name q9"),
+    ("space_knot", lambda s: s["objects"][0].pop("y"), "needs y"),
+    ("space_knot", lambda s: s["parameters"][0].update(id="s"), "already means"),
+    ("space_knot", lambda s: s["parameters"][0].update(value=1e6), "range"),
+    ("space_knot", lambda s: s["objects"][0].update(x="1/0", y="1/0", z="1/0"), "no value"),
+    ("space_knot", lambda s: s["objects"].append(dict(s["objects"][0])), "repeats an object"),
+    ("space_particle", lambda s: s["state"][0].update(rate="vx + nothing"), "unknown name nothing"),
+    ("space_curve", lambda s: s["objects"][0].update(type="surface", z="u"), "3D"),
+    ("system_thought", lambda s: s["links"][0].update(to="ghost"), "does not exist"),
+    ("system_thought", lambda s: s["links"][0].update(to=s["links"][0]["from"]), "to itself"),
+    ("system_thought", lambda s: s["links"].append(dict(s["links"][0])), "repeats a link"),
+    ("system_thought", lambda s: s["parts"][0].update(group="ghost"), "not listed"),
+    ("system_thought", lambda s: s["modes"][0]["steps"][0].update(at="ghost"), "does not exist"),
+    ("system_thought", lambda s: s["modes"][0]["steps"][0]["values"].pop(), "one value per figure"),
+    ("system_thought", lambda s: s["parts"][0].update(label="<script>"), ""),
     ("math", lambda s: s["steps"][0].update(tex="\\href{x}{y}"), ""),
     ("math", lambda s: s["steps"][0].update(tex="\\includegraphics{x}"), ""),
     ("motion", lambda s: s["steps"][0]["actions"][0].update(id="ghost"), "not on the stage"),
@@ -86,6 +103,33 @@ def test_dynamics_are_read_from_many_spellings():
 def test_temperature_is_never_read_as_time():
     with pytest.raises(VisualError, match="unknown name T"):
         read("dynamics", {"variables": [{"id": "H", "label": "Heat", "start": 5, "rate": "-k*T"}], "parameters": [{"id": "k", "label": "k", "value": .3}], "duration": 40})
+
+
+def test_scenes_are_read_from_many_spellings():
+    s = read("space", {"title": "Torus knot", "view": "3D", "parameters": {"p": 2, "q": {"value": 3, "min": 1, "max": 9}}, "objects": [
+        {"kind": "parametric_curve", "name": "Knot", "colour": "gold", "t_range": [0, "2*pi"], "x": "(2+cos(q*t))*cos(p*t)", "y": "(2 + cos(q*t))*sin(p*t)", "z": "sin(q*t)"}]})
+    knot = s["objects"][0]
+    assert knot["type"] == "curve" and knot["color"] == "amber" and (knot["from"], knot["to"]) == ("0", "2*pi")
+    assert "s" in knot["x"] and [p["id"] for p in s["parameters"]] == ["p", "q"] and "view" not in s
+    s = read("space", {"parameters": [], "state": [{"id": "x", "start": 1, "rate": "-y"}, {"id": "y", "start": 0, "rate": "x"}], "objects": [{"type": "particle", "label": "Moon", "x": "x", "y": "y", "trail": 9000}]})
+    assert s["view"] == "flat" and s["objects"][0]["trail"] == 5000                       # nothing in it is ever above the floor
+    with pytest.raises(VisualError):
+        read("space", {"objects": [{"type": "curve", "label": "empty"}]})
+
+
+def test_systems_are_read_from_many_spellings():
+    s = read("system", {"title": "A web page", "nodes": [{"name": "Your browser", "description": "Asks"}, {"name": "DNS server", "icon": "search"}, {"id": "srv", "label": "Web server", "group": "Data centre"}],
+                        "clusters": [{"name": "Data centre"}, {"name": "Nobody here"}],
+                        "edges": [{"source": "Your browser", "target": "DNS server"}, {"source": "DNS server", "target": "srv", "type": "signal"}, {"source": "srv", "target": "Your browser", "type": "feedback"},
+                                  {"source": "srv", "target": "a ghost"}, {"source": "srv", "target": "srv"}],
+                        "metrics": [{"name": "Time", "unit": "ms"}],
+                        "scenarios": [{"name": "First visit", "steps": [{"node": "Your browser", "action": "Ask", "values": [0]}, {"node": "ghost", "action": "?"}, {"node": "srv", "text": "Sends the page.", "values": [80]}]}]})
+    assert [p["look"] for p in s["parts"]] == ["screen", "lens", "globe"] and s["parts"][2]["group"] == "data_centre" and len(s["groups"]) == 1
+    assert [a.get("kind") for a in s["links"]] == [None, "control", "back"]
+    assert [q["at"] for q in s["modes"][0]["steps"]] == ["your_browser", "srv"] and s["figures"] == [{"label": "Time", "unit": "ms"}]
+    s = read("system", {"parts": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}], "links": [{"from": "a", "to": "b"}], "figures": [{"label": "Heat"}],
+                        "modes": [{"label": "x", "steps": [{"at": "a", "do": "Go", "values": [1]}, {"at": "b", "do": "Stop"}]}]})
+    assert "figures" not in s and all("values" not in q for q in s["modes"][0]["steps"])        # known at one step only: not a figure
 
 
 def test_a_lesson_is_read_from_many_spellings():

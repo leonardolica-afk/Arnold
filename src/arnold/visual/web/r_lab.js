@@ -247,6 +247,8 @@
         L.dirty = true;
         if (!silent && engine && engine.change) engine.change(id, v);
       },
+      /* A slider whose end depends on another control. */
+      limit: function (id, max) { var c = inputs[id]; if (c && c.kind === "slider") c.el.limit(max); if (L.p[id] > max) L.p[id] = max; },
       show: function (id, on) { var c = inputs[id]; if (c && c.el.field) c.el.field.hidden = !on; },
       play: function (on) { if (def.still) return; L.playing = on; if (L.pb) L.pb.set(on); L.dirty = true; },
       tip: function (s) { tip.textContent = s ? T(s) : ""; tip.style.opacity = s ? 1 : 0; },
@@ -272,14 +274,17 @@
       if ((def.presets || []).length) {
         var ps = AV.select(dock.grid, {label: T(def.preset_label || "Preset~Exemplo"), again: true, placeholder: T("Custom~Personalizado"),
           options: def.presets.map(function (x) { return [x.id, T(x.label)]; }), value: L.preset || (given.params && Object.keys(given.params).length ? null : def.presets[0].id),
-          onChange: function (id) { apply(id); }});
+          onChange: function (id) { taken(); apply(id); }});
         inputs.preset = {kind: "select", el: ps};
       }
       shown.forEach(function (c) { inputs[c.id] = control(c); });
       if (!shown.length && !(def.presets || []).length) dock.set(false, true);
       dock.fit();
     }
+    /* The user set something: it is theirs now, and a tour no longer moves it. */
+    function taken() { if (moving) { moving.stop(); moving = null; } if (ctx.mine) ctx.mine(); }
     function changed(id, v) {
+      taken();
       L.p[id] = v; L.dirty = true;
       if (engine && engine.change) engine.change(id, v);
     }
@@ -296,15 +301,57 @@
       if (c.t === "formula") return {kind: "formula", el: AV.formula(dock.grid, {label: label, vars: c.vars, value: L.p[c.id], onChange: function (v) { changed(c.id, v); }})};
       return {kind: "button", el: AV.button(dock.grid, {label: label, icon: c.icon, onClick: function () { L.dirty = true; if (engine && engine.press) engine.press(c.id); }})};
     }
+    var moving = null;
+    /* What is on screen now, as a still that fades over the next state: a change of scene without a cut. */
+    function still() {
+      if (dead || AV.quiet() || !ctx.shown() || L.w < 2 || L.h < 2) return;
+      var c = AV.el("canvas", "av-still"), dpr = Math.min(1.5, window.devicePixelRatio || 1), q, box = view.getBoundingClientRect(), kx = L.w / (box.width || 1), now = performance.now() / 1000;
+      c.width = Math.round(L.w * dpr); c.height = Math.round(L.h * dpr);
+      q = c.getContext("2d");
+      q.scale(dpr, dpr);
+      try {
+        // a WebGL surface can only be read in the same task that painted it
+        if (stage) stage.tick(0, now); else if (L.glx && engine.draw) engine.draw(0, now);
+        Array.prototype.forEach.call(view.querySelectorAll("canvas"), function (x) {
+          var r = x.getBoundingClientRect();
+          if (!x.classList.contains("av-still") && x.width && r.width) q.drawImage(x, (r.left - box.left) * kx, (r.top - box.top) * kx, r.width * kx, r.height * kx);
+        });
+      } catch (e) { return; }
+      view.appendChild(c);
+      var fade = c.animate([{opacity: 1}, {opacity: 0}], {duration: 520, easing: "cubic-bezier(.4,0,.3,1)", fill: "forwards"});
+      fade.onfinish = fade.oncancel = function () { if (c.parentNode) c.parentNode.removeChild(c); };
+    }
+    /* Controls travel to new values as if a hand moved them: numbers glide, choices switch. */
+    function travel(goal, ms) {
+      if (moving) moving.stop();
+      var from = {}, nums = [];
+      Object.keys(goal).forEach(function (k) {
+        if (goal[k] === L.p[k]) return;
+        if (typeof goal[k] === "number") { from[k] = L.p[k]; nums.push(k); } else L.set(k, goal[k]);
+      });
+      if (!nums.length) { moving = null; return; }
+      var ctl = {};
+      def.controls.forEach(function (c) { ctl[c.id] = c; });
+      moving = AV.tween(ms, function (t) {
+        if (dead) return;
+        nums.forEach(function (k) {
+          var c = ctl[k], v = AV.lerp(from[k], goal[k], t);
+          v = t >= 1 ? goal[k] : +(c.min + Math.round((v - c.min) / c.step) * c.step).toFixed(8);
+          if (v !== L.p[k]) L.set(k, v);
+        });
+      }, function () { moving = null; }, AV.ease.inOut);
+    }
     /* A preset moves its sliders to their new places, then tells the engine. */
-    function apply(id) {
+    function apply(id, then) {
       var pre = def.presets.filter(function (x) { return x.id === id; })[0];
       if (!pre) return;
+      if (moving) moving.stop();
       L.preset = id;
       var from = Object.assign({}, L.p), goal = settle(def, {preset: id});
+      if (!pre.glide) still();
       Object.keys(goal).forEach(function (k) { if (typeof goal[k] !== "number") L.set(k, goal[k], true); });
       if (engine.change && !pre.glide) { Object.keys(goal).forEach(function (k) { L.p[k] = goal[k]; }); engine.change("preset", id); }
-      AV.tween(pre.glide ? 700 : 320, function (t) {
+      moving = AV.tween(pre.glide ? 700 : 320, function (t) {
         if (dead) return;
         Object.keys(goal).forEach(function (k) {
           if (typeof goal[k] !== "number") return;
@@ -314,7 +361,17 @@
         });
         L.dirty = true;
         if (pre.glide && engine.change) engine.change("preset", id);
-      }, null, AV.ease.inOut);
+      }, function () { moving = null; if (then && !dead) then(); }, AV.ease.inOut);
+    }
+    /* The next part of a tour, or a new version of the same visual: go to this preset and these settings from wherever
+       the lab is now, without starting over. */
+    function tune(to) {
+      var pre = to.preset || null, params = to.params || {}, some = Object.keys(params).length > 0;
+      if (pre && pre !== L.preset) {
+        if (inputs.preset) inputs.preset.el.set(pre);
+        apply(pre, some ? function () { travel(only(params), 900); } : null);
+      } else travel(some ? only(params) : settle(def, {preset: pre}), 900);
+      function only(q) { var all = settle(def, {preset: pre, params: q}), out = {}; Object.keys(q).forEach(function (k) { if (k in all) out[k] = all[k]; }); return out; }
     }
 
     // -- pointer ------------------------------------------------------------------------------------
@@ -417,6 +474,17 @@
       },
       resize: function () { size(); if (engine.resize) engine.resize(); if (stage) stage.resize(); },
       focus: function (id) { sel = id; L.dirty = true; if (engine.focus) engine.focus(id); },
+      tune: tune,
+      /* Another version of this visual (an edit): true when it is the same lab, which then goes there by itself. */
+      update: function (spec, asked) {
+        if (spec.lab !== def.id || (spec.lang || "en") !== lang) return false;
+        if (asked) return true;
+        given = {params: spec.params, preset: spec.preset, lang: lang, source: given.source};
+        if (spec.preset && spec.preset !== L.preset) tune(spec);
+        else travel(settle(def, given), 700);
+        if (inputs.preset && spec.params && Object.keys(spec.params).length) inputs.preset.el.set(null);
+        return true;
+      },
       reset: function () {
         sel = null; L.time = 0; L.rnd = AV.random(L.seed);
         var fresh = settle(def, given);

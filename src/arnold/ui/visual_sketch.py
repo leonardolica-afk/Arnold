@@ -34,7 +34,7 @@ _PLOTS = {"bar": "Bar chart~Gráfico de barras", "bar_horizontal": "Ranking~Rank
 _KINDS = {"graph": "Diagram~Diagrama", "chart": "Chart~Gráfico", "orbit": "Simulation~Simulação", "globe": "Globe~Globo", "map": "Map~Mapa",
           "scene": "3D scene~Cena 3D", "sim": "Simulation~Simulação", "stats": "Key figures~Números principais", "timeline": "Timeline~Linha do tempo",
           "compare": "Comparison~Comparação", "proportion": "Proportions~Proporções", "code": "Code~Código", "image": "Pictures~Imagens",
-          "board": "Board~Painel", "lab": "Interactive lab~Laboratório interativo", "dynamics": "Simulation~Simulação", "math": "Derivation~Dedução",
+          "board": "Board~Painel", "lab": "Interactive lab~Laboratório interativo", "dynamics": "Simulation~Simulação", "space": "3D scene~Cena 3D", "system": "How it works~Como funciona", "math": "Derivation~Dedução",
           "motion": "Animation~Animação", "lesson": "Lesson~Lição", "logic": "Logic circuit~Circuito lógico", "sheet": "Data sheet~Planilha",
           "calendar": "Calendar~Calendário"}
 _LAYOUTS = {"flow": "Flow chart~Fluxograma", "flow_down": "Flow chart~Fluxograma", "tree": "Hierarchy~Hierarquia", "radial": "Mind map~Mapa mental",
@@ -298,7 +298,7 @@ def _rows(p: QPainter, values: list[float], r: QRectF) -> None:
         p.drawRoundedRect(QRectF(r.left(), r.top() + i * h, max(2.0, r.width() * abs(v) / (max(map(abs, values)) or 1.0)), h - 2), 1.5, 1.5)
 
 
-def _graph(p: QPainter, spec: dict, r: QRectF) -> None:
+def _graph(p: QPainter, spec: dict, r: QRectF, tints: Optional[dict] = None) -> None:
     nodes = [n["id"] for n in spec["nodes"]][:12]
     layout = spec.get("layout") or "flow"
     at: dict[str, tuple[float, float]] = {}
@@ -329,7 +329,7 @@ def _graph(p: QPainter, spec: dict, r: QRectF) -> None:
             _line(p, [at[e["source"]], at[e["target"]]], "#5a6b7a", 1.0)
     for i, n in enumerate(nodes):
         x, y = at[n]
-        _fill(p, LINE if i == 0 else "#4c7fa8")
+        _fill(p, (tints or {}).get(n) or (LINE if i == 0 else "#4c7fa8"))
         p.drawRoundedRect(QRectF(x - 4, y - 2.6, 8, 5.2), 1.8, 1.8)
 
 
@@ -775,7 +775,138 @@ def _lab_string(p: QPainter, r: QRectF) -> None:
         _curve(p, lambda u, a=k: 0.85 * a * math.sin(3 * math.pi * u), r, LINE if k == 1.0 else "#4c7fa8", width=1.5 if k == 1.0 else 1.0)
 
 
-_LABS = {"epicycles": _lab_epicycles, "epicycle_draw": _lab_epicycles, "linear_map": _lab_grid, "taylor": _lab_taylor, "vector_field": _lab_field,
+def _spun(points, r: QRectF, theta: float = 0.7, tilt: float = 0.42) -> list[tuple[float, float]]:
+    """Points in space (x right, y away, z up) as the miniature of a scene: turned, tilted and fitted."""
+    c, s, u, v = math.cos(theta), math.sin(theta), math.cos(tilt), math.sin(tilt)
+    return _fit([[(x * c - y * s, z * u - (x * s + y * c) * v) for x, y, z in points]], r)[0]
+
+
+def _lab_curves(p: QPainter, r: QRectF) -> None:
+    _line(p, _fit([[(math.sin(3 * t / 60 + 1.57), math.sin(4 * t / 60)) for t in range(378)]], r.adjusted(8, 0, -8, 0))[0], LINE, 1.2)
+
+
+def _lab_knot(p: QPainter, r: QRectF) -> None:
+    row = [((1.8 + 0.75 * math.cos(3 * t / 40)) * math.cos(2 * t / 40), (1.8 + 0.75 * math.cos(3 * t / 40)) * math.sin(2 * t / 40), 0.75 * math.sin(3 * t / 40)) for t in range(253)]
+    spots = _spun(row, r.adjusted(4, 0, -4, 0), 0.4, 0.9)
+    for i in range(0, 252, 28):
+        _line(p, spots[i:i + 29], (LINE, "#a58bff", "#3fd6b4")[i // 28 % 3], 2.6)
+
+
+def _lab_strip(p: QPainter, r: QRectF) -> None:
+    def at(u: float, v: float) -> tuple[float, float, float]:
+        k = 2 + v * math.cos(u / 2)
+        return k * math.cos(u), k * math.sin(u), v * math.sin(u / 2)
+    row = [at(i * math.pi / 24, v) for i in range(49) for v in (-0.8, 0.8)]
+    spots = _spun(row, r.adjusted(4, 0, -4, 0), 0.5, 0.7)
+    for i in range(49):
+        _line(p, [spots[2 * i], spots[2 * i + 1]], LINE if i % 2 else "#ff7fae", 1.0, 200)
+
+
+def _lab_wavy(p: QPainter, r: QRectF) -> None:
+    n = 17
+    row = [(x / 4 - 2, y / 4 - 2, 0.42 * math.sin(3.4 * math.hypot(x / 4 - 2, y / 4 - 2)) / (0.6 + math.hypot(x / 4 - 2, y / 4 - 2))) for x in range(n) for y in range(n)]
+    _net(p, _spun(row, r, 0.75, 0.55), n, LINE)
+
+
+def _lab_dent(p: QPainter, r: QRectF) -> None:
+    n = 17
+    row = [(x / 4 - 2, y / 4 - 2, -0.7 / math.sqrt((x / 4 - 2) ** 2 + (y / 4 - 2) ** 2 + 0.2)) for x in range(n) for y in range(n)]
+    _net(p, _spun(row, r, 0.75, 0.6), n, "#5b93e8")
+    _dot(p, r.center().x(), r.center().y() + r.height() * 0.16, 3.4, "#ffc046")
+
+
+def _lab_hills(p: QPainter, r: QRectF) -> None:
+    n = 21
+    row = [(x / 5 - 2, y / 5 - 2, max(-0.12, 0.5 * math.sin(x * 0.52 + 0.6) * math.cos(y * 0.43) + 0.2 * math.sin(x * 1.1 + y * 0.9))) for x in range(n) for y in range(n)]
+    _net(p, _spun(row, r, 0.75, 0.6), n, "#6fae5a")
+
+
+def _net(p: QPainter, spots: list, n: int, color: str) -> None:
+    for i in range(n):
+        _line(p, spots[i * n:(i + 1) * n], color, 0.8, 170)
+        _line(p, spots[i::n], color, 0.8, 110)
+
+
+def _lab_lobes(p: QPainter, r: QRectF) -> None:
+    for sign, color in ((1, LINE), (-1, "#ff9d3c")):
+        row = []
+        for i in range(181):
+            a = i * math.pi / 90
+            y = (3 * math.cos(a) ** 2 - 1) / 2
+            row.append((y * math.sin(a), y * math.cos(a)) if y * sign > 0 else (0.0, 0.0))
+        k = r.height() / 2
+        _line(p, [(r.center().x() + x * k * sign, r.center().y() - y * k * sign) for x, y in row], color, 1.5)
+
+
+def _lab_coil(p: QPainter, r: QRectF) -> None:
+    _line(p, _spun([(math.cos(t / 9), math.sin(t / 9), t / 60 - 2) for t in range(230)], r, 0.5, 0.35), "#ff7fae", 1.4)
+    for i in range(3):
+        x = r.left() + (i + 0.5) / 3 * r.width()
+        _line(p, [(x, r.bottom()), (x, r.top() + 2)], "#3d6f9c", 1.0)
+
+
+def _lab_tesseract(p: QPainter, r: QRectF) -> None:
+    corners = [((x, y, z), k) for k in (1.0, 0.5) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+    spots = _spun([(x * k, y * k, z * k) for (x, y, z), k in corners], r, 0.5, 0.35)
+    for i, (a, k) in enumerate(corners):
+        for j, (b, q) in enumerate(corners[:i]):
+            if (k == q and sum(u != v for u, v in zip(a, b)) == 1) or (k != q and a == b):
+                _line(p, [spots[i], spots[j]], LINE if k == q == 1.0 else "#ffc046" if k == q else "#4b5f70", 1.1)
+
+
+def _lab_swirl(p: QPainter, r: QRectF) -> None:
+    for i in range(46):
+        x, y, row = (i * 0.618) % 1 * 4 - 2, (i * 0.414) % 1 * 2.4 - 1.2, []
+        for _ in range(14):
+            row.append((r.center().x() + x / 2 * r.width() / 2, r.center().y() - y / 1.2 * r.height() / 2))
+            x, y = x + 0.06 * math.sin(2.6 * y) * 1.4, y + 0.06 * math.sin(1.9 * x) * 1.1
+        _line(p, row, ("#3fd6b4", "#a58bff")[i % 2], 1.0, 190)
+
+
+def _lab_cloth(p: QPainter, r: QRectF) -> None:
+    _line(p, [(r.left() + 6, r.top() + 2), (r.right() - 6, r.top() + 2)], "#9aa8b6", 1.6)
+    for i in range(15):
+        x = r.left() + 14 + i / 14 * (r.width() - 28)
+        _line(p, [(x + 3.2 * math.sin(i * 1.1 + j / 5) * j / 12, r.top() + 2 + j / 12 * (r.height() - 5)) for j in range(13)], ("#ff7fae", "#c886d6", "#a58bff")[i % 3], 1.3, 190)
+
+
+def _lab_cubes(p: QPainter, r: QRectF) -> None:
+    side = r.height() / 6.4
+    for i, (x, y) in enumerate(((0, 0), (1, 0), (1, 1), (2, 1), (-1, 1), (-1, 2), (0, 2), (2, 2), (-2, 0), (0, -1), (1, -2), (-1, -1), (2, -1), (-2, -2), (0, -2))):
+        box = QRectF(r.center().x() + x * side * 1.12 - side / 2, r.center().y() - y * side * 1.12 - side / 2, side, side)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(("#e8fbff", LINE, "#4a63ff")[i % 3]))
+        p.drawRoundedRect(box, 1.5, 1.5)
+
+
+def _lab_tree(p: QPainter, r: QRectF) -> None:
+    def grow(x: float, y: float, a: float, length: float, left: int) -> None:
+        u, v = x + math.sin(a) * length, y - math.cos(a) * length
+        _line(p, [(x, y), (u, v)], "#c08a5a" if left > 2 else "#7fdc74", 0.5 + left * 0.42)
+        if left > 1:
+            grow(u, v, a - 0.46, length * 0.74, left - 1)
+            grow(u, v, a + 0.4, length * 0.76, left - 1)
+    grow(r.center().x(), r.bottom(), 0.0, r.height() * 0.3, 7)
+
+
+def _lab_gyro(p: QPainter, r: QRectF) -> None:
+    c, h = r.center(), r.height()
+    foot, tip = (c.x() - h * 0.12, r.bottom() - h * 0.22), (c.x() + h * 0.42, r.top() + h * 0.14)
+    _line(p, [(foot[0], r.bottom()), foot], "#8796a5", 2.0)
+    _line(p, [foot, tip], "#f1f4f7", 1.8)
+    p.save()
+    p.translate(foot[0] + (tip[0] - foot[0]) * 0.62, foot[1] + (tip[1] - foot[1]) * 0.62)
+    p.rotate(math.degrees(math.atan2(tip[1] - foot[1], tip[0] - foot[0])))
+    p.setPen(QPen(QColor(LINE), 2.2))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QRectF(-h * 0.12, -h * 0.34, h * 0.24, h * 0.68))
+    p.restore()
+    _dot(p, *tip, 2.6, "#ffc046")
+
+
+_LABS = {"curves": _lab_curves, "knot": _lab_knot, "one_side": _lab_strip, "tank": _lab_wavy, "well": _lab_dent, "orbitals": _lab_lobes, "lorentz": _lab_coil,
+         "tesseract": _lab_tesseract, "curl": _lab_swirl, "cloth": _lab_cloth, "terrain": _lab_hills, "life3d": _lab_cubes, "tree": _lab_tree, "flock3d": _lab_dots,
+         "gyroscope": _lab_gyro, "epicycles": _lab_epicycles, "epicycle_draw": _lab_epicycles, "linear_map": _lab_grid, "taylor": _lab_taylor, "vector_field": _lab_field,
          "explorer": _lab_curve, "derivative": _lab_tangent, "integral": _lab_area, "unit_circle": _lab_circle, "bezier": _lab_bezier,
          "central_limit": _lab_bell, "galton": _lab_bell, "monte_carlo": _lab_dots, "gradient_descent": _lab_well, "fractal": _lab_fractal,
          "attractor": _lab_attractor, "double_pendulum": _lab_pendulum, "pendulum_wave": _lab_pendulum, "gravity": _lab_orbits, "spacetime": _lab_well,
@@ -793,8 +924,106 @@ def _lab(p: QPainter, spec: dict, r: QRectF) -> None:
         _bars(p, [(i * 7) % 13 + 2 for i in range(13)], r)
 
 
+_TINTS = {"white": "#e8f1f8", "grey": "#8d9aa6", "blue": "#4a93f0", "cyan": "#63d3ea", "teal": "#33c6b4", "green": "#54c98b", "amber": "#ffc046", "orange": "#f08a3c", "red": "#ef5d60", "rose": "#f27aa8",
+          "violet": "#a987f5", "indigo": "#6f7cf2"}
+
+
+def _space(p: QPainter, spec: dict, r: QRectF) -> None:
+    """A scene of formulas, from one fixed point of view: curves, the lines of a surface, balls and their paths."""
+    from ..visual import expr, space
+
+    now, flat = space.values(spec), spec.get("view") == "flat"
+    names, state = space.scope(spec, ""), spec.get("state", [])
+    turn, tilt = math.radians(-32), math.radians(24)
+
+    def seen(x: float, y: float, z: float) -> tuple[float, float]:
+        if flat:
+            return x, y
+        across, away = x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn)
+        return across, z * math.cos(tilt) + away * math.sin(tilt)
+
+    def formula(o: dict, key: str, other: str = "0") -> Callable[..., float]:
+        return expr.compile(o.get(key, other), space.scope(spec, o["type"]))
+
+    def row(o: dict, own: dict[str, float], at: dict[str, float]) -> list[float]:
+        return [own.get(n, at.get(n, 0.0)) for n in space.scope(spec, o["type"])]
+
+    def plain(o: dict, key: str, other: str) -> float:
+        return expr.compile(o.get(key, other), names)(*[now[n] for n in names])
+
+    drawn: list[tuple[str, list[tuple[float, float]], bool]] = []      # colour, points, joined up
+    for k, o in enumerate(spec["objects"]):
+        tint, kind = _TINTS.get(o.get("color", ""), PALETTE[k % 8]), o["type"]
+        if kind in ("curve", "surface"):
+            at = [formula(o, a) for a in "xyz"]
+            a, b, c, d = (plain(o, key, other) for key, other in (("from", "0"), ("to", "tau"), ("from2", "0"), ("to2", "tau")))
+            lines = [[{"s": a + (b - a) * i / 220} for i in range(221)]] if kind == "curve" else [
+                *[[{"u": a + (b - a) * i / 12, "v": c + (d - c) * j / 40} for j in range(41)] for i in range(13)], *[[{"u": a + (b - a) * j / 40, "v": c + (d - c) * i / 12} for j in range(41)] for i in range(13)]]
+            for line in lines:
+                drawn.append((tint, [seen(*[f(*row(o, own, now)) for f in at]) for own in line], True))
+        elif kind in ("ball", "rod", "arrow"):
+            count = max(0, min(90, round(plain(o, "count", "1"))))
+            for i in range(count):
+                ends = [seen(*[formula(o, a + tail)(*row(o, {"i": float(i), "n": float(count)}, now)) for a in "xyz"]) for tail in (("", "2") if kind != "ball" else ("",))]
+                drawn.append((tint, ends, kind != "ball"))
+        else:
+            step, reach, at = [formula(o, a) for a in ("dx", "dy", "dz")], float(o.get("reach", 2)), []
+            for seed in range(14):
+                x, y, z = (reach * (((seed * m) % 97) / 48.5 - 1) * 0.8 for m in (37, 59, 71))
+                path = []
+                for _ in range(26):
+                    path.append(seen(x, y, 0.0 if flat else z))
+                    v = [f(*row(o, {"x": x, "y": y, "z": z}, now)) for f in step]
+                    size = math.hypot(*v) or 1.0
+                    x, y, z = (q + reach * 0.05 * w / size for q, w in zip((x, y, z), v))
+                drawn.append((tint, path, True))
+    if state:                                             # what follows a law of motion: the path it takes
+        rates, y = [expr.compile(q["rate"], names) for q in state], [now[q["id"]] for q in state]
+        paths: list[tuple[str, list, list]] = [(_TINTS.get(o.get("color", ""), PALETTE[k % 8]), [formula(o, a) for a in "xyz"], []) for k, o in enumerate(spec["objects"]) if o["type"] == "ball" and "count" not in o]
+        dt, ids = 0.012 * float(spec.get("pace", 1)), [q["id"] for q in state]
+
+        def slope(values: list[float]) -> list[float]:
+            here = {**now, **dict(zip(ids, values))}
+            return [f(*[here[n] for n in names]) for f in rates]
+
+        for i in range(900):
+            half = [v + dt / 2 * d for v, d in zip(y, slope(y))]
+            y = [v + dt * d for v, d in zip(y, slope(half))]
+            if not all(math.isfinite(v) and abs(v) < 1e9 for v in y):
+                break
+            here = {**now, **dict(zip(ids, y))}
+            for _tint, at, path in paths:
+                path.append(seen(*[f(*[{**here, "i": 0.0, "n": 1.0}.get(n, 0.0) for n in space.scope(spec, "ball")]) for f in at]))
+        drawn += [(tint, path, True) for tint, _at, path in paths if len(path) > 2]
+    good = [q for _c, pts, _j in drawn for q in pts if math.isfinite(q[0]) and math.isfinite(q[1])]
+    lo_x, hi_x, lo_y, hi_y = min(q[0] for q in good), max(q[0] for q in good), min(q[1] for q in good), max(q[1] for q in good)
+    scale = min(r.width() / max(hi_x - lo_x, 1e-9), r.height() / max(hi_y - lo_y, 1e-9)) * 0.94
+    mid = ((lo_x + hi_x) / 2, (lo_y + hi_y) / 2)
+    thin = 0.9 if len(drawn) > 12 else 1.5
+    for tint, pts, joined in drawn:
+        there = [(r.center().x() + (x - mid[0]) * scale, r.center().y() - (y - mid[1]) * scale) for x, y in pts if math.isfinite(x) and math.isfinite(y)]
+        if joined and len(there) > 1:
+            first = 0                                     # a path that starts again elsewhere is not one line
+            for i in range(1, len(there) + 1):
+                if i == len(there) or (len(there) > 2 and math.hypot(there[i][0] - there[i - 1][0], there[i][1] - there[i - 1][1]) > r.height() * 0.4):
+                    if i - first > 1:
+                        _line(p, there[first:i], tint, thin)
+                    first = i
+        elif there:
+            _dot(p, *there[0], 2.6 if len(drawn) < 24 else 1.7, tint)
+
+
+def _system(p: QPainter, spec: dict, r: QRectF) -> None:
+    """Its parts in the order things pass through them, in the colours of their groups."""
+    groups = [g["id"] for g in spec.get("groups", [])]
+    tones = ("#ffc046", "#33c6b4", "#a987f5", "#f27aa8", "#f08a3c")
+    _graph(p, {"nodes": [{"id": q["id"]} for q in spec["parts"]], "layout": "flow",
+               "edges": [{"source": a["from"], "target": a["to"]} for a in spec["links"] if a.get("kind") != "back"]}, r,
+           {q["id"]: _TINTS.get(q.get("color", "")) or (tones[groups.index(q["group"]) % 5] if q.get("group") in groups else PALETTE[0]) for q in spec["parts"]})
+
+
 _DRAW: dict[str, Callable] = {
-    "plot": _plot, "graph": _graph, "timeline": _timeline, "calendar": _calendar, "sheet": _table, "compare": _table, "dynamics": _dynamics,
+    "plot": _plot, "graph": _graph, "timeline": _timeline, "calendar": _calendar, "sheet": _table, "compare": _table, "dynamics": _dynamics, "space": _space, "system": _system,
     "math": _formula, "motion": _motion, "lesson": _lesson, "logic": _logic, "scene": _scene, "stats": _stats, "globe": _map, "map": _map,
     "orbit": _orbit, "sim": _sim, "image": _image, "code": _code, "lab": _lab,
     "chart": lambda p, s, r: (_line(p, _fit([[(i, q["value"]) for i, q in enumerate(s["points"])]], r)[0]) if s.get("style") == "line"

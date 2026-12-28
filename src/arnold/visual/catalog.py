@@ -279,7 +279,9 @@ Return exactly one compact JSON object (one line, no indentation): {"visual": tr
   shares of a whole -> donut; ranking -> bar_horizontal; dated events -> timeline; X vs Y in words -> compare;
   causes, factors or aspects of a topic -> mind_map; kinds of something -> hierarchy; a procedure with steps or
   decisions -> flowchart; a physical phenomenon with a simulation in the catalog -> that simulation; quantities that
-  change by a rule (growth, cooling, savings) -> dynamics; a derivation or a worked solution -> math; an idea that is
+  change by a rule (growth, cooling, savings) -> dynamics; a shape, a path or a mechanism that formulas describe
+  (a curve or surface in 3D, a field, particles in motion) -> space; what happens inside a machine, a body, a piece
+  of software or an organisation, part by part -> system; a derivation or a worked solution -> math; an idea that is
   best seen moving -> motion; figures to compute with -> sheet; a plan with dates -> calendar.
 - Never use a flowchart for something that is not a procedure: not for a place, a history, a list of facts, or
   the reasoning behind your answer.

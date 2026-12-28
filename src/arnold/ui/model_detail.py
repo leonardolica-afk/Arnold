@@ -166,7 +166,8 @@ class ModelTile(QFrame):
         verdict = view["verdict"]
         pill = TierPill(verdict["label"], verdict["color"])
         pill.setToolTip(verdict["why"] + (f" (estimated at {view['estimated_at']})" if view["estimated_at"] else ""))
-        pill.setVisible(fits_shown(view))
+        if not fits_shown(view):                 # (never setVisible(True) before it is in a window: it opens its own)
+            pill.hide()
         pills.addWidget(pill)
         if view["active"]:
             pills.addWidget(label("Active • Core" if view["ready"] else "Loading…", None, wrap=False))
@@ -394,7 +395,8 @@ class ModelDetailPage(QWidget):
         tier = TierPill(verdict["label"] if verdict["tier"] != "recommended" else "Recommended for this PC",
                         verdict["color"])
         tier.setToolTip(verdict["why"])
-        tier.setVisible(fits_shown(v))
+        if not fits_shown(v):
+            tier.hide()
         pills.addWidget(tier)
         if v["active"]:
             pills.addWidget(label("Active • Core" if v["ready"] else "Loading…", None, wrap=False))

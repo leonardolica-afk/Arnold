@@ -3,6 +3,26 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-27: 0.59 and 0.60, the visual engine and the computer's performance
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| A model wrote nothing for eight minutes and the whole screen crawled | llama.cpp counts 90 % of the card as free whatever other programs hold; Windows then swaps graphics memory all the time | Set the margin from the driver's own count of free memory, and watch the shared memory of the process |
+| A small white window flashed at every model load | `setVisible(True)` on a widget that had no window yet makes it a window of its own | Put a widget in its layout first; a test fixture now catches any stray window |
+| "Cool, another one" drew nothing and the model described a simulation that was not there | Praise and requests were read as one sentence with a subject | Cut a message into clauses, drop the comments, then look for the request; use the owner's own messages as the test cases |
+| The stage showed another view than the one asked for | `scrollIntoView` scrolls every box around the element, `overflow: hidden` ones too | Scroll the one container that should move, and use `overflow: clip` |
+| A view of a set could not be selected | Views are drawn when first turned to, and this one had not been | Draw a lazy view before asking it for anything |
+| Parts without a group landed in a group that did not exist | An empty name was looked up in a table that had an empty key | An empty key finds nothing: return early |
+| Edges glowed as white blocks | premultiplied colour larger than its alpha, and additive joints that overlap | Clamp colour to alpha, and draw joints with the maximum, not the sum |
+| The suite aborted once in a while, always somewhere else | A slot connected to a chat request held the last reference to its owner: the owner died inside the request's destructor and deleted it again | A finished request leaves its owner before it is deleted (`ChatRequest.release`); a C handler on SIGABRT that prints the native stack finds such a thing in minutes |
+| Two scripts hung the shell | two heredocs in one command | Write a script to a file, then run it |
+| A whole file changed its line endings | `sed -i` in Git Bash writes LF | Edit CRLF files with the byte-level helper; look at `git diff --stat` |
+
+### What worked (keep doing it)
+
+* A load tester of random weights with the size of the real model showed the cause without running one (0.60).
+* Printing generated texts and pictures (tours, companions, miniatures) and reading them all found what no assertion did.
+
 ## 2026-12-24 to 27: 0.28 to 0.58, the bug hunt and the bicameral mind's stages 1 and 2
 
 | What went wrong | Why | Rule |

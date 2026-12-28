@@ -1306,7 +1306,7 @@ def normalize_function(obj: dict, *, pt: bool = False, question: str = "") -> Op
     return spec
 
 
-_OWN_KINDS = ("dynamics", "math", "motion", "lesson", "logic", "sheet", "calendar")
+_OWN_KINDS = ("dynamics", "math", "motion", "lesson", "logic", "sheet", "calendar", "space", "system")
 
 
 def normalize(type_id: str, obj: Any, *, pt: bool = False, question: str = "", title: str = "",

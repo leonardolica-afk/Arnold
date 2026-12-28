@@ -217,7 +217,7 @@ def test_the_tidy_up_is_remembered_and_shown(qapp, tmp_path):
     store.max_bytes = int(store.brain_bytes() * 0.7)
     done = store.forget_to_fit(time_budget=30)
     last = store.last_tidy()
-    assert last["events"] == done["events"] and last["ts"][:10] == dt.date.today().isoformat()
+    assert last["events"] == done["events"] and last["ts"][:10] == dt.datetime.now(dt.timezone.utc).date().isoformat()
     page = MemoryPage(SimpleNamespace(memory=store, config=ConfigStore()))
     page.refresh()
     text = page.summary.text()

@@ -2,8 +2,10 @@
 
     .venv\\Scripts\\python.exe -I scripts\\visual_smoke.py [--gpu] [--shots <folder>] [--fps] [names...]
 
-A name is a fixture (tests/fixtures/visual/<name>.json) or ``lab:<id>`` / ``lab:<id>:<preset>``; ``labs`` is every
-lab and ``presets`` every preset of every lab. --fps watches the page for one second and prints its frame times.
+A name is a fixture (tests/fixtures/visual/<name>.json), ``lab:<id>`` / ``lab:<id>:<preset>`` or ``tour:<id>`` (the set
+of views that answers "show me", taken through every part of its talk); ``labs`` is every lab, ``presets`` every preset
+of every lab and ``tours`` every tour. --fps watches the page for one second and prints its frame times; for a tour that
+is the second in which it moves to its next part.
 
 Offscreen by default (software rendering, WebGL off: the 2D fallbacks are used). With --gpu the
 window is shown on the real platform (WebGL on). Prints, per fixture: rendered or failed, time
@@ -27,6 +29,10 @@ if(t<e)requestAnimationFrame(f);else{a.shift();a.sort(function(x,y){return x-y})
 
 
 def load(name: str) -> dict:
+    if name.startswith("tour:"):
+        from arnold.visual import tours
+
+        return tours.tour(name.split(":")[1]).spec
     if not name.startswith("lab:"):
         return json.loads((FIX / f"{name}.json").read_text(encoding="utf-8"))
     from arnold.visual import labs
@@ -42,6 +48,8 @@ def expand(names: list[str]) -> list[str]:
     for n in names or sorted(p.stem for p in FIX.glob("*.json")):
         if n == "labs":
             out += [f"lab:{x['id']}" for x in LABS]
+        elif n == "tours":
+            out += [f"tour:{x['id']}" for x in LABS]
         elif n == "presets":
             out += [f"lab:{x['id']}:{p['id']}" for x in LABS for p in x["presets"]]
         else:
@@ -108,7 +116,12 @@ def main() -> int:
         spec = load(name)
         console.clear()
         t0 = time.time()
-        rev = host.present(spec)
+        beats: list = []
+        if name.startswith("tour:"):
+            from arnold.visual import tours
+
+            beats = tours.tour(name.split(":")[1]).beats
+        rev = host.present(spec, story=bool(beats))
         settled = lambda: rev in log["rendered"] or any(r == rev for r, _ in log["failed"])  # noqa: E731
         if not settled():
             pump(30, settled)
@@ -129,6 +142,24 @@ def main() -> int:
         print(f"{'OK  ' if ok and not errs else 'FAIL'} {name:34s} {dt:5.2f}s{pace} {fails} {errs[:3]}", flush=True)
         if args.shots:
             host.view.grab().save(str(args.shots / f"{name.replace(':', '_')}.png"))
+        for k, beat in enumerate(beats[1:], 1):
+            console.clear()
+            if args.fps:
+                host.view.page().runJavaScript(WATCH)
+            moved = host.play_beat(beat["panel"], beat)
+            pump(1.1 if args.fps else 0)
+            speed.clear()
+            if args.fps:
+                host.view.page().runJavaScript("JSON.stringify(window.__fps)", 0, lambda v: speed.append(json.loads(v or "null")))
+                pump(2, lambda: bool(speed))
+            pump(args.wait)
+            errs = [c for c in console if "rror" in c or "ncaught" in c or "fail" in c.lower()]
+            bad += (not moved) or bool(errs)
+            pace = "  {:5.1f} fps, p95 {:4.1f} ms, worst {:5.1f} ms".format(*speed[0]) if speed and speed[0] else ""
+            what = beat.get("preset", "") + "".join(f" {a}={b}" for a, b in beat.get("params", {}).items())
+            print(f"{'OK  ' if moved and not errs else 'FAIL'}    part {k}: view {beat['panel'] + 1} {what:22s}{pace} {errs[:3]}", flush=True)
+            if args.shots:
+                host.view.grab().save(str(args.shots / f"{name.replace(':', '_')}_{k}.png"))
     host.shutdown()
     parent.close()
     pump(0.3)

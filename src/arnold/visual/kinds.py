@@ -11,6 +11,8 @@ in ``KINDS``. The page repeats the same rules (``AV.semantics`` in each ``web/r_
 * ``logic``     boolean formulas as a circuit and a truth table
 * ``sheet``     a table with formulas, sorting, statistics and a chart
 * ``calendar``  events on a month, a week or a list
+* ``space``     a scene in 3D (or flat) whose shapes are formulas, with sliders (``space.py``)
+* ``system``    parts, links and the steps something takes through them (``system.py``)
 """
 from __future__ import annotations
 
@@ -18,9 +20,9 @@ import re
 from datetime import date
 from typing import Any
 
-from . import expr, labs, logic_expr
+from . import expr, labs, logic_expr, space, system
 
-KINDS = ("lab", "dynamics", "math", "motion", "lesson", "logic", "sheet", "calendar")
+KINDS = ("lab", "dynamics", "math", "motion", "lesson", "logic", "sheet", "calendar", "space", "system")
 SINGLE = ("lesson",)                             # kinds that need the whole stage (never a panel of a board)
 _RESERVED = {*expr.F, *expr.ALIAS, *expr.CONST, "and", "or", "not", "t"}
 # What each kind of object in a motion scene needs besides its id and type.
@@ -205,7 +207,21 @@ def _calendar(spec: dict) -> None:
             raise KindError(f"{e['label']} ends before it starts.")
 
 
-_SEMANTIC = {"lab": _lab, "dynamics": _dynamics, "math": _math, "motion": _motion, "lesson": _lesson, "logic": _logic, "sheet": _sheet, "calendar": _calendar}
+def _space(spec: dict) -> None:
+    try:
+        space.semantic(spec)
+    except space.SpaceError as exc:
+        raise KindError(str(exc)) from None
+
+
+def _system(spec: dict) -> None:
+    try:
+        system.semantic(spec)
+    except system.SystemRuleError as exc:
+        raise KindError(str(exc)) from None
+
+
+_SEMANTIC = {"space": _space, "system": _system, "lab": _lab, "dynamics": _dynamics, "math": _math, "motion": _motion, "lesson": _lesson, "logic": _logic, "sheet": _sheet, "calendar": _calendar}
 
 
 def semantic(spec: dict) -> None:
@@ -221,8 +237,13 @@ def _number(v: float) -> str:
 
 def plain(rich: str) -> str:
     """Text with $TeX$ as plain words (for descriptions and labels)."""
-    s = re.sub(r"\\(?:mathbf|mathrm|text|operatorname|left|right|,|;|!|quad|qquad|dot|ddot|vec|hat|bar)\b ?", "", rich.replace("$", ""))
-    s = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", s)
+    s = re.sub(r"\\d?dot\s*(?:\{(\w+)\}|(\w))", lambda m: f"{m[1] or m[2]}′" + ("′" if m[0].startswith("\\ddot") else ""), rich.replace("$", ""))
+    s = re.sub(r"\\(?:(?:mathbf|mathrm|text|operatorname|vec|hat|bar)\s*\{([^{}]*)\}|(?:left|right|quad|qquad)(?![A-Za-z]) ?|[,;!] ?)", lambda m: m[1] or "", s)
+    for _ in range(4):                                # from the inside out: a fraction may hold another
+        s = re.sub(r"\\d?frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", s)
+        s = re.sub(r"([\^_])\{([^{}\\]{1,60})\}", lambda m: m[1] + (m[2] if re.fullmatch(r"\w+", m[2]) else f"({m[2]})"), s)
+        s = re.sub(r"\\sqrt\{([^{}]*)\}", r"sqrt(\1)", s)
+    s = s.replace("\\cdot", "·").replace("\\times", "×")
     return " ".join(re.sub(r"[{}\\]", "", s).split())
 
 
@@ -231,6 +252,8 @@ def items(spec: dict) -> list[tuple[str, str, str]]:
     clip = lambda s, n: s if len(s) <= n else s[:n - 1].rstrip() + "…"  # noqa: E731
     if kind == "lab":
         return labs.items(spec)
+    if kind in ("space", "system"):
+        return (space if kind == "space" else system).items(spec)
     if kind == "dynamics":
         return [(f"var-{i}", v["label"], f"{v['id']}′ = {v['rate']}, starts at {_number(v['start'])}{(' ' + v['unit']) if v.get('unit') else ''}")
                 for i, v in enumerate(spec["variables"])]
@@ -261,6 +284,8 @@ def describe(spec: dict) -> str:
     head = f"{spec['title']}. {spec['summary']}".strip()
     if kind == "lab":
         return labs.describe(spec)
+    if kind in ("space", "system"):
+        return (space if kind == "space" else system).describe(spec)
     if kind == "dynamics":
         return (f"Model over time: {head} " + " ".join(f"{v['id']} ({v['label']}) starts at {_number(v['start'])} and changes by {v['rate']}." for v in spec["variables"])
                 + "".join(f" {p['id']} = {_number(p['value'])} ({p['label']})." for p in spec.get("parameters", [])))

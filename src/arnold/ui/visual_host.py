@@ -77,6 +77,7 @@ BRIDGE_JS = r"""
     host.focusRequested.connect(function (id) { try { window.ArnoldViz.focus(id); } catch (e) {} });
     host.storyRequested.connect(function (i) { try { window.ArnoldViz.story(i); } catch (e) {} });
     host.gridRequested.connect(function () { try { window.ArnoldViz.grid(); } catch (e) {} });
+    host.beatRequested.connect(function (i, text) { try { window.ArnoldViz.beat(i, JSON.parse(text)); } catch (e) {} });
     host.historyRequested.connect(function (i, n) { try { window.ArnoldViz.history(i, n); } catch (e) {} });
     host.resetRequested.connect(function () { try { window.ArnoldViz.reset(); } catch (e) {} });
     host.snapshotRequested.connect(function (req) {
@@ -145,6 +146,7 @@ class _Bridge(QObject):
     focusRequested = Signal(str)
     storyRequested = Signal(int)                  # show board panel i alone (following the voice)
     gridRequested = Signal()
+    beatRequested = Signal(int, str)              # the voice reached the next part: panel i, its simulation's new settings
     historyRequested = Signal(int, int)           # this visual's place among the conversation's visuals
     resetRequested = Signal()
     snapshotRequested = Signal(int)
@@ -347,6 +349,17 @@ class VisualHost(QObject):
                 or not 0 <= index < self._board_size():
             return False
         self._bridge.storyRequested.emit(index)
+        return True
+
+    def play_beat(self, index: int, change: Optional[dict] = None) -> bool:
+        """The next part of a reply has begun: view ``index`` comes to the front (0 for a visual with one view) and its
+        simulation goes to ``change`` ({"preset", "params"}, already checked by ``visual.tours``). The page holds it back
+        while the user has a hand on the visual, and leaves a visual alone whose controls they have set."""
+        if not self._ready or not self.shown_revision or isinstance(index, bool) or not isinstance(index, int) \
+                or not 0 <= index < max(1, self._board_size()):
+            return False
+        wanted = {k: v for k, v in (change or {}).items() if k in ("preset", "params")}
+        self._bridge.beatRequested.emit(index, json.dumps(wanted, ensure_ascii=True, allow_nan=False) if wanted else "null")
         return True
 
     def show_grid(self) -> bool:
@@ -557,11 +570,17 @@ class VisualHost(QObject):
             out["mode"] = snap.get("mode") if snap.get("mode") in ("story", "grid") else None
             out["page"] = page if ok and 0 <= page < pages <= len(spec.get("panels") or []) else None
             out["pages"] = pages if out["page"] is not None else None
+            size = len(spec.get("panels") or [])
+            panel, views = snap.get("panel"), snap.get("views")
+            out["panel"] = panel if isinstance(panel, int) and not isinstance(panel, bool) and 0 <= panel < size else None
+            views = [v if isinstance(v, dict) else {} for v in views[:size]] if isinstance(views, list) else []
+            out["views"] = [{"values": _settings(v.get("values")), "figures": _settings(v.get("figures"), figures=True),
+                             "speed": _finite(v.get("speed"), 0.65, 1.35), "gravity": _finite(v.get("gravity"), 0.65, 1.5)} for v in views]
         if spec.get("kind") == "orbit":
             out["speed"] = _finite(snap.get("speed"), 0.65, 1.35)
             out["gravity"] = _finite(snap.get("gravity"), 0.65, 1.5)
             out["playing"] = bool(snap.get("playing"))
-        if spec.get("kind") in ("lab", "dynamics"):
+        if spec.get("kind") in ("lab", "dynamics", "space", "system"):
             out["values"], out["figures"] = _settings(snap.get("values")), _settings(snap.get("figures"), figures=True)
         self.snapshot_ready.emit(request, out)
 

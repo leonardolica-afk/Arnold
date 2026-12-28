@@ -1,0 +1,68 @@
+{
+ "version": 2,
+ "kind": "space",
+ "title": "A path that never repeats",
+ "summary": "Three simple rules, and the point never comes back to the same place.",
+ "pace": 1,
+ "parameters": [
+  {
+   "id": "sigma",
+   "label": "Pull",
+   "value": 10,
+   "min": 1,
+   "max": 20
+  },
+  {
+   "id": "rho",
+   "label": "Drive",
+   "value": 28,
+   "min": 1,
+   "max": 50
+  },
+  {
+   "id": "beta",
+   "label": "Loss",
+   "value": 2.667,
+   "min": 0.5,
+   "max": 5
+  }
+ ],
+ "state": [
+  {
+   "id": "x",
+   "start": "1",
+   "rate": "sigma*(y - x)"
+  },
+  {
+   "id": "y",
+   "start": "1",
+   "rate": "x*(rho - z) - y"
+  },
+  {
+   "id": "z",
+   "start": "20",
+   "rate": "x*y - beta*z"
+  }
+ ],
+ "objects": [
+  {
+   "id": "point",
+   "type": "ball",
+   "label": "The point",
+   "color": "white",
+   "color2": "rose",
+   "x": "x",
+   "y": "y",
+   "z": "z",
+   "trail": 2600,
+   "size": "0.6"
+  }
+ ],
+ "figures": [
+  {
+   "label": "Height",
+   "formula": "z",
+   "digits": 1
+  }
+ ]
+}

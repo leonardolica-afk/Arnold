@@ -678,7 +678,7 @@
       body.appendChild(tr);
     });
     head.appendChild(h); t.appendChild(head); t.appendChild(body); hold.appendChild(t);
-    hold.mark = function (i) { Object.keys(trs).forEach(function (k) { trs[k].classList.toggle("sel", +k === i); }); if (trs[i]) trs[i].scrollIntoView({block: "nearest"}); };
+    hold.mark = function (i) { Object.keys(trs).forEach(function (k) { trs[k].classList.toggle("sel", +k === i); }); if (trs[i]) AV.bring(trs[i]); };
     return hold;
   }
 

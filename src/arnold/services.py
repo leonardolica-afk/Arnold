@@ -23,14 +23,17 @@ from .core.background import run_in_background
 from .core.config import ConfigStore, migrate_legacy_qsettings
 from .core.conversations import ConversationStore
 from .core.credentials import CredentialStore
+from .core.governor import CORE, CORTEX, Governor
 from .core.hardware import HardwareInfo, probe
 from .core.identity import Brain
 from .core.memory import MemoryStore
+from .core.monitor import Sampler
 from .core.projects import ProjectStore
 from .core.vault import Vault
 from .core.notices import ERROR, INFO, SUCCESS, TARGETS, WARNING, NoticeCenter, watch_network
 from .core.paths import data_dir_is_default
 from .core.tasks import TaskStore
+from .models import compat
 from .models.downloads import DownloadManager
 from .models.hub_client import HubClient
 from .models.registry import ModelRegistry, scan_hf_cache
@@ -75,14 +78,19 @@ class Services(QObject):
 
         self.voice_installer = VoiceInstaller(self.config, self)   # Voice Engine models from Models
         self.runtime = LlamaServer(self)
+        self.governor = Governor(self.config, parent=self)      # how much of the computer the models may take
+        self.monitor = Sampler(parent=self)                     # looks at the hardware while somebody watches
         self.hardware: Optional[HardwareInfo] = None
         self._pending_load: Optional[str] = None
         self._shut_down = False
         self.runtime.stopped.connect(self._on_runtime_stopped)
         from .cortex.runtime import CortexRuntime
 
-        self.cortex = CortexRuntime(self.config, self.registry, parent=self)   # before the chat: it routes turns
+        self.cortex = CortexRuntime(self.config, self.registry, parent=self,     # before the chat: it routes turns
+                                    governor=self.governor)
         self.cortex.follow(self.runtime)          # after the reasoning model loads; off the GPU while one loads
+        self._govern(self.runtime, CORE)
+        self._govern(self.cortex.server, CORTEX)
         self.config.subscribe(self._on_config_changed)
         from .chat import ChatSession  # after the stores exist
 
@@ -188,6 +196,8 @@ class Services(QObject):
         except Exception:  # noqa: BLE001 - the app works without the import; it is retried next start
             log.exception("memory import failed")
         run_in_background(probe, self._on_hardware, lambda err: log.warning("hardware probe failed: %s", err))
+        if data_dir_is_default():             # (a test's stand-in server lists no devices)
+            self.governor.learn(resolve_server(self.config.get("reasoning.local.runtime_path", "")))
         if scan_cache:
             self.rescan_library()
         if self.config.get("decision.enabled") and self.config.get("decision.autostart"):
@@ -283,6 +293,36 @@ class Services(QObject):
             self.downloads.cache_dir = self.config.get("downloads.cache_dir", "")
             self.downloads.verify_sha256 = bool(self.config.get("downloads.verify_sha256", True))
 
+    # -- the performance dial ---------------------------------------------------
+    def _govern(self, server: LlamaServer, role: str) -> None:
+        """Keep a model's process inside the dial's limits for as long as it runs."""
+        held = {"pid": 0}
+
+        def follow(state: str) -> None:
+            if state in ("starting", "loading", "ready"):
+                if server.pid and (server.pid != held["pid"] or state == "ready"):   # its GPU limit needs a loaded model
+                    held["pid"] = server.pid
+                    self.governor.adopt(server.pid, role)
+            elif state in ("stopped", "failed"):
+                self.governor.release(held["pid"])
+                held["pid"] = 0
+
+        server.state_changed.connect(follow)
+
+    def process_owners(self) -> list[tuple[int, str, str]]:
+        """(process id, part, name) of every helper Arnold started, for the hardware panel."""
+        from .models.registry import display_name
+
+        def pid(thing) -> int:
+            proc = getattr(thing, "_proc", None)
+            return int(getattr(proc, "pid", 0) or 0) if proc is not None else 0
+
+        return [(self.runtime.pid, "core", display_name(self.runtime.model) if self.runtime.model else "Big model"),
+                (self.cortex.server.pid, "cortex",
+                 display_name(self.cortex.model) if self.cortex.model else "Small model"),
+                (pid(self.voice), "voice", "Voice"), (pid(self.decision), "decision", "Laya"),
+                (pid(self.browser), "browser", "Browser")]
+
     # -- local model ------------------------------------------------------------
     def load_local_model(self, key: str) -> tuple[bool, str]:
         entry = self.registry.get(key)
@@ -290,6 +330,8 @@ class Services(QObject):
             return False, "That model is not in the library."
         if entry.get("missing"):
             return False, "The model file is missing on disk."
+        if not compat.runs_alone(entry):            # llama-server would only end with "code 1"
+            return False, compat.assess(str(entry.get("architecture")), None)[1]
         self.config.set("reasoning.local.model_key", key)
         self.config.set("reasoning.mode", "local")
         rt = self.runtime
@@ -305,8 +347,9 @@ class Services(QObject):
     def _start_runtime(self, entry: dict) -> tuple[bool, str]:
         loc = self.config.get("reasoning.local", {})
         exe = resolve_server(loc.get("runtime_path", ""))
-        ok = self.runtime.start(entry, exe, ctx_size=int(loc.get("ctx_size", 8192)),
-                                gpu_layers=int(loc.get("gpu_layers", -1)), threads=int(loc.get("threads", 0)))
+        layers, threads = int(loc.get("gpu_layers", -1)), int(loc.get("threads", 0))
+        ok = self.runtime.start(entry, exe, ctx_size=int(loc.get("ctx_size", 8192)), gpu_layers=layers, threads=threads,
+                                extra=self.governor.server_args(CORE, exe or "", layers, threads))
         self.local_model_changed.emit()
         return ok, ("Loading…" if ok else self.runtime.error)
 
@@ -315,12 +358,15 @@ class Services(QObject):
         self.runtime.stop()
 
     def _on_runtime_stopped(self) -> None:
-        key, self._pending_load = self._pending_load, None
-        if key:
-            entry = self.registry.get(key)
-            if entry is not None:
-                self._start_runtime(entry)
+        if self._pending_load:                  # the next model, once the last one's graphics memory is really free
+            self.governor.when_settled(self._load_pending)
         self.local_model_changed.emit()
+
+    def _load_pending(self) -> None:
+        key, self._pending_load = self._pending_load, None
+        entry = self.registry.get(key) if key else None
+        if entry is not None and not self._shut_down and self.runtime.state in ("stopped", "failed"):
+            self._start_runtime(entry)
 
     # -- shutdown ---------------------------------------------------------------
     def set_web_search(self, on: bool) -> None:
@@ -346,6 +392,7 @@ class Services(QObject):
         self.downloads.shutdown()
         self.hub.shutdown()
         self._pending_load = None
+        self.monitor.shutdown()
         self.vault.lock()
         self.runtime.shutdown()
         self.memory.close()

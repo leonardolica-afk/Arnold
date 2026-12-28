@@ -57,6 +57,13 @@ def instructions(system: str) -> str:
     return system.replace(about.brief(), "")
 
 
+def front(message: dict) -> dict:
+    """The view a reply is about: the first of its set (since 0.60 the views worked out from it stand beside it)."""
+    from arnold.visual import sets
+
+    return sets.views(message["visual"]["spec"])[0]
+
+
 # ---------------------------------------------------------------- credentials
 class FakeKeyring:
     """Stands in for the OS credential store (the real one is never written by tests)."""

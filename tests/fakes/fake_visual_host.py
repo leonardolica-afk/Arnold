@@ -35,6 +35,8 @@ class FakeVisualHost(QObject):
         self.presented: list = []           # (revision, spec)
         self.stories: list = []             # revisions presented as storyboards
         self.focused: list = []
+        self.beats: list = []               # (view, what its simulation was set to), as the words reached them
+        self.at = 0
         self.panels: list = []              # story panels shown, in order ("grid" when switched back)
         self.history: list = []             # (index, count) told to the page
         self.opacity = 0.0
@@ -81,7 +83,7 @@ class FakeVisualHost(QObject):
 
     def render(self, rev: int) -> None:
         if rev == self._revision:
-            self.shown_revision = rev
+            self.shown_revision, self.at = rev, 0
             self.rendered.emit(rev)
 
     def set_geometry(self, rect) -> None:
@@ -112,6 +114,15 @@ class FakeVisualHost(QObject):
         if not 0 <= index < self._board_size():
             return False
         self.panels.append(index)
+        return True
+
+    def play_beat(self, index: int, change=None) -> bool:
+        if not self.shown_revision or not 0 <= index < max(1, self._board_size()):
+            return False
+        if self._board_size() and index != self.at:
+            self.panels.append(index)
+        self.at = index
+        self.beats.append((index, dict(change or {})))
         return True
 
     def show_grid(self) -> bool:

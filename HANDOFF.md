@@ -27,7 +27,8 @@ This file is written by the project's `handoff` skill (section 11).
 * Branch `claude/sweet-mendel-ohfal2`, open as PR #2 into `ui-polish`.
 * The last code change is 0.57 (`d5913d4`). 0.58 adds this handoff and the records only.
 * After this handoff was written: 0.59 (live labs, eight new kinds of visual, several visuals in one reply;
-  `docs/STATUS.md` (bd)). The sections below describe 0.58.
+  `docs/STATUS.md` (bd)); 0.60 (sets of views that move with the words, guided tours without a model, the
+  governor that leaves room for the computer; (be)). The sections below describe 0.58.
 * The full suite passed: 1914 tests (section 0).
 
 **What to do, in order.**

@@ -1,0 +1,75 @@
+{
+ "version": 2,
+ "kind": "space",
+ "title": "Two swings, one line",
+ "summary": "A point swings sideways and up at different rates and draws a closed figure.",
+ "view": "flat",
+ "parameters": [
+  {
+   "id": "a",
+   "label": "Sideways",
+   "value": 3,
+   "min": 1,
+   "max": 9,
+   "step": 1
+  },
+  {
+   "id": "b",
+   "label": "Up and down",
+   "value": 4,
+   "min": 1,
+   "max": 9,
+   "step": 1
+  },
+  {
+   "id": "d",
+   "label": "Head start",
+   "value": 1.57,
+   "min": 0,
+   "max": 6.28,
+   "unit": "rad"
+  }
+ ],
+ "objects": [
+  {
+   "id": "figure",
+   "type": "curve",
+   "label": "Path",
+   "color": "blue",
+   "color2": "teal",
+   "x": "sin(a*s + d)",
+   "y": "sin(b*s)",
+   "from": "0",
+   "to": "2*pi",
+   "trace": true
+  }
+ ],
+ "figures": [
+  {
+   "label": "Ratio",
+   "formula": "a/b",
+   "digits": 2
+  }
+ ],
+ "presets": [
+  {
+   "label": "A circle",
+   "set": {
+    "a": 1,
+    "b": 1,
+    "d": 1.57
+   }
+  },
+  {
+   "label": "Five to six",
+   "set": {
+    "a": 5,
+    "b": 6,
+    "d": 1.57
+   }
+  }
+ ],
+ "notes": [
+  "The figure closes because the two rates are whole numbers."
+ ]
+}

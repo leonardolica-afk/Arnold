@@ -293,7 +293,7 @@ def test_how_something_learns_grows_or_spreads_is_a_process(text):
 
     assert choose.PROCESS.search(text) and intent.read(text).process
     plan = planner.plan(text, "auto")
-    assert plan.panels and plan.panels[0][0] in ("flowchart", "cycle")
+    assert plan.panels and plan.panels[0][0] in ("flowchart", "cycle", "system")
 
 
 @pytest.mark.parametrize("text", [

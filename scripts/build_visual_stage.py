@@ -43,8 +43,8 @@ SCHEMA = ROOT / "src" / "arnold" / "visual" / "visual.schema.json"
 COUNTRIES = ROOT / "src" / "arnold" / "visual" / "countries.json"
 FONTS = ROOT / "src" / "arnold" / "ui" / "assets" / "fonts"
 APP_FILES = ["core.js", "expr.js", "tex.js", "type.js", "kit.js", "gl.js", "r_chart.js", "r_graph.js", "r_geo.js", "r_scene.js", "r_sim.js",
-             "r_info.js", "r_time.js", "r_sheet.js", "r_lab.js", "labs_maths.js", "labs_motion.js", "labs_fields.js", "labs_systems.js",
-             "r_dynamics.js", "r_math.js", "r_motion.js", "r_logic.js", "r_lesson.js", "codegen.js"]
+             "r_info.js", "r_time.js", "r_sheet.js", "r_lab.js", "space.js", "labs_maths.js", "labs_motion.js", "labs_fields.js", "labs_systems.js",
+             "labs_space.js", "r_space.js", "r_system.js", "r_dynamics.js", "r_math.js", "r_motion.js", "r_logic.js", "r_lesson.js", "codegen.js"]
 PAGE_FONTS = [("Hubot Sans", "400", "HubotSans-Regular.woff2"), ("Hubot Sans", "500", "HubotSans-Medium.woff2"),
               ("Hubot Sans", "600", "HubotSans-SemiBold.woff2"), ("JetBrains Mono", "400", "JetBrainsMono-Regular.woff2")]
 CSP = ("default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; img-src data: blob:; "

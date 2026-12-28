@@ -28,10 +28,13 @@
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      if (opts.fit) {
-        cam.home = opts.fit(camera.aspect, Math.tan((opts.fov || 45) * Math.PI / 360));
-        if (!cam.userZoom && !cam.locked) cam.wantRadius = cam.home;
-      }
+      refit();
+    }
+    /* How far the camera stands to see everything, unless the user chose a distance. */
+    function refit() {
+      if (!opts.fit) return;
+      cam.home = opts.fit(camera.aspect, Math.tan((opts.fov || 45) * Math.PI / 360));
+      if (!cam.userZoom && !cam.locked) cam.wantRadius = cam.home;
     }
     function place() {
       var t = cam.target, s = Math.sin(cam.phi);
@@ -117,6 +120,7 @@
       click: function (fn) { onClick = fn; },
       idle: function () { return performance.now() - lastUser > 6000; },
       resize: size,
+      refit: refit,
       /* One frame: the camera, the scene's own work, the labels, the picture. */
       tick: function (dt, t) {
         if (cam.auto && !AV.quiet() && api.idle()) cam.theta += dt * cam.auto;
@@ -158,6 +162,20 @@
     };
   }
 
+  /* The distance from which a drum of radius ``rho`` and half height ``h``, turned any way, is all in view when the
+     camera looks down at the angle ``phi``. */
+  function fitDrum(rho, h, phi, margin) {
+    var s = Math.sin(phi), c = Math.cos(phi);
+    return function (aspect, tanHalf) {
+      var most = 0;
+      for (var i = 0; i < 24; i++) for (var j = -1; j < 2; j += 2) {
+        var x = rho * Math.cos(i * Math.PI / 12), z = rho * Math.sin(i * Math.PI / 12), y = h * j, near = z * s + y * c, high = y * s - z * c;
+        most = Math.max(most, near + Math.abs(x) / (tanHalf * aspect), near + Math.abs(high) / tanHalf);
+      }
+      return most * (margin || 1.04);
+    };
+  }
+
   function canvasTexture(w, h, paint) {
     var c = document.createElement("canvas");
     c.width = w; c.height = h;
@@ -196,7 +214,7 @@
     };
   }
   function fallbackMark(body) { body.setAttribute("data-fallback", "canvas"); }
-  AV.scene3 = {fitBox: fitBox, texture: canvasTexture, glow: glowSprite, stars: stars, studio: function (st) { return studio(st); }};
+  AV.scene3 = {fitBox: fitBox, fitDrum: fitDrum, texture: canvasTexture, glow: glowSprite, stars: stars, studio: function (st) { return studio(st); }};
 
   // -- solar system --------------------------------------------------------------------------
   var PLANETS = {

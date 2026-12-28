@@ -28,6 +28,7 @@ SCHEMA_VERSION = 1
 REASONING_MODES = ("disabled", "local", "api")
 ROUTER_MODES = ("hybrid", "reasoning", "decision", "deterministic")
 BROWSER_MODES = ("read_only", "interactive")
+PERFORMANCE_LEVELS = ("background", "light", "balanced", "strong", "full")
 
 DEFAULTS: dict[str, Any] = {
     "schema": SCHEMA_VERSION,
@@ -45,9 +46,15 @@ DEFAULTS: dict[str, Any] = {
         "chat_width": 0,                  # user-chosen open width of the chat pane (0 = default)
         "native_title_bar": False,        # escape hatch: use the standard Windows frame
     },
+    "performance": {                      # the dial (core/governor.py)
+        "level": "balanced",              # background | light | balanced | strong | full
+        "step_back": True,                # one level lower while another program is in front
+        "sleep": True,                    # the big model leaves the memory after a while without work
+    },
     "visual": {
         "mode": "auto",                   # off | request | auto: interactive visual answers
         "auto_default_v2": False,         # one-time move of the old default ("request") to "auto"
+        "views": 3,                       # views a reply shows at most when Arnold adds companions (1 to 4)
         "web_images": True,               # illustrate with images from Wikimedia when web search is on
         "image_runtime": "",              # stable-diffusion.cpp "sd" executable (image generation)
         "image_model": "",                # its model file (.gguf / .safetensors); both set = images on
@@ -329,6 +336,9 @@ class ConfigStore:
         if u["reduced_motion"] not in ("system", "on", "off"):
             u["reduced_motion"] = "system"
         u["chat_width"] = min(4000, max(0, int(u["chat_width"])))
+        perf = self._data["performance"]
+        if perf["level"] not in PERFORMANCE_LEVELS:
+            perf["level"] = "balanced"
         vis = self._data["visual"]
         if vis["mode"] not in ("off", "request", "auto"):
             vis["mode"] = "auto"
@@ -339,6 +349,7 @@ class ConfigStore:
             if vis["mode"] == "request":
                 vis["mode"] = "auto"
             vis["auto_default_v2"] = True
+        vis["views"] = min(4, max(1, int(vis["views"])))
         v = self._data["voice"]
         v["speed"] = min(1.6, max(0.6, float(v["speed"])))
         v["volume"] = min(1.5, max(0.0, float(v["volume"])))

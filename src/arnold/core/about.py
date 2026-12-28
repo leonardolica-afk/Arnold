@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.59"
+VERSION = "0.60"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-27"
 
@@ -25,6 +25,20 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.60", "2026-12-27", [
+        "A reply shows a set of up to four views on one stage, and the stage moves with the words: the view a sentence is "
+        "about comes to the front and its simulation changes; without a voice a guided tour goes on at a reading pace",
+        "Asked for something cool, for another one, or for a simulation by name, Arnold answers at once with a guided tour "
+        "and no model; asked where the diagram is, it puts it up again or draws what the reply only described",
+        "The big model leaves the computer usable: it keeps two gigabytes of graphics memory really free, uses half the "
+        "cores, steps back while another program is in front and leaves the memory after half an hour without work",
+        "Fixed: a model that overfilled the graphics card wrote nothing for minutes and dropped the whole screen to 11 "
+        "frames a second; a helper model for drafting could be picked as the main model",
+        "Visuals: 15 more live labs in 3D (knots, a tesseract, cloth, a gyroscope, a gravity well, orbitals, flocks, "
+        "terrain and others), and two kinds any model can write itself: scenes of formulas and animated system diagrams",
+        "Fixed: a small white window flashed when a model began to load; in a set of views the stage could show the wrong "
+        "one after a derivation; plain praise (nice diagram) drew something",
+    ]),
     ("0.59", "2026-12-27", [
         "Visuals: 39 live labs, each a small simulation computed as it runs (waves, gravity, fluids, light, chaos, "
         "algorithms, statistics), with controls beside or under the picture, ready-made settings and the code behind it",
@@ -570,6 +584,8 @@ MILESTONES = [
      "node, links as connections and presets (0.52-0.55)", "done"),
     ("2026-12-27", "Live labs and lessons", "The visual engine simulates, teaches and shows its code: 39 labs, eight "
      "new kinds of visual, several visuals in one reply (0.59)", "done"),
+    ("2026-12-27", "Sets, tours and a light touch", "A reply's views share one stage that moves with the words; guided "
+     "tours need no model; the big model leaves room for the rest of the computer (0.60)", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -588,10 +604,12 @@ CAN = [
     "chat with a local model (llama.cpp on this computer) or an OpenAI-compatible API, switching models "
     "without losing the conversation",
     "listen and speak (local speech recognition and voice)",
-    "draw interactive visuals beside an answer, several in one reply: 60 types, among them charts, diagrams, "
-    "timelines, calendars, data sheets, globes and maps, 3D scenes and molecules, maths worked step by step, "
-    "animations, logic circuits, short lessons with questions, and 39 live labs that simulate physics, maths and "
-    "light; each can show the code behind it",
+    "draw interactive visuals beside an answer, up to four views in one set that move with the words: 62 types, among "
+    "them charts, diagrams, timelines, calendars, data sheets, globes and maps, 3D scenes and molecules, scenes of "
+    "formulas, animated system diagrams, maths worked step by step, animations, logic circuits, short lessons with "
+    "questions, and 54 live labs that simulate physics, maths and light; each can show the code behind it",
+    "explain any of its 54 labs in a guided tour without a model, in English and Portuguese",
+    "stay out of the way: the performance setting limits graphics memory, processor and priority of its models",
     "run browser tasks the user authorizes, in an isolated browser",
     "search the web when the user turns on the header switch (off at every start), and say so when a "
     "question needs it",

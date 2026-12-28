@@ -155,6 +155,21 @@ _NAMES: dict[str, str] = {
     "boids": r"boids?|flock(?:s|ing)?(?: of birds)?|bandos? de (?:aves|passaros)|murmuration|school of fish|cardumes?|swarm (?:behaviou?r|simulat\w+)|comportamento de enxame",
     "regression": r"(?:linear |polynomial )?regression|regressao(?: (?:linear|polinomial))?|least squares|minimos quadrados|best[- ]fit line|(?:reta|linha) de (?:melhor )?ajuste|over[- ]?fitting|sobreajuste",
     "string": r"(?:plucked|vibrating|guitar) strings?|cordas? (?:vibrante|dedilhada|de violao)\w*|(?:overtones?|harmonics) of a string|harmonicos de uma corda|timbre",
+    "curves": r"lissajous\w*(?: (?:curves?|figures?))?|(?:rose|polar|parametric) curves?|rhodonea|spirographs?|(?:hypo|epi)(?:trochoids?|cycloids?)|curvas? (?:parametricas?|polar(?:es)?|de lissajous)|espirografos?|(?:hipo|epi)(?:trocoides?|cicloides?)|rosacea polar",
+    "knot": r"(?:torus|trefoil|cinquefoil|mathematical) knots?|knot theory|nos? (?:de trevo|toric\w+|matematicos?)|teoria dos nos",
+    "one_side": r"(?:mobius|moebius)(?: (?:strips?|bands?|loops?))?|fitas? de (?:mobius|moebius)|klein bottles?|garrafas? de klein|non[- ]?orientable(?: surfaces?)?|one[- ]sided surfaces?|superficies? de um lado so",
+    "tank": r"(?:3d|three[- ]dimensional) (?:ripple tank|water waves?|waves?(?: interference)?|interference)|(?:water |ripple )?waves? (?:on water )?in 3d|(?:ripple tank|wave interference) in 3d|ondas(?: na agua)? em 3d|tanque de ondas em 3d",
+    "well": r"gravity wells?(?: (?:and|&) (?:the )?space[- ]?time(?: fabric)?)?|rubber sheet(?: (?:model|analogy))?|space[- ]?time fabric|fabric of space(?:[- ]?time)?|pocos? gravitaciona(?:l|is)|lencol de borracha|tecido do espaco[- ]tempo",
+    "orbitals": r"spherical harmonics?|(?:atomic|electron|hydrogen) (?:orbitals?|clouds?)|harmonicos? esfericos?|orbita(?:l|is) (?:atomic\w+|d[oe] \w+)|nuve(?:m|ns) eletronicas?",
+    "lorentz": r"lorentz force|forca de lorentz|charged? particles? in (?:an? |the )?(?:magnetic|electric|crossed)[\w ]{0,20}fields?|particulas? carregadas? em (?:um )?campo \w+|cyclotrons?|ciclotrons?|(?:e ?[x×] ?b|crossed[- ]field) drift|helical motion|gyroradius",
+    "tesseract": r"tesseracts?|tesserat?os?|hyper[- ]?cubes?|hipercubos?|4d (?:cubes?|shapes?|rotations?)|four[- ]dimensional (?:cubes?|shapes?|objects?)|cubos? (?:4d|de quatro dimensoes)|24[- ]cell|polychor\w+",
+    "curl": r"curl[- ]noise|ruido rotacional|(?:flow field|particle) (?:noise|flow) in 3d|divergence[- ]free (?:noise|flow|field)|campo sem divergencia",
+    "cloth": r"cloth (?:simulat\w+|physics)|simulac\w+ de (?:tecidos?|panos?)|(?:hanging|falling|waving|draped) (?:cloth|curtains?|fabric)|flags? (?:waving|flying|in the wind)|waving flags?|bandeiras? (?:ao|no) vento|cortinas? (?:ao|no) vento|verlet(?: integration)?",
+    "terrain": r"perlin(?: noise)?|procedural (?:terrains?|landscapes?|worlds?|mountains?)|terrain generat\w+|(?:random|fractal|generated) (?:terrains?|landscapes?|mountains?)|ruido de perlin|terrenos? (?:procedura(?:l|is)|aleatorios?|gerados?|fracta(?:l|is))|geracao de terrenos?",
+    "life3d": r"(?:3d|three[- ]dimensional) (?:game of life|life|cellular automat\w+)|game of life in (?:3d|a cube|three dimensions)|cellular automat\w+ in 3d|life (?:4555|5766)|jogo da vida (?:em )?(?:3d|num cubo)|automatos? celular\w* (?:em )?3d",
+    "tree": r"l[- ]systems?|sistemas? l\b|lindenmayer\w*|(?:fractal|procedural|recursive) (?:trees?|plants?)|arvores? (?:fracta(?:l|is)|recursivas?)|plantas? fracta(?:l|is)|(?:grow|generate) a tree",
+    "flock3d": r"(?:3d|three[- ]dimensional) (?:boids?|flock\w*|swarm\w*|birds)|(?:boids?|flock\w*(?: of birds)?|swarm\w*) in 3d|(?:bandos?|cardumes?|enxames?)(?: de \w+)? em 3d",
+    "gyroscope": r"gyroscop\w*(?: precession)?|giroscopi\w*|spinning tops?|pi(?:ao|oes) girando|(?:precession|precessao) (?:and|e) (?:nutation|nutacao)|heavy symmetric top",
     "chladni": r"chladni\w*|(?:sand|salt) on a (?:vibrating )?plate|areia (?:em|numa) placa|cymatics?|cimatica",
 }
 # Everyday words for a lab's subject ("gas" is also a price at the pump): they count only when the message asks to
@@ -172,6 +187,14 @@ _LOOSE: dict[str, str] = {
     "sorting": r"sorting|ordenacao",
     "string": r"guitar|violao",
     "patterns": r"nature'?s patterns|padroes da natureza",
+    "tesseract": r"(?:fourth|4th) dimension|4d|four dimensions|quarta dimensao|quatro dimensoes",
+    "cloth": r"cloth|curtains?|tecidos?|cortinas?|toalha de mesa",
+    "terrain": r"terrains?|terrenos?|landscapes?|paisage(?:m|ns)|islands? generat\w+",
+    "gyroscope": r"precession|precessao|nutation|nutacao|spinning wheels?|piao|pioes",
+    "orbitals": r"orbitals|orbitais",
+    "lorentz": r"charged? particles?|particulas? carregadas?|magnetic fields?|campos? magneticos?",
+    "knot": r"knots?|nos matematicos",
+    "curves": r"harmonographs?|harmonografos?|rosettes?",
 }
 _WISH = (r"\b(?:show|see|draw|visuali[sz]e|simulat\w*|demonstrat\w*|animat\w*|play|interactive|explore|experiment|picture|illustrat\w*|let me|how|why|what|explain|teach|learn"
          r"|mostr\w*|ver|veja|desenh\w*|visualiz\w*|simul\w*|demonstr\w*|anim\w*|brinc\w*|interativ\w*|explor\w*|experiment\w*|ilustr\w*|como|por ?que|o que|expli\w*|ensin\w*|aprend\w*)\b")
@@ -190,18 +213,18 @@ _WISH_WORDS = (r"interactive|interativ\w+|simulat\w*|simul\w*|animat\w*|anim[ae]
                r"|final|last|another|one|more|surprise|surpreend\w*|toy|demo\w*|labs?|open|abr[ae]|now|agora|with|com|about|sobre|most|mais|best|favou?rite|please|random|legais|diverti\w+|incrive\w*|visual\w*")
 _ANOTHER = r"^\W*(?:(?:and |now |e |agora )?(?:show |give |mostr\w* |me |d[aeê]\w* )*(?:me )?)?(?:another(?: one)?|one more|a (?:final|last|new) one|next one|something else|mais um[a]?|outr[oa]|um[a]? ultim[oa]|proxim[oa])\b"
 _FLAVOUR = {
-    "gravity": (r"gravit\w*|gravidade|planets?|planetas?|orbits?|orbitas?|space|espaco|stars?|estrelas?|galax\w*", ("gravity", "spacetime", "sandbox")),
+    "gravity": (r"gravit\w*|gravidade|planets?|planetas?|orbits?|orbitas?|space|espaco|stars?|estrelas?|galax\w*", ("gravity", "spacetime", "well", "sandbox")),
     "light": (r"light|luz|optic\w*|otica|colou?rs?|cor(?:es)?|rainbow|arco[- ]iris", ("optics", "light_room", "ripple")),
-    "wave": (r"waves?|ondas?|sounds?|som|music\w*", ("ripple", "string", "epicycles", "wave_packet", "chladni", "pendulum_wave")),
-    "satisfying": (r"satisfying|satisfatori\w*|relaxing|relaxant\w*|mesmeri[sz]ing|hipnotic\w*|hypnotic|beautiful|bonit\w*|lindo|linda", ("pendulum_wave", "fluid", "patterns", "chladni", "epicycle_draw", "attractor")),
+    "wave": (r"waves?|ondas?|sounds?|som|music\w*", ("ripple", "tank", "string", "epicycles", "wave_packet", "chladni", "pendulum_wave", "orbitals")),
+    "satisfying": (r"satisfying|satisfatori\w*|relaxing|relaxant\w*|mesmeri[sz]ing|hipnotic\w*|hypnotic|beautiful|bonit\w*|lindo|linda", ("pendulum_wave", "fluid", "curl", "cloth", "patterns", "chladni", "epicycle_draw", "attractor", "curves")),
     "chaos": (r"chao\w*|caos|caotic\w*|unpredictable|imprevisive\w*", ("attractor", "double_pendulum", "gravity")),
-    "maths": (r"math\w*|matematic\w*|algebra|calculus|calculo|geometr\w*", ("linear_map", "fractal", "taylor", "epicycles", "vector_field", "gradient_descent")),
-    "physics": (r"physics|fisica|mechanic\w*|mecanic\w*", ("sandbox", "double_pendulum", "gravity", "gas", "sandbox3d", "charges")),
-    "life": (r"biolog\w*|life|vida|animals?|animais|nature|natureza|birds?|passaros?|aves", ("boids", "patterns", "life", "epidemic")),
+    "maths": (r"math\w*|matematic\w*|algebra|calculus|calculo|geometr\w*", ("linear_map", "knot", "fractal", "tesseract", "taylor", "one_side", "epicycles", "curves", "vector_field", "gradient_descent")),
+    "physics": (r"physics|fisica|mechanic\w*|mecanic\w*", ("sandbox", "double_pendulum", "gyroscope", "gravity", "lorentz", "cloth", "gas", "sandbox3d", "charges", "well")),
+    "life": (r"biolog\w*|life|vida|animals?|animais|nature|natureza|birds?|passaros?|aves", ("boids", "tree", "patterns", "flock3d", "life", "life3d", "epidemic")),
     "ai": (r"\bai\b|\bia\b|machine learning|aprendizado|neural|learning|algorithms?|algoritmos?|computer|computador", ("neural_net", "gradient_descent", "sorting", "pathfinding", "life")),
     "data": (r"statistic\w*|estatistic\w*|probabilit\w*|probabilidade|chance|random\w*|data|dados", ("galton", "central_limit", "regression", "monte_carlo")),
-    "matter": (r"fluid\w*|liquid\w*|liquido|water|agua|ink|tinta|gas\w*", ("fluid", "gas", "ripple")),
-    "3d": (r"\b3d\b", ("sandbox3d", "attractor", "spacetime", "light_room")),
+    "matter": (r"fluid\w*|liquid\w*|liquido|water|agua|ink|tinta|gas\w*", ("fluid", "gas", "ripple", "tank", "curl")),
+    "3d": (r"\b3d\b", ("sandbox3d", "knot", "flock3d", "attractor", "cloth", "tesseract", "spacetime", "terrain", "light_room")),
 }
 # A drawing of another kind: the lab does not answer it, it can only stand beside the answer.
 _OTHER_FORM = (r"\b(?:architecture|structure|components?|parts of|types? of|kinds? of|time ?line|flow ?chart|mind ?map|history|comparison|compare|versus|vs|table|spreadsheet|lesson|quiz|derivation|proof"
@@ -248,11 +271,27 @@ _SETTINGS: dict[str, tuple] = {
     "neural_net": ((r"spiral|espiral", "spiral"), (r"moons|luas", "moons"), (r"relu", "relu"), (r"xor", {"data": "xor"})),
     "boids": ((r"fish|peixes?|cardumes?", "fish"), (r"swarm\w*|enxames?", "swarm")),
     "regression": ((r"over[- ]?fit\w*|sobreajuste", "over"), (r"outliers?|pontos? fora", "outlier"), (r"polynomial|polinomi\w+|parabola|curves?|curvas?", "curve")),
+    "curves": ((r"near(?:ly)? in step|8 ?(?:and|e|:) ?9", "near"), (r"spirograph\w*|espirografo\w*|hypotrochoid\w*|hipotrocoide\w*|hypocycloid\w*", "spiro"), (r"epitrochoid\w*|epicycloid\w*|epitrocoide\w*|epicicloide\w*", "flower"), (r"roses?|rhodonea|polar\w*|petals?|rosacea|petalas?", "rose")),
+    "knot": ((r"cinquefoil", "cinque"), (r"links?|linked|chain|hopf|corrente", "chain")),
+    "one_side": ((r"figure[- ]?(?:eight|8)|em oito", "eight"), (r"klein", "klein"), (r"three|3|tres", "three")),
+    "tank": ((r"out of (?:phase|step)|opposite|fora de fase|opostas?", "against"), (r"(?:one|single) source|uma fonte", "alone"), (r"long waves?|ondas longas", "long"), (r"short waves?|ondas curtas", "fine")),
+    "well": ((r"escap\w+|leav\w+", "leave"), (r"frict\w+|atrito|spiral\w*|espiral", "spiral"), (r"circ\w+", "round")),
+    "orbitals": ((r"p orbitals?|orbita(?:l|is) p", "p"), (r"s orbitals?|orbita(?:l|is) s", "s"), (r"f orbitals?|orbita(?:l|is) f", "f"), (r"vibrat\w+|ringing|vibra\w+", "bell")),
+    "lorentz": ((r"cyclotrons?|ciclotrons?", "circle"), (r"drift|deriva|crossed|cruzados?", "drift"), (r"electrons?|eletrons?", "electron")),
+    "tesseract": ((r"24[- ]cell", "twenty"), (r"16[- ]cell", "cross"), (r"5[- ]cell|simplex", "simplex")),
+    "curl": ((r"fire|fogo", "fire"), (r"smoke|fumaca", "smoke")),
+    "cloth": ((r"flags?|bandeiras?", "flag"), (r"ball|sphere|drap\w+|bola|esfera|toalha", "drape"), (r"hammocks?|rede", "hammock"), (r"moon|lua", "moon")),
+    "terrain": ((r"mountains?|montanhas?|alps|alpes", "alps"), (r"dunes?|dunas?|hills?|colinas?", "dunes"), (r"coast\w*|litoral", "coast")),
+    "life3d": ((r"5766", "sparse"), (r"clouds?|nuvens?", "clouds"), (r"crystals?|cristais?|cristal", "crystal")),
+    "tree": ((r"ferns?|samambaias?", "fern"), (r"pines?|conifers?|pinheiros?|fir", "pine"), (r"bush\w*|arbustos?", "bush"), (r"winter|bare|inverno", "bare")),
+    "flock3d": ((r"hawk|predators?|gaviao|predador\w*", "hawk"), (r"swarm\w*|gnats?|enxames?|mosquitos?", "swarm")),
+    "gyroscope": ((r"zero[- ]g\w*|no gravity|sem gravidade", "float"), (r"loops?|lacos?", "loops"), (r"slow\w*|devagar", "slow")),
     "string": ((r"piano", "piano"), (r"harmonics?|overtones?|harmonicos?", "tones"), (r"pulses?|pulsos?", "pulse")),
 }
 # The order in which "something cool" is answered when nothing narrows it down.
-SHOWCASE = ("epicycles", "linear_map", "attractor", "double_pendulum", "ripple", "optics", "gravity", "fluid", "neural_net", "pendulum_wave", "spacetime", "patterns", "sandbox",
-            "fractal", "boids", "light_room", "galton", "taylor", "sandbox3d", "chladni", "wave_packet", "pathfinding", "sorting", "charges", "gas", "life", "vector_field",
+SHOWCASE = ("epicycles", "linear_map", "attractor", "cloth", "double_pendulum", "knot", "ripple", "optics", "flock3d", "gravity", "fluid", "tesseract", "neural_net", "pendulum_wave",
+            "gyroscope", "spacetime", "tree", "patterns", "curl", "sandbox", "terrain", "fractal", "well", "boids", "light_room", "one_side", "galton", "tank", "taylor", "sandbox3d",
+            "orbitals", "chladni", "lorentz", "wave_packet", "life3d", "pathfinding", "curves", "sorting", "charges", "gas", "life", "vector_field",
             "gradient_descent", "epicycle_draw", "string", "epidemic", "regression", "monte_carlo", "central_limit", "bezier", "integral", "derivative", "unit_circle", "explorer")
 
 
@@ -281,6 +320,11 @@ def named(text: str) -> list[str]:
 @lru_cache(maxsize=1)
 def _loosely() -> list[tuple[str, re.Pattern]]:
     return [(i, re.compile(rf"(?<![\w-])(?:{p})(?![\w-])")) for i, p in _LOOSE.items()]
+
+
+def hinted(text: str) -> list[str]:
+    """The labs a remark about a visual means, by name or by their subject alone ("no signs of the gravity diagram")."""
+    return named(text) or [i for i, rx in _loosely() if rx.search(fold(text))]
 
 
 def wants_any(text: str) -> bool:

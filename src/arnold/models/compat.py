@@ -40,6 +40,9 @@ wavtokenizer-dec gemma-embedding gemma-embedding2 llama-embed pangu-embedded qwe
 zonos3 kokoro tiny-voca eagle3 dflash deepseek2-ocr paddleocr
 """.split())
 
+#: Helpers that guess a bigger model's next words to make it faster. They cannot run alone: llama-server ends at once.
+DRAFT_ARCHITECTURES = frozenset({"dflash", "eagle3"})
+
 NON_CHAT_PIPELINES = frozenset({
     "feature-extraction", "sentence-similarity", "text-to-speech", "automatic-speech-recognition",
     "text-to-image", "image-classification", "fill-mask", "token-classification", "text-ranking",
@@ -57,6 +60,9 @@ def assess(architecture: str, has_chat_template: Optional[bool], pipeline_tag: s
         return UNKNOWN, "The hub reports no GGUF architecture; loading is the only test."
     if arch not in SUPPORTED_ARCHITECTURES:
         return BAD, f"Architecture '{arch}' is not supported by the bundled llama.cpp ({LLAMA_CPP_BUILD})."
+    if arch in DRAFT_ARCHITECTURES:
+        return BAD, ("This file is a helper that makes a bigger model faster (a draft model). It cannot answer on its "
+                     "own, so Arnold does not load it as a model.")
     if arch in NON_CHAT_ARCHITECTURES:
         return BAD, f"'{arch}' is an embedding/encoder/audio architecture, not a chat model."
     if has_chat_template is False:
@@ -65,6 +71,11 @@ def assess(architecture: str, has_chat_template: Optional[bool], pipeline_tag: s
     if pipeline_tag == "image-text-to-text":
         return WARN, f"'{arch}' is a vision-language model; Arnold uses it for text only."
     return OK, f"'{arch}' is supported by the bundled llama.cpp ({LLAMA_CPP_BUILD})."
+
+
+def runs_alone(entry: dict) -> bool:
+    """A file of the library that can be the reasoning model at all."""
+    return str(entry.get("architecture") or "").strip().lower() not in DRAFT_ARCHITECTURES
 
 
 def kv_cache_bytes(n_layers: Optional[int], n_ctx: int, n_kv_heads: Optional[int],

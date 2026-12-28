@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from arnold.visual import catalog, choose, fit, intent, planner
+from arnold.visual import catalog, choose, fit, intent, planner, sets
 from arnold.visual.spec import checked_proposal
 
 FIX = Path(__file__).parent / "fixtures" / "visual"
@@ -172,6 +172,7 @@ def test_the_visual_has_the_form_the_user_asked_for(text, family):
     plan = planner.plan(text, "auto")
     members = _family_members(family)
     if plan.action == "show":
+        plan.spec = sets.views(plan.spec)[0]                           # (a simulation opens as a set: the first view is the one asked for)
         assert planner.type_of(plan.spec) in members or plan.spec["kind"] in ("scene", "sim", "orbit")
         return
     assert plan.action == "pass" and plan.family == family
@@ -226,7 +227,7 @@ def test_the_economy_of_a_country_is_not_only_its_place_on_a_globe():
 def test_how_a_thing_does_its_job_is_a_process(text):
     assert fit.signals(text).process
     plan = planner.plan(text, "auto")
-    assert _types(plan) and _types(plan)[0] in fit.GRAPHS and _types(plan)[0] != "mind_map"
+    assert _types(plan) and _types(plan)[0] in (*fit.GRAPHS, "system") and _types(plan)[0] != "mind_map"      # (parts and steps, whichever way)
 
 
 @pytest.mark.parametrize("text", [

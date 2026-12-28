@@ -16,7 +16,7 @@ from arnold.core.config import ConfigStore
 from arnold.core.conversations import ConversationStore
 from arnold.core.credentials import CredentialStore
 from arnold.core.identity import Brain
-from arnold.visual import fit
+from arnold.visual import fit, sets
 from helpers import FakeRuntime, instructions, pump, wait_until
 
 GRAPH = json.loads((Path(__file__).parent / "fixtures" / "visual" / "graph.json").read_text(encoding="utf-8"))
@@ -29,6 +29,11 @@ def same_graph(spec, want=GRAPH):
             [(n["id"], n["label"], n["detail"]) for n in want["nodes"]] and
             [(e["source"], e["target"]) for e in spec["edges"]] == [(e["source"], e["target"]) for e in want["edges"]]
             and spec["title"] == want["title"])
+
+
+def front(message):
+    """The view a reply is about: the first of its set (companions stand beside it)."""
+    return sets.views(message["visual"]["spec"])[0]
 
 
 @pytest.fixture
@@ -72,7 +77,7 @@ def test_show_me_draws_a_validated_diagram_before_the_answer(qapp, world):
     props = fmt["json_schema"]["schema"]["properties"]                  # the narrow flowchart schema
     assert fmt["type"] == "json_schema" and {"nodes", "edges", "title", "summary"} <= set(props)
     assert props["nodes"]["items"]["properties"]["shape"]["enum"][0] == "start"
-    assert visual_req["stream"] is False and "No answer has been written yet" in visual_req["messages"][1]["content"]
+    assert visual_req["stream"] is True and "No answer has been written yet" in visual_req["messages"][1]["content"]
     assert visual_req["chat_template_kwargs"] == {"enable_thinking": False, "reasoning_effort": "low"}  # no thinking first (Qwen, Muse)
     last_user = answer_req["messages"][-1]["content"]
     assert last_user.startswith("Show me how voice input becomes an answer.\n\n[Screen note: An interactive "
@@ -171,7 +176,7 @@ def test_chart_from_the_users_values_and_bars_without_inference(qapp, world):
     posts = turn(qapp, world, "Plot these render times in seconds. A 84, B 91, C 126, D 145.")
     assert len(posts) == 1                                                   # no visual pass: built in Python
     reply = world.chat.conversation.messages[-1]
-    spec = reply["visual"]["spec"]
+    spec = front(reply)
     assert [(p["label"], p["value"]) for p in spec["points"]] == [("A", 84), ("B", 91), ("C", 126), ("D", 145)]
     assert spec["unit"] == "s" and spec["illustrative"] is False and spec["source"] == "Values from your message"
     assert world.ready[-1] == (world.chat.conversation.id, reply["id"], True)
@@ -181,19 +186,19 @@ def test_chart_from_the_users_values_and_bars_without_inference(qapp, world):
     edit = world.chat.conversation.messages[-1]
     assert edit["backend"] == "Arnold (local)" and edit["content"] == "Bars."
     assert edit["visual"]["id"] == reply["visual"]["id"] and edit["visual"]["rev"] == 2   # same logical visual
-    assert edit["visual"]["spec"]["style"] == "bar" and edit["visual"]["spec"]["points"] == spec["points"]
+    assert front(edit)["style"] == "bar" and front(edit)["points"] == spec["points"]
 
 
 def test_orbit_edits_keep_the_live_gravity(qapp, world):
     world.server.script = ["Speed against gravity decides the path."]
     turn(qapp, world, "Show me an orbit")
     orbit_msg = world.chat.conversation.messages[-1]
-    assert orbit_msg["visual"]["spec"]["kind"] == "orbit"
+    assert front(orbit_msg)["kind"] == "orbit"
     before = len(world.server.posts())
-    live = ctx_for(world, orbit_msg, speed=1.0, gravity=1.32)                # the user moved the gravity slider
+    live = ctx_for(world, orbit_msg, panel=0, views=[{"speed": 1.0, "gravity": 1.32}])                # the user moved the gravity slider
     assert world.chat.send("Keep gravity the same and change speed to 1.15", visual=live)
     edit = world.chat.conversation.messages[-1]
-    assert edit["visual"]["spec"]["speed"] == 1.15 and edit["visual"]["spec"]["gravity"] == 1.32
+    assert front(edit)["speed"] == 1.15 and front(edit)["gravity"] == 1.32
     assert world.chat.send("speed 3", visual=ctx_for(world, edit))
     assert "0.65 to 1.35" in world.chat.conversation.messages[-1]["content"]
     assert "visual" not in world.chat.conversation.messages[-1]
@@ -227,7 +232,7 @@ def test_disabled_reasoning_still_plots_the_users_numbers(qapp, world):
     world.s.config.set("reasoning.mode", "disabled")
     assert world.chat.send("Plot these render times in seconds. A 84, B 91")
     reply = world.chat.conversation.messages[-1]
-    assert reply["backend"] == "Arnold (local)" and reply["visual"]["spec"]["kind"] == "chart"
+    assert reply["backend"] == "Arnold (local)" and front(reply)["kind"] == "chart"
     assert world.server.posts() == []
     assert world.chat.send("Show me how voice input becomes an answer.") is False    # needs a model: unsent
     assert world.chat.conversation.messages[-1]["role"] == "notice"
@@ -313,7 +318,7 @@ def test_where_is_italy_shows_a_globe_at_once_with_no_extra_request(qapp, world)
     assert len(posts) == 1                                              # the globe needs no model at all
     assert "3D globe" in posts[0]["payload"]["messages"][-1]["content"]  # the model knows what is on screen
     reply = world.chat.conversation.messages[-1]
-    spec = reply["visual"]["spec"]
+    spec = front(reply)
     assert spec["kind"] == "globe" and spec["countries"][0]["id"] == "380" and reply["visual"]["origin"] == "template"
     assert world.ready[-1] == (world.chat.conversation.id, reply["id"], True)
 
@@ -328,7 +333,7 @@ def test_a_data_question_gets_an_approximate_labelled_chart(qapp, world):
     assert len(posts) == 2
     schema = posts[1]["payload"]["response_format"]["json_schema"]["schema"]
     assert {"categories", "series"} <= set(schema["properties"])          # the narrow chart schema
-    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    spec = front(world.chat.conversation.messages[-1])
     assert spec["kind"] == "plot" and spec["chart"] == "line" and spec["categories"] == ["1973", "1990", "2010", "2020"]
     assert [s["name"] for s in spec["series"]] == ["Productivity", "Wages"]
     assert "not verified" in spec["source"]
@@ -390,8 +395,8 @@ def test_a_board_keeps_the_panels_that_worked(qapp, world):
     # The model's map failed twice: the map is read from the countries the question names, and the bar
     # the model made stays beside it. No value is invented: the map shows exactly the bar's own figures,
     # with the bar's unit and its "approximate" source label.
-    assert spec["kind"] == "board" and [p["kind"] for p in spec["panels"]] == ["plot", "map"]
-    bar, where = spec["panels"]
+    assert spec["kind"] == "board" and [p["kind"] for p in spec["panels"]] == ["plot", "map", "stats"]   # (the last worked out from the bar)
+    bar, where, _figures = spec["panels"]
     assert bar["categories"] == ["Brazil", "Argentina"]
     assert [c["label"] for c in where["countries"]] == ["Brazil", "Argentina"]
     assert [c["value"] for c in where["countries"]] == bar["series"][0]["values"] == [2.1, 0.63]
@@ -415,7 +420,7 @@ def test_a_measured_flow_keeps_the_sankey_the_model_chose(qapp, world):
     world.server.script = [US_ENERGY, json.dumps(decide), json.dumps(sankey)]
     posts = turn(qapp, world, "where does the energy used in the US come from and where does it go?")
     assert len(posts) == 3                                               # answer, decide, the sankey
-    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    spec = front(world.chat.conversation.messages[-1])
     assert spec["kind"] == "plot" and spec["chart"] == "sankey" and "pprox" in spec["source"]
 
 
@@ -468,7 +473,7 @@ def test_where_is_a_country_in_europe_is_a_globe_in_both_languages(qapp, world):
                                "Slovakia; finally Romania and Serbia."]
         posts = turn(qapp, world, question)
         assert len(posts) == 1, question                                 # the globe needs no model at all
-        spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+        spec = front(world.chat.conversation.messages[-1])
         assert spec["kind"] == "globe" and spec["countries"][0]["id"] == country, question
 
 
@@ -481,7 +486,7 @@ def test_a_panel_the_model_cannot_write_is_read_from_the_answer(qapp, world):
     world.server.script = [answer, json.dumps(decide), "not json", "still not json"]
     posts = turn(qapp, world, "What is the history of the internet?")
     assert len(posts) == 4                                               # answer, decide, panel, one repair
-    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    spec = front(world.chat.conversation.messages[-1])
     # the dates and events are the answer's own (nothing invented), in order
     assert spec["kind"] == "timeline" and [e["date"] for e in spec["events"]] == ["1969", "1983", "1991", "2007"]
 
@@ -536,7 +541,7 @@ def test_a_graph_of_something_offers_the_model_only_charts(qapp, world):
     charts = set(fit.FAMILIES["chart"]) | {"map"}
     assert offered and set(offered) <= charts and "line" in offered
     assert not {"flowchart", "mind_map", "globe", "cycle", "network"} & set(offered)
-    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    spec = front(world.chat.conversation.messages[-1])
     assert spec["kind"] == "plot" and spec["chart"] == "line"
 
 
@@ -545,10 +550,10 @@ def test_now_a_tetrahedron_after_a_cube_draws_the_tetrahedron(qapp, world):
     world.s.config.set("visual.mode", "auto")
     world.server.script = ["Here is a cube: six square faces."]
     turn(qapp, world, "draw a 3d cube")
-    assert world.chat.conversation.messages[-1]["visual"]["spec"]["shapes"][0]["shape"] == "cube"
+    assert front(world.chat.conversation.messages[-1])["shapes"][0]["shape"] == "cube"
     world.server.script = ["A tetrahedron has four triangular faces."]
     turn(qapp, world, "now a tetrahedron")                                 # no on-screen context sent
-    spec = world.chat.conversation.messages[-1]["visual"]["spec"]
+    spec = front(world.chat.conversation.messages[-1])
     assert spec["kind"] == "scene" and [s["shape"] for s in spec["shapes"]] == ["tetrahedron"]
     assert world.ready[-1][2] is True                                      # shown at once, over the cube
 
@@ -565,7 +570,7 @@ def test_an_answer_that_promises_a_visual_gets_one(qapp, world):
     posts = turn(qapp, world, "tell me something cool")
     assert len(posts) >= 2                                               # the promise started a visual pass
     message = [m for m in world.chat.conversation.messages if m["role"] == "assistant"][-1]
-    assert message["visual"]["spec"]["kind"] == "plot"
+    assert front(message)["kind"] == "plot"
 
 
 def test_a_promised_visual_that_cannot_be_drawn_is_explained(qapp, world):

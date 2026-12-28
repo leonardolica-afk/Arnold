@@ -100,7 +100,7 @@
   };
 
   /* Glowing ribbons in 3D for three.js scenes: a polyline of up to ``max`` points drawn as a band that
-     always faces the viewer, with round falloff and a tail that fades. */
+     always faces the viewer, with round falloff and a tail that fades. A step longer than ``gap`` is a jump: no line. */
   AV.ribbon = function (max, color, opts) {
     opts = opts || {};
     var geo = new THREE.InstancedBufferGeometry(), data = new Float32Array((max + 1) * 3);
@@ -113,16 +113,18 @@
     geo.setAttribute("b", new THREE.InterleavedBufferAttribute(other, 3, 0));
     geo.instanceCount = 0;
     var mat = new THREE.ShaderMaterial({
-      transparent: true, premultipliedAlpha: true, depthWrite: false, depthTest: opts.depthTest !== false, blending: THREE.AdditiveBlending,
-      uniforms: {color: {value: new THREE.Color(color)}, width: {value: opts.width || 2.2}, size: {value: new THREE.Vector2(800, 600)},
-                 count: {value: 1}, fade: {value: opts.fade == null ? 1 : opts.fade}, gain: {value: opts.gain || 1}},
-      vertexShader: "attribute vec3 a;attribute vec3 b;uniform float width,count,fade;uniform vec2 size;varying float side;varying float glow;" +
+      transparent: true, premultipliedAlpha: true, depthWrite: false, depthTest: opts.depthTest !== false,
+      // the brighter one wins where two pieces meet: added up, every joint of a finely stepped line became a bead
+      blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      uniforms: {color: {value: new THREE.Color(color).convertLinearToSRGB()}, width: {value: opts.width || 2.2}, size: {value: new THREE.Vector2(800, 600)},
+                 count: {value: 1}, gap: {value: opts.gap || 1e9}, fade: {value: opts.fade == null ? 1 : opts.fade}, gain: {value: opts.gain || 1}},
+      vertexShader: "attribute vec3 a;attribute vec3 b;uniform float width,count,fade,gap;uniform vec2 size;varying float side;varying float glow;" +
         "void main(){vec4 A=projectionMatrix*modelViewMatrix*vec4(a,1.),B=projectionMatrix*modelViewMatrix*vec4(b,1.);" +
         "vec2 sa=A.xy/A.w*size,sb=B.xy/B.w*size,d=sb-sa;float l=length(d);d=l>1e-4?d/l:vec2(1.,0.);vec2 n=vec2(-d.y,d.x);" +
         "vec4 C=mix(A,B,position.x);float grow=width*3.;C.xy+=(n*position.y*grow+d*(position.x*2.-1.)*width*.4)/size*C.w;gl_Position=C;" +
-        "side=position.y;float age=(float(gl_InstanceID)+position.x)/max(1.,count);glow=mix(1.,age*age,fade);if(A.w<.05||B.w<.05)gl_Position=vec4(2.,2.,2.,1.);}",
+        "side=position.y;float age=(float(gl_InstanceID)+position.x)/max(1.,count);glow=mix(1.,age*age,fade);if(A.w<.05||B.w<.05||distance(a,b)>gap)gl_Position=vec4(2.,2.,2.,1.);}",
       fragmentShader: "uniform vec3 color;uniform float gain;varying float side;varying float glow;void main(){float r=abs(side)*3.;" +
-        "float core=smoothstep(1.2,.6,r),halo=exp(-r*r*.9)*.35;float v=(core+halo)*glow*gain;gl_FragColor=vec4((color+core*.35)*v,v);}"
+        "float core=smoothstep(1.2,.6,r),halo=exp(-r*r*.9)*.35;float v=(core+halo)*glow*gain;gl_FragColor=vec4(min(color+core*.35,vec3(1.))*v,v);}"  // never brighter than its own alpha: it would wrap round to another hue
     });
     var mesh = new THREE.Mesh(geo, mat), n = 0;
     mesh.frustumCulled = false;

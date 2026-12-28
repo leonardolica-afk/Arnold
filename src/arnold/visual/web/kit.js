@@ -208,6 +208,7 @@
     show();
     head.appendChild(name); head.appendChild(val); lab.appendChild(head); lab.appendChild(input); bar.appendChild(lab);
     input.refresh = show;
+    input.limit = function (max) { o.max = max; input.max = max; if (parseFloat(input.value) > max) input.value = max; show(); };
     input.field = lab;
     return input;
   };
@@ -500,7 +501,13 @@
   var main, side, sideBody, sideTabs, buttons = {}, tab = null, tween = null, codeTab = 0;
   function listOf(items, cls) {
     var ul = AV.el("ul", cls);
-    items.forEach(function (t) { ul.appendChild(typeof t === "string" ? AV.el("li", null, t) : t); });
+    items.forEach(function (t) {
+      if (typeof t !== "string") { ul.appendChild(t); return; }
+      // "**A few words.** The rest": the lead is set in bold, everything stays text
+      var m = /^\*\*([^*]{1,60})\*\*\s*/.exec(t), li = AV.el("li", null, m ? null : t);
+      if (m) { li.appendChild(AV.el("strong", null, m[1])); li.appendChild(document.createTextNode(" " + t.slice(m[0].length))); }
+      ul.appendChild(li);
+    });
     return ul;
   }
   function aboutView(p) {

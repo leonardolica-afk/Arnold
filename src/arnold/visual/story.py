@@ -51,19 +51,25 @@ def keywords(panel: dict) -> set[str]:
     return _words(" ".join(texts))
 
 
-def sentences(answer: str) -> list[tuple[int, set[str]]]:
-    """(start offset, words) of each sentence or line of the answer."""
+def sentence_texts(answer: str) -> list[tuple[int, str]]:
+    """(start offset, text) of each sentence or line of the answer."""
     out = []
     for m in _SENTENCE.finditer(answer or ""):
         body = m.group(0)
-        lead = len(body) - len(body.lstrip())
         if body.strip():
-            out.append((m.start() + lead, _words(body)))
+            out.append((m.start() + len(body) - len(body.lstrip()), body.strip()))
     return out
 
 
-def anchors(answer: str, board: dict) -> list[int]:
-    """Raw offset in ``answer`` where each panel's part starts (strictly increasing, first = 0)."""
+def sentences(answer: str) -> list[tuple[int, set[str]]]:
+    """(start offset, words) of each sentence or line of the answer."""
+    return [(at, _words(body)) for at, body in sentence_texts(answer)]
+
+
+def anchors(answer: str, board: dict, final: bool = True) -> list[int]:
+    """Raw offset in ``answer`` where each panel's part starts (strictly increasing, first = 0). While the answer is
+    still being written (``final`` False) only the parts it has clearly reached are given: the list is then shorter
+    than the board, and grows with the answer."""
     panels = (board.get("panels") or []) if board.get("kind") == "board" else [board]
     n = len(panels)
     if n < 2:
@@ -85,6 +91,8 @@ def anchors(answer: str, board: dict) -> list[int]:
             if own > before and own >= later:
                 found = j
                 break
+        if found is None and not final:
+            break
         if found is None:                             # no sign in the text: its share of the answer
             target = len(answer) * i / n
             rest = [j for j in range(at + 1, len(sents)) if sents[j][0] > out[-1]]

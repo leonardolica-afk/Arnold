@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from . import space, system
+
 
 def _s(n: int) -> dict:
     return {"type": "string", "maxLength": n}
@@ -85,10 +87,18 @@ ENTRIES: dict[str, dict] = {
     "calendar": {"kind": "calendar", "schema": CALENDAR_SCHEMA, "level": 1, "tokens": 3600,
                  "use": "events or a plan on a calendar (a schedule, a study plan, a trip)",
                  "hint": "month is YYYY-MM, dates are YYYY-MM-DD, times are 24-hour HH:MM. end is the last day of an event of several days. group names what an event belongs to (at most 5 groups)."},
+    "space": {"kind": "space", "schema": space.MODEL_SCHEMA, "level": 3, "tokens": 4200,
+              "use": "an interactive 3D scene (or a flat curve) built from formulas, with sliders: knots, surfaces, parametric and polar curves, waves, orbits, fields, orbitals, helices, attractors, lattices, mechanisms",
+              "hint": space.HINT},
+    "system": {"kind": "system", "schema": system.MODEL_SCHEMA, "level": 2, "tokens": 3600,
+               "use": "how a thing works inside: its parts as pictures, the links between them and a point of light that walks through it step by step (a machine, a pipeline, an architecture, an organ, a protocol)",
+               "hint": system.HINT},
 }
 
 # The subjects are made up or trivial on purpose; a reply that repeats one is refused ("pattern only").
 EXAMPLES: dict[str, str] = {
+    "space": space.EXAMPLE,
+    "system": system.EXAMPLE,
     "dynamics": '{"title": "A leaking bucket (pattern only)", "summary": "Water runs in at a steady rate and out through a hole.", "variables": [{"id": "W", "label": "Water", "start": 2, "rate": "inflow - leak*W", '
                 '"unit": "L"}], "parameters": [{"id": "inflow", "label": "Tap", "value": 1.5, "min": 0, "max": 5, "unit": "L/min"}, {"id": "leak", "label": "Leak", "value": 0.25, "min": 0.05, "max": 1, "unit": '
                 '"/min"}], "duration": 20, "time_unit": "min", "view": "time", "notes": ["The level settles where the leak is as fast as the tap."]}',

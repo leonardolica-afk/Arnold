@@ -274,6 +274,22 @@
       return cached;
     };
   })();
+  /* Bring an item into view inside its own scroller, and nowhere else. scrollIntoView also moves every box around
+     it: on a storyboard it dragged the whole stage along to the wrong view. */
+  AV.bring = function (el, smooth) {
+    var box = el.parentElement;
+    while (box && !box.classList.contains("av-body")) {
+      var s = getComputedStyle(box);
+      if (/auto|scroll/.test(s.overflowX + s.overflowY)) {
+        var a = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+        var off = function (lo, hi, from, to) { return lo < from || hi - lo > to - from ? lo - from : hi > to ? hi - to : 0; };
+        var x = off(a.left, a.right, b.left, b.right), y = off(a.top, a.bottom, b.top, b.bottom);
+        if (Math.abs(x) > 1 || Math.abs(y) > 1) box.scrollBy({left: x, top: y, behavior: smooth && !AV.quiet() ? "smooth" : "auto"});
+        return;
+      }
+      box = box.parentElement;
+    }
+  };
   /* A requestAnimationFrame loop that pauses while the page is hidden; fn(dt seconds, t). */
   AV.loop = function (fn) {
     var id = 0, last = 0, stopped = false;
@@ -325,6 +341,7 @@
   // -- scenes -----------------------------------------------------------------------------
   var main, scenes, foot, details, pager, dots, countEl, modeBtn, hist, histCount;
   var S = null, coming = null, gen = 0;          // the scene on screen, the one being built, the newest request
+  var EASE = "cubic-bezier(.22,.8,.24,1)", TURN_MS = 500;
 
   function emit(type, extra) {
     var d = {type: type};
@@ -382,7 +399,9 @@
   };
   function storyMode(sc) { return !!sc && sc.mode === "story" && sc.panels.length > 1; }
 
-  function place(sc) {
+  /* Lay the views out. ``glide``: the arrangement itself changed (a view joined, all of them side by side), so each
+     one travels from where it was; its content is drawn once, at its new size. A resized window just refits. */
+  function place(sc, glide) {
     var W = sc.stage.clientWidth, H = sc.stage.clientHeight, n = sc.count;
     if (W < 2 || H < 2) return false;
     var story = sc.mode === "story" && n > 1;
@@ -392,15 +411,89 @@
     if (sc.page >= sc.pages) sc.page = sc.pages - 1;     // before aria-hidden is decided
     if (sc.page < 0) sc.page = 0;
     sc.panels.forEach(function (p, i) {
-      var r = L.rects[i], s = p.el.style;
+      var r = L.rects[i], s = p.el.style, x = r.page * (W + 48) + r.x, was = p.rect;
       p.page = r.page;
-      s.left = (r.page * (W + 48) + r.x) + "px"; s.top = r.y + "px"; s.width = r.w + "px"; s.height = r.h + "px";
+      p.rect = {x: x, y: r.y, w: r.w, h: r.h};
+      s.left = x + "px"; s.top = r.y + "px"; s.width = r.w + "px"; s.height = r.h + "px";
       p.el.setAttribute("aria-hidden", String(r.page !== sc.page));
+      if (glide && was && !AV.quiet() && (was.x !== x || was.y !== r.y || was.w !== r.w || was.h !== r.h)) {
+        p.el.animate([{transformOrigin: "0 0", transform: "translate(" + (was.x - x) + "px," + (was.y - r.y) + "px) scale(" + was.w / r.w + "," + was.h / r.h + ")"},
+          {transformOrigin: "0 0", transform: "none"}], {duration: TURN_MS, easing: EASE});
+      }
     });
     sc.track.style.transform = sc.page ? "translateX(" + (-sc.page * (W + 48)) + "px)" : "none";
     return true;
   }
-  function relayout() { if (S && place(S)) drawPager(); }
+  function relayout(glide) {
+    if (!S) return;
+    drawHead(S);
+    if (!place(S, glide === true)) return;
+    drawPager();
+    enter(S);
+  }
+
+  /* The head names what is in front: one view of a storyboard, else the visual as a whole. It keeps the height of
+     its longest text, so that turning a page never changes the size of the stage. */
+  function headOf(sc) { var p = storyMode(sc) ? sc.panels[sc.page] : null; return p ? p.spec : sc.spec; }
+  function drawHead(sc) {
+    var q = headOf(sc), key = q.title + "\n" + q.summary, live = sc.el.classList.contains("on") && !AV.quiet();
+    var W = sc.stage.clientWidth;
+    function put(s) { sc.h1.textContent = s.title; sc.sum.textContent = sc.sum.title = s.summary; }
+    if (sc.panels.length > 1 && (sc.headW !== W || sc.headN !== sc.panels.length)) {
+      var most = 0;
+      sc.head.style.minHeight = "";
+      [sc.spec].concat(sc.panels.map(function (p) { return p.spec; })).forEach(function (s) { put(s); most = Math.max(most, sc.head.offsetHeight); });
+      sc.head.style.minHeight = most + "px";
+      sc.headW = W; sc.headN = sc.panels.length;
+      put(sc.headNow || q);
+    }
+    if (sc.headKey === key) return;
+    var first = !sc.headKey;
+    sc.headKey = key; sc.headNow = q;
+    clearTimeout(sc.headT);
+    if (first || !live) { put(q); return; }
+    var out = {opacity: 0, transform: "translateY(-3px)"}, rest = {opacity: 1, transform: "none"};
+    sc.head.animate([rest, out], {duration: 120, easing: "ease-in", fill: "forwards"});
+    sc.headT = setTimeout(function () {
+      put(q);
+      sc.head.animate([{opacity: 0, transform: "translateY(5px)"}, rest], {duration: 300, easing: EASE, fill: "forwards"});
+    }, 120);
+  }
+
+  /* Views come to life when they are first needed: those in front at once, the rest of a storyboard one by one while
+     nothing else wants the time. A view that waits for its entrance (a derivation) hears of it here. */
+  function visibleFirst(sc) { return sc.panels.filter(function (p) { return p.page === sc.page && !p.ready; }); }
+  function enter(sc) {
+    visibleFirst(sc).forEach(function (p) { appear(sc, p); });
+    sc.panels.forEach(function (p) {
+      if (p.page !== sc.page || !p.inst || p.entered || !sc.el.classList.contains("on")) return;
+      p.entered = true;
+      try { if (p.inst.enter) p.inst.enter(); } catch (e) { /* it plays from its start anyway */ }
+    });
+    rest(sc);
+  }
+  function appear(sc, p) {
+    draw(sc, p);
+    var seenNow = p.page === sc.page && sc.el.classList.contains("on");
+    return withTimeout(p.ready, 15000).then(function () {
+      if (seenNow && !AV.quiet()) p.body.animate([{opacity: 0}, {opacity: 1}], {duration: 260, easing: "ease-out"});
+      return true;
+    }, function (err) { if (!sc.gone) panelError(p, err); return false; });
+  }
+  function rest(sc) {
+    if (sc.resting || sc.gone || sc !== S) return;
+    var next = sc.panels.filter(function (p) { return !p.ready; })[0];
+    if (!next) return;
+    sc.resting = true;
+    var idle = window.requestIdleCallback || function (fn) { return setTimeout(fn, 200); };
+    setTimeout(function () {
+      idle(function () {
+        sc.resting = false;
+        if (sc.gone || sc !== S) return;
+        if (!next.ready) appear(sc, next).then(function () { rest(sc); }); else rest(sc);
+      }, {timeout: 1500});
+    }, 700);
+  }
 
   /* The board's pager: always there for 2+ panels (one dot per panel in story mode, per page in
      grid mode), a counter and the All/One switch. */
@@ -411,7 +504,8 @@
     var story = storyMode(S);
     dots.textContent = "";
     for (var k = 0; k < S.pages; k++) {
-      var d = AV.el("button", "av-dot" + (k === S.page ? " on" : ""));
+      if (k === S.page && story && S.panels[k]) S.panels[k].fresh = false;
+      var d = AV.el("button", "av-dot" + (k === S.page ? " on" : "") + (story && S.panels[k] && S.panels[k].fresh ? " fresh" : ""));
       d.type = "button";
       var title = story && S.panels[k] ? S.panels[k].spec.title : "Page " + (k + 1);
       d.setAttribute("aria-label", (story ? "Panel " : "") + (k + 1) + ": " + title);
@@ -450,7 +544,7 @@
     if (!S || (mode !== "story" && mode !== "grid")) return;
     var keep = S.active;
     S.mode = mode;
-    relayout();
+    relayout(true);
     var target = storyMode(S) ? keep : (S.panels[keep] ? S.panels[keep].page : 0);
     if (S.page !== target) { S.page = -1; goPage(target); }
     if (fromUser) emit("page", {index: keep});
@@ -473,7 +567,9 @@
   }
   function selectItem(pi, id, fromUser) {
     var p = S && S.panels[pi];
-    if (!p || !p.inst) return false;
+    if (!p) return false;
+    if (!p.ready) appear(S, p);                          // a view of the set nobody has turned to yet
+    if (!p.inst) return false;                           // (it could not be drawn)
     var item = null;
     (p.inst.items || []).forEach(function (x) { if (x.id === id) item = x; });
     if (!item) return false;
@@ -498,13 +594,15 @@
     selectItem(S.active, items[next].id, true);
   }
 
+  function drop(p) {
+    p.gone = true;
+    if (p.ro) p.ro.disconnect();
+    try { if (p.inst && p.inst.dispose) p.inst.dispose(); } catch (e) { /* already gone */ }
+  }
   function discard(sc) {
     if (!sc) return;
     sc.gone = true;
-    sc.panels.forEach(function (p) {
-      if (p.ro) p.ro.disconnect();
-      try { if (p.inst && p.inst.dispose) p.inst.dispose(); } catch (e) { /* already gone */ }
-    });
+    sc.panels.forEach(drop);
     if (sc.el.parentNode) sc.el.parentNode.removeChild(sc.el);
   }
 
@@ -513,18 +611,21 @@
     p.body.appendChild(AV.el("div", "av-error av-fill", "This view could not be drawn (" + String((err && err.message) || err).slice(0, 80) + ")."));
   }
 
-  function mountPanel(sc, spec, index) {
-    var el = AV.el("div", "av-panel"), ph = AV.el("div", "av-panel-head"), body = AV.el("div", "av-body"), src = AV.el("div", "av-src");
-    ph.appendChild(AV.el("h2", null, spec.title));
-    ph.appendChild(AV.el("span", null, spec.summary));
-    el.appendChild(ph); el.appendChild(body); el.appendChild(src);
-    if (spec.source) src.textContent = (spec.illustrative ? "Illustrative example · " : "") + spec.source;
+  function label(p) {
+    p.h2.textContent = p.spec.title; p.sum.textContent = p.spec.summary;
+    p.src.textContent = p.spec.source ? (p.spec.illustrative ? "Illustrative example · " : "") + p.spec.source : "";
+  }
+  function mountPanel(sc, spec, index, apart) {
+    var el = AV.el("div", "av-panel"), ph = AV.el("div", "av-panel-head"), body = AV.el("div", "av-body");
+    var p = {el: el, body: body, spec: spec, index: index, page: 0, inst: null, ready: null, h2: AV.el("h2"), sum: AV.el("span"), src: AV.el("div", "av-src")};
+    ph.appendChild(p.h2); ph.appendChild(p.sum);
+    el.appendChild(ph); el.appendChild(body); el.appendChild(p.src);
+    label(p);
     sc.track.appendChild(el);
-    var p = {el: el, body: body, spec: spec, index: index, page: 0, inst: null, ready: null};
     el.addEventListener("pointerdown", function () {
       if (sc === S && S.active !== index) { S.active = index; markActive(); if (!S.sel) setDetails(null); }
     });
-    sc.panels.push(p);
+    if (!apart) sc.panels.push(p);
     return p;
   }
   function draw(sc, p) {
@@ -535,6 +636,7 @@
       select: function (id) { if (sc === S) selectItem(p.index, id, true); },
       change: function (values) { if (sc === S && !isBoard(sc) && spec.kind === "orbit") emit("change", values); },
       quiet: AV.quiet,
+      mine: function () { sc.mine = true; },                            // the user set something: nothing else moves it now
       shown: function () { return !sc.gone && p.page === sc.page; },    // false on another page of a board
       details: function () { if (sc === S && !S.sel) setDetails(null); }
     };
@@ -554,7 +656,7 @@
       pending = true;
       requestAnimationFrame(function () {
         pending = false;
-        try { if (!sc.gone && p.inst && p.inst.resize) p.inst.resize(); } catch (e) { /* next frame */ }
+        try { if (!sc.gone && !p.gone && p.inst && p.inst.resize) p.inst.resize(); } catch (e) { /* next frame */ }
       });
     });
     p.ro.observe(p.body);
@@ -565,19 +667,18 @@
     var sc = {spec: spec, panels: [], count: panels.length, page: 0, pages: 1, sel: null, active: 0, gone: false,
               mode: opts && opts.story && panels.length > 1 ? "story" : "grid"};
     sc.el = AV.el("article", "av-scene " + (panels.length > 1 ? "av-board" : "av-single"));
-    var head = AV.el("header", "av-head");
-    head.appendChild(AV.el("h1", null, spec.title));
-    var sum = AV.el("p", null, spec.summary);
-    sum.title = spec.summary;
-    head.appendChild(sum);
+    sc.head = AV.el("header", "av-head");
+    sc.h1 = AV.el("h1", null, spec.title); sc.sum = AV.el("p", null, spec.summary);
+    sc.sum.title = spec.summary;
+    sc.head.appendChild(sc.h1); sc.head.appendChild(sc.sum);
     sc.stage = AV.el("section", "av-stage");
     sc.track = AV.el("div", "av-track");
     sc.stage.appendChild(sc.track);
-    sc.el.appendChild(head); sc.el.appendChild(sc.stage);
+    sc.el.appendChild(sc.head); sc.el.appendChild(sc.stage);
     scenes.insertBefore(sc.el, scenes.firstChild);
     panels.forEach(function (p, i) { mountPanel(sc, p, i); });
+    drawHead(sc);
     place(sc);                                         // the renderers measure their final size
-    sc.panels.forEach(function (p) { draw(sc, p); });
     return sc;
   }
 
@@ -611,10 +712,80 @@
     if (!old) return Promise.resolve();
     if (!fade) { discard(old); return Promise.resolve(); }
     old.el.classList.add("leaving");
-    var ease = "cubic-bezier(.22,.8,.24,1)";
-    sc.el.animate([{opacity: 0, transform: "scale(1.014)"}, {opacity: 1, transform: "none"}], {duration: 380, easing: ease});
+    sc.el.animate([{opacity: 0, transform: "scale(1.014)"}, {opacity: 1, transform: "none"}], {duration: 380, easing: EASE});
     old.el.animate([{opacity: 1, transform: "none"}, {opacity: 0, transform: "scale(.99)"}], {duration: 260, easing: "ease-out", fill: "forwards"});
     return new Promise(function (res) { setTimeout(function () { discard(old); res(); }, 280); });
+  }
+
+  // -- the same visual with something added or changed: only the difference is drawn ----------------------------
+  function panelsOf(spec) { return spec.kind === "board" ? spec.panels : [spec]; }
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  /* What turns the visual on screen into this one: per view "keep", "update" (it moves there by itself), "swap" or
+     "new"; null when it is another visual, which is built apart and faded in. */
+  function growth(spec) {
+    if (!S || coming || !seen()) return null;
+    var next = panelsOf(spec), kept = 0;
+    if (next.length < S.panels.length) return null;
+    var plan = next.map(function (q, i) {
+      var p = S.panels[i];
+      if (!p) return "new";
+      if (same(p.spec, q)) { kept++; return "keep"; }
+      if (p.inst && p.inst.update && p.spec.kind === q.kind && p.inst.update(q, true)) { kept++; return "update"; }
+      return "swap";
+    });
+    return kept ? plan : null;
+  }
+  function grow(spec, plan, opts) {
+    var sc = S, wasBoard = isBoard(sc), next = panelsOf(spec), board = spec.kind === "board", waits = [];
+    if (board && !wasBoard) sc.mode = (opts && opts.story) || !handsOff() ? "story" : "grid";
+    sc.spec = spec; sc.count = next.length;
+    sc.el.classList.toggle("av-board", board); sc.el.classList.toggle("av-single", !board);
+    plan.forEach(function (what, i) {
+      var p = sc.panels[i];
+      if (what === "keep") return;
+      if (what === "update") { p.spec = next[i]; label(p); p.inst.update(next[i]); return; }
+      if (what === "new") { p = mountPanel(sc, next[i], i); p.fresh = true; return; }
+      waits.push(swap(sc, i, next[i]));
+    });
+    relayout(true);
+    markActive();
+    setDetails(null);
+    sc.panels.forEach(function (p) { if (p.page === sc.page && p.ready) waits.push(p.ready.catch(function () {})); });
+    return withTimeout(Promise.all(waits), 15000).catch(function () { /* shown as it is */ });
+  }
+  /* One view of a set replaced by another: the new one is drawn over it, then the old one goes. */
+  function swap(sc, i, spec) {
+    var old = sc.panels[i], p = mountPanel(sc, spec, i, true);
+    sc.panels[i] = p;
+    p.rect = old.rect; p.page = old.page;
+    ["left", "top", "width", "height"].forEach(function (k) { p.el.style[k] = old.el.style[k]; });
+    var gone = function () { drop(old); if (old.el.parentNode) old.el.parentNode.removeChild(old.el); };
+    if (old.page !== sc.page) { gone(); return Promise.resolve(); }
+    p.el.style.opacity = 0;
+    return appear(sc, p).then(function () {
+      p.el.style.opacity = "";
+      if (AV.quiet()) { gone(); return; }
+      p.el.animate([{opacity: 0}, {opacity: 1}], {duration: 340, easing: EASE});
+      old.el.animate([{opacity: 1}, {opacity: 0}], {duration: 260, easing: "ease-out", fill: "forwards"});
+      setTimeout(gone, 280);
+    });
+  }
+
+  // -- following the voice ----------------------------------------------------------------------------------------
+  /* While the user has a hand on the visual, the next part of a tour waits; once they have set a control, the
+     visual is theirs and no part moves it any more. */
+  var hand = -1e9, held = false, due = null, dueT = 0;
+  function handsOff() { return !held && performance.now() - hand > 2400; }
+  function playBeat() {
+    dueT = 0;
+    if (!due || due.scene !== S || S.mine) { due = null; return; }
+    if (!handsOff()) { dueT = setTimeout(playBeat, 300); return; }
+    var b = due, p = S.panels[b.i];
+    due = null;
+    if (isBoard(S)) api.story(b.i);
+    if (!b.change || !p) return;
+    if (!p.ready) appear(S, p);
+    p.ready.then(function () { if (p.inst && p.inst.tune && !S.mine) p.inst.tune(b.change); }, function () { /* it could not be drawn */ });
   }
 
   var api = {
@@ -624,15 +795,15 @@
       if (coming) { discard(coming); coming = null; }
       return (AV.fontsReady ? AV.fontsReady() : Promise.resolve()).then(function () {
         if (mine !== gen) throw new Error("superseded");
+        var plan = growth(spec);
+        if (plan) return grow(spec, plan, opts);
         foot.hidden = false;                               // its height counts when the stage is measured
         var sc = coming = build(spec, opts);
-        var waits = sc.panels.map(function (p) {
-          return withTimeout(p.ready, 15000).then(function () { return true; }, function (err) {
-            if (!sc.gone) panelError(p, err);
-            return false;
-          });
-        });
-        return Promise.all(waits).then(function (oks) {
+        return Promise.all(visibleFirst(sc).map(function (p) { return appear(sc, p); })).then(function (oks) {
+          if (mine !== gen || oks.some(Boolean)) return oks;
+          // the view in front cannot be drawn: any other of the set will do
+          return Promise.all(sc.panels.filter(function (p) { return !p.ready; }).map(function (p) { return appear(sc, p); }));
+        }).then(function (oks) {
           if (mine !== gen) throw new Error("superseded");
           if (!oks.some(Boolean)) { discard(sc); coming = null; throw new Error("nothing could be drawn"); }
           return frames(1).then(function () {
@@ -644,7 +815,9 @@
     },
     focus: function (g) {
       var ref = parseGid(g);
-      return !!ref && selectItem(ref.pi, ref.id, false);
+      if (!ref || !S || !S.panels[ref.pi]) return false;
+      if (S.mine && S.panels[ref.pi].page !== S.page) return false;      // the user is busy with the view in front: it stays
+      return selectItem(ref.pi, ref.id, false);
     },
     /* Story mode on panel i (the host follows the voice through a board). */
     story: function (i) {
@@ -654,6 +827,13 @@
       return S.page === i;
     },
     grid: function () { if (isBoard(S)) setMode("grid", false); return true; },
+    /* The voice has reached the next part: view i in front, its simulation set as ``change`` says ({preset, params}). */
+    beat: function (i, change) {
+      if (!S || S.mine || typeof i !== "number" || i < 0 || i >= S.panels.length) return false;
+      due = {scene: S, i: i, change: change || null};
+      if (!dueT) playBeat();
+      return true;
+    },
     /* The conversation's visuals: index (0-based) of the one on screen and how many there are. */
     history: function (index, count) {
       var ok = typeof index === "number" && typeof count === "number" && count >= 2 && index >= 0 && index < count;
@@ -666,7 +846,7 @@
     },
     reset: function () {
       if (!S) return;
-      S.sel = null;
+      S.sel = null; S.mine = false;
       S.panels.forEach(function (p) { try { if (p.inst && p.inst.reset) p.inst.reset(); } catch (e) { /* cosmetic */ } });
       goPage(0);
       setDetails(null);
@@ -677,6 +857,10 @@
       if (!isBoard(S) && S.panels[0] && S.panels[0].inst && S.panels[0].inst.snapshot) {
         var extra = S.panels[0].inst.snapshot() || {};
         Object.keys(extra).forEach(function (k) { snap[k] = extra[k]; });
+      }
+      if (isBoard(S)) {                                    // which view is in front, and how each simulation of the set is set
+        snap.panel = S.mode === "story" ? S.page : S.active;
+        snap.views = S.panels.map(function (p) { var q = p.inst && p.inst.snapshot ? p.inst.snapshot() || {} : {}; return {values: q.values || {}, figures: q.figures || {}, speed: q.speed, gravity: q.gravity}; });
       }
       return snap;
     },
@@ -715,6 +899,9 @@
     hist = document.getElementById("av-hist");
     histCount = document.getElementById("av-hcount");
     if (AV.initKit) AV.initKit(main, api);
+    main.addEventListener("pointerdown", function () { held = true; hand = performance.now(); }, true);
+    ["pointerup", "pointercancel"].forEach(function (t) { window.addEventListener(t, function () { if (held) { held = false; hand = performance.now(); } }, true); });
+    main.addEventListener("wheel", function () { hand = performance.now(); }, {capture: true, passive: true});
     document.getElementById("av-close").addEventListener("click", function () { emit("close"); });
     document.getElementById("av-reset").addEventListener("click", function () { api.reset(); });
     document.getElementById("av-prev").addEventListener("click", function () { step(-1); });

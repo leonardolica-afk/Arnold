@@ -153,7 +153,7 @@
     return {
       items: spec.columns.map(function (c, i) { return {id: "col-" + i, label: c.name, detail: c.formula ? "= " + c.formula : c.unit || c.name}; }).concat(spec.rows.map(function (r, i) { return {id: "row-" + i, label: r[0] != null ? String(r[0]) : T("Row ~Linha ") + (i + 1), detail: cols.slice(0, spec.columns.length).map(function (c, k) { return data[i][k] == null ? null : c.name + " " + (typeof data[i][k] === "number" ? AV.fmt(data[i][k]) : data[i][k]); }).filter(Boolean).join(" · ")}; })),
       hint: T("Click a heading to sort, a row for details; type = A * B to add a column.~Clique em um título para ordenar, em uma linha para detalhes; digite = A * B para criar uma coluna."), ready: Promise.resolve(), about: {lang: lang},
-      focus: function (id) { sel = id; if (/^col-/.test(id)) pick(+id.slice(4), true); mark(); figures(); if (nodes[id]) nodes[id].scrollIntoView({block: "nearest", inline: "nearest"}); },
+      focus: function (id) { sel = id; if (/^col-/.test(id)) pick(+id.slice(4), true); mark(); figures(); if (nodes[id]) AV.bring(nodes[id]); },
       reset: function () { sort = null; find = seek.value = ""; sel = null; arrange(); draw(true); chartNow(); hold.scrollTop = 0; },
       resize: function () { shape(); if (chart && form !== "none") chart.resize(); },
       snapshot: function () { return {sort: sort ? cols[sort.i].name : null, rows: order.length}; },

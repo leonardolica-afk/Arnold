@@ -96,7 +96,7 @@ def test_the_solver_agrees_with_exact_solutions(qapp, page):
 
 
 # a board's views each have their own; these list only their data and the engine's own source
-NO_LISTING = {"board", "dynamics", "dynamics_one", "dynamics_units", "lesson", "orbit", "scene_atom", "scene_solar"}
+NO_LISTING = {"board", "dynamics", "dynamics_one", "dynamics_units", "lesson", "orbit", "scene_atom", "scene_solar", *(n for n in NAMES if n.startswith(("space_", "system_")))}
 
 
 @pytest.mark.parametrize("name", [n for n in NAMES if n not in NO_LISTING])
@@ -162,7 +162,7 @@ def test_a_lab_answers_its_controls_and_reports_its_settings(qapp, page):
     assert 30 in moved.values() and set(moved) == set(before["values"])
 
 
-@pytest.mark.parametrize("name", ["lab", "dynamics", "math", "lesson", "logic", "sheet", "calendar", "motion", "timeline_lanes"])
+@pytest.mark.parametrize("name", ["lab", "dynamics", "math", "lesson", "logic", "sheet", "calendar", "motion", "timeline_lanes", "space_knot", "system_thought"])
 def test_the_side_panel_explains_and_shows_the_code(qapp, page, name):
     host, log = page
     show(qapp, host, log, labs.spec_for("epicycles") if name == "lab" else fixture(name))
@@ -181,3 +181,42 @@ def test_reduced_motion_is_respected(qapp, page):
     assert wait_until(qapp, lambda: js(qapp, host, "AV.quiet()") is True, 5)
     host.set_reduced_motion(False)
     assert wait_until(qapp, lambda: js(qapp, host, "AV.quiet()") is False, 5)
+
+
+# -- scenes of formulas and systems of parts -------------------------------------------------------------------------------
+def test_a_system_lays_out_its_parts_without_overlaps(qapp, page):
+    for name in ("system_arnold", "system_plain", "system_thought"):
+        spec = fixture(name)
+        plan = ask(qapp, page, f"AV.systemLayout({json.dumps(spec)})")
+        spots = [tuple(p) for p in plan["pos"]]
+        assert len(spots) == len(spec["parts"]) and all(abs(a[1] - b[1]) > 0.9 for i, a in enumerate(spots) for b in spots[:i] if a[0] == b[0]), name
+        rank = {p["id"]: r for p, r in zip(spec["parts"], plan["rank"])}
+        assert all(rank[a["from"]] < rank[a["to"]] for a in spec["links"] if a.get("kind") != "back"), name
+        for g in plan["groups"]:                                          # a frame holds its own parts and nobody else's
+            for p, (x, y) in zip(spec["parts"], spots):
+                inside = g["lo"] <= x <= g["hi"] and g["y0"] < y < g["y1"]
+                assert inside == (p.get("group") == g["id"]), (name, g["id"], p["id"])
+
+
+def test_a_system_walks_through_its_steps(qapp, page):
+    host, log = page
+    spec = fixture("system_thought")
+    show(qapp, host, log, spec)
+    snap = ask(qapp, page, "AV.activePanel().inst.snapshot()")
+    assert snap["values"] == {"mode": 0, "step": 1} and snap["at"] == "picture"
+    assert wait_until(qapp, lambda: ask(qapp, page, "AV.activePanel().inst.snapshot().values.step") >= 2, 12)      # by itself
+    ask(qapp, page, "AV.activePanel().inst.tune({params: {mode: 1, step: 5}}) || 1")
+    assert wait_until(qapp, lambda: ask(qapp, page, "AV.activePanel().inst.snapshot().at") == spec["modes"][1]["steps"][4]["at"], 6)
+    assert wait_until(qapp, lambda: ask(qapp, page, "AV.activePanel().inst.figure('f0')") == "560 tok", 8)
+    assert ask(qapp, page, "window.__errors") == []
+
+
+def test_a_scene_of_formulas_answers_its_sliders(qapp, page):
+    host, log = page
+    show(qapp, host, log, fixture("space_curve"))
+    first = ask(qapp, page, "AV.activePanel().inst.snapshot().values")
+    names = [p["id"] for p in fixture("space_curve")["parameters"]]
+    assert all(f"p_{n}" in first for n in names)
+    ask(qapp, page, f"AV.activePanel().inst.tune({{params: {{{names[0]}: 5}}}}) || 1")
+    assert wait_until(qapp, lambda: ask(qapp, page, "AV.activePanel().inst.snapshot().values")[f"p_{names[0]}"] == 5, 6)
+    assert ask(qapp, page, "window.__errors") == []

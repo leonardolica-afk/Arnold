@@ -47,7 +47,7 @@ from arnold.core.config import ConfigStore                              # noqa: 
 from arnold.core.conversations import ConversationStore                 # noqa: E402
 from arnold.core.credentials import CredentialStore                     # noqa: E402
 from arnold.core.identity import Brain                                  # noqa: E402
-from helpers import FakeRuntime, pump, wait_until                       # noqa: E402
+from helpers import FakeRuntime, front, pump, wait_until                       # noqa: E402
 
 SCORES = {"version": 2, "kind": "plot", "title": "Frontier model scores on a coding benchmark",
           "summary": "Three models compared.", "chart": "bar", "source": "Model's knowledge",
@@ -108,7 +108,7 @@ def test_a_chart_edit_with_the_globe_is_labelled_by_the_pages_it_read(qapp, worl
     world.server.script = ["Only Grok 4.20 is in the results: 0.22.", __import__("json").dumps(revised)]
     globe_turn(qapp, world, "show me 5 models in this same graph", ctx)
     shown = world.chat.conversation.messages[-1]["visual"]
-    assert shown["spec"]["source"] == "Figures from example.org (web, read by the model)"
+    assert front(world.chat.conversation.messages[-1])["source"] == "Figures from example.org (web, read by the model)"
     assert shown["hosts"] == ["example.org"]
 
 
@@ -117,8 +117,8 @@ def test_a_chart_drawn_from_the_web_remembers_its_sites(qapp, world):
              "categories": ["Grok 4.20"], "series": [{"name": "Score", "values": [0.22]}]}
     world.server.script = [__import__("json").dumps(chart), "Grok 4.20 scores 0.22."]
     globe_turn(qapp, world, "now a bar chart with the models and its scores")
-    shown = next(m["visual"] for m in reversed(world.chat.conversation.messages) if m.get("visual"))
-    assert shown["hosts"] == ["example.org"] and "example.org" in shown["spec"]["source"]
+    reply = next(m for m in reversed(world.chat.conversation.messages) if m.get("visual"))
+    assert reply["visual"]["hosts"] == ["example.org"] and "example.org" in front(reply)["source"]
 
 
 # -- conversation 412ee97e3f914574: "ho is the current president of Brazil?" then "in 2026" ---------------------

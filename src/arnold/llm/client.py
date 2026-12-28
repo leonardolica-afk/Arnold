@@ -100,6 +100,14 @@ class ChatRequest(QObject):
         self._cancelled = True
         self._reply.abort()  # triggers finished -> _on_finished
 
+    def release(self) -> None:
+        """Delete a request that is over, instead of a bare ``deleteLater()``.
+
+        It leaves its owner first. A slot connected to this request may hold the last reference to that owner: the owner
+        would then die inside this object's destructor and delete it a second time, which aborts the process."""
+        self.setParent(None)
+        self.deleteLater()
+
     # -- streaming -------------------------------------------------------------
     def _status_code(self) -> int:
         value = self._reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)

@@ -15,9 +15,11 @@
   about the visual is spoken, items are focused as the voice reaches the words that name them
   (``SpeechDirector.heard_until``: real playback, no invented timing). Without speech only the
   explicit focus is shown; keyboard ‹ › on the page always works.
-* Storyboards: a board for the reply being spoken opens one panel at a time and turns to the next
-  panel when the voice reaches the part of the answer it shows (``visual.story.anchors``), until
-  the user turns a page or switches to all panels; without speech a board shows all its panels.
+* The visuals move with the words: a set of views opens one view at a time for the reply being
+  spoken, and each part of the reply brings its view to the front and sets its simulation (the
+  beats: written with a guided tour, else read from the answer as it grows, ``visual.tours``),
+  until the user turns a page or switches to all views. Without a voice a guided tour goes on at a
+  calm reading pace, once; anything else shows all its views side by side.
 * History: the page's ‹ n / N › moves between the visuals of this conversation's replies, every one of
   them when a reply carries several. A visual that joins a reply later (``visual_more``) never covers what
   the user is looking at: the counter grows and its card in the chat shows it is there.
@@ -30,10 +32,10 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from ..visual import intent, labs, planner, records, story
+from ..visual import intent, labs, planner, records, sets, tours
 from ..visual.spec import VisualError, checked_proposal, from_legacy_diagram
 from ..visual.spec import _items as spec_items
-from . import mdlite
+from . import mdlite, motion
 
 log = logging.getLogger(__name__)
 SNAPSHOT_TIMEOUT_MS = 400
@@ -58,7 +60,9 @@ class VisualController(QObject):
         self._cue_timer = QTimer(self)
         self._cue_timer.setInterval(60)
         self._cue_timer.timeout.connect(self._advance_cues)
-        self._story: Optional[dict] = None            # {"message_id", "host_revision", "anchors", "current"}
+        self._story: Optional[dict] = None            # the part of the reply the stage is at (_start_story)
+        self._fresh = ""                              # the reply whose visual has just arrived: its tour may be told
+        self._hands_off: Optional[tuple] = None       # (message, visual) whose pages the user has taken
         self._story_timer = QTimer(self)
         self._story_timer.setInterval(120)
         self._story_timer.timeout.connect(self._advance_story)
@@ -72,11 +76,12 @@ class VisualController(QObject):
         stage.graphic_shown.connect(self._on_shown)
         stage.graphic_closed.connect(self._on_closed)
         stage.graphic_failed.connect(self._on_failed)
+        self.chat.on_stage = self.visible_spec
         if hasattr(chat_page, "set_on_screen"):
             self.screen_changed.connect(chat_page.set_on_screen)
         if self.director is not None:
             self.director.submit = self.submit
-            self.director.speech_started.connect(lambda *_: self._start_cues())
+            self.director.speech_started.connect(lambda *_: self._on_speech_started())
 
     # -- opening ------------------------------------------------------------------------------
     def owner_of(self, message: dict, visual_id: str = "") -> Optional[tuple[dict, dict]]:
@@ -113,7 +118,7 @@ class VisualController(QObject):
         if self._panel >= 0 and self.context is not None and self.stage.graphic_visible and \
                 all(self.context.get(k) == owner[k] for k in ("message_id", "visual_id", "rev")):
             return self._show_panel()                 # it is there already: only turn to the panel
-        return self.stage.show_visual(spec, owner, story=board and (self._panel >= 0 or self._being_spoken(message_id)))
+        return self.stage.show_visual(spec, owner, story=board and (self._panel >= 0 or self._is_told(owner)))
 
     def _show_panel(self) -> bool:
         panel, self._panel = self._panel, -1
@@ -132,6 +137,25 @@ class VisualController(QObject):
         """(message id, visual id) of the visual on the stage, or two empty strings."""
         c = self.context if self.stage.graphic_visible else None
         return (c.get("message_id") or "", c.get("visual_id") or "") if c else ("", "")
+
+    def visible_spec(self) -> Optional[dict]:
+        """The visual the user can see just now (its spec), for the chat's note to the model."""
+        return self.context.get("spec") if self.context is not None and self.stage.graphic_visible else None
+
+    def _beats_of(self, owner: dict) -> list:
+        """The beats written with a reply's visual (a guided tour has them), as far as they fit it."""
+        message = self.chat.conversation.find(owner.get("message_id") or "")
+        record = records.find(message, owner.get("visual_id") or "")
+        if record is None or not record.get("beats"):
+            return []
+        return tours.checked_beats(record["beats"], record["spec"])
+
+    def _is_told(self, owner: dict) -> bool:
+        """Do the words lead the stage through this visual now? (its reply is being spoken, or it is a tour that has
+        just arrived and is read)"""
+        if self._hands_off == (owner.get("message_id"), owner.get("visual_id")):
+            return False
+        return self._being_spoken(owner.get("message_id") or "") or (self._fresh == owner.get("message_id") and bool(self._beats_of(owner)))
 
     def _being_spoken(self, message_id: str) -> bool:
         d = self.director
@@ -166,6 +190,7 @@ class VisualController(QObject):
         if auto and (self.stage.graphic_visible or self.stage.preparing) and not self._is_latest(message_id):
             self._show_history()                      # one more visual to page back to
             return                                    # a late visual of an older turn never covers the current one
+        self._fresh, self._hands_off = message_id, None
         self.open_message(message_id)
 
     def _on_drawing(self, busy: bool) -> None:
@@ -225,8 +250,8 @@ class VisualController(QObject):
         self._say_screen()
         if self._panel >= 0:
             self._show_panel()
-        elif spec.get("kind") == "board" and self._being_spoken(owner.get("message_id", "")):
-            self._start_story(owner)
+        elif spec.get("kind") in ("board", "lab") and self._is_told(owner):
+            self._start_story()
         self._show_history()
 
     def _on_closed(self) -> None:
@@ -246,40 +271,97 @@ class VisualController(QObject):
         if self._current(revision):
             self.context.update(speed=values["speed"], gravity=values["gravity"])
 
-    # -- the storyboard: a board's panels follow the voice ----------------------------------------
-    def _start_story(self, owner: dict) -> None:
-        message = self.chat.conversation.find(owner.get("message_id", ""))
+    # -- the words lead the stage ------------------------------------------------------------------
+    def _start_story(self) -> None:
+        """Follow the words of the reply whose visual is on the stage, from wherever they are now."""
+        c = self.context or {}
+        message = self.chat.conversation.find(c.get("message_id") or "")
         if message is None:
             return
-        offsets = story.anchors(message.get("content", ""), owner["spec"])
-        self._story = {"message_id": message["id"], "host_revision": owner.get("host_revision"),
-                       "anchors": offsets, "current": 0}
+        spoken = self._being_spoken(message["id"])
+        self._story = {"message_id": message["id"], "host_revision": c.get("host_revision"), "beats": self._beats_of(c),
+                       "read": None, "current": 0, "key": self._opening_key(c["spec"]), "heard": 0,
+                       "since": None if spoken else motion.clock()}       # when reading began (no voice)
+        self._story["own"] = bool(self._story["beats"])  # written with the visual, not read from the answer
+        self._fresh = ""
         self._story_timer.start()
         self._advance_story()                         # the voice may already be past the first part
+
+    @staticmethod
+    def _opening_key(spec: dict) -> tuple:
+        """The beat a visual opens on, so that its first part moves nothing."""
+        first = sets.views(spec)[0]
+        return VisualController._key({"panel": 0, "preset": first.get("preset"), "params": first.get("params")}, spec)
+
+    @staticmethod
+    def _key(beat: dict, spec: dict) -> tuple:
+        """What a beat puts on the stage: the view, and how its simulation is set (its opening, when not said)."""
+        view = sets.views(spec)[beat["panel"]]
+        params = beat.get("params") or {}
+        preset = beat.get("preset") or ("" if params else None)
+        if preset is None and not params:
+            return beat["panel"], None, ()
+        return beat["panel"], preset or view.get("preset") or "", tuple(sorted((k, str(v)) for k, v in params.items()))
 
     def _stop_story(self) -> None:
         self._story_timer.stop()
         self._story = None
 
+    def _on_speech_started(self) -> None:
+        self._start_cues()
+        c = self.context
+        if self._story is None and c is not None and c.get("spec", {}).get("kind") in ("board", "lab") and \
+                self.stage.graphic_visible and self._being_spoken(c.get("message_id") or ""):
+            self._hands_off = None                    # "Repeat": told again, from the start
+            self._start_story()
+
+    def _heard(self, st: dict) -> Optional[float]:
+        """How far into the reply the user is: what the voice has said, or what a reader has read by now."""
+        if st["since"] is not None:
+            return (motion.clock() - st["since"]) * tours.READING_CPS
+        heard = self.director.heard_until(st["message_id"])
+        if heard is not None:
+            st["heard"] = max(st["heard"], heard)
+        return heard
+
     def _advance_story(self) -> None:
-        st = self._story
-        if st is None or self.context is None or self.context.get("host_revision") != st["host_revision"]:
+        st, c = self._story, self.context
+        if st is None or c is None or c.get("host_revision") != st["host_revision"]:
             self._stop_story()
             return
-        if not self._being_spoken(st["message_id"]):
-            self._story_timer.stop()                  # speech over: the last panel stays, the pager remains
+        message = self.chat.conversation.find(st["message_id"])
+        if message is None:
+            self._stop_story()
             return
-        heard = self.director.heard_until(st["message_id"])
+        if st["since"] is None and not self._being_spoken(st["message_id"]):
+            if st["own"] and not st["heard"] and message.get("status") == "ok":
+                st["since"] = motion.clock()          # the voice never got a word out: the tour is read instead
+            else:
+                self._stop_story()                    # speech over: the last view stays, the pager remains
+                return
+        heard = self._heard(st)
         if heard is None:
             return
-        panel = story.panel_at(st["anchors"], heard)
-        if panel != st["current"] and self.stage.host is not None and self.stage.host.show_panel(panel):
-            st["current"] = panel
-            self._say_screen(panel)
+        words, final = message.get("content", ""), message.get("status") != "streaming"
+        if not st["own"] and (len(words), final) != st["read"]:
+            st["beats"], st["read"] = tours.follow(words, c["spec"], final), (len(words), final)
+        at = tours.beat_at(st["beats"], heard)
+        if at >= 0:
+            beat = st["beats"][at]
+            key = self._key(beat, c["spec"])
+            if key != st["key"] and self.stage.host is not None and \
+                    self.stage.host.play_beat(beat["panel"], {k: beat[k] for k in ("preset", "params") if k in beat}):
+                turned, st["key"], st["current"] = beat["panel"] != st["current"], key, beat["panel"]
+                if turned:
+                    self._say_screen(beat["panel"])
+        if st["since"] is not None and final and heard > len(words):
+            self._stop_story()                        # read to the end
 
     def _on_panel_turned(self, revision: int, index: int) -> None:
+        if self._current(revision):
+            self._hands_off = (self.context.get("message_id"), self.context.get("visual_id"))
         if self._story is not None and self._story["host_revision"] == revision:
-            self._stop_story()                        # the user took the pages: the voice no longer turns them
+            self._stop_story()                        # the user took the pages: the words no longer turn them
         if self._current(revision):
             self._say_screen()                        # which views they see now is theirs: only the card stays lit
 
@@ -321,13 +403,18 @@ class VisualController(QObject):
     # -- sending ------------------------------------------------------------------------------
     def refers_to_visual(self, text: str) -> bool:
         spec = (self.context or {}).get("spec") or {}
+        found = sets.views(spec)
+        return any(self._refers_to(text, view) for view in found) or (
+            spec.get("kind") == "board" and intent.about_visual(text, "board", [spec.get("title", "")]))
+
+    def _refers_to(self, text: str, spec: dict) -> bool:
         labels = [label for _, label, _ in self._safe_items(spec)]
         kind = spec.get("kind", "")
         if kind == "sim" and intent.VISUAL_EDIT.search(text or ""):
             return True
         if kind == "lab" and (labs.changes(spec, text or "") or (len((text or "").split()) <= 9 and any(labs.settings_for(spec["lab"], text or "")))):
             return True                               # "set the friction to 0.3", "now on the moon"
-        if kind in ("dynamics", "calendar", "sheet", "math", "motion", "lesson", "logic") and planner.own_edit(text or "", spec):
+        if kind in ("dynamics", "space", "system", "calendar", "sheet", "math", "motion", "lesson", "logic") and planner.own_edit(text or "", spec):
             return True
         return intent.about_visual(text, kind, labels)
 
@@ -348,7 +435,7 @@ class VisualController(QObject):
             return self.chat.send(text, via=via)
         req = self.stage.host.request_snapshot(SNAPSHOT_TIMEOUT_MS) if self.stage.host is not None else 0
         if not req:
-            return self.chat.send(text, via=via, visual=self._payload(selected=None, live=False))
+            return self.chat.send(text, via=via, visual=self._payload())
         timer = QTimer(self)
         timer.setSingleShot(True)
         self._waiting = {"req": req, "text": text, "via": via, "timer": timer,
@@ -357,12 +444,12 @@ class VisualController(QObject):
         timer.start(SNAPSHOT_TIMEOUT_MS + 50)
         return True
 
-    def _payload(self, selected: Optional[str], live: bool, speed=None, gravity=None, values=None, figures=None) -> dict:
-        ctx = self.context or {}
-        return {"conversation_id": ctx.get("conversation_id"), "message_id": ctx.get("message_id"),
-                "visual_id": ctx.get("visual_id"), "rev": ctx.get("rev"), "selected": selected,
-                "speed": speed if live else None, "gravity": gravity if live else None,
-                "values": (values or {}) if live else {}, "figures": (figures or {}) if live else {}}
+    def _payload(self, snap: Optional[dict] = None) -> dict:
+        """The visual on screen as the chat gets it; ``snap``: its live state, when the page gave it in time."""
+        ctx, snap = self.context or {}, snap or {}
+        return {**{k: ctx.get(k) for k in ("conversation_id", "message_id", "visual_id", "rev")},
+                **{k: snap.get(k) for k in ("selected", "speed", "gravity", "panel")},
+                "values": snap.get("values") or {}, "figures": snap.get("figures") or {}, "views": snap.get("views") or []}
 
     def _on_snapshot(self, req: int, snap: dict) -> None:
         w = self._waiting
@@ -376,8 +463,7 @@ class VisualController(QObject):
         self.context["selected"] = snap.get("selected")
         if snap.get("speed") is not None:
             self.context.update(speed=snap["speed"], gravity=snap["gravity"])
-        self.chat.send(w["text"], via=w["via"], visual=self._payload(
-            snap.get("selected"), True, snap.get("speed"), snap.get("gravity"), snap.get("values"), snap.get("figures")))
+        self.chat.send(w["text"], via=w["via"], visual=self._payload(snap))
 
     def _snapshot_timeout(self, req: int) -> None:
         w = self._waiting
@@ -385,7 +471,7 @@ class VisualController(QObject):
             return
         self._waiting = None
         log.info("visual snapshot timed out; sending without the selection")
-        self.chat.send(w["text"], via=w["via"], visual=self._payload(selected=None, live=False))
+        self.chat.send(w["text"], via=w["via"], visual=self._payload())
 
     # -- highlights -----------------------------------------------------------------------------
     def _on_message_added(self, message: dict) -> None:

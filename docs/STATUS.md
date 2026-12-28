@@ -1,5 +1,25 @@
 # Status
 
+## Checkpoint 2026-12-27 (be): 0.60 pre-alpha — sets of views that move with the words, tours without a model, room for the computer
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and in the real window.**
+
+| item | result |
+|---|---|
+| Asked by the owner | (1) the computer must stay usable while a model thinks; (2) visuals that are reliably called; (3) two, three or more visuals per reply that change while Arnold explains; (4) visuals like twenty Gemini references, in Arnold's own dark look, made on the fly |
+| Why the computer crawled and Arnold "thought forever" | the graphics card was overfilled. llama.cpp counts 90 % of an unused card as free (11,056 MB of 12,282) whatever other programs hold (2 to 3 GB here). Measured with a load tester of random weights the size of the owner's 27B (`scripts/smooth_check.py`): 0 tokens in 20 s and 10.9 frames a second on the whole screen; with 2 GB really left free 4.0 tokens a second and 60.9 frames |
+| Governor (`core/governor.py`, `core/limits.py`, `core/monitor.py`) | five levels (Background, Light, Balanced by default, Strong, Full power): graphics memory that really stays free, threads, cores, priorities, and when an idle model leaves the memory. Six threads wrote as fast as twelve (4.3 and 4.0 tokens a second) for half the processor. The dial's own control and the hardware panel come next; until then the level is `performance.level` in the settings file |
+| What a message asks about visuals (`visual/asks.py`) | "something cool", "another one", "where is the diagram?" and praise are told apart before a subject is looked for. The owner's own messages of 27 December are the first test cases |
+| Guided tours (`visual/tours.py`, `tour_texts.py`) | every lab has a written talk (English and Portuguese), its formulas and a related lab beside it, and beats: which view, which settings, at which word. No model is asked |
+| One set per reply (`visual/sets.py`, `ensemble.py`, `onstage.py`) | a reply's visuals are one board of up to four views; companions are worked out by code from the first view (changes, shares, the table, the formulas); a view that is ready later joins in place; an edit changes one view and what followed from it. "Just one chart" gives one. Setting `visual.views` (3) |
+| The stage follows the words (`ui/visual_controller.py`) | beats play as the voice reaches them, at 17 characters a second without a voice; a model's answer is read for the view and preset each sentence is about; a hand on a control or the pager stops it, "Repeat" starts it again |
+| New kinds (23 to 25) | `space` (curves, surfaces, particles, fields and state equations written as formulas) and `system` (parts, links, groups and a light that walks through the steps) |
+| 15 more labs (54, all with presets, texts, a tour and a miniature) | knot, one-sided surfaces, tank, gravity well, orbitals, 3D flock, cloth, terrain, 3D life, tesseract, plant, Lorentz force, gyroscope, curl noise, curves; the attractor lab gained the Aizawa set |
+| The suite's rare abort (open since 0.22) | root cause found and fixed: a double delete of a finished chat request (`ChatRequest.release`; `tests/test_llm_client.py` runs the case in a process of its own) |
+| Changed on purpose | "How does an engine work?" (a thing with parts) now draws a system diagram, not a flowchart; the notice "Nothing here to draw" is gone; tests that expected one visual now look at the first view of the set |
+| Not checked | a real model filling `space` and `system` or answering with sets; the speed table comes from a load tester of random weights, not from a real model |
+| Tests | 2682 passed, 0 failed, 0 aborts, in 12 processes at once (1 min 52 s); offscreen smoke: all 413 fixtures, presets and tours clean; frame times of the new kinds and labs on the graphics card: 61 to 62 frames a second, worst 16.8 ms |
+
 ## Checkpoint 2026-12-27 (bd): 0.59 pre-alpha — live labs, eight new kinds of visual, several visuals in one reply
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and in the real window.**

@@ -23,7 +23,7 @@ from arnold.core.identity import Brain
 from arnold.core.memory import MemoryStore
 from arnold.visual import images, planner
 from arnold.visual.spec import checked_proposal
-from helpers import FakeRuntime, instructions, pump, wait_until
+from helpers import FakeRuntime, front, instructions, pump, wait_until
 
 
 def public(host, port):
@@ -835,7 +835,7 @@ def test_the_chat_labels_a_web_chart_with_values_no_page_states(qapp, fake_opena
     fake_openai.script = [json.dumps(DRAWN_BY_THE_4B)] * 3 + ["Productivity outpaced pay."] * 3
     chat.send("Show me a line chart of US productivity versus typical worker pay since 1948")
     assert wait_until(qapp, lambda: not chat.busy and any(m.get("visual") for m in chat.conversation.messages), 20)
-    spec = next(m for m in chat.conversation.messages if m.get("visual"))["visual"]["spec"]
+    spec = front(next(m for m in chat.conversation.messages if m.get("visual")))
     assert spec["source"] == "2 of 8 values from data.epi.org, statista.com; the rest estimated by the model"
     answer = json.dumps(fake_openai.posts()[-1])                     # the answer after the chart is told too
     assert "Only 2 of the 8 values on screen are stated in the web pages" in answer

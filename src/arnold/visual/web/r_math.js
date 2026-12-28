@@ -56,14 +56,16 @@
       side = AV.el("div", "av-math-plot"); view.appendChild(side); plot = AV.canvas(side);
       view.classList.add("has-plot");
     }
+    var few = n <= 3 && !spec.plot;                      // one to three lines have the stage to themselves: large, each with its words under it
+    view.classList.toggle("few", few);
     over = AV.canvas(view); over.classList.add("over"); g = over.getContext("2d");
     var fn = spec.plot ? AV.expr.compile(spec.plot.formula, ["x"]) : null, drawn = 0;
-    var shown = 0, playing = false, flight = null, after = null, wait = null, size = 24, gone = false, plotTween = null;
+    var shown = 0, playing = false, flight = null, after = null, wait = null, size = 24, gone = false, plotTween = null, begun = false;
 
     function fit() {                                     // the largest size at which the widest line fits
       var most = 1; spec.steps.forEach(function (s) { most = Math.max(most, AV.typeset(s.tex).w); });
-      var room = list.clientWidth - (view.clientWidth > 720 ? 330 : 64);
-      size = AV.clamp(100 * room / most, 13, Math.min(30, 12 + view.clientHeight / 26));
+      var room = list.clientWidth - (few ? 72 : view.clientWidth > 720 ? 330 : 64);
+      size = AV.clamp(100 * room / most, 13, few ? Math.min(58, 12 + view.clientHeight / (9 + 4 * n)) : Math.min(30, 12 + view.clientHeight / 26));
       list.style.setProperty("--tex", size.toFixed(1) + "px");
       // and at which all of the lines are in view, if that keeps them readable
       for (var k = 0; k < 9 && size > 16 && list.scrollHeight > list.clientHeight + 1; k++) { size = Math.max(16, size * 0.93); list.style.setProperty("--tex", size.toFixed(1) + "px"); }
@@ -78,7 +80,7 @@
       rows.forEach(function (r, i) { r.el.classList.toggle("on", i < shown); r.el.classList.toggle("now", i === shown - 1); });
       bar.set(n > 1 ? (shown - 1) / (n - 1) : 1, shown - 1);
     }
-    function reach(row, smooth) { row.el.scrollIntoView({block: "nearest", behavior: smooth && !AV.quiet() ? "smooth" : "auto"}); }
+    function reach(row, smooth) { AV.bring(row.el, smooth); }
     function clear() { g.setTransform(over.dpr, 0, 0, over.dpr, 0, 0); g.clearRect(0, 0, over.cssW, over.cssH); }
     /* End the line being written at once; returns what was to follow it. */
     function land() { var then = after; after = null; if (flight) { flight.stop(); flight = null; } rows.forEach(function (r) { r.box.style.opacity = ""; }); clear(); return then; }
@@ -119,17 +121,22 @@
     if (n < 2) bar.el.hidden = true;
     if (n < 2) body.style.setProperty("--ctl", "0px");
     fit(); over.fit();
-    if (AV.quiet()) { shown = n; mark(); drawn = 1; if (plot) drawPlot(1); bar.playing(false, true); }
-    else {
+    /* The first line is written when the derivation comes into view, which on a storyboard may be much later. */
+    function begin() {
+      if (begun) return;
+      begun = true;
       reveal(0, function () { run(true); });
       if (plot) plotTween = AV.tween(1700, drawPlot, null, AV.ease.inOut);
     }
+    if (AV.quiet()) { begun = true; shown = n; mark(); drawn = 1; if (plot) drawPlot(1); bar.playing(false, true); }
+    else if (ctx.shown()) begin(); else mark();
     return {
       items: spec.steps.map(function (s, i) { return {id: "step-" + i, label: String(i + 1), detail: s.note ? plainText(s.note) : s.tex}; }),
       hint: T("Step through with ‹ › or press play.~Avance com ‹ › ou aperte tocar."), ready: Promise.resolve(),
       about: {lang: lang, tex: spec.steps.length > 1 ? [spec.steps[0].tex, spec.steps[n - 1].tex] : [spec.steps[0].tex]},
-      focus: function (id) { run(false); go(+id.slice(5)); },
-      reset: function () { land(); shown = 0; reveal(0, function () { run(true); }); bar.playing(true); },
+      enter: begin,
+      focus: function (id) { begun = true; run(false); go(+id.slice(5)); },
+      reset: function () { if (!begun) return; land(); shown = 0; reveal(0, function () { run(true); }); bar.playing(true); },
       resize: function () { var then = land(); fit(); over.fit(); if (then) then(); },
       snapshot: function () { return {step: shown - 1, playing: playing}; },
       dispose: function () { gone = true; land(); if (wait) clearTimeout(wait); if (plotTween) plotTween.stop(); }

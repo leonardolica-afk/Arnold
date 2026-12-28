@@ -10,6 +10,8 @@ from __future__ import annotations
 import uuid
 from typing import Iterator, Optional
 
+from . import sets
+
 MAX_PER_MESSAGE = 6
 
 
@@ -58,9 +60,8 @@ def labs_shown(messages: list) -> tuple[str, ...]:
     """The labs a conversation has opened, oldest first (each once, at its latest showing)."""
     seen: list[str] = []
     for _, record in walk(messages):
-        spec = record["spec"]
-        if spec.get("kind") == "lab" and isinstance(spec.get("lab"), str):
-            if spec["lab"] in seen:
-                seen.remove(spec["lab"])
-            seen.append(spec["lab"])
+        for lab in reversed(sets.labs_in(record["spec"])):      # (a set's first view is what it was opened for: the latest)
+            if lab in seen:
+                seen.remove(lab)
+            seen.append(lab)
     return tuple(seen)
