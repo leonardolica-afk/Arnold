@@ -577,7 +577,7 @@
     var moved = S.active !== pi;
     S.active = pi;
     if (p.page !== S.page) goPage(p.page);
-    try { if (p.inst.focus) p.inst.focus(id); } catch (e) { /* highlight is cosmetic */ }
+    try { if (p.inst.focus) p.inst.focus(id, !!fromUser); } catch (e) { /* highlight is cosmetic */ }
     setDetails(item);
     if (moved) markActive(); else p.el.classList.toggle("active", isBoard(S));
     if (fromUser) emit("select", {id: gid(pi, id)});

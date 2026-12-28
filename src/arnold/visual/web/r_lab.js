@@ -9,7 +9,7 @@
  * canvas, its parameters (L.p), pointer handling, a plane with axes, a pen, figures and labels:
  *   step(dt)      advance the model (not called while paused)      draw()        paint one frame
  *   change(id, v) a control moved                                  reset()       back to the start
- *   resize()      the size changed                                 focus(id)     a part was chosen
+ *   resize()      the size changed                                 focus(id, u)  a part was chosen (u: by hand, not by the voice)
  *   dispose()     free what it holds                               busy()        true: keep painting while paused
  * Nothing is painted while nothing changes. */
 (function () {
@@ -474,7 +474,7 @@
         return out;
       },
       resize: function () { size(); if (engine.resize) engine.resize(); if (stage) stage.resize(); },
-      focus: function (id) { sel = id; L.dirty = true; if (engine.focus) engine.focus(id); },
+      focus: function (id, user) { sel = id; L.dirty = true; if (engine.focus) engine.focus(id, user); },      // user false: Arnold's voice has just named it
       tune: tune,
       /* Another version of this visual (an edit): true when it is the same lab, which then goes there by itself. */
       update: function (spec, asked) {

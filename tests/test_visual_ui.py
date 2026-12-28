@@ -295,6 +295,37 @@ def test_highlights_follow_real_playback_only(qapp, win, monkeypatch):
     assert host.focused[1:] == ["input", "check", "view"]               # once each, in spoken order
 
 
+def test_what_is_written_while_arnold_speaks_lights_up_too(qapp, win, monkeypatch):
+    msg = add_visual_message(win, fixture("graph"))
+    open_and_render(qapp, win, msg)
+    host, d = win.stage.host, win.ctl.director
+    reply = win.s.chat.conversation.add("assistant", "First the Question arrives. ", status="ok")
+    heard = {"at": len(reply["content"])}
+    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True, paused=False))
+    monkeypatch.setattr(d, "heard_until", lambda mid: heard["at"])
+    win.ctl._on_message_added(reply)
+    win.ctl._advance_cues()
+    assert host.focused == ["input"]
+    reply["content"] += "Then the Validation runs."                      # the model was still writing
+    win.ctl._advance_cues()
+    assert host.focused == ["input"]                                      # not said yet, and nothing lights up twice
+    heard["at"] = len(reply["content"])
+    win.ctl._advance_cues()
+    assert host.focused == ["input", "check"]
+
+
+def test_what_the_answer_names_lights_up_every_time_it_is_named():
+    from arnold.visual import story
+
+    labels = [("Room thermostat", "t"), ("Boiler", "b"), ("Room sensor", "s"), ("Sala", "x")]
+    text = "The thermostat asks the boiler for heat. The room warms up, the sensor says so, and the thermostat stops the boiler."
+    loose = story.mentions(text, labels, loose=True)
+    assert [i for _, i in loose] == ["t", "b", "s", "t", "b"]               # "room" belongs to two of them: it names neither
+    assert all(text[at:].lower().startswith(("thermostat", "boiler", "sensor")) for at, _ in loose)
+    assert [i for _, i in story.mentions(text, labels)] == ["b", "b"]       # strictly: whole names only
+    assert story.mentions("boilers and boilermakers", [("Boiler", "b")]) == []
+
+
 # -- storyboards: a board's panels follow the voice; history pages through the conversation --------------------
 STORY_ANSWER = ("Productivity grew far faster than wages since 1970; by 2020 the gap was wide. "
                 "The market share is split four ways, with A holding the most. "

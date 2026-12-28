@@ -1,8 +1,8 @@
 {
   "page": "arnold-visual-board",
-  "stage_sha256": "49bba2ee553bd05f7a639200a121c7348a2e773736a692dea9e7dcb40bf39268",
+  "stage_sha256": "42d589aeb47813f3e9e5c7e511ec4903263c8fd6996cec3b52e0164e36c75de8",
   "script_hashes": [
-    "sha256-mS0YQpyswci3Zs2bgkl0NaaCq93ErYT4uv7y64bUuzk=",
+    "sha256-xdt7NcWE7oHWTCAhEcSrdLNvWYW82jiMPUzziPYv1cM=",
     "sha256-3tnsoaw43erohP65nVHyt8konvJKmaIADqT90CKnwC4=",
     "sha256-YkE8ZniieW8n13b2Dj1ZbSQhtrURsmrlM0FaHznvijU=",
     "sha256-qvIBRcC47NRQzPbrDOvs4vd9jmoCww0pHyjBFntXst8=",
@@ -13,7 +13,7 @@
     "sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=",
     "sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=",
     "sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=",
-    "sha256-FTioWtTbvn99qPflf3tVUoDAS+X2ZDx1CyEQVvhk0Mw="
+    "sha256-cZZbvkd8TU6Q/IsTe+7wPzyfwDKq3wXv7MtVxU50BRc="
   ],
   "libraries": {
     "echarts": "6.1.0",
@@ -29,29 +29,31 @@
   "sources": {
     "page.html": "b479251910e1956ab1863b705e4bd1c01a10a598f03340d0c1619e7a8df33712",
     "board.css": "8401bf7d250aae44db5dc5f0fe659ebed52dcc600b7b1d444f35c75829350044",
-    "core.js": "a264023bf3f53d4f713a67138095bdb32943d81c43df550ef9e06a4985c22039",
+    "core.js": "3350e3fbc713b4b7c7dea6fd2d5832b59477a571a146f5e6c923ce0dac40d08d",
     "expr.js": "959f87c373cf8d7abc1aa3e9489765c27a6e1accd734b2e61b543e68eb70d133",
     "tex.js": "f5e1b79d60575090739b3624e3da61435dbe69fbb84f7d5bc326787525a64513",
     "type.js": "0575d5d804250bf3c77f65587ecf2c2d92f2916d4dab5e41510c1ecd8a4d97c4",
     "kit.js": "a443f2d5cb35945f6994ddb43f8954281142c54647f74951eff6c7bbe9b7d76c",
-    "gl.js": "77d7eeb9f28510953f91d5e94650d845c11c682d878e1e03e6adde2a40256b57",
+    "gl.js": "19d9f3bbfc7245ad7c84da4c915cd080c040d48c1ee2b1d7256beaa57a1313b8",
     "r_chart.js": "cef5d5f0d85293b0cf4a780f5f58219d41b8faac82ce87e5c161f04ecb59b676",
     "r_graph.js": "3b29630de9fd6ed2657494fb6a20d221ecd79eaf0cbcc4423fb928f41be4443d",
-    "r_geo.js": "0ae4878fe9e9354e8987d159ad38161745a541bdba203691a10193e777b94061",
+    "earth.js": "feef1e9e19caef7563ae84920c1fdf02edfa503644d0af87775521653776e976",
+    "r_geo.js": "b1899cd6bae53c4fd45799e31b69ee6710e36f7faf93f767a6f1f487d73105eb",
     "r_scene.js": "fb8abc5156b3bc0387b1ff73cebd34d492e0f87074b068b7ec66b040647e761a",
     "r_sim.js": "275124858f03599ca8d74a6832a2695b6ca70119eb9ac4d39f606038276113e7",
     "r_info.js": "d8e66b2a36bd1f0cbeda87f8be6f10914d68c63a699208dfb26d2bb316b44c72",
     "r_time.js": "6983fda0bd6440a45ce48d71695edc598e7ad1a5a6e048370d349e6e1260a5ab",
     "r_sheet.js": "679a7824a36445228176bbadd58376717edc2795426eabb7cadeef7c0d203f11",
-    "r_lab.js": "8c987cf577296640cbd9e5a44a6c17706e5b648e95c3a43177c9a58d5b458ab1",
+    "r_lab.js": "86ba0de9f2605ec1875cde39a726047e93c5383ca10f80561b734548636fe040",
     "space.js": "5e8fd60e9e2e8dfe28c8c9411886c3822ea97721b8d1fdbc08de5e1180a21adf",
-    "labs_maths.js": "08b2257d9d8ebe36a242efeaa1880e0d0bd976b4948c67fd349a6c532469ba81",
+    "labs_maths.js": "965b84699e906c12bcbae525f4ff90fec20ecf09f5ecc24367bcbfe39d4b1e7c",
     "labs_motion.js": "2faa1d461b8cfb98b7b5898ad4bb2303a74377709f89a809d02f128f96c5f7e3",
     "labs_fields.js": "715a6a7833d049b162cec8a3b6db8bfa44ca41500a0fa9c9916d960f4333e3a5",
     "labs_systems.js": "0fd165ed259a3344645df86444f05d4943e8881b98d736ac1a75b5bb8e8e9023",
+    "labs_sight.js": "3c6520ae55dda143d1168efc1f6ebf3246b54903215c4a7e042684c398891e56",
     "labs_space.js": "dc33b577ea08e85525ea3ab123528e1f563b7a5e0f2784c5ad36ea7fd9b33c94",
     "r_space.js": "0a17929c9b32a8941cd348cda9673edc7b3232831b0042936a83636e7b1175b6",
-    "r_system.js": "7ad7faf1edc68aa6463cf18d57c67a8f0ac530c4338da2d613747a56493df516",
+    "r_system.js": "66ca6377e57f27b5df7afee9bac7eb34d59cc921a61b64b348364644de2c99e5",
     "r_dynamics.js": "835079db269c3276e67dbee56e039020cdaaa1b505862ff693d9512820c83a73",
     "r_math.js": "1fa7837e0731f7d1d76db39446b372d5699020d9758a504b666810e3babac2a5",
     "r_motion.js": "72df98b6093e991356e3d0aee3deb8e1e1cc168bf5846f084d70a876642d10a1",
@@ -59,6 +61,6 @@
     "r_lesson.js": "bcddb0bec2b0d20745e5012a57ab8119b9e23217f542aaac9abba9517b087005",
     "codegen.js": "c200a569b88a9b088ee194bd086f270c3d5bb69b5807bb702a57e1803b80d9ec"
   },
-  "labs_sha256": "eb0de0b219d5acefeb6cf63c835b2a7a97753ce483abbb5a45a2ae4d6c09b752",
+  "labs_sha256": "f068add2017fea75ad3996069bb89fea0326787bb08748076a6bb188816598b6",
   "schema_sha256": "8a98c5328edca35076d2bebe3727c628e4a22159f51cf7ee0ba0dc9a687befc5"
 }

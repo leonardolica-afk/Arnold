@@ -888,6 +888,27 @@ def _lab_cubes(p: QPainter, r: QRectF) -> None:
         p.drawRoundedRect(box, 1.5, 1.5)
 
 
+def _lab_search(p: QPainter, r: QRectF) -> None:
+    h = min(r.height(), r.width() / 2.0)                       # the desk, a gap and the enlarged place: 1.98 h wide
+    desk = QRectF(r.center().x() - h * 0.99, r.center().y() - h * 0.42, h * 1.14, h * 0.84)
+    crop = QRectF(desk.right() + h * 0.18, desk.top(), h * 0.66, h * 0.84)
+    p.setPen(QPen(QColor("#2b3947"), 1))
+    p.setBrush(QColor("#121a24"))
+    p.drawRoundedRect(desk, 3, 3)
+    for x, y, color in ((0.2, 0.26, "#e88a3a"), (0.5, 0.72, "#9a7ff0"), (0.84, 0.3, "#2fd0ae"), (0.18, 0.76, "#e24d8b"), (0.82, 0.76, "#4a93f0")):
+        _dot(p, desk.x() + desk.width() * x, desk.y() + desk.height() * y, h * 0.055, color)
+    box = QRectF(desk.x() + desk.width() * 0.4, desk.y() + desk.height() * 0.12, h * 0.32, h * 0.32)
+    for near, far in ((box.topRight(), crop.topLeft()), (box.bottomRight(), crop.bottomLeft())):
+        _line(p, [(near.x(), near.y()), (far.x(), far.y())], "#5ee0c4", 0.8, 130)
+    for frame, size in ((box, 0.075), (crop, 0.19)):
+        p.setPen(QPen(QColor("#5ee0c4"), 1.4))
+        p.setBrush(QColor("#101a22"))
+        p.drawRoundedRect(frame, 2.5, 2.5)
+        p.setPen(QPen(QColor("#ffc046"), 1.2 if frame is box else 2.4))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(frame.center(), h * size, h * size)
+
+
 def _lab_tree(p: QPainter, r: QRectF) -> None:
     def grow(x: float, y: float, a: float, length: float, left: int) -> None:
         u, v = x + math.sin(a) * length, y - math.cos(a) * length
@@ -921,7 +942,7 @@ _LABS = {"curves": _lab_curves, "knot": _lab_knot, "one_side": _lab_strip, "tank
          "attractor": _lab_attractor, "double_pendulum": _lab_pendulum, "pendulum_wave": _lab_pendulum, "gravity": _lab_orbits, "spacetime": _lab_well,
          "gas": _lab_dots, "sandbox": _lab_dots, "sandbox3d": _lab_dots, "ripple": _lab_waves, "optics": _lab_prism, "light_room": _lab_room,
          "charges": _lab_field, "fluid": _lab_field, "patterns": _lab_cells, "wave_packet": _lab_string, "sorting": None, "pathfinding": _lab_maze,
-         "life": _lab_cells, "epidemic": _lab_dots, "neural_net": _lab_net, "boids": _lab_dots, "regression": _lab_fit, "string": _lab_string,
+         "life": _lab_cells, "epidemic": _lab_dots, "neural_net": _lab_net, "search": _lab_search, "boids": _lab_dots, "regression": _lab_fit, "string": _lab_string,
          "chladni": _lab_plate}
 
 

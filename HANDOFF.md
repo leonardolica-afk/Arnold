@@ -34,8 +34,9 @@ This file is written by the project's `handoff` skill (section 11).
   record of its own development, `src/arnold/record/`, with a page and a node of its own; (bh)); 0.64 (the chain of thought beside
   the stage, in words and as a living map in 2D or 3D, `core/mind.py`; (bi)); 0.65 (one typeface and one
   scale for the whole window, settings as rows, placeholders and a start-up outline; (bj)); 0.66 (formulas, logic, tables and
-  coloured code in the chat, read aloud as words: `src/arnold/maths/`, `ui/formula.py`, `ui/blocks.py`; (bk)). The sections
-  below describe 0.58.
+  coloured code in the chat, read aloud as words: `src/arnold/maths/`, `ui/formula.py`, `ui/blocks.py`; (bk)); 0.67 (diagrams that
+  follow the voice, the `search` lab, globe and map drawn by the graphics card: `visual/web/earth.js`; (bl)). The sections
+  below describe 0.58; of the leads in 3.1.3, A1, A2 and A4 to A6 are solved, A3 for zooming and at rest.
 * The full suite passed: 1914 tests (section 0).
 
 **What to do, in order.**

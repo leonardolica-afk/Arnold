@@ -317,7 +317,7 @@ single facts, greetings, arithmetic or code), `request` (only when asked or for 
 questions), `off`. The same rules apply to a local model and an API profile; every visual request
 to a model is counted (an API request is billed).
 
-* **The kinds of 0.59.** `lab` names one of the 54 live labs and its settings; `dynamics` holds written rates of
+* **The kinds of 0.59.** `lab` names one of the 55 live labs and its settings; `dynamics` holds written rates of
   change (`expr.py`: a small formula language read the same way in Python and in the page, `expr.js`), solved in
   the page; `math` worked steps in TeX and an optional plot; `motion` objects and timed steps of an animation;
   `lesson` steps to read and answer; `logic` inputs and boolean outputs (`logic_expr.py`); `sheet` columns, rows
@@ -341,6 +341,14 @@ to a model is counted (an API request is billed).
 * **The stage follows the words** (`tours.py`, `story.py`, `VisualController`). A beat is a place in the reply, a view and
   a simulation's settings. A guided tour brings its beats; for a model's answer they are read from its sentences. They
   play as the voice reaches them (or at a reading pace), and reach the page as one checked command (`beatRequested`).
+  Names light up by themselves: `story.mentions` finds the parts of the picture that the reply names, again whenever the reply
+  has grown, and the voice's place chooses the part (`_advance_cues`). In a `system` the page moves the light to the next step
+  at that part and holds it (`focus` in `r_system.js`); what the user selects never moves the light.
+* **Large drawings on the graphics card (0.67).** `web/earth.js`: `AV.earthMesh` cuts the countries into triangles in slices of
+  a few milliseconds and keeps them for the page's life; `AV.earth` draws land, borders, selection and glow of the globe and of
+  the flat map with the projection in the shader, and fades from the light outlines to the detailed ones. `r_geo.js` keeps
+  labels, arcs and hit tests, and its 2D drawing for computers without WebGL 2. `AV.threads` in `gl.js` draws thousands of short
+  lines as instanced quads (the `vector_field` lab).
 * **What a message says about visuals** (`asks.py`) is read before any subject: any visual, another one, a missing one,
   or only praise. A lab asked for by name, "something cool" and "another one" are answered by a guided tour without a
   model. An answer that shows nothing is told what is really on the stage (`onstage.stage_note`).

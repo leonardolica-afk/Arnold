@@ -105,6 +105,24 @@ def anchors(answer: str, board: dict, final: bool = True) -> list[int]:
     return out
 
 
+def mentions(answer: str, labels: list[tuple[str, str]], loose: bool = False) -> list[tuple[int, str]]:
+    """(raw offset, item id) of every place where the answer names an item, in order: what lights up while Arnold speaks.
+    ``loose``: a name of several words that never appears whole is also heard by its own longest word ("the thermostat"
+    for "Room thermostat"), as long as no other item has that word."""
+    out = []
+    owners: dict[str, int] = {}
+    for label, _ in labels:
+        for w in _words(label):
+            owners[w] = owners.get(w, 0) + 1
+    for label, item in labels:
+        found = [m.start() for m in re.finditer(r"(?<!\w)" + re.escape(label) + r"(?!\w)", answer, re.I)]
+        if not found and loose:
+            own = sorted((w for w in _words(label) if len(w) >= 5 and owners[w] == 1), key=len, reverse=True)
+            found = next((hits for w in own if (hits := [m.start() for m in re.finditer(r"(?<!\w)" + re.escape(w) + r"s?(?!\w)", answer, re.I)])), [])
+        out += [(at, item) for at in found]
+    return sorted(out)
+
+
 def panel_at(offsets: list[int], heard: int) -> int:
     """The panel whose part the voice is in."""
     current = 0

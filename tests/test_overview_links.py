@@ -133,3 +133,61 @@ def test_the_memory_page_follows_the_hippocampus_link(qapp, services):
     page.recall.setChecked(True)
     assert services.config.get("memory.recall") is True and O.link_on(services, "hippocampus") is True
     page.deleteLater()
+
+
+def _rows(page):
+    box = page.inspector.body.box
+    return [box.itemAt(i).widget() for i in range(box.count()) if box.itemAt(i).widget() is not None]
+
+
+@pytest.mark.parametrize("node", ["core", "auditory", "visual", "hippocampus"])
+def test_the_inspector_is_only_built_again_when_it_says_something_else(qapp, services, node):
+    from arnold.ui.overview_page import OverviewPage
+
+    page = OverviewPage(services)
+    page.resize(1200, 620)
+    page.show()
+    page.inspect(node)
+    pump(qapp, 0.3)
+    before = _rows(page)
+    assert before
+    page.refresh()                                                # a signal that changes nothing here
+    assert _rows(page) == before
+    bar = page.inspector.body.verticalScrollBar()
+    bar.setValue(bar.maximum())
+    down = bar.value()
+    services.config.set("reasoning.local.ctx_size", 4096)         # what it shows has changed
+    services.config.set("voice.output", not services.config.get("voice.output"))
+    services.config.set("visual.mode", "off")
+    services.config.set("memory.recall", not services.config.get("memory.recall"))
+    page.refresh()
+    assert _rows(page) and not set(_rows(page)) & set(before)
+    pump(qapp, 0.1)
+    assert bar.value() == min(down, bar.maximum())                # and the reader's place stays
+    page.close()
+
+
+def test_a_switch_in_the_inspector_finishes_its_way_and_an_open_list_stays_open(qapp, services, monkeypatch):
+    from arnold.ui import overview_page as O
+    from arnold.ui.model_detail import Switch
+
+    page = O.OverviewPage(services)
+    page.resize(1200, 760)
+    page.show()
+    page.inspect("core")
+    pump(qapp, 0.3)
+    before = _rows(page)
+    next(sw for sw in page.inspector.body.findChildren(Switch) if sw.isEnabled()).toggle()
+    page.refresh()
+    assert _rows(page) == before                                  # not thrown away in the middle of its slide
+    pump(qapp, 0.6)
+    after = _rows(page)
+    assert after and not set(after) & set(before)
+    monkeypatch.setattr(O.QApplication, "activePopupWidget", staticmethod(lambda: page.inspector.body))
+    services.config.set("reasoning.local.ctx_size", 6144)
+    page.refresh()
+    assert _rows(page) == after                                   # a list is open: nothing is rebuilt under it
+    monkeypatch.setattr(O.QApplication, "activePopupWidget", staticmethod(lambda: None))
+    pump(qapp, 0.4)
+    assert not set(_rows(page)) & set(after)
+    page.close()

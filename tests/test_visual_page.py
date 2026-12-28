@@ -211,6 +211,54 @@ def test_a_system_walks_through_its_steps(qapp, page):
     assert ask(qapp, page, "window.__errors") == []
 
 
+def test_the_light_goes_where_the_voice_is_and_waits_there(qapp, page):
+    host, log = page
+    spec = fixture("system_thought")
+    show(qapp, host, log, fixture("stats"))
+    show(qapp, host, log, spec)
+    steps = [s["at"] for s in spec["modes"][0]["steps"]]
+    snap = "AV.activePanel().inst.snapshot()"
+    assert wait_until(qapp, lambda: ask(qapp, page, f"{snap}.at") == steps[0], 5)
+    pump(qapp, 0.4)
+    host.focus_item(steps[3])                                             # Arnold has just said its name
+    assert wait_until(qapp, lambda: ask(qapp, page, f"{snap}.values.step") == steps.index(steps[3], 0) + 1, 3)
+    pump(qapp, 4.0)
+    assert ask(qapp, page, f"{snap}.at") == steps[3]                      # left alone, a step lasts about three seconds
+    assert ask(qapp, page, "window.__errors") == []
+
+
+@pytest.mark.parametrize("preset,answer,steps", [
+    ("glasses", "found", "3 / 3"), ("twin", "fooled", "2 / 2"), ("under", "found", "2 / 2"), ("coarse", "not seen", "7 / 7"), ("dark", "found", "4 / 4"),
+    ("gone", "not seen", "7 / 7"), ("easy", "fooled", "2 / 2")])
+def test_the_search_lab_ends_as_its_texts_say(qapp, page, preset, answer, steps):
+    host, log = page
+    show(qapp, host, log, fixture("stats"))
+    show(qapp, host, log, labs.spec_for("search", preset=preset, params={"step": 7}))
+    assert wait_until(qapp, lambda: ask(qapp, page, "AV.activePanel().inst.figure('answer')") == answer, 8), ask(qapp, page, "AV.activePanel().inst.figure('answer')")
+    assert ask(qapp, page, "AV.activePanel().inst.figure('step')") == steps
+    assert ask(qapp, page, "window.__errors") == []
+
+
+def test_the_outlines_for_the_graphics_card_are_whole(qapp, page):
+    """What the globe and the map draw without the 2D canvas: every country in triangles that cover it exactly, once."""
+    got = ask(qapp, page, """(function () {
+        function of(topo) { var o = topo.objects.countries; return {fc: topojson.feature(topo, o), borders: topojson.mesh(topo, o, function (a, b) { return a !== b; }), coast: topojson.mesh(topo, o, function (a, b) { return a === b; })}; }
+        var set = of(window.ARNOLD_GEO.c110), M = AV.earthMesh('test', set), slices = 0;
+        while (!M.work(2) && slices < 5000) slices++;
+        function sums(id) { var at = M.at[id], flat = 0, ball = 0, side = 0, d = M.land, k = Math.PI / 180;
+            for (var i = at[0]; i < at[0] + at[1]; i += 3) { var p = []; for (var j = 0; j < 3; j++) p.push([d[(i + j) * 2], d[(i + j) * 2 + 1]]);
+                var a = Math.abs((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])) / 2; flat += a; ball += a * k * k * Math.cos((p[0][1] + p[1][1] + p[2][1]) / 3 * k);
+                for (j = 0; j < 3; j++) side = Math.max(side, Math.hypot(p[j][0] - p[(j + 1) % 3][0], p[j][1] - p[(j + 1) % 3][1])); }
+            return [ball, side]; }
+        return {slices: slices, countries: set.fc.features.length, made: Object.keys(M.at).length, noid: set.fc.features.filter(function (f) { return f.id == null; }).length,
+                areas: ['076', '643', '710', '010', '250'].map(function (id) { var f = set.fc.features.filter(function (x) { return String(x.id) === id; })[0]; return [id, d3.geoArea(f)].concat(sums(id)); }),
+                lines: M.coast.length % 4 + M.borders.length % 4, many: M.coast.length > 4000}; })()""")
+    assert got["made"] + got["noid"] == got["countries"] and got["slices"] > 1 and got["lines"] == 0 and got["many"]
+    for ident, area, covered, side in got["areas"]:                       # Brazil, Russia over the date line, South Africa with its hole, Antarctica round the pole, France
+        assert covered == pytest.approx(area, rel=0.02), ident
+        assert side <= 6.001, ident
+
+
 def test_a_scene_of_formulas_answers_its_sliders(qapp, page):
     host, log = page
     show(qapp, host, log, fixture("space_curve"))

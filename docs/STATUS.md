@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-28 (bl): 0.67 pre-alpha — diagrams that follow the voice, the globe on the graphics card
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and the real voice.**
+
+| item | result |
+|---|---|
+| Asked by the owner | "Everything MUST perform well and be beautifully animated with no rough transitions", "the visuals update while Arnold explains them", and a reference picture of a scene in which one object is found, framed and enlarged |
+| Diagrams follow the voice (`visual/story.py`, `ui/visual_controller.py`, `web/r_system.js`) | the part that is being named lights up, also while the reply is still being written and each time it is named again; in a `system` the light goes to the next step there and waits about 7 s; a click always wins |
+| New lab `search` (`web/labs_sight.js`) | a real search on painted pixels: a glance at colours, then edges and colours of up to six places; seven presets, tours in English and Portuguese; tests check that each preset ends as its text says |
+| Globe and map (`web/earth.js`, `web/r_geo.js`) | drawn by the graphics card. Real window, 1700 × 1100: globe dragged 45.6 → 60 fps, Asia with 48 countries 31.1 → 60, map 26.7 → 60; longest frame while settling 150 → 16.8 ms. Looked at: Italy, Asia, South America, Russia across the date line, Antarctica, South Africa with its hole. Without WebGL 2 the old drawing is used |
+| Vector field | 19 → 61 fps (`AV.threads`) |
+| All visuals in a real window (graphics card) | 74 sample visuals at 1100 × 700: 60–62 fps; 55 labs at 1900 × 1100: 61 fps, worst frame 16.8 ms; every transition of 54 tours: 59–62 fps, two of them with one frame of 50 ms |
+| Overview's details panel (`ui/overview_page.py`) | built again only when it would say something else; a switch finishes its slide, an open list stays open, the reader's place stays (HANDOFF 3.1.3, A5) |
+| Not checked | with the real voice and a real model's answer |
+| Tests | 3263 of 3263 passed; 7 new test functions, 26 more cases than in 0.66 |
+
 ## Checkpoint 2026-12-28 (bk): 0.66 pre-alpha — formulas, logic, tables and coloured code in the chat
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending with the real models and in the real window.**

@@ -139,7 +139,7 @@
     var sends = P.map(function (_, i) { return plan.links.some(function (l) { return l.a === i && !l.back; }); });
     var color = P.map(function (p, i) { return p.color ? COLOURS[p.color] : p.group ? ofGroup[p.group] : !sends[i] && N > 2 ? COLOURS.green : COLOURS.blue; });
     var flip = false, S = 1, strip = 0, box = [], names = [], frames = [], curves = [], lit = P.map(function () { return 0; }), warm = P.map(function () { return 0; }), used = plan.links.map(function () { return 0; }), hover = -1, born = null, still = 0;
-    var way = null, dist = 0, long = 0, spot = [0, 0], here = M.length ? at[M[0].steps[0].at] : -1, wait = 0, shownStep = 0, vals = F.map(function () { return 0; }), said = 1, sayNow = "", sayOld = "";
+    var way = null, dist = 0, long = 0, spot = [0, 0], here = M.length ? at[M[0].steps[0].at] : -1, wait = 0, led = 0, shownStep = 0, vals = F.map(function () { return 0; }), said = 1, sayNow = "", sayOld = "";
 
     function mode() { return M[Math.min(M.length - 1, +L.p.mode || 0)]; }
     function step() { return Math.min(mode().steps.length, Math.max(1, Math.round(L.p.step))) - 1; }
@@ -263,10 +263,11 @@
         if (id === "mode" || id === "preset") { limits(); if (!own) L.set("step", 1, true); go(); if (F.length && quiet()) vals = mode().steps[step()].values.slice(); }
         else if (id === "step" && step() !== shownStep) { if (!own) L.play(false); go(); }
       },
-      reset: function () { born = null; way = null; warm = warm.map(function () { return 0; }); limits(); here = M.length ? at[mode().steps[0].at] : -1; lay(); go(); L.play(!quiet()); },
+      reset: function () { born = null; way = null; led = 0; warm = warm.map(function () { return 0; }); limits(); here = M.length ? at[mode().steps[0].at] : -1; lay(); go(); L.play(!quiet()); },
       busy: function () { return !settled(); },
       step: function (dt) {
         if (!M.length || way || born == null) return;
+        if (led > 0) { led -= dt; return; }                                                   // the voice leads: the next step waits for it
         var m = mode(), s = m.steps[step()], last = step() === m.steps.length - 1; wait += dt;
         if (wait < 1.1 + (s.say || s.do).length / 21 + (last ? 1.6 : 0)) return;
         own = true; if (last) warm = warm.map(function () { return 0; }); L.set("step", last ? 1 : step() + 2); own = false;
@@ -274,6 +275,15 @@
       geometry: function () { return {flip: flip, scale: S, cards: box.map(function (b, i) { var l = names[i]; return {id: P[i].id, x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h, size: l.size, wide: Math.max.apply(null, l.lines.map(function (s) { return AV.textWidth(s, l.size, 500); }))}; }), frames: frames.map(function (f) { return {x: f.x, y: f.y, w: f.w, h: f.h, title: f.y + topline()}; })}; },
       hover: function (x, y) { var h = -1; if (x != null) box.forEach(function (b, i) { if (Math.abs(x - b.x) < b.w / 2 && Math.abs(y - b.y) < b.h / 2) h = i; }); if (h !== hover) { hover = h; L.dirty = true; } },
       cursor: function () { return hover >= 0 ? "pointer" : ""; },
+      /* Arnold names a part while it explains: the light goes to the next step that happens there, and waits for the words. */
+      focus: function (id, user) {
+        if (user || !M.length || at[id] == null) return;
+        var s = mode().steps, n = step(), k = 0;
+        while (k < s.length && s[(n + k) % s.length].at !== id) k++;
+        if (k === s.length) return;
+        led = 7;
+        if (k) { own = true; L.set("step", (n + k) % s.length + 1); own = false; }
+      },
       down: function (x, y) { this.hover(x, y); if (hover >= 0) L.choose(P[hover].id); return false; },
       draw: function (dt, now) {
         if (born == null) { born = quiet() ? now - 99 : now; }

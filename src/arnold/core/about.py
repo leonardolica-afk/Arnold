@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.66"
+VERSION = "0.67"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-28"
 
@@ -25,6 +25,19 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.67", "2026-12-28", [
+        "System diagrams follow the voice: the light goes to the part Arnold is talking about, waits there for the words and then "
+        "walks on; names also light up while the answer is still being written, and every time they are said again",
+        "A new lab, Looking for one thing: a desk full of small things and a machine that searches it, first at a glance and then "
+        "place by place. Move the things, dim the light, make the picture coarser; it really searches, and its mistakes are real",
+        "The globe and the flat map are drawn by the graphics card: smooth while they turn, are dragged and settle into detail "
+        "(measured in a real window: 27 to 46 frames a second before, 60 now; the longest pause was 150 thousandths of a second "
+        "and is now 17)",
+        "The vector field's thousands of threads run at 61 frames a second instead of 19; all 55 labs and all 74 sample visuals "
+        "were measured on the graphics card and run at about 60",
+        "Fixed: the details panel of the Overview was built again at every small event, which cut a switch's movement short, closed an "
+        "open list and jumped back to the top; a text in the vector field named a better method than the one it used",
+    ]),
     ("0.66", "2026-12-28", [
         "Formulas in the chat, set as in a book: inside a sentence or on a line of their own, with fractions, roots, sums, "
         "matrices, cases, chemistry and logic; a long equation breaks at its equals signs, and one that is still being written "
@@ -676,6 +689,7 @@ MILESTONES = [
      "outline while things load (0.65)", "done"),
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
+    ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
     ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
     ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
      "model and reviewed by the user", "planned"),
@@ -697,9 +711,9 @@ CAN = [
     "draw interactive visuals beside an answer, up to four views in one set that move with the words: 62 types, among "
     "them charts, diagrams, timelines, calendars, data sheets, globes and maps, 3D scenes and molecules, scenes of "
     "formulas, animated system diagrams, maths worked step by step, animations, logic circuits, short lessons with "
-    "questions, and 54 live labs that simulate physics, maths and light; each can show the code behind it",
+    "questions, and 55 live labs that simulate physics, maths and light; each can show the code behind it",
     "write formulas, logic, tables and coloured code in the chat, and read formulas aloud as words in English and Portuguese",
-    "explain any of its 54 labs in a guided tour without a model, in English and Portuguese",
+    "explain any of its 55 labs in a guided tour without a model, in English and Portuguese",
     "show how it reaches a reply: its thoughts and code as they are written, and a living map of ideas, models, memories and web "
     "pages, flat or in 3D (kept in memory only)",
     "prepare lessons, animations and 3D scenes of its answers in the background while nobody is waiting, and let the smallest "
@@ -988,7 +1002,7 @@ def _clip(note: str, limit: int) -> str:
     return cut.rstrip(" ,;:") + "\u2026"
 
 
-def related(asked: str, limit: int = 600, most: int = 4) -> list[str]:
+def related(asked: str, limit: int = 600, most: int = 5) -> list[str]:
     """The record's lines about what was asked: the milestones its words name, then the changelog entries that
     share the most telling words with it (a word rare in the record counts more, a word in the entry's subject,
     its first words, twice), newest first on a tie, each at most ``limit`` characters."""

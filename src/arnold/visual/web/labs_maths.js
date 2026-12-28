@@ -330,7 +330,7 @@
 
   // -- vector field with tracers ---------------------------------------------------------------------------
   AV.lab("vector_field", function (L) {
-    var g = L.canvas(), pen = L.pen, V = L.plane({x: [-4.4, 4.4], y: [-3, 3], near: 6, far: 6}), fx, fy, P = [], probe = null, top = 1;
+    var X = L.gl(), g = L.canvas(), pen = L.pen, V = L.plane({x: [-4.4, 4.4], y: [-3, 3], near: 6, far: 6}), fx, fy, P = [], probe = null, top = 1, T = X && AV.threads(X), D = new Float32Array(0), still = document.createElement("canvas");
     function build() { fx = AV.expr.compile(L.p.vx, ["x", "y"]); fy = AV.expr.compile(L.p.vy, ["x", "y"]); measure(); }
     function measure() {                              // a typical speed: colours and arrows are scaled by it
       var all = [];
@@ -343,6 +343,36 @@
       p.life = fresh ? L.rnd() * 3.5 : 2 + L.rnd() * 3; p.tail = []; return p;
     }
     function fill() { var n = Math.round(L.p.tracers); while (P.length < n) P.push(born({}, true)); P.length = n; }
+    /* Grid and arrows stand still until the view or a formula changes: they are painted once and kept. */
+    function ground() {
+      var key = [V.ox, V.oy, V.kx, L.w, L.h, L.c.dpr, L.p.vx, L.p.vy, L.p.arrows, L.sel === "tracers"].join();
+      if (key !== still.key) {
+        still.key = key; still.width = L.c.width; still.height = L.c.height;
+        V.grid(g, {});
+        if (L.p.arrows) {
+          var step = AV.clamp(Math.sqrt(L.w * L.h) / 17, 38, 62), sx = AV.nice(step / V.kx * 0.8), size = sx * V.kx * 0.46;
+          for (var x = Math.ceil(V.left / sx) * sx; x <= V.right; x += sx) for (var y = Math.ceil(V.bottom / sx) * sx; y <= V.top; y += sx) {
+            var u = fx(x, y), v = fy(x, y), s = Math.hypot(u, v);
+            if (!isFinite(s) || s < 1e-9) continue;
+            var t = Math.min(1, s / top), c = AV.ramp(0.25 + 0.6 * t), l = size * (0.45 + 0.55 * t), X = V.X(x), Y = V.Y(y);
+            pen.arrow(X - u / s * l, Y + v / s * l, X + u / s * l, Y - v / s * l, "rgb(" + c + ")", 1.4, {head: 5.5, alpha: L.sel === "tracers" ? 0.35 : 0.85});
+          }
+        }
+        still.getContext("2d").drawImage(L.c, 0, 0);
+      } else { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(still, 0, 0); g.restore(); }
+    }
+    /* All trails and their heads in two calls to the graphics card. */
+    function trails() {
+      var i, k, n = 0, m, a, b, x, y;
+      if (D.length < P.length * 20 * 6) D = new Float32Array(P.length * 20 * 6);
+      for (i = 0; i < P.length; i++) {
+        var q = P[i].tail; m = q.length / 2; a = m ? V.X(q[0]) : 0; b = m ? V.Y(q[1]) : 0;
+        for (k = 1; k <= m; k++) { x = V.X(k < m ? q[k * 2] : P[i].x); y = V.Y(k < m ? q[k * 2 + 1] : P[i].y); D[n++] = a; D[n++] = b; D[n++] = x; D[n++] = y; D[n++] = 0.85; D[n++] = 0.05 + 0.78 * k / m * k / m; a = x; b = y; }
+      }
+      T.clear(); T.draw(D, n / 6, AMBER, L.w, L.h, L.glc.dpr || 1);
+      for (i = n = 0; i < P.length; i++) { x = V.X(P[i].x); y = V.Y(P[i].y); D[n++] = x; D[n++] = y; D[n++] = x; D[n++] = y; D[n++] = 1.7; D[n++] = 1; }
+      T.draw(D, P.length, "#ffe3b8", L.w, L.h, L.glc.dpr || 1);
+    }
     build(); fill();
     return {
       change: function (id) { if (id === "tracers") fill(); else if (id === "vx" || id === "vy" || id === "preset") { build(); if (id === "preset") P.forEach(function (p) { born(p, true); }); } },
@@ -362,17 +392,9 @@
       },
       draw: function () {
         L.clear();
-        V.grid(g, {});
         var i, b, k;
-        if (L.p.arrows) {
-          var step = AV.clamp(Math.sqrt(L.w * L.h) / 17, 38, 62), sx = AV.nice(step / V.kx * 0.8), size = sx * V.kx * 0.46;
-          for (var x = Math.ceil(V.left / sx) * sx; x <= V.right; x += sx) for (var y = Math.ceil(V.bottom / sx) * sx; y <= V.top; y += sx) {
-            var u = fx(x, y), v = fy(x, y), s = Math.hypot(u, v);
-            if (!isFinite(s) || s < 1e-9) continue;
-            var t = Math.min(1, s / top), c = AV.ramp(0.25 + 0.6 * t), l = size * (0.45 + 0.55 * t), X = V.X(x), Y = V.Y(y);
-            pen.arrow(X - u / s * l, Y + v / s * l, X + u / s * l, Y - v / s * l, "rgb(" + c + ")", 1.4, {head: 5.5, alpha: L.sel === "tracers" ? 0.35 : 0.85});
-          }
-        }
+        ground();
+        if (T) trails(); else {
         g.lineWidth = 1.7; g.lineCap = "round";
         for (b = 0; b < 3; b++) {                       // three batches: old, middle and new part of each tail
           g.strokeStyle = AV.rgba(AMBER, [0.12, 0.34, 0.8][b]); g.beginPath();
@@ -387,6 +409,7 @@
         }
         g.fillStyle = "#ffe3b8";
         for (i = 0; i < P.length; i++) { g.beginPath(); g.arc(V.X(P[i].x), V.Y(P[i].y), 1.7, 0, 7); g.fill(); }
+        }
         var at = probe || [0, 0], e = 1e-3, du = (fx(at[0] + e, at[1]) - fx(at[0] - e, at[1])) / (2 * e), dv = (fy(at[0], at[1] + e) - fy(at[0], at[1] - e)) / (2 * e);
         var curl = (fy(at[0] + e, at[1]) - fy(at[0] - e, at[1]) - fx(at[0], at[1] + e) + fx(at[0], at[1] - e)) / (2 * e);
         if (probe) pen.ring(V.X(at[0]), V.Y(at[1]), 9, "#ffffff", 1.2, {alpha: 0.7});

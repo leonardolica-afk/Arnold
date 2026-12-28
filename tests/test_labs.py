@@ -80,6 +80,7 @@ def test_a_lab_that_does_not_exist_or_cannot_be_set_so_is_refused(bad):
     ("show me a black hole bending light", "spacetime", True), ("show me the taylor series of e^x", "taylor", True),
     ("how do vaccines stop an epidemic?", "epidemic", False), ("light transport simulation", "light_room", True),
     ("mostre o conjunto de Julia", "fractal", True), ("simule um pêndulo duplo na lua", "double_pendulum", True),
+    ("show me how a computer sees", "search", True), ("me mostra visão computacional", "search", True), ("how do robots recognise things?", "search", False),
     ("como se forma um arco-íris?", "optics", False), ("what is a fractal?", "fractal", False)])
 def test_what_names_a_lab(text, lab, outright):
     found = labs.match(text)
@@ -89,6 +90,7 @@ def test_what_names_a_lab(text, lab, outright):
 @pytest.mark.parametrize("text", [
     "I love Taylor Swift", "show me Taylor Swift", "what is the price of a prism?", "draw a rainbow torus", "show me the history of fractals",
     "is gas expensive today?", "my tax return for 2025", "show me a graph of liquid fuel consumption",
+    "search the web for cheap flights", "help me look for my keys", "how do computers work?", "how does AI find a job for me",
     "another cup of coffee please", "write a quicksort in python", "tell me something cool", "hello"])
 def test_what_does_not(text):
     assert labs.match(text) is None and not labs.wants_any(text)

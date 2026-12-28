@@ -27,12 +27,11 @@
 from __future__ import annotations
 
 import logging
-import re
 from typing import Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from ..visual import intent, labs, planner, records, sets, tours
+from ..visual import intent, labs, planner, records, sets, story, tours
 from ..visual.spec import VisualError, checked_proposal, from_legacy_diagram
 from ..visual.spec import _items as spec_items
 from . import mdlite, motion
@@ -531,15 +530,14 @@ class VisualController(QObject):
         message = self.chat.conversation.find(self._cue_message)
         if message is None:
             return
-        if owner != self._cue_owner:                  # (re)build for the visual now on screen
-            self._cue_owner = owner
-            content = message.get("content", "")
-            cues = []
-            for label, item in self._labels(self.context["spec"]):
-                m = re.search(r"(?<!\w)" + re.escape(label) + r"(?!\w)", content, re.I)
-                if m:
-                    cues.append((m.start(), item))
-            self._cues = sorted(cues)
+        content = message.get("content", "")
+        if owner != self._cue_owner:                  # another visual: what was heard so far counts for it too
+            self._cue_owner, self._cue_heard, self._cue_size = owner, -1, -1
+        if len(content) != self._cue_size:            # the reply is often still being written while Arnold speaks
+            self._cue_size = len(content)
+            spec = self.context["spec"]
+            kinds = {p.get("kind") for p in spec["panels"]} if spec.get("kind") == "board" else {spec.get("kind")}
+            self._cues = [c for c in story.mentions(content, self._labels(spec), loose=bool(kinds & {"system", "graph"})) if c[0] > self._cue_heard]
         if self._story is not None:
             self._advance_story()                     # turn the page first: a cue may name the next panel's item
         heard = d.heard_until(self._cue_message)
@@ -552,5 +550,6 @@ class VisualController(QObject):
             if st is not None and not item.startswith(f"p{st['current']}."):
                 continue                              # a storyboard only lights up the panel on screen
             fired = item
+        self._cue_heard = max(self._cue_heard, heard)
         if fired is not None:
             self.stage.host.focus_item(fired)

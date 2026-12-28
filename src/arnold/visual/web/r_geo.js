@@ -50,7 +50,40 @@
         return {type: "Feature", geometry: {type: "Point", coordinates: p}}; }))};
       return fc.features.length ? fc : null;
     }
-    return {g: g, scale: scale, items: items, feature: feature, focusTarget: focusTarget, lo: lo, hi: hi};
+    var middles = Object.create(null);                    // the middle of each country: asked for in every frame
+    function middle(id) { if (!(id in middles)) { var f = feature(id, false); middles[id] = f ? d3.geoCentroid(f) : null; } return middles[id]; }
+    return {g: g, scale: scale, items: items, feature: feature, middle: middle, focusTarget: focusTarget, lo: lo, hi: hi};
+  }
+
+  /* The Earth itself on the graphics card, on a canvas under the 2D one that carries places, arcs and names; null without one. */
+  function under(body, spec, c) {
+    if (!AV.webgl()) return null;
+    var canvas = AV.canvas(body), E = AV.earth(canvas, c.g), key = "", blend = 0, was = 0;
+    if (!E) { body.removeChild(canvas); return null; }
+    (spec.countries || []).forEach(function (cc) { E.need(cc.id, c.feature(cc.id, true)); });
+    if (E.detailed) blend = 1;
+    return {
+      /* Detailed outlines come in the pauses, a little per frame; ``still``: nothing is moving. True while they fade in. */
+      tick: function (still, now) {
+        if (still && !E.detailed) E.work(4);
+        if (!E.detailed || blend >= 1) { was = now; return false; }
+        blend = AV.quiet() ? 1 : Math.min(1, blend + Math.min(0.05, (now - was) / 1000) / 0.6); was = now;
+        return true;
+      },
+      draw: function (o, sel) {
+        canvas.fit();
+        var k = [o.r, o.mid, o.rot, canvas.width, canvas.height, sel, blend, o.show].join();
+        if (k === key) return;
+        key = k;
+        var chosen = null, fills = [];
+        (spec.countries || []).forEach(function (cc) {
+          var isSel = sel === "country-" + cc.id, color = c.scale && typeof cc.value === "number" ? c.scale(cc.value) : (isSel ? "#9fe0ff" : "#58b4ec");
+          if (isSel) chosen = {id: cc.id, color: color, feature: c.feature(cc.id, true)}; else fills.push({id: cc.id, color: color});
+        });
+        E.draw(Object.assign(o, {w: canvas.cssW, h: canvas.cssH, dpr: canvas.dpr, fills: fills, selected: chosen, glow: !c.scale, blend: AV.ease.inOut(blend)}));
+      },
+      dispose: E.dispose
+    };
   }
 
   function drawLegend(ctx, c, spec, x, y, w) {
@@ -135,7 +168,7 @@
   }
 
   function globe(body, spec, ctx) {
-    var c = common(spec), canvas = AV.canvas(body), g2 = canvas.getContext("2d");
+    var c = common(spec), earth = under(body, spec, c), canvas = AV.canvas(body), g2 = canvas.getContext("2d");
     var proj = d3.geoOrthographic().clipAngle(90).precision(0.6), path = d3.geoPath(proj, g2);
     var rot = [10, -20], target = null, zoom = 1, sel = null, t0 = performance.now(), lastUser = -1e9, memo = {};
     var tgt = c.focusTarget();
@@ -211,10 +244,11 @@
       var dpr = canvas.dpr, W = canvas.cssW, H = canvas.cssH, r = Math.min(W, H) * 0.42 * zoom;
       proj.translate([W / 2, H / 2]).scale(r).rotate(rot);
       var cx = W / 2, cy = H / 2;
-      drawBase(W, H, dpr, r, cx, cy, !!hiRes);
+      if (earth) earth.draw({r: r, mid: [cx, cy], rot: [rot[0] * Math.PI / 180, rot[1] * Math.PI / 180]}, sel);
+      else drawBase(W, H, dpr, r, cx, cy, !!hiRes);
       g2.setTransform(1, 0, 0, 1, 0, 0);
       g2.clearRect(0, 0, canvas.width, canvas.height);
-      g2.drawImage(base, 0, 0);
+      if (!earth) g2.drawImage(base, 0, 0);
       g2.setTransform(dpr, 0, 0, dpr, 0, 0);
       var t = (performance.now() - t0) / 1000;
       (spec.arcs || []).forEach(function (a, i) {
@@ -236,9 +270,8 @@
         tags.push({text: m.label, x: p[0], y: p[1] - 11, strong: isSel, alts: [31]});
       });
       (spec.countries || []).forEach(function (cc) {
-        var f = c.feature(cc.id, false);
-        if (!f) return;
-        var ctr2 = d3.geoCentroid(f);
+        var ctr2 = c.middle(cc.id);
+        if (!ctr2) return;
         // near the rim: a label already shown stays a little longer than a new one may appear (no flash)
         if (d3.geoDistance(ctr2, center) > Math.PI / 2 - (memo.shown && memo.shown[cc.label] ? 0.15 : 0.3)) return;
         var p = proj(ctr2);
@@ -271,7 +304,8 @@
       var settling = false;
       if (moving) { movedAt = now; settled = false; }
       else if (!settled && now - movedAt > SETTLE_MS) settled = settling = true;
-      if (dirty || animated || settling) {
+      var finer = earth && earth.tick(!turning && !(canvas.pointerDown && canvas.pointerDown()), now);
+      if (dirty || animated || settling || finer) {
         draw(!moving);
         dirty = false;
       } else if (memo.pending) {
@@ -313,12 +347,12 @@
       },
       reset: function () { sel = null; zoom = homeZoom; lastUser = -1e9; if (tgt) { var k = d3.geoCentroid(tgt); turnTo(k); } dirty = true; },
       resize: function () { lastResize = performance.now(); dirty = true; },   // drawn by the loop, light while resizing
-      dispose: function () { loop.stop(); }
+      dispose: function () { loop.stop(); if (earth) earth.dispose(); }
     };
   }
 
   function flatMap(body, spec, ctx) {
-    var c = common(spec), canvas = AV.canvas(body), g2 = canvas.getContext("2d");
+    var c = common(spec), earth = under(body, spec, c), canvas = AV.canvas(body), g2 = canvas.getContext("2d");
     var proj = d3.geoNaturalEarth1(), path = d3.geoPath(proj, g2), sel = null, view = {k: 1, x: 0, y: 0}, memo = {};
     var tgt = c.focusTarget(), born = performance.now();
     function fitProjection(W, H) {
@@ -341,8 +375,11 @@
       var fade = AV.quiet() ? 1 : Math.min(1, (performance.now() - born) / 700);
       g2.setTransform(dpr, 0, 0, dpr, 0, 0);
       g2.clearRect(0, 0, W, H);
+      var at = proj.translate();
+      if (earth) earth.draw({flat: true, r: proj.scale() * view.k, mid: [at[0] * view.k + view.x, at[1] * view.k + view.y], rot: [0, 0], show: fade}, sel);
       g2.save();
       g2.translate(view.x, view.y); g2.scale(view.k, view.k);
+      if (!earth) {
       g2.fillStyle = "#08131d"; g2.beginPath(); path({type: "Sphere"}); g2.fill();
       g2.strokeStyle = "#ffffff0e"; g2.lineWidth = 0.6 / view.k; g2.beginPath(); path(d3.geoGraticule10()); g2.stroke();
       var set = view.k > 2 ? c.g.hi : c.g.lo;
@@ -357,6 +394,8 @@
         g2.beginPath(); path(f); g2.fill();
         if (isSel) { g2.strokeStyle = "#ffffff"; g2.lineWidth = 1.4 / view.k; g2.stroke(); }
       });
+      }
+      g2.globalAlpha = fade;
       (spec.arcs || []).forEach(function (a, i) {
         g2.strokeStyle = AV.color(i + 3); g2.lineWidth = 2 / view.k; g2.setLineDash([6 / view.k, 5 / view.k]);
         g2.beginPath(); path({type: "LineString", coordinates: [[a.from_lon, a.from_lat], [a.to_lon, a.to_lat]]}); g2.stroke();
@@ -374,9 +413,9 @@
         tags.push({text: m.label, x: p[0], y: p[1] - 10, strong: isSel, alts: [30]});
       });
       (spec.countries || []).forEach(function (cc) {
-        var f = c.feature(cc.id, false) || c.feature(cc.id, true);
-        if (!f) return;
-        var p = toScreen(d3.geoCentroid(f));
+        var ctr = c.middle(cc.id);
+        if (!ctr) return;
+        var p = toScreen(ctr);
         if (p[0] > 0 && p[0] < W && p[1] > 0 && p[1] < H) {
           tags.push({text: cc.label, x: p[0], y: p[1] + 4, strong: sel === "country-" + cc.id, alts: [20, -18, 36, -34]});
         }
@@ -387,7 +426,8 @@
     }
     var animating = true, dirty = false;
     var loop = AV.loop(function () {                  // one draw per frame, however many pointer events came
-      if (animating || dirty || memo.pending) { draw(); dirty = false; if (performance.now() - born > 800) animating = false; }
+      var finer = earth && earth.tick(!animating && !(canvas.pointerDown && canvas.pointerDown()), performance.now());
+      if (animating || dirty || memo.pending || finer) { draw(); dirty = false; if (performance.now() - born > 800) animating = false; }
     });
     interaction(canvas, function (dx, dy) { view.x += dx; view.y += dy; dirty = true; }, function (f) {
       var W = canvas.cssW, H = canvas.cssH, k = Math.max(0.8, Math.min(12, view.k * f)), r = k / view.k;
@@ -412,7 +452,7 @@
       focus: function (id) { sel = id; draw(); },
       reset: function () { sel = null; view = Object.assign({}, home); draw(); },
       resize: function () { canvas.fit(); fitProjection(canvas.cssW, canvas.cssH); home = Object.assign({}, view); draw(); },
-      dispose: function () { loop.stop(); }
+      dispose: function () { loop.stop(); if (earth) earth.dispose(); }
     };
   }
 

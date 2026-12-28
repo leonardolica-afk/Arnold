@@ -152,6 +152,9 @@ _NAMES: dict[str, str] = {
     "life": r"(?:conway|game of life|jogo da vida)\w*|cellular automat\w+|automatos? celular\w*|glider gun",
     "epidemic": r"vaccin\w+ (?:stop|prevent|slow|end|and|against)\w*(?: \w+){0,3} (?:epidemics?|outbreaks?|pandemics?|spread\w*)|vacinas? (?:param|evitam|impedem|contra|e)(?: \w+){0,3} (?:epidemias?|surtos?|pandemias?)|epidemic (?:model|simulat\w+)|modelo (?:de )?epidemi\w+|sir model|modelo sir|herd immunity|imunidade (?:de rebanho|coletiva)|flatten the curve|achatar a curva|(?:outbreak|virus|disease) spread\w*|how (?:a |an )?(?:virus|disease|epidemic|outbreak) spreads?|como (?:um virus|uma doenca|uma epidemia) se espalha",
     "neural_net": r"(?:train\w* (?:a )?)?neural net(?:work)?s?(?: (?:train\w*|learn\w*|playground))?|redes? neura(?:l|is)|back[- ]?propagation|retropropagacao|decision boundary|fronteira de decisao|multi[- ]?layer perceptron",
+    "search": r"visual search|busca visual|object (?:detection|recognition)|deteccao de objetos?|reconhecimento de objetos?|computer vision|visao computacional|machine vision|bounding box(?:es)?|caixas? delimitadoras?"
+              r"|how (?:do |does |can )?(?:a |an )?(?:machines?|computers?|robots?|ais?|vision models?) (?:sees?|finds? things|looks? for|recogni[sz]es?)(?: \w+)?"
+              r"|como (?:um |uma |as |os )?(?:maquinas?|computador(?:es)?|robos?|ias?) (?:ve|veem|enxergam?|acham?|reconhecem?)(?: \w+)?",
     "boids": r"boids?|flock(?:s|ing)?(?: of birds)?|bandos? de (?:aves|passaros)|murmuration|school of fish|cardumes?|swarm (?:behaviou?r|simulat\w+)|comportamento de enxame",
     "regression": r"(?:linear |polynomial )?regression|regressao(?: (?:linear|polinomial))?|least squares|minimos quadrados|best[- ]fit line|(?:reta|linha) de (?:melhor )?ajuste|over[- ]?fitting|sobreajuste",
     "string": r"(?:plucked|vibrating|guitar) strings?|cordas? (?:vibrante|dedilhada|de violao)\w*|(?:overtones?|harmonics) of a string|harmonicos de uma corda|timbre",
@@ -221,7 +224,7 @@ _FLAVOUR = {
     "maths": (r"math\w*|matematic\w*|algebra|calculus|calculo|geometr\w*", ("linear_map", "knot", "fractal", "tesseract", "taylor", "one_side", "epicycles", "curves", "vector_field", "gradient_descent")),
     "physics": (r"physics|fisica|mechanic\w*|mecanic\w*", ("sandbox", "double_pendulum", "gyroscope", "gravity", "lorentz", "cloth", "gas", "sandbox3d", "charges", "well")),
     "life": (r"biolog\w*|life|vida|animals?|animais|nature|natureza|birds?|passaros?|aves", ("boids", "tree", "patterns", "flock3d", "life", "life3d", "epidemic")),
-    "ai": (r"\bai\b|\bia\b|machine learning|aprendizado|neural|learning|algorithms?|algoritmos?|computer|computador", ("neural_net", "gradient_descent", "sorting", "pathfinding", "life")),
+    "ai": (r"\bai\b|\bia\b|machine learning|aprendizado|neural|learning|algorithms?|algoritmos?|computer|computador", ("neural_net", "search", "gradient_descent", "sorting", "pathfinding", "life")),
     "data": (r"statistic\w*|estatistic\w*|probabilit\w*|probabilidade|chance|random\w*|data|dados", ("galton", "central_limit", "regression", "monte_carlo")),
     "matter": (r"fluid\w*|liquid\w*|liquido|water|agua|ink|tinta|gas\w*", ("fluid", "gas", "ripple", "tank", "curl")),
     "3d": (r"\b3d\b", ("sandbox3d", "knot", "flock3d", "attractor", "cloth", "tesseract", "spacetime", "terrain", "light_room")),
@@ -286,10 +289,11 @@ _SETTINGS: dict[str, tuple] = {
     "tree": ((r"ferns?|samambaias?", "fern"), (r"pines?|conifers?|pinheiros?|fir", "pine"), (r"bush\w*|arbustos?", "bush"), (r"winter|bare|inverno", "bare")),
     "flock3d": ((r"hawk|predators?|gaviao|predador\w*", "hawk"), (r"swarm\w*|gnats?|enxames?|mosquitos?", "swarm")),
     "gyroscope": ((r"zero[- ]g\w*|no gravity|sem gravidade", "float"), (r"loops?|lacos?", "loops"), (r"slow\w*|devagar", "slow")),
+    "search": ((r"noise|noisy|dark|bad light|ruido|escuro|pouca luz", "dark"), (r"hidden|occlu\w+|behind|escondid\w+|oclus\w+", "under"), (r"false positives?|falsos? positivos?", "easy"), (r"pixels?|resolution|resolucao", "coarse"), (r"fooled|mistakes?|look[- ]?alikes?|enganad\w+|erros?|parecidos?", "twin")),
     "string": ((r"piano", "piano"), (r"harmonics?|overtones?|harmonicos?", "tones"), (r"pulses?|pulsos?", "pulse")),
 }
 # The order in which "something cool" is answered when nothing narrows it down.
-SHOWCASE = ("epicycles", "linear_map", "attractor", "cloth", "double_pendulum", "knot", "ripple", "optics", "flock3d", "gravity", "fluid", "tesseract", "neural_net", "pendulum_wave",
+SHOWCASE = ("epicycles", "linear_map", "attractor", "cloth", "double_pendulum", "knot", "ripple", "optics", "flock3d", "gravity", "fluid", "tesseract", "neural_net", "search", "pendulum_wave",
             "gyroscope", "spacetime", "tree", "patterns", "curl", "sandbox", "terrain", "fractal", "well", "boids", "light_room", "one_side", "galton", "tank", "taylor", "sandbox3d",
             "orbitals", "chladni", "lorentz", "wave_packet", "life3d", "pathfinding", "curves", "sorting", "charges", "gas", "life", "vector_field",
             "gradient_descent", "epicycle_draw", "string", "epidemic", "regression", "monte_carlo", "central_limit", "bezier", "integral", "derivative", "unit_circle", "explorer")

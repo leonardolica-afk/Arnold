@@ -10,7 +10,7 @@ from .model import Entry
 # counted from the repository at each commit: (label, date, lines of source, test functions, tests that passed that day)
 GROWTH = (("Dec 14", "2026-12-14", 9299, 276, 300), ("Rebuild", "2026-12-15", 10002, 234, 305), ("0.01", "2026-12-17", 23998, 448, 760), ("0.03", "2026-12-18", 29629, 616, 983),
           ("0.06", "2026-12-23", 34360, 668, 1103), ("0.22", "2026-12-23", 37481, 742, 1227), ("0.35", "2026-12-25", 39851, 934, 1641), ("0.56", "2026-12-26", 41755, 1066, 1910),
-          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237))
+          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237), ("0.67", "2026-12-28", 66269, 1503, 3263))
 
 _ASK = draw.system(
     "What happens when you ask me something", "Two minds, one memory and a stage. Everything inside the frame runs on this computer.",
@@ -188,7 +188,7 @@ CHAPTERS = (
                             [("ear", "core"), ("core", "cortex", "", "control"), ("web", "core"), ("hip", "core"), ("core", "vis"), ("core", "say")],
                             [("In order", [("ear", "1. Heard", "From the microphone."), ("cortex", "2. First words", "While the others start."), ("web", "3. Search", "Because the switch was on."), ("hip", "4. Remember", "The city you live in."), ("core", "5. Answer", "With all of that at hand."), ("vis", "6. Draw", "A chart of what it said."), ("say", "7. Speak", "Until the last word.")])]),)),
     Entry("chapter.lab", "chapter", "A laboratory on the stage", date="2026-12-27", until="2026-12-27", version="0.59",
-          plain="My pictures used to be illustrations. Now many of them are experiments: a double pendulum you can grab, a black hole that bends light, cloth, flocks, waves, 54 in all. When you ask for one I start it at once and walk you through it, without waiting for any model. "
+          plain="My pictures used to be illustrations. Now many of them are experiments: a double pendulum you can grab, a black hole that bends light, cloth, flocks, waves, 55 in all. When you ask for one I start it at once and walk you through it, without waiting for any model. "
                 "And one answer can now bring up to four views that take turns as I speak.",
           deep="The catalogue (visual/lab_catalog.py) is written once in Python; each engine registers itself in the page. Tours are hand-written in English and Portuguese (visual/tour_texts.py) with beats that move the stage as the voice reaches them. What no lab covers a model can "
                "describe as 'space' (objects as formulas over your sliders) or 'system' (parts, links and ways through). A small formula language is read the same way in Python and in the page; no model ever sends code.",
@@ -246,13 +246,26 @@ CHAPTERS = (
                             [("text", "find"), ("find", "tree"), ("tree", "page"), ("tree", "voice"), ("tree", "line")],
                             [("The energy at rest", [("text", "Read", "It is $E = mc^2$, as you know."), ("find", "Cut out", "E = mc^2"), ("tree", "Understand", "E, a relation, m, c with an exponent."), ("page", "Draw", "The 2 stands high and small."), ("voice", "Say", "E equals m c squared.")]),
                              ("The price of a coffee", [("text", "Read", "It costs $5 and not $10."), ("find", "Leave alone", "A number and then words: money."), ("voice", "Say", "Five dollars.")])]),)),
+    Entry("chapter.pace", "chapter", "Pictures that keep pace", date="2026-12-28", version="0.67",
+          plain="A good teacher points at the thing while naming it. My diagrams had their own rhythm: the light went round while I was somewhere else in my sentence. Now it goes where my voice is and waits for me. And the globe, the oldest of my pictures, no longer stumbles when you turn it.",
+          deep="story.mentions finds the names of a picture's parts in the reply, also while it is still being written; the voice's place in the text chooses the part, and the page moves the light to the next step there and holds it for about seven seconds. web/earth.js turns the outlines of the countries into triangles, in slices of a few milliseconds, "
+               "and does the projection in the shader, so that turning the globe costs the processor next to nothing; the old drawing stays for computers without WebGL 2. AV.threads in gl.js does the same for thousands of short lines.",
+          why="My owner asked for smooth movement everywhere, without rough transitions, and for visuals that change while I explain them.", cost="The Earth is now drawn in two ways, and both have to look alike.",
+          words="globe map webgl shader frames smooth follow voice system diagram 0.67 globo mapa fluido quadros acompanhar voz", see=("part.visual", "decision.no-acting", "decision.leave-room"),
+          files=("src/arnold/visual/web/earth.js", "src/arnold/visual/web/r_geo.js", "src/arnold/visual/story.py"),
+          draw=(draw.chart("bar_grouped", "The same pictures before and after", "Frames a second in a real window on this computer; the screen test counts up to 60.", ["Globe dragged", "Asia dragged", "Map dragged", "Vector field"],
+                           [("Before", [46, 31, 27, 19]), ("Now", [60, 60, 60, 61])], y="Frames a second"),
+                draw.system("How the light finds its place", "From a word to a part of the picture.",
+                            [("reply", "The reply", "Written as you watch.", "document"), ("names", "Names", "Which parts does it name, and where?", "lens"), ("voice", "Voice", "Which word is being said?", "speaker"), ("part", "The part", "The last one that was named.", "idea"), ("light", "The light", "Goes to the next step at that part.", "wave"), ("hand", "Your hand", "A click always wins.", "person")],
+                            [("reply", "names"), ("reply", "voice"), ("names", "part"), ("voice", "part"), ("part", "light"), ("hand", "light", "", "control")],
+                            [("While I speak", [("reply", "Read", "The pump pushes the water up."), ("names", "Find", "Pump, at the second word."), ("voice", "Listen", "I am saying it now."), ("part", "Choose", "The pump."), ("light", "Move", "To the pump, and wait for me.")])]),)),
 )
 
 _SHELF = {"chapter.sketch": "An idea and four pages", "chapter.audit": "Rebuilt in two days", "chapter.face": "Eye, voice, notebook", "chapter.seeing": "Published as 0.01", "chapter.mirror": "0.04 to 0.06",
-          "chapter.world": "0.07 to 0.26", "chapter.bugs": "0.27 to 0.32", "chapter.minds": "0.33 to 0.51", "chapter.route": "0.52 to 0.58", "chapter.lab": "0.59 and 0.60", "chapter.manners": "0.60 to 0.62", "chapter.record": "0.63", "chapter.open": "0.64", "chapter.dress": "0.65", "chapter.formulas": "0.66"}
+          "chapter.world": "0.07 to 0.26", "chapter.bugs": "0.27 to 0.32", "chapter.minds": "0.33 to 0.51", "chapter.route": "0.52 to 0.58", "chapter.lab": "0.59 and 0.60", "chapter.manners": "0.60 to 0.62", "chapter.record": "0.63", "chapter.open": "0.64", "chapter.dress": "0.65", "chapter.formulas": "0.66", "chapter.pace": "0.67"}
 
 
 def timeline() -> dict:
     """The whole story on one line."""
-    return draw.timeline("My story so far", "Fifteen chapters from the first sketch to this day. Select one for a word about it.",
+    return draw.timeline("My story so far", "Sixteen chapters from the first sketch to this day. Select one for a word about it.",
                          [(c.date, c.title, f"{_SHELF[c.id]}. " + c.plain.split(". ")[0] + ".", c.until if c.until != c.date else "") for c in CHAPTERS])()

@@ -9,7 +9,7 @@ from .model import Entry
 
 NEXT = (
     Entry("next.phase-one", "next", "Close the first phase", plain="Before the next large steps my owner has a list to go through by hand: things only a person at this computer can judge, such as how my voice sounds and whether a real job in the browser feels safe.",
-          deep="Roadmap step 0: docs/PHASE1_ACCEPTANCE.md, section 5. Automated tests, offscreen pictures and scripted runs exist for all of it; what is missing is the owner's own check with real models in the real window, for 0.59 to 0.66 as well.",
+          deep="Roadmap step 0: docs/PHASE1_ACCEPTANCE.md, section 5. Automated tests, offscreen pictures and scripted runs exist for all of it; what is missing is the owner's own check with real models in the real window, for 0.59 to 0.67 as well.",
           words="step 0 acceptance manual checks aceitação etapa 0", see=("decision.reported-is-not-verified",), files=("docs/PHASE1_ACCEPTANCE.md",),
           draw=(draw.timeline("My roadmap", "Steps in order. Dates are left out because none are promised.", [("Step 0", "Close the first phase", "The owner's own checks."), ("Step 1", "A memory that lasts", "Done on 2026-12-15."), ("Step 2", "Recall across conversations", "Bring up what we said last month."), ("Step 3", "A sense of time", "Know how long it has been."),
                                ("Step 4", "A core that keeps running", "Closing the window no longer ends me."), ("Step 5", "Ask others, and keep score", "Several models, and how far to trust each."), ("Step 6", "Change with permission", "Adjust my manner, reviewed and reversible."), ("Step 7", "Measure who I am", "Am I the same after a model swap?")]),)),

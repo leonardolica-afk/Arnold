@@ -46,7 +46,8 @@ from typing import Optional
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen,
                            QRadialGradient, QRegion)
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolTip, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolTip, QVBoxLayout,
+                               QWidget)
 
 from ..models import choices as model_choices
 from ..models import fit
@@ -1270,6 +1271,10 @@ class OverviewPage(QWidget):
         self.inspector = FrostedDrawer(self, width=390, backdrop=False)
         self.inspector.closed.connect(self._deselect)
         self._current: Optional[str] = None
+        self._place: Optional[int] = None                    # where the reader was, while the inspector is built again
+        self.inspector.body.verticalScrollBar().rangeChanged.connect(self._keep_place)
+        self._told = ""                                      # what the inspector says now (``_face``)
+        self._settled = 0.0                                  # when the switch that was last touched has finished its slide
         self._refresh_timer = QTimer(self)
         self._refresh_timer.setSingleShot(True)
         self._refresh_timer.setInterval(120)
@@ -1297,7 +1302,40 @@ class OverviewPage(QWidget):
         core = core_info(self.s)
         self.canvas.set_data(nodes, core, self.s.config.get("overview.layout", []))
         if self.inspector.is_open and self._current:
-            self.inspect(self._current, animate=False)
+            self._renew()
+
+    def _renew(self) -> None:
+        """Build the open inspector again, if it would say something else; never under an open list or a moving switch."""
+        if self._face() == self._told:
+            return
+        popup = QApplication.activePopupWidget()
+        if motion.clock() < self._settled or (popup is not None and self.inspector.isAncestorOf(popup)):
+            self._refresh_timer.start()
+            return
+        bar = self.inspector.body.verticalScrollBar()
+        place = bar.value()
+        self.inspect(self._current, animate=False)
+        self._place = place                                  # the new rows get their heights a moment later
+        QTimer.singleShot(80, self._placed)
+
+    def _keep_place(self, _low: int, high: int) -> None:
+        if self._place is not None:
+            self.inspector.body.verticalScrollBar().setValue(min(self._place, high))
+
+    def _placed(self) -> None:
+        self._place = None
+
+    def _face(self) -> str:
+        """Everything the inspector shows about its part, as text."""
+        s, cfg = self.s, self.s.config
+        if self._current == "core":
+            return repr((core_info(s), s.runtime.state, s.hardware, cfg.get("reasoning"), cfg.get("general.autoload_model"),
+                         cfg.get("models.bench"), [e.get("key") for e in s.registry.entries()]))
+        n = next((n for n in self.canvas.nodes if n.id == self._current), None)
+        return "" if n is None else repr((
+            n.title, n.engine, n.status, n.state, n.details, n.target, n.facts, n.lists, n.choices,
+            [(text, act if isinstance(act, dict) else getattr(act, "__qualname__", "")) for text, act in n.actions],
+            [(text, cfg.get(key)) for text, key, *_ in n.toggles]))
 
     def reset_layout(self) -> None:
         self.s.config.set("overview.layout", [])
@@ -1456,6 +1494,7 @@ class OverviewPage(QWidget):
     # -- inspector ------------------------------------------------------------------------------------------
     def inspect(self, node_id: str, animate: bool = True) -> None:
         self._current = node_id
+        self._told = self._face()
         self.canvas.selected = node_id
         d = self.inspector
         d.body.clear()
@@ -1536,9 +1575,13 @@ class OverviewPage(QWidget):
         line.addWidget(label(text, "muted"), 1)
         sw = Switch()
         sw.setChecked(self.s.config.get(key) == on_value)
-        sw.toggled.connect(lambda on, k=key, a=on_value, b=off_value: self.s.config.set(k, a if on else b))
+        sw.toggled.connect(lambda on, k=key, a=on_value, b=off_value: self._switched(k, a if on else b))
         line.addWidget(sw, 0, Qt.AlignmentFlag.AlignVCenter)
         return holder
+
+    def _switched(self, key: str, value) -> None:
+        self._settled = motion.clock() + 0.3
+        self.s.config.set(key, value)
 
     def _run(self, action) -> None:
         result = action()

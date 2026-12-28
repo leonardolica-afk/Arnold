@@ -385,6 +385,19 @@ TEXTS = r"""
 + relu | The same idea with ReLU inside. It can only make straight cuts, so every curve it draws has corners. ~ A mesma ideia com ReLU por dentro. Ela só faz cortes retos, então toda curva que desenha tem quinas.
 + data=xor | The XOR problem: opposite corners belong together. One neuron alone cannot do it, and in 1969 a book that said so made quite a stir. ~ O problema do XOR: cantos opostos ficam juntos. Um neurônio sozinho não consegue, e em 1969 um livro que dizia isso deu o que falar.
 
+@search: neural_net pathfinding
+> glasses | Find the glasses. One glance at the whole desk says where the colours fit, and the camera fits best. A closer look says no, and it moves on. ~ Ache os óculos. Uma olhada na mesa inteira diz onde as cores combinam, e a câmera combina mais. Um olhar de perto diz que não, e ela segue em frente.
+> coarse | This is what it sees if it does not come closer. Twelve pixels across. It looks straight at the phone and does not recognise it. ~ É isto que ela vê se não chegar mais perto. Doze pixels de largura. Ela olha bem para o celular e não o reconhece.
+# Two questions make the score: do the edges run the same way, and do the colours match? ~ Duas perguntas fazem a nota: as bordas correm na mesma direção, e as cores combinam?
+> gone | Now the glasses are not on the desk at all. A good searcher has to be able to say so. ~ Agora os óculos nem estão na mesa. Quem procura bem precisa saber dizer isso.
+= Colours: what the two pictures have in common, from zero to one. ~ Cores: o que as duas imagens têm em comum, de zero a um.
+= Edges: one when they run alike everywhere, zero when they have nothing to do with each other. ~ Bordas: um quando correm iguais em toda parte, zero quando não têm nada a ver uma com a outra.
+= The likeness: edges count a little more than colours. ~ A semelhança: as bordas contam um pouco mais que as cores.
++ twin | It wants the loose lens, and settles for the one on the camera. Same round edges, same colours, wrong answer. It is not even embarrassed. ~ Ela quer a lente solta, e se contenta com a da câmera. As mesmas bordas redondas, as mesmas cores, resposta errada. E nem fica sem graça.
++ under | The plant, with something lying on it. Part of its edges are gone, so the likeness drops, and the bar for yes has to come down with it. ~ A planta, com alguma coisa em cima. Parte das bordas sumiu, então a semelhança cai, e a exigência do sim tem que baixar junto.
++ dark | Bad light. Every pixel carries some noise. The colours suffer first, and the edges hold on a little longer. ~ Pouca luz. Cada pixel traz um pouco de ruído. As cores sofrem primeiro, e as bordas aguentam um pouco mais.
++ easy | The same desk, still without glasses, and a machine that is too easily pleased. It will find you some anyway. ~ A mesma mesa, ainda sem óculos, e uma máquina fácil demais de contentar. Ela vai achar uns para você mesmo assim.
+
 @boids: life patterns
 > flock | No leader and no plan. Each bird only watches its neighbours: not too close, same direction, stay together. ~ Sem líder e sem plano. Cada ave só observa as vizinhas: nem perto demais, mesma direção, todos juntos.
 > swarm | Switch off "same direction", and the flock becomes a cloud of gnats. ~ Desligue o "mesma direção", e o bando vira uma nuvem de mosquitos.

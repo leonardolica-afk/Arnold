@@ -99,6 +99,37 @@
     return X;
   };
 
+  /* Thousands of short lines in the plane, drawn by the graphics card: a 2D canvas strokes long paths on the processor,
+     and 1,600 trails took 60 ms a frame that way. Every line is six numbers: from x, y to x, y, half its width and how
+     strong it is, in CSS pixels; a line without length is a dot. */
+  AV.threads = function (X) {
+    var gl = X.gl, vao = gl.createVertexArray(), quad = gl.createBuffer(), buf = gl.createBuffer(), room = 0;
+    var P = X.program("in vec2 p;in vec4 ab;in vec2 s;uniform vec2 size;out vec2 at;flat out vec4 e;flat out vec2 v;void main(){vec2 d=ab.zw-ab.xy;float l=length(d);d=l>1e-4?d/l:vec2(1.,0.);" +
+      "float r=s.x+1.;vec2 q=mix(ab.xy,ab.zw,p.x)+d*(p.x*2.-1.)*r+vec2(-d.y,d.x)*p.y*r;at=q;e=ab;v=s;gl_Position=vec4(q.x/size.x*2.-1.,1.-q.y/size.y*2.,0.,1.);}",
+      "in vec2 at;flat in vec4 e;flat in vec2 v;uniform vec3 color;uniform float dpr;out vec4 o;void main(){vec2 d=e.zw-e.xy,q=at-e.xy;float h=clamp(dot(q,d)/max(dot(d,d),1e-6),0.,1.);" +
+      "float a=clamp((v.x-length(q-d*h))*dpr+.5,0.,1.)*v.y;o=vec4(color*a,a);}");
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 1, -1, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    [["ab", 4, 0], ["s", 2, 16]].forEach(function (q) { var at = gl.getAttribLocation(P.id, q[0]); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, q[1], gl.FLOAT, false, 24, q[2]); gl.vertexAttribDivisor(at, 1); });
+    gl.bindVertexArray(null);
+    return {
+      clear: function () { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); },
+      draw: function (data, n, color, w, h, dpr) {
+        if (!n) return;
+        var c = parseInt(color.slice(1), 16);
+        X.use(P, null, {size: [w, h], dpr: dpr, color: [(c >> 16 & 255) / 255, (c >> 8 & 255) / 255, (c & 255) / 255]});
+        gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        if (data.byteLength > room) { room = data.byteLength; gl.bufferData(gl.ARRAY_BUFFER, room, gl.DYNAMIC_DRAW); }
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, n * 6);
+        gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);        // the stronger one wins: no beads where two pieces of a trail meet
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+        gl.blendEquation(gl.FUNC_ADD); gl.disable(gl.BLEND); gl.bindVertexArray(null);
+      }
+    };
+  };
+
   /* Glowing ribbons in 3D for three.js scenes: a polyline of up to ``max`` points drawn as a band that
      always faces the viewer, with round falloff and a tail that fades. A step longer than ``gap`` is a jump: no line. */
   AV.ribbon = function (max, color, opts) {

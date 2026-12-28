@@ -3,6 +3,17 @@
 A running record so the same mistakes are not made twice. Newest first. Each entry: what happened,
 why, and the rule that prevents it. Add to it at the end of every work session.
 
+## 2026-12-28: 0.67, pictures that keep pace
+
+| What went wrong | Why | Rule |
+|---|---|---|
+| A search over running sums gave no result at all in dark places | a difference of large sums was a tiny negative number by rounding, and its square root is not a number | Clamp what cannot be negative before taking a root, and test the darkest and emptiest input |
+| Names lit up only when they stood in the first words of a reply | the list of names was made once, when the voice started, from a text that was still being written | A list made from a growing text remembers how long the text was, and is made again when that changed |
+| The vector field ran at 19 frames a second and no test noticed | thousands of long strokes on a 2D canvas; offscreen tests do not measure the graphics card | Measure every lab in a real window at full size, not only the newest ones |
+| A lab's text praised a method its code did not use | the text was written from memory | Read the engine next to its text; a test can compare what a preset does with what its tour says |
+| The Overview's inspector was built anew by a dozen signals: a switch lost its slide, an open list closed, the reader was back at the top | "refresh" meant "build again" | Compare what a panel would say with what it says; build only when that differs, never under an open list, and keep the reader's place |
+| A CRLF file showed 600 changed lines | `sed -i` in Git Bash writes LF | Edit with a tool that keeps the bytes, and look at `git diff --stat` before every commit |
+
 ## 2026-12-28: 0.66, formulas in the chat
 
 | What went wrong | Why | Rule |
