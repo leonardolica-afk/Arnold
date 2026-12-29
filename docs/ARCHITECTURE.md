@@ -212,6 +212,9 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
   sharing its subject; otherwise nothing is given. A short message that goes on ("and why is that?") borrows the one before. Markup, comments
   and invisible characters are removed, lines that look like secrets left out; the note of type `interaction-guide` goes with every
   prompt. "How do you know that?" brings back the passages of the last reply. A slow model or a small context gets less.
+* `scribe.py` (0.82) makes a note from the conversation, only when the whole message orders it (`wish`). `ChatSession._note_turn` asks the
+  model for data (`SCHEMA`), `read` cleans it, `write` sends every line through `gate.sensitive`, links known names, and creates the file in
+  `From Arnold/`. `as_it_was` is the way without a model. `Note.by_arnold` tells such notes from the owner's.
 * `gate.py` judges a statement: new, known, against another line, sensitive, refused (passwords, documents, accounts), passing. Only what
   the owner dictates is written at once; what was learned in the chat becomes a proposal (`proposals.json`), and a no is remembered.
   Lines go under "Noted by Arnold" with their origin and date, every write is in `written.jsonl` and the text before it in `history/`.

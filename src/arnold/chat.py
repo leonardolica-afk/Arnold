@@ -29,13 +29,16 @@ from .cortex import prompts as cortex_prompts
 from .cortex import route as cortex_route
 from .cortex import triage
 from .cortex.runtime import ALIAS as CORTEX_ALIAS
+from .knowledge import scribe
 from .knowledge import turn as knowledge_turn
+from .knowledge.files import VaultError
 from .llm.ahead import ReadAhead
 from .llm.ahead import allowed as may_read_ahead
 from .llm.ahead import speed as read_speed
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
+from .llm.protocol import json_schema_format
 from .llm.thinking import LEAST, NONE, allowed_s, no_thinking, strength
 from .llm.thinking import budget as thinking_budget
 from .record import speak as self_talk
@@ -175,6 +178,7 @@ class ChatSession(QObject):
         self._think_timer = self._timer(self.answer_now)   # reasoning.think_limit_s after the thinking began
         self._stall_timer = self._timer(self._look_into)   # no word yet: is the graphics card overfull?
         self._answering = False                           # the thinking was asked to end
+        self._noting: Optional[tuple] = None              # (the messages, what about, in Portuguese?) of a note being written
         self._making_room = False                         # the model is loaded again with a smaller share of the card
         self._subject = ""                                # what this turn asks about Arnold itself (record.speak)
         self._harder = False                              # regenerate: the next message goes to the reasoning model
@@ -225,13 +229,15 @@ class ChatSession(QObject):
     def doing(self) -> tuple[str, float, str]:
         """(what the running turn is doing, for how many seconds, a detail): "guessing" (the small model forms its first
         take), "searching", "drawing", "room" (the model is loaded again, smaller), "reading" (the message, with the share
-        read so far), "thinking", "writing", "talking" (the small model answers alone); "" at rest."""
+        read so far), "thinking", "writing", "noting" (a note from the conversation), "talking" (the small model answers alone); "" at rest."""
         message = self.conversation.find(self._assistant_id) if self.busy else None
         detail = ""
         if message is None:
             what = "room" if self._making_room else ""
         elif self._making_room:
             what = "room"
+        elif self._noting is not None:
+            what = "noting"
         elif self._search_token is not None:
             what, detail = "searching", str(message.get("searching") or "")
         elif self.drawing_first:
@@ -653,6 +659,90 @@ class ChatSession(QObject):
         self._say_at_once(plan.says, record, user)
         return True
 
+    def _note_turn(self, text: str, about: str, extra: dict) -> bool:
+        """A note is ordered: the model reads the conversation and gives its parts, the vault gets the note (``knowledge.scribe``).
+        False when nothing was said yet that could be noted."""
+        history = scribe.material(self.conversation.messages)
+        if not history:
+            if about:
+                return False                         # "create a note about X" as the first words: an empty one with that name
+            user = self.conversation.add("user", text, status="ok", **extra)
+            self.message_added.emit(user)
+            self._say_at_once("Ainda n\u00e3o h\u00e1 nada para anotar. Diga \u201canota a\u00ed: \u2026\u201d com as palavras." if looks_portuguese_text(text) else
+                              "There's nothing to note yet. Say \u201cadd to my notes: \u2026\u201d with the words.", None, user)
+            return True
+        user = self.conversation.add("user", text, status="ok", **extra)
+        self.message_added.emit(user)
+        try:
+            endpoint = resolve(self.s.config, self.s.credentials, self.s.runtime)
+        except EndpointUnavailable:
+            endpoint = self._cortex_endpoint()       # better the small model's order than none
+        assistant = self.conversation.add("assistant", "", status="streaming", kind="note", backend="Arnold (local)")
+        self.message_added.emit(assistant)
+        self._user_id, self._assistant_id = user["id"], assistant["id"]
+        self._turn_plan, self._turn_ctx, self._last_send = None, None, None
+        self._noting = (history, about, looks_portuguese_text(text))
+        if endpoint is None:
+            self._write_note("")
+            return True
+        self._ask_note(endpoint, scribe.messages(history, text, about))
+        self.request_started.emit("cortex" if endpoint.model == CORTEX_ALIAS else "core")
+        self.busy_changed.emit(True)
+        return True
+
+    def _ask_note(self, endpoint, messages: list[dict], bare: bool = False) -> None:
+        """``bare``: without the fields some API models refuse; the words alone ask for the form then."""
+        local = endpoint.kind == "local"
+        woken = getattr(self.s.runtime, "woken", None)
+        if local and woken is not None:
+            woken()
+        request = self.client.send(endpoint, messages, stream=False, temperature=0.2 if local else None, max_tokens=None if bare else scribe.TOKENS,
+                                   response_format=None if bare else json_schema_format("arnold_note", scribe.SCHEMA), extra=no_thinking() if local else None)
+        self._request, self._reasoned = request, False
+        again = None if bare or local else lambda: self._ask_note(endpoint, messages, True)
+        request.finished.connect(lambda result, r=request: self._on_note(r, result, again))
+
+    def _on_note(self, request: ChatRequest, result: dict, again=None) -> None:
+        if request is not self._request:
+            return
+        if result.get("cancelled"):
+            self._noting = None
+            self._on_finished(request, result)
+            return
+        self._request = None
+        request.release()
+        if result.get("kind") == "bad_request" and again is not None:
+            again()
+            return
+        if not result.get("ok"):
+            log.warning("the note could not be put in order (%s); its words are kept as they were", result.get("error"))
+        self._write_note(result.get("text", "") if result.get("ok") else "")
+
+    def _write_note(self, said: str) -> None:
+        """The note goes into the vault, and the reply says what became of it."""
+        (history, about, pt), self._noting = self._noting, None
+        last = next((str(m["content"]) for m in reversed(history) if m["role"] == "assistant"), "")
+        draft, vault, refs = scribe.read(said) or scribe.as_it_was(history, about), self.s.knowledge, []
+        if not about or not draft.by_model:
+            draft.kept = scribe.blocks(last)
+        try:
+            theirs = next((str(m["content"]) for m in reversed(history) if m["role"] == "user"), "")
+            done = scribe.write(vault, draft, self.conversation.id, looks_portuguese_text(theirs), about)
+            words, refs = scribe.reply(done, pt), knowledge_turn.ref(vault, done.path) if done.path else []
+        except VaultError as exc:
+            words = str(exc)
+        except Exception:  # noqa: BLE001 - the vault was closed in between: say so, the conversation goes on
+            log.exception("a note could not be written")
+            words = "N\u00e3o consegui escrever a nota: a pasta das notas n\u00e3o respondeu." if pt else "I could not write the note: the folder of your notes did not answer."
+        message, user = self.conversation.find(self._assistant_id), self.conversation.find(self._user_id)
+        if message is not None:
+            message.update(content=words, status="ok", **({"knowledge": refs} if refs else {}))
+            self.message_updated.emit(message["id"])
+            self._remember(user)
+            self._remember(message)
+        self._save()
+        self.busy_changed.emit(False)
+
     def _reopen_turn(self, text: str, plan, extra: dict) -> bool:
         """"Where is the diagram?" when the reply has one: it is put on the stage again, afresh."""
         last = next((m for m in reversed(self.conversation.messages) if m.get("role") == "assistant"), None)
@@ -743,6 +833,9 @@ class ChatSession(QObject):
         extra = {"via": via} if via else {}
         current = self.verified_visual(visual, text)
         said, showed = self._last_reply()
+        about = knowledge_turn.wish(self.s, text)
+        if about is not None and self._note_turn(text, about, extra):
+            return True                              # "note this": a note made from this conversation
         ordered = knowledge_turn.command(self.s, text, looks_portuguese_text(text), self.conversation.id)
         if ordered:                                  # "add to my notes: ...": the vault does it, no model is asked
             user = self.conversation.add("user", text, status="ok", **extra)

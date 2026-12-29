@@ -347,7 +347,7 @@ def _knowledge_node(services) -> Node:
     given = list(dict.fromkeys(f"{r.get('name', '')}" + (f": {r['heading']}" if r.get("heading") else "") for r in getattr(watcher, "knew", None) or []))
     readers = {(True, True): "Both minds", (True, False): "The big model", (False, True): "The small model"}.get((big, small), "Nobody")
     words = ["Your own notes about yourself, your interests, skills and projects. The files are plain Markdown and stay yours; Obsidian can have them open at the same time.",
-             "Each question gets only the passages it is about, with how sure and how old they are. Ask \u201chow do you know that?\u201d, or say \u201cadd to my notes: \u2026\u201d."]
+             "Each question gets only the passages it is about, with how sure and how old they are. Ask \u201chow do you know that?\u201d, or say \u201cnote this\u201d and I write a note from the conversation."]
     if index is None:
         return Node("knowledge", "Knowledge", "Your notes \u00b7 Markdown", (vault.error if vault is not None else "") or "No folder yet", "warn" if vault is not None and vault.error else "off", "book", "", words,
                     {"page": "knowledge", "action": "Choose a folder"}, beside=("cortex", False))

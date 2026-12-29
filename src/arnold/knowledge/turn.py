@@ -6,7 +6,7 @@ import logging
 import re
 from typing import Optional
 
-from . import gate, recall
+from . import gate, recall, scribe
 from .files import VaultError
 from .recall import Passage
 
@@ -22,7 +22,8 @@ _ADD = [re.compile(p, _T) for p in (
 _MAKE = [re.compile(p, _T) for p in (
     r"^(?:please |arnold,? )*(?:create|make|start|open)(?: me)? a (?:new )?note (?:called|named|titled|about) [\"“]?(?P<note>[^\"”:\n]{2,80}?)[\"”]?(?:\s*:\s*(?P<text>.+))?[.!]?$",
     r"^(?:por favor,? |arnold,? )*(?:crie|cria|fa[cç]a|faz|abra|abre) uma (?:nova )?nota (?:chamada|sobre|com o nome) [\"“]?(?P<note>[^\"”:\n]{2,80}?)[\"”]?(?:\s*:\s*(?P<text>.+))?[.!]?$")]
-HANDS_OFF = "You cannot write into the user's notes from here and never say that you did. The user can say \u201cadd to my notes: \u2026\u201d, or accept a suggestion under Knowledge, Review."
+HANDS_OFF = ("You can keep notes for the user, but not from inside a reply: never say that you wrote one. When something is worth keeping, tell them to say \u201cnote this\u201d or "
+             "\u201ccreate me a note about \u2026\u201d; then the note is made from this conversation. \u201cAdd to my notes: \u2026\u201d writes their own words.")
 _GOES_ON = re.compile(r"^(?:and|but|so|or|why|how come|what about|e|mas|ent[aã]o|ou|por ?qu[eê]|que tal)\b|\b(?:it|that|this|them|those|these|isso|isto|dele|dela|deles|nele|nela)\b", re.I)
 _REVIEW = re.compile(r"\b(?:(?:review|check|clean up|tidy) (?:up )?my notes|what(?:'s| is) (?:outdated|missing|open|wrong|contradictory) in my notes|(?:contradictions?|open questions) in my notes|"
                      r"(?:revise|revisa|confira|verifique) (?:as )?minhas notas|o que (?:est[aá]|t[aá]) (?:desatualizado|faltando|errado|aberto) n?as minhas notas)\b", re.I)
@@ -87,6 +88,12 @@ def for_take(services, asked: str, messages: list[dict], given: list[Passage]) -
         return ""
 
 
+def wish(services, text: str) -> Optional[str]:
+    """What a note is to be about when the message orders one from the conversation ("" = what was just said), else None."""
+    vault = getattr(services, "knowledge", None)
+    return scribe.wish(text) if vault is not None and vault.ready else None
+
+
 # -- asked of the vault itself -----------------------------------------------------------------------------------------
 def command(services, text: str, portuguese: bool, source: str = "") -> Optional[tuple[str, list[dict]]]:
     """(the reply, the notes it is about) when the message is an order about the notes, else None. No model is asked."""
@@ -107,7 +114,8 @@ def command(services, text: str, portuguese: bool, source: str = "") -> Optional
     return None
 
 
-def _ref(vault, path: str) -> list[dict]:
+def ref(vault, path: str) -> list[dict]:
+    """Where a note stands, for the line under a reply."""
     note = vault.note(path)
     return [{"path": path, "name": note.name, "heading": "", "sure": note.confidence, "updated": note.updated, "stale": note.stale()}] if note is not None else []
 
@@ -115,7 +123,7 @@ def _ref(vault, path: str) -> list[dict]:
 def _make(vault, name: str, text: str, say, source: str) -> tuple[str, list[dict]]:
     there = vault.index.resolve(name)
     if there:
-        return say(f"There's already a note called \u201c{vault.note(there).name}\u201d. I left it alone.", f"J\u00e1 existe uma nota chamada \u201c{vault.note(there).name}\u201d. N\u00e3o mexi nela."), _ref(vault, there)
+        return say(f"There's already a note called \u201c{vault.note(there).name}\u201d. I left it alone.", f"J\u00e1 existe uma nota chamada \u201c{vault.note(there).name}\u201d. N\u00e3o mexi nela."), ref(vault, there)
     if gate.sensitive(f"{name} {text}") == gate.REFUSED:
         return _refused(say), []
     try:
@@ -126,7 +134,7 @@ def _make(vault, name: str, text: str, say, source: str) -> tuple[str, list[dict
         vault.log_write({"note": path, "line": text[:300], "how": gate.WRITTEN, "source": source})
     except VaultError as exc:
         return str(exc), []
-    return say(f"Done: there's a new note, \u201c{name}\u201d.", f"Pronto: criei a nota \u201c{name}\u201d."), _ref(vault, path)
+    return say(f"Done: there's a new note, \u201c{name}\u201d.", f"Pronto: criei a nota \u201c{name}\u201d."), ref(vault, path)
 
 
 def _refused(say) -> str:
@@ -146,17 +154,17 @@ def _add(vault, text: str, name: str, say, source: str) -> tuple[str, list[dict]
     if found.verdict == gate.REFUSED:
         return _refused(say), []
     if found.verdict == gate.KNOWN:
-        return say(f"That's already in \u201c{_name(found.path)}\u201d: {gate.plain(found.similar[0][1])}", f"Isso j\u00e1 est\u00e1 em \u201c{_name(found.path)}\u201d: {gate.plain(found.similar[0][1])}"), _ref(vault, found.path)
+        return say(f"That's already in \u201c{_name(found.path)}\u201d: {gate.plain(found.similar[0][1])}", f"Isso j\u00e1 est\u00e1 em \u201c{_name(found.path)}\u201d: {gate.plain(found.similar[0][1])}"), ref(vault, found.path)
     if found.verdict == gate.AGAINST:
         vault.propose(found, gate.WRITTEN, source)
         other = gate.plain(found.similar[0][1])
         return say(f"Hold on: \u201c{_name(found.similar[0][0])}\u201d says \u201c{other}\u201d. I wrote nothing; both wait for you under Knowledge, Review.",
-                   f"Espera: \u201c{_name(found.similar[0][0])}\u201d diz \u201c{other}\u201d. N\u00e3o escrevi nada; os dois esperam voc\u00ea em Knowledge, Review."), _ref(vault, found.similar[0][0])
+                   f"Espera: \u201c{_name(found.similar[0][0])}\u201d diz \u201c{other}\u201d. N\u00e3o escrevi nada; os dois esperam voc\u00ea em Knowledge, Review."), ref(vault, found.similar[0][0])
     try:                                                              # new, or private and dictated: that is the owner's word
         path = vault.note_down(found.text, found.path, gate.WRITTEN, source)
     except VaultError as exc:
         return str(exc), []
-    return say(f"Noted in \u201c{_name(path)}\u201d.", f"Anotado em \u201c{_name(path)}\u201d."), _ref(vault, path)
+    return say(f"Noted in \u201c{_name(path)}\u201d.", f"Anotado em \u201c{_name(path)}\u201d."), ref(vault, path)
 
 
 def _name(path: str) -> str:
@@ -176,7 +184,7 @@ def _review(vault, say) -> tuple[str, list[dict]]:
         mine = [f for f in found if f.kind == kind]
         if mine:
             rows.append(f"- **{say(KINDS[kind], pt[kind].capitalize())}: {len(mine)}.** " + "; ".join(f"{_name(f.path)}: {f.words[:90]}" for f in mine[:2]))
-            refs += [r for f in mine[:2] for r in _ref(vault, f.path) if r not in refs]
+            refs += [r for f in mine[:2] for r in ref(vault, f.path) if r not in refs]
     if waiting:
         rows.append(say(f"- **Waiting for your word: {waiting}.**", f"- **Esperando voc\u00ea: {waiting}.**"))
     return say("Here's what deserves a look:\n", "Isto merece uma olhada:\n") + "\n".join(rows) + say("\n\nAll of it is under Knowledge, Review.", "\n\nTudo est\u00e1 em Knowledge, Review."), refs[:6]

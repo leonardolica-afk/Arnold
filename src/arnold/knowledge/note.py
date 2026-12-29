@@ -67,6 +67,11 @@ class Note:
         return confidence(self.front.get("confidence"))
 
     @property
+    def by_arnold(self) -> bool:
+        """Did Arnold write it (``scribe``, or the note for what it found no better place for)?"""
+        return str(self.front.get("author") or "").strip().lower() == "arnold" or str(self.front.get("type") or "") == "inbox"
+
+    @property
     def updated(self) -> str:
         return str(self.front.get("updated") or self.front.get("created") or "")[:10]
 

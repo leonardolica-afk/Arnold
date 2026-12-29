@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-29 (ca): 0.82 pre-alpha — "note this"
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a note written by a real model.**
+
+| item | result |
+|---|---|
+| Asked by the owner | Arnold could only look at the notes; it should create new ones from the conversation, when asked in words such as "note this" or "create me a note" |
+| Which words (`scribe.wish`) | the whole message must be the order: 24 forms in tests, English and Portuguese, and 28 that look alike and are none ("write a note to my boss", "can you create notes?") |
+| How (`knowledge/scribe.py`) | the reasoning model gets the newest 9,000 letters and answers with data (title, summary, points, open questions, tags); code writes the file. It is never told which notes exist; links are found by name here |
+| Where | `From Arnold/` in the vault, with `author: arnold` and `confidence: mixed` in the properties, so that later answers do not take it for confirmed |
+| What never gets in | passwords, documents, accounts (left out, and said); private lines wait under Review; HTML, headings, properties and links a model writes lose their meaning |
+| When no model can | the last question and reply are kept in their own words. An API that refuses the schema is asked once more in words |
+| Not proven | how good the notes of the real models are, and how long the big one takes (it may think first) |
+| Tests | full suite 4094 of 4094 |
+
 ## Checkpoint 2026-12-29 (bz): 0.81 pre-alpha — reading ahead
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real replies; the performance log records the seconds saved (`ahead_s`).**

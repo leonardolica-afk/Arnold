@@ -180,4 +180,4 @@ def replace_line(text: str, old: str, line: str) -> str:
 
 def inbox(day: str = "") -> str:
     day = day or _dt.date.today().isoformat()
-    return f"---\ntype: inbox\nconfidence: mixed\ncreated: {day}\nupdated: {day}\ntags: [arnold, inbox]\n---\n\n# Learned in conversation\n\nWhat Arnold noted and found no better place for. Move it where it belongs.\n"
+    return f"---\ntype: inbox\nauthor: arnold\nconfidence: mixed\ncreated: {day}\nupdated: {day}\ntags: [arnold, inbox]\n---\n\n# Learned in conversation\n\nWhat Arnold noted and found no better place for. Move it where it belongs.\n"

@@ -26,7 +26,7 @@ conversation showed it.
 |---|---|
 | Real figures in charts, with their source, instead of estimates | open |
 | Recall across conversations | open |
-| Arnold knows what it can do (such as writing notes) and says so | open |
+| Arnold knows what it can do and says so | notes built 0.82 (it writes them, and tells how to ask); the rest open |
 | `chat.py` split into smaller files | open |
 
 ## Done

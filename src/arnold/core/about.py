@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.81"
+VERSION = "0.82"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.82", "2026-12-29", [
+        "\u201cNote this\u201d, \u201ccreate me a note\u201d, \u201ccreate a note about \u2026\u201d, \u201canota isso\u201d: Arnold reads the conversation and writes a note with a title, a summary, points and "
+        "open questions into the Knowledge folder, in a folder of its own. Only when asked; the reply names the note, and a click opens it",
+        "Code and tables of the last answer are kept in the note as they were, and other notes that are named in it are linked",
+        "Passwords and numbers of documents are left out of such a note, private lines wait under Review; without a usable model the last words are kept as they were",
+    ]),
     ("0.81", "2026-12-29", [
         "The big model reads the conversation while the small one still gives its first take, or while the web is searched, so it begins to think or to answer some seconds sooner",
         "It does so only when it sits mostly on the graphics card and is in nobody's way; Settings, Performance has the switch",
@@ -836,6 +842,8 @@ CAN = [
     "map, in step with every other program that changes the files",
     "think with those notes: a question gets the passages it is about, with the notes named under the reply; asked how I know something, I name the note, how "
     "sure it is and how old; new facts are suggested for the notes and written only after a yes",
+    "write notes from the conversation when the user orders it in plain words: \u201cnote this\u201d, \u201ccreate me a note\u201d, \u201ccreate a note about \u2026\u201d (also in Portuguese); "
+    "\u201cadd to my notes: \u2026\u201d writes the user's own words",
     "keep an encrypted vault, projects, notifications and an event log on this computer",
     "show its subsystems live on the Overview map, switch the models of its CORE and Conversational Cortex "
     "from their nodes, and judge how well each model fits this computer's GPU and RAM, with measured speed and "
