@@ -93,6 +93,8 @@ Each step must end with:
   local reply, `SelfTest` runs the tests), shown by `ui/replies.py`. Since 0.79 `core/placer.py` (the big model goes back to the card by itself). Since 0.81 `llm/ahead.py` (the big model reads while the small one guesses).
 - Since 0.82: `knowledge/scribe.py` ("note this": a note made from the conversation, on order only). Since 0.83 `ui/palette.py` (the one
   rule for colours that tell groups and kinds apart), `ui/knowledge_graph.py` (the map beside the note), `ui/map_look.py` (its appearance).
+- Since 0.88: `llm/answer_now.py` (begins the reply for a model whose thinking llama.cpp cannot end; used by `ChatSession._begins`, trial in
+  `scripts/answer_now_trial.py`). `/v1/...control` answers "success" for such a model and does nothing.
 - Since 0.87: `core/abilities.py` (what Arnold can and cannot do, one line each with its state now; a new ability or switch needs its line here
   and in `about.CAN` / `CANNOT`).
 - Since 0.86: `core/clock.py` also says how long it has been (`pause`, `gap_answer`, `dated`).

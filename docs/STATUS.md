@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-29 (cg): 0.88 pre-alpha — an "Answer now" that works
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real model (`scripts/answer_now_trial.py`, started by the owner).**
+
+| item | result |
+|---|---|
+| The cause, read in llama.cpp b12977 | for Muse Glimmer no end mark of the thoughts is known: the token budget and the order to stop do nothing, though the server answers `success: true` (`tools/server/server-common.cpp:1691`, `common/sampling.cpp:323`, `common/reasoning-budget.cpp:296`) |
+| What works there | messages that end with a begun reply of the assistant: the server closes the thought and the model goes on (`llm/answer_now.py`; the opening is one line break) |
+| Used for | "Answer now", a thought past its time, a thought without an answer, a greeting, and "At once" in Settings. The useless wait of 12 s is gone for this family |
+| Not used for | an ordinary question: whether the answers are good enough is what the trial shows |
+| The way back | a begun reply that is refused or empty is asked again the usual way, and not tried again until the next start |
+| The trial | six questions, three ways, medians and the answers side by side; about the time of 18 answers. Arnold must be closed. `--dry-run` loads nothing |
+| Not proven | the real model has not been asked this way |
+| Handoff | `HANDOFF.md` brought from 0.83 to 0.88 (same work stream) |
+| Tests | full suite 4593 of 4593 |
+
 ## Checkpoint 2026-12-29 (cf): 0.87 pre-alpha — Arnold knows what it can and cannot do
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: how a real model uses the lines.**

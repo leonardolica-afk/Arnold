@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.87"
+VERSION = "0.88"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,11 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.88", "2026-12-29", [
+        "\"Answer now\" works on the big model: it used to wait 12 seconds for an order this model cannot follow, and then let it think again. Now I begin the reply myself and it goes on from there",
+        "The setting \"At once (no thinking)\" means what it says for this model too; ordinary questions still think first until a trial has shown how good the quick answers are",
+        "A trial compares both ways on the real model: scripts/answer_now_trial.py, with the answers side by side",
+    ]),
     ("0.87", "2026-12-29", [
         "Ask whether I can do something and I answer from an exact list with the state of the moment: \"yes, but Web search is off right now\", with the way to get it",
         "I no longer promise what I cannot do: \"remind me tomorrow\", \"open my files\" or \"take a screenshot\" gets a plain \"not possible yet\" and what there is instead",
@@ -836,6 +841,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.88: updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "

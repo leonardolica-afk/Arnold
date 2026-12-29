@@ -40,6 +40,7 @@ from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
 from .llm import remote
 from .llm.protocol import json_schema_format
+from .llm import answer_now
 from .llm.thinking import LEAST, NONE, allowed_s, no_thinking, strength
 from .llm.thinking import budget as thinking_budget
 from .record import speak as self_talk
@@ -178,6 +179,7 @@ class ChatSession(QObject):
         self._hold_timer = self._timer(self._stop_waiting)
         self._again_timer = self._timer(self._let_go)     # an API said "later": the same question once more
         self._waits = False                               # ... and this turn waits for it
+        self._begun = self._no_opening = False            # this request's reply is begun for the model; that brought nothing before
         self._no_effort: set[str] = set()                 # API models that refused the word about thinking, until the next start
         self._think_timer = self._timer(self.answer_now)   # reasoning.think_limit_s after the thinking began
         self._stall_timer = self._timer(self._look_into)   # no word yet: is the graphics card overfull?
@@ -1935,6 +1937,9 @@ class ChatSession(QObject):
         self._last_send = (endpoint, messages, max_tokens, think)
         extra, budget = self._thinking(endpoint, max_tokens, think)
         small = endpoint.model == CORTEX_ALIAS
+        self._begun = self._begins(endpoint, think)
+        if self._begun:
+            extra, budget, messages = no_thinking(), max_tokens, answer_now.begin(messages, answer_now.LINE)
         if endpoint.kind == "local" and stream and not small:
             extra["return_progress"] = True
             woken = getattr(self.s.runtime, "woken", None)
@@ -2008,9 +2013,21 @@ class ChatSession(QObject):
         if request is self._request:
             self._read = share
 
+    def _deaf(self) -> bool:
+        """A family for which the server has no way to end a thought: only a reply that is begun for it answers at once."""
+        model = getattr(self.s.runtime, "model", None)
+        return isinstance(model, dict) and answer_now.applies(model.get("filename") or "")
+
+    def _begins(self, endpoint, think: bool) -> bool:
+        """Is the reply begun for the model? Only where it shall not think at all: asked again after a thought that did not end,
+        a greeting, or "At once" in Settings. An ordinary turn is as before until the owner's trial has shown how it answers."""
+        if endpoint.kind != "local" or endpoint.model == CORTEX_ALIAS or self._no_opening or not self._deaf():
+            return False
+        return not think or self.s.config.get("reasoning.effort", "") == NONE
+
     def _runs_on(self) -> bool:
-        """Has the loaded model gone on thinking after it was told to stop?"""
-        return getattr(self.s.runtime, "model_key", "") in (self.s.config.get("models.runs_on", []) or [])
+        """Does the loaded model go on thinking when it is told to stop? Seen before, or known of its family (llm/answer_now.py)."""
+        return self._deaf() or getattr(self.s.runtime, "model_key", "") in (self.s.config.get("models.runs_on", []) or [])
 
     def _note_runs_on(self) -> None:
         key = getattr(self.s.runtime, "model_key", "")
@@ -2260,6 +2277,13 @@ class ChatSession(QObject):
             return
         last = self._last_send
         if last is not None and last[0].kind == "api" and message is not None and self._ask_api_again(request, last, result):
+            return
+        if self._begun and last is not None and message is not None and (
+                result.get("kind") == "bad_request" or result.get("ok") and not (result.get("text") or "").strip()):
+            log.info("a begun reply brought nothing; asking the usual way until the next start")
+            self._no_opening = True
+            message["content"] = ""
+            self._start_request(*last)
             return
         if (result.get("ok") and not (result.get("text") or "").strip() and last is not None and last[3] and message is not None
                 and ((result.get("reasoning") or "").strip() or last[0].kind == "api")):

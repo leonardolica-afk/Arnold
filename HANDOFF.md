@@ -1,6 +1,6 @@
 # Arnold: handoff (2026-12-29)
 
-This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.83, what the owner asked for,
+This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.88, what the owner asked for,
 how each thing was checked, what comes next, and which mistakes not to repeat.
 
 Earlier handoffs: `docs/history/HANDOFF-2026-12-28.md` (0.69; its sections 4 to 6 still hold and are not repeated here), and older ones beside it.
@@ -9,7 +9,9 @@ Earlier handoffs: `docs/history/HANDOFF-2026-12-28.md` (0.69; its sections 4 to 
 decided once, when the model loads, by what other programs hold in that second. The same file wrote about 42 tokens a second with
 65 of 65 layers there and under 3 with 13. Since 0.78 Arnold measures and says this, since 0.79 it loads the model again by itself when there is room. The first real log then
 showed the second cause: **a model that goes on thinking after it was told to stop** (first words after 58 to 86 s). 0.79 asks for less thinking. The next log (0.80, read on 2026-12-29) says
-that this is not enough: 19 and 57 s of thinking in two replies. **The cure is found but not built, because it needs a trial with the real model: section 3.1.**
+that this is not enough: 19 and 57 s of thinking in two replies. On 2026-12-29 the source of llama.cpp showed why: for this family of models **the
+thinking budget and the order to stop do nothing**, although the server answers "success". 0.88 begins the reply for the model instead, where it shall
+not think at all. Whether to do so for every question is decided by a trial that the owner starts: section 3.1.
 
 ---
 
@@ -18,22 +20,22 @@ that this is not enough: 19 and 57 s of thinking in two replies. **The cure is f
 | | |
 |---|---|
 | Repository | https://github.com/leonardolica-afk/Arnold (**public**, no licence yet) |
-| Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (90 commits on top of it) |
+| Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (95 commits on top of it) |
 | Other branches | `main` = tag `v0.01-pre-alpha`; `ui-polish` = `e7f3ab1`; `origin/claude/project-thread-4ryn1l` = the vault's password; carried over in 0.80, the branch can go |
-| Code | HEAD is the 0.83 commit, pushed |
-| Version | 0.83 pre-alpha, 2026-12-29. The source of truth is `src/arnold/core/about.py` |
+| Code | HEAD is the 0.88 commit, pushed; one commit for each version 0.84 to 0.88 |
+| Version | 0.88 pre-alpha, 2026-12-29. The source of truth is `src/arnold/core/about.py` |
 | Machine | Windows 11 Pro; Ryzen 9 5900X (24 threads); 96 GB RAM; RTX 4070 Ti 12 GB; 3840 × 2160 at 120 Hz, scale 150 % |
 | Project folder | `C:\Users\Lica\OneDrive\Área de Trabalho\Arnold`. The "Á" matters |
-| Last full suite | **4126 of 4126 passed**, 16 processes, about a minute and a half (`scripts/run_tests.py`, 2026-12-29) |
+| Last full suite | **4593 of 4593 passed**, 16 processes, 94 s (`scripts/run_tests.py`, 2026-12-29) |
 
-**Reading order:** `docs/PRIORITIES.md` (the skill `recurring-limits` runs first); this page; `AGENTS.md`; `CLAUDE.md`;
-`docs/STATUS.md`, checkpoints (bo) to (cb); `docs/ARCHITECTURE.md` for the part you touch.
+**Reading order:** `docs/PRIORITIES.md` (the skill `recurring-limits` runs first); this page; `docs/ROADMAP.md` (stages A to G up to 1.0); `AGENTS.md`; `CLAUDE.md`;
+`docs/STATUS.md`, checkpoints (bo) to (cg); `docs/ARCHITECTURE.md` for the part you touch.
 
 **A first message for the next session:**
 
-> Run recurring-limits, then read HANDOFF.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I have used Arnold since the
-> last session: read my performance log and the latest conversation, tell me what they show, and then do section 3.1 with me.
-> You may run my big model for it, once I say that I am not using Arnold.
+> Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I ran
+> scripts/answer_now_trial.py: read the newest file in benchmarks/runs/answer-now, tell me what it shows, and build the winner in.
+> Here is my list of interface problems, with pictures: ...
 
 ---
 
@@ -59,6 +61,22 @@ The owner's requests since the handoff of 2026-12-28, shortened. The owner has u
 | A balanced palette by proven rules, a menu with presets and own colours | done, five presets and an own one | 0.83 | distances computed and held by tests, pictures |
 | The Settings label larger; model cards tinted by their kind | done | 0.83 | tests, pictures of all four views |
 
+The request of 2026-12-29, shortened: *finish phase one in small steps, smaller pieces given to agents; keep the owner and Arnold informed; a log and prepared
+visuals for every version, sorted into sections; update this page, commit and push.* It is the harness for a road to 1.0: the same assistant as the large ones, but
+local, open and configurable, working with online models through a router, and later operating the computer.
+
+| asked | state | version | checked how |
+|---|---|---|---|
+| Updates in sections, a roadmap to 1.0 | done, eleven sections, every older note sorted | 0.84 | tests, pictures of the page |
+| Ready for Google's and other online models | answers are not cut, the thinking knob works in their words, limits explained and waited for | 0.85 | stand-in server and the official documents. **No real provider was asked** |
+| A sense of time | done | 0.86 | tests with a fixed clock; no real model has spoken of it |
+| Arnold knows what it can and cannot do | done, 14 abilities and 8 limits with their state | 0.87 | over 300 tests; no real model has used the lines |
+| An "Answer now" that works on the big model | done for "Answer now", too long a thought, a greeting and "At once" | 0.88 | source of the server, stand-in server. **The real model was not asked** |
+| The same for every question | waits for the owner's trial | - | 3.1 |
+| Interface repairs | wait for the owner's list and pictures | - | 3.2 |
+
+So phase one is finished **in code**, not yet in evidence: what is left needs the owner at the computer.
+
 ---
 
 ## 2. Project scope
@@ -74,7 +92,8 @@ What every change keeps (details in `AGENTS.md`):
 * **Nothing animates when nobody sees it.**
 * **Small models need less text, not more.**
 
-Out of scope until the owner says otherwise: merging, a licence, Linux, roadmap steps 3 to 7, new node types on the Overview.
+Out of scope until the owner says otherwise: merging, a licence, Linux, new node types on the Overview. Stages B to G follow `docs/ROADMAP.md`; code from a
+model is not run before stage F, and nothing changes the computer before the permission system of stage D.
 
 ---
 
@@ -82,20 +101,27 @@ Out of scope until the owner says otherwise: merging, a licence, Linux, roadmap 
 
 `docs/PRIORITIES.md` holds the counts behind this order.
 
-### 3.1 A real "answer now" for the owner's big model (ask first: it runs the model)
+### 3.1 The trial (only the owner starts it: it runs the model)
 
-The largest gain in sight: up to 57 s of thinking per reply, against about 5 s that reading ahead (0.81) can hide.
+Close Arnold, then:
 
-* **Known** (read from the server's own rendering of the template, b12977, no model involved): the owner's model has no switch for thinking, but its
-  template has a way. When the request ends with an assistant message that already holds some text, the server writes
-  `<|start|>assistant to=self<|message|><|eom|><|start|>assistant to=user<|message|>` and that text: an empty thought, then the answer. With an empty
-  message it does not.
-* **Not known:** whether the real model then answers well, and what the first letters should be (a line break, or the first word of the answer).
-* **How to find out:** the same five easy questions with and without it, on the real model: seconds to the first word, and the owner's own judgement of the answers.
-* **Where to use it if it holds:** first the second request after a silent one (`_start_request(…, think=False)` in `chat.py`, lines 289 and 2227), then the thinking knob at
-  its lowest, then the messages `easy()` in `llm/thinking.py` calls easy. Keep it per model family, beside the names in `llm/thinking.py`.
+```powershell
+.venv\Scripts\python.exe scripts\answer_now_trial.py            # --dry-run shows what would be sent and loads nothing
+```
 
-Before it, read the log: `performance.jsonl` in the data folder (reading is allowed, writing is not), rows with `version` 0.81 or later.
+Six questions in three ways: as today, begun with a line break, begun with a word ("Well," / "Bem,"). It ends with medians and the answers side by side, and
+writes them to `benchmarks/runs/answer-now/`.
+
+| if | then |
+|---|---|
+| the begun answers are as good for easy questions | let `ChatSession._begins` (`chat.py`) also say yes when `thinking.easy(text)`; keep thinking for the hard ones |
+| they are good with a word, poor with a line break | change `LINE` in `llm/answer_now.py`; then the word must also be shown: use `joined` in `_on_delta` |
+| they are poor | leave it as it is: only where the model shall not think at all |
+| they come out empty, or the server refuses | the chat already goes back to the usual way until the next start; the log says "a begun reply brought nothing" |
+
+The same can be felt in Arnold without the trial: Settings, Reasoning, Thinking effort, "At once (no thinking)".
+
+Also read the log: `performance.jsonl` in the data folder (reading is allowed, writing is not), rows with `version` 0.81 or later.
 
 | if | then |
 |---|---|
@@ -107,7 +133,15 @@ Before it, read the log: `performance.jsonl` in the data folder (reading is allo
 Further ideas for speed, none built: keep what changes every turn (notes, facts, the record) behind the history in the prompt, so that the server's cache
 lives from turn to turn (`llm/context.py`); a small model that guesses the next words for the big one (needs memory on the card that is not there now).
 
-### 3.2 Look at 0.75 to 0.83 with the owner
+### 3.2 With the owner
+
+* **Restart Arnold** first: a window opened before these versions runs the old code.
+* **The list of interface problems**, with pictures. Asked for on 2026-12-29, not received yet. It is the first visible work of the next session.
+* **A key for Google's models** (Settings, Reasoning, API profiles). The free tier uses what is sent to improve Google's products, the paid one does not. Watch:
+  whole answers, the sentence when a limit is reached, "waiting" in the header.
+* **Checks by hand** from `docs/PHASE1_ACCEPTANCE.md`, section 5: a visible browser session, a real provider, a remembered key after a restart.
+
+And the questions about 0.75 to 0.87:
 
 | question | where it is decided |
 |---|---|
@@ -118,20 +152,25 @@ lives from turn to turn (`llm/context.py`); a small model that guesses the next 
 | Is a note after "note this" good, and how long does the big model take for it? | `knowledge/scribe.py` (what it is asked), `_note_turn` in `chat.py` |
 | Is the map right with the real vault: groups, colours, and do the learned facts circle the right notes? | `groups` in `knowledge/graph.py`; `gate.place(…, 1.8)` in `ui/knowledge_graph.py` (higher: fewer, surer) |
 | Is the movement of the map pleasant, or too much? | the times in `_go(…)` in `ui/knowledge_graph.py` |
+| Does a real model speak of a pause too often? | `pause` in `core/clock.py` |
+| Does it follow the lines about abilities, and which wordings are missed? | `_CUES` in `core/abilities.py` |
 | Is docking pleasant; are the cards smooth at 120 Hz and 150 %? | `ui/monitor_panel.py`, `ui/model_deck.py` |
 
 ### 3.3 Then
 
 1. **The first take of the small model** adds nothing or is wrong too often: it writes about itself instead of the subject (`cortex/prompts.py`, `cortex/guard.py`).
 2. **Real figures in charts, with their source.** Now a model fills in what it remembers, labelled as an estimate (`visual/grounding`, `core/websearch.py`).
-3. **Recall across conversations** (roadmap step 2). The notes and `knowledge/recall.py` are a base to build on.
-4. **Arnold knows what it can do.** It denied being able to write notes; since 0.82 it can and says how (`knowledge/turn.py`). The same for everything else: `about.py` (`CAN`), `record/speak.py`.
+3. **Recall across conversations** (stage C). The notes and `knowledge/recall.py` are a base to build on.
+4. **Stage B: the router.** Built into Arnold with ideas from OmniRoute, in a separate Auto mode, only among models on the owner's list. A gateway on
+   localhost would count as local (`is_remote`) and pass by the rule for page contents: close that first.
 5. **Split `chat.py`** (about 2,500 lines). The owner chose this as the next larger piece. The search step, the visuals' part of a turn and thinking could each become a file.
 6. **One palette everywhere?** The map and the model kinds follow `ui/palette.py`; the nine parts in the hardware panel (`PART_COLORS` in `ui/meters.py`) and the chain of thought still have their own colours. Ask the owner.
 7. From before, still open: Overview at rest takes 23 to 33 % of a core; unfinished background visuals are lost at closing; the page is over 7 MB.
 
 ### 3.4 Decisions that belong to the owner
 
+* May "At once" become the rule for easy questions (after the trial)?
+* Which models may be on the router's list, and what must never leave the computer, even in Auto?
 * Merge PR #2 into `ui-polish`, then `main`. Choose a licence.
 * Any change to the page's security policy.
 
@@ -153,6 +192,9 @@ As in section 4 of the last handoff, and since then ("offscreen" = a real window
 | Reading ahead | the big model reads while the small one guesses or the web is searched; 2,756 of 2,864 tokens kept | scripted server; random weights on the processor (bz) |
 | Notes by order | 24 forms of the order, secrets kept out, a fallback without a model | tests only (ca) |
 | Map and colours | beside the note, 5 ms a frame for 28 dots, at rest nothing is drawn | tests, pictures, offscreen measurement (cb) |
+| Online models | room for thinking, the knob, waiting, plain errors | stand-in server only (cd) |
+| Time, abilities | pauses, age of facts; one exact line per ability with its state | tests only (ce, cf) |
+| Begun replies | the thought is skipped where none is wanted | source read, stand-in server (cg) |
 | Vault | your own password from the first use | tests, pictures (by) |
 
 ---
@@ -164,7 +206,9 @@ As in section 4 of the last handoff, and since then ("offscreen" = a real window
 3. **Cards for 50 models without stutter.** Fifty widgets took 276 ms; one painted canvas takes 26.
 4. **A docked panel** needs the pages to stand on something that can shrink: `MainWindow.desk`.
 5. **Colours by rule instead of taste.** The old ones looked fine and two groups were the same to an eye that does not see green (distance 0.4). Hue, spread and strength are chosen, lightness is solved for the largest smallest distance. Compute first, then look.
-6. The older ones (memory of the card, offscreen numbers that lie, the rare abort of the suite, invented diagrams): last handoff, section 5.
+6. **"Success" that is none.** The control address of llama.cpp answers `success: true` for a model whose thoughts it cannot end (`tools/server/server-common.cpp:1691`,
+   `common/reasoning-budget.cpp:296`). Three versions worked around it before anybody read the source. When a server says yes and nothing happens, read the server.
+7. The older ones (memory of the card, offscreen numbers that lie, the rare abort of the suite, invented diagrams): last handoff, section 5.
 
 ---
 
@@ -179,6 +223,8 @@ functions for judgement (`performance.py`, `best.py`) with the Qt part apart.
 * Commands recognised by loose words: "note that…" ate questions. Every such pattern needs tests with sentences that are *not* commands (`wants` in `performance.py` has them).
 * An order such as "note this" with a loose pattern: "write a note to my boss" is no order. The whole message must be one (`scribe.wish`, 28 counterexamples in its tests).
 * Reading an index right after it opens: it fills in the background, so what was worked out from it once must be worked out again when it has grown (the first facts all landed at the wrong dot).
+* Looking for the words of an ability anywhere in a message: "how do I take a screenshot?" is about Windows. Cut the sentence down to what is asked for, then compare from its first word (`core/abilities.py`).
+* `sed -i` once more on 2026-12-29, on a CRLF test file. Edit bytes.
 * Trusting a rich-text label's default: `widgets.label` is plain text unless `rich=True`; the raw markup made a panel 888 px wide.
 
 ---
@@ -197,6 +243,9 @@ Unchanged since the last handoff (its section 7): `.venv` (Python 3.14, PySide6 
 | Knobs, panel | `ui/dial.py`, `core/effort.py`, `ui/monitor_panel.py`, `ui/meters.py` |
 | Performance | `core/performance.py`, `core/selfwatch.py`, `core/placer.py`, `llm/thinking.py`, `llm/ahead.py`, `ui/replies.py`; data: `performance.jsonl` |
 | Library | `visual/library.py`, `library.json`, `scripts/build_visual_library.py`, `ui/library_page.py` |
+| Online models, begun replies | `llm/remote.py`, `llm/client.py`, `llm/answer_now.py`, `scripts/answer_now_trial.py` |
+| Time, abilities | `core/clock.py`, `core/abilities.py` |
+| Sections, road ahead | `record/sections.py`, `record/ahead.py`, `docs/ROADMAP.md` |
 | Order of work | `scripts/recent_limits.py`, `docs/PRIORITIES.md`, `.claude/skills/recurring-limits` |
 
 ---
@@ -216,7 +265,7 @@ C:\Python314\python.exe -m venv .venv
 | to check | command |
 |---|---|
 | some test files | `scripts\run_tests.py test_performance test_look` (logs in `%TEMP%\arnold-tests`) |
-| a version's pictures | `scripts\visual_smoke.py --shots <folder> record:version.0.83`, with `QT_QPA_PLATFORM=offscreen`, `QT_QPA_FONTDIR=C:\Windows\Fonts`, `QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu` |
+| a version's pictures | `scripts\visual_smoke.py --shots <folder> record:version.0.88`, with `QT_QPA_PLATFORM=offscreen`, `QT_QPA_FONTDIR=C:\Windows\Fonts`, `QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu` |
 | every page | `scripts\ui_snapshots.py <folder>` |
 | the whole window, really | `scripts\window_check.py` (opens a window; say so first) |
 | what went wrong lately | `scripts\recent_limits.py` (`--read` for the details, on this computer only) |
@@ -230,7 +279,7 @@ Git here is portable: put `%LOCALAPPDATA%\Programs\MinGit\cmd` in front of `PATH
 
 `AGENTS.md` and `CLAUDE.md` hold. The ones a new session breaks most easily:
 
-* **Every change bumps the version** and leaves a report (skill `version-report`): `about.py`, `record/titles.py`, `record/reports/v0_NN.py`, `docs/STATUS.md`.
+* **Every change bumps the version** and leaves a report (skill `version-report`): `about.py`, `record/sections.py` (one letter per note), `record/titles.py`, `record/reports/v0_NN.py`, `docs/STATUS.md`.
 * **Ask the owner first for:** a run of a real model; a download over about 100 MB; a change to the page's security policy; a merge or
   push to `main`; anything that writes to the real data folder, registry or credential store. Push the work branch only when asked in that session.
 * **The repository is public.** Nothing from a conversation, no names, no address of the owner, in code, tests, docs, commits or the record.
@@ -243,17 +292,17 @@ Git here is portable: put `%LOCALAPPDATA%\Programs\MinGit\cmd` in front of `PATH
 
 ## 10. Thoughts
 
-* **Speed comes before any feature**, and it had two causes: where the model sits, and a model that does not stop thinking. The first is
-  dealt with. The second has cost three versions that work around it; 3.1 goes at the cause. Do it before anything else.
-* **0.81 to 0.83 stand on tests and pictures alone.** Ten minutes of the owner's use are worth more now than another version.
+* **Speed comes before any feature.** Its second cause is now understood instead of worked around; one trial decides how far the cure goes.
+* **0.81 to 0.88 stand on tests and pictures alone.** Eight versions without a real reply is too many. No stage B before the owner has used this one.
 * **Ten minutes of real use changed the plan** that a day of tests had confirmed. Ask for them after every version that touches the turn.
 * **The score is a means.** If it disagrees with how a reply felt, change the score.
-* **After speed, truth:** figures with sources, and an Arnold that knows what it can do. Both were asked for in conversation.
-* **`chat.py` is still the debt.** 0.78 added two more hooks to it. Split it before recall across conversations goes in.
+* **After speed, truth:** figures with their sources. An Arnold that knows what it can do is built, not proven.
+* **`chat.py` is still the debt.** 0.85 to 0.88 added more to it. Split it before the router or recall goes in.
+* **One flaky test:** `test_the_review_on_the_page` failed once under full load (scroll position looked at after 0.3 s) and passed in every run since. If it comes back, wait for the position instead of the time.
 
 ---
 
 ## 11. How this file is made
 
-By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one is shorter than usual because the last handoff is one day
-old: what did not change is linked, not copied. To change what goes in, edit the skill.
+By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one was updated in the same work stream (0.84 to 0.88) and is
+shorter than usual: what did not change since 2026-12-28 is linked, not copied. To change what goes in, edit the skill.
