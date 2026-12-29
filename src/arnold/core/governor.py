@@ -187,6 +187,10 @@ class Governor(QObject):
             args += ["--sleep-idle-seconds", str(level.sleep_min * 60)]
         return args
 
+    def graphics(self):
+        """A look at the graphics card now (``monitor.Gpu``), or None."""
+        return self._graphics()
+
     def when_settled(self, then: Callable[[], None], tries: int = 25) -> None:
         """Call ``then`` once the graphics memory of a model that was just stopped is really given back: what is free
         now decides how much of the next model goes on the card."""

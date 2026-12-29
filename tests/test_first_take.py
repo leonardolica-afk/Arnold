@@ -101,6 +101,7 @@ def test_how_long_a_model_may_think():
     assert thinking.budget("medium", hard, tok_s=1.9, limit_s=45) == thinking.LEAST     # the owner's 27B when it overfilled the card
     assert thinking.budget("medium", hard, tok_s=10, limit_s=45) == 450
     assert thinking.budget("medium", hard, tok_s=43, limit_s=45) == 1024
+    assert thinking.budget("medium", easy, tok_s=10, limit_s=45) == 150                 # an easy question: fifteen seconds, not the whole limit
 
 
 def test_the_stream_tells_its_id_and_how_much_was_read():

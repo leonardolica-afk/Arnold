@@ -350,3 +350,13 @@ received notes about lighting; now it must say that it goes on ("and", "why", "t
 ### Parentless popups and QCompleter (0.72)
 
 A `QCompleter`'s popup without a parent was deleted twice and aborted the test process. The editor's list of link names is a child widget.
+
+### Speed was decided at one moment and never looked at again (0.78)
+
+Slow replies looked like a slow model. The logs said otherwise: the same file wrote 42 tokens a second with all 65 layers on the graphics
+card and under 3 with 13, and which of the two it was depended on what other programs held in the second it was loaded. A setting chosen
+from the state of the computer needs somebody who compares it with the state later. Rule: record the conditions beside every measurement.
+
+### `sed -i` in Git Bash turns CRLF files into LF (0.76)
+
+The whole file then stands in the diff. Edit such files by bytes and look at `git diff --stat` before a commit.

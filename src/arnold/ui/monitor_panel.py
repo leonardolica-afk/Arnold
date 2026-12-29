@@ -27,6 +27,7 @@ from .dial import KnobPair
 from .kit import FrostedDrawer
 from .meters import (CPU_INK, GPU_INK, Cores, Graph, Layers, MemoryBar, PartsTable, Ring, Said, Shared, Tile, gb,
                      percent)
+from .replies import Replies
 from .widgets import button, clear_layout, label
 
 FRAME_S = 1 / 30
@@ -247,6 +248,12 @@ class MonitorPanel(FrostedDrawer):
         self.words = QVBoxLayout()
         self.words.setSpacing(10)
         self.body.add(self.words)
+        self.body.add(_Rule())
+
+        self.replies = Replies(services)                # how his own last replies went, and the tests
+        self.replies.asked.connect(self.asked.emit)
+        self.body.add(heading("Arnold's replies"))
+        self.body.add(self.replies)
         self.body.add(_Rule())
 
         self.dial = KnobPair(services.governor, services.effort, lambda: self.asked.emit("reload"))

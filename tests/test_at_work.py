@@ -119,6 +119,22 @@ def test_the_header_and_the_reply_say_thinking_and_answer_now_ends_it(qapp, wind
     assert w.win.header.activity.text() == "" and not w.win.activity._seconds.isActive()
 
 
+def test_a_model_that_goes_on_thinking_is_asked_again_without_it(qapp, window, monkeypatch):
+    """The server says the thinking ended, but no word of the answer comes: one model thought 147 s with 45 allowed."""
+    from arnold import chat
+
+    w = window
+    monkeypatch.setattr(chat, "ANSWER_WITHIN_MS", 150)
+    w.server.script = [("think_slow", ["Hmm. "] * 400, 0.05, "Too late."), "Because it is less dense."]
+    assert w.chat.send("why does ice float on the ocean in the winter months?")
+    assert wait_until(qapp, lambda: w.chat.can_answer_now, 10)
+    first = w.chat._request
+    monkeypatch.setattr(first, "end_thinking", lambda heard: heard(True) or True)
+    assert w.chat.answer_now()
+    assert wait_until(qapp, lambda: not w.chat.busy, 8) and w.chat._request is not first
+    assert "less dense" in w.chat.conversation.messages[-1]["content"]
+
+
 def test_the_globe_is_on_with_web_search_and_stays_on(qapp, window):
     w, globe = window, window.page.btn_search
     assert globe.isHidden() and not globe.isChecked()                  # Web search is off when Arnold starts

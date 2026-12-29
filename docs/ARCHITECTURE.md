@@ -144,6 +144,21 @@ The level is one dial in three places (`ui/dial.py`) and the numbers are one pan
 The same bars and table, for memory only, are the Resource Profile of the Core inspector and of a model's page
 (`ui/resource_profile.py`, 0.70); a model that is not running is shown there by its estimate (`with_planned`).
 
+## Arnold's own performance (`core/performance.py`, `core/selfwatch.py`, 0.78)
+
+`SelfWatch` listens to the chat, the hardware monitor and the model's server. Per local reply of the big model it adds one `Sample` to
+`performance.jsonl` (data folder, at most 3,000 kept): speed, first word, thinking, layers on the card, memory, load, heat, dial, knob,
+version. **Numbers and model names only, never a word of the conversation**; the file goes nowhere. Replies of the small model and of an API are not scored.
+
+* `target`: the best this model showed here, else calculated from memory bandwidth (`models/fit.speed_at`). `expected`: the same for the
+  share of it that is on the card now (the median of like replies, from three on).
+* `score`: half speed against `target`, half the wait for the first word (2 s full, 60 s nothing, logarithmic).
+* `diagnose`: overfull, room, placement, hot, memory, slower, overrun, thinking. `room` means that loading again would put clearly more on the card.
+* Each cause is told once per load (`notices`, source `performance`); loading a model judges its place at once, before the first reply.
+* `ChatSession.about_performance` answers questions about it without a model. `SelfTest` runs three fixed requests, or these at four
+  levels of the dial; the dial goes back however the test ends. Only the user starts it.
+* In tests (a data folder that is not the default) no real hardware is read.
+
 ## Arnold's record of itself (`record/`, 0.63)
 
 What Arnold says about itself comes from entries written by hand, never from a model's guess:

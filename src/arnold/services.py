@@ -107,6 +107,10 @@ class Services(QObject):
         self.chat = ChatSession(self, self)
         from .models.bench import QuickBench
         self.bench = QuickBench(self, self)               # "Benchmark model": user-triggered quick check
+        from .core.selfwatch import SelfTest, SelfWatch
+        self.selfwatch = SelfWatch(self, self)            # every reply measured, judged and kept; problems told at once
+        self.selftest = SelfTest(self, self)              # the same small requests on order, to compare
+        self.chat.about_performance = self.selfwatch.command
         from .browser.controller import BrowserController
         from .decision.runtime import DecisionRuntime
         from .voice.director import SpeechDirector
@@ -437,6 +441,7 @@ class Services(QObject):
         log.info("shutting down services")
         self._greet_pending = False
         self._greet_timer.stop()
+        self.selftest.stop()
         self.chat.stop()
         self.chat.desk.studio.drop()
         self.voice.shutdown()

@@ -84,6 +84,15 @@ Each step must end with:
   `ui/blocks.py` (a reply as text, equations, tables, code: `prose.py`, `wide.py`, `codetext.py`).
   A formula, a table or a listing reaches the chat only through `blocks.BlockView`; model text is
   painted as letters, never handed to Qt as HTML.
+- Since 0.72: `knowledge/` (the vault of Markdown notes beside Obsidian: paths, reading, recall, the keeper that decides what is
+  written back), `ui/knowledge_page.py`; `visual/best.py` + `visual/charts.py` (which of the 80 chart types suits the data).
+- Since 0.75: `ui/model_bubble.py` + `models/names.py` (the model in the header, short names), `core/effort.py` (the thinking knob),
+  `ui/monitor_panel.py` (floats, or is docked: the pages stand on `MainWindow.desk`), `ui/model_deck.py` (cards as grid, carousel, hero
+  or list, painted by one widget), `visual/library.py` + `library.json` + `ui/library_page.py` (an example of everything Arnold draws).
+- Since 0.78: `core/performance.py` (pure: score, expectation, causes, log, words) and `core/selfwatch.py` (`SelfWatch` measures each
+  local reply, `SelfTest` runs the tests), shown by `ui/replies.py`.
+- What to work on next: `docs/PRIORITIES.md`, ordered by what goes wrong in real conversations. The skill `recurring-limits` keeps it
+  and runs at the start of every Claude session.
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:
   `docs/UI.md` (design spec: `UI Kit/ARNOLD_UI.md`, not in Git). Third-party pins: `docs/UPSTREAMS.md`.
 
@@ -92,6 +101,8 @@ Each step must end with:
 - Tests (fixtures and fakes only, plus the real-browser fixture test when installed):
   `.venv\Scripts\python.exe scripts\run_tests.py [test_eye ...]` (all of them in about a minute, 16 processes; logs in
   `%TEMP%\arnold-tests`), or in one process `.venv\Scripts\python.exe -m pytest tests -q`
+- `scripts\recent_limits.py [--read | --reviewed]` (counts of what went wrong in the latest conversations; reads only, writes nothing
+  about them), `scripts\build_visual_library.py` (after a new visual type: it needs a shelf and an example)
 - User-triggered, real models: `scripts\benchmark_browser.py`, `scripts\gui_acceptance.py`,
   `scripts\visual_acceptance.py` (`--api-base/--api-model` with `ARNOLD_TEST_API_KEY` is billed),
   `scripts\visual_diagnose.py <gguf fragment> <out.jsonl> @scripts\visual_prompts.txt` (one JSON line
@@ -129,6 +140,9 @@ Each step must end with:
   unasked reaches an API only with `visual.studio_api`, never opens by itself, and stops when a message is sent.
 - The chain of thought shows only what happened (no invented bubbles, names cut from the thought's own words); traces live in
   memory only and are never stored with a conversation, logged or sent anywhere.
+- The performance log holds numbers and model names only, never a word of a conversation, and goes nowhere. A cause is named only
+  when the figures show it. The tests that load or ask a model start only when the user presses the button or asks for them.
+- `docs/PRIORITIES.md`, commits, tests and the record say in general words what went wrong: this repository is public.
 - The window's sizes, corners and colours come from `ui/theme.py` only (`tests/test_look.py` reads the sources); settings are rows
   of `ui/forms.py`; nothing may ask for more width than the smallest window (960 x 620) has.
 - Vault: contents never reach an API model, a local model only with `vault.share_with_local` while

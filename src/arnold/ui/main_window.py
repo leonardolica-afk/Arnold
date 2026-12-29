@@ -271,6 +271,10 @@ class MainWindow(QMainWindow):
         page = ALIASES.get(target.get("page", ""), target.get("page", ""))
         if page not in self.pages:
             return False
+        if target.get("panel") == "performance":      # it lies over whatever page is open
+            if not self.monitor.is_open:
+                self.toggle_monitor()
+            return True
         self.show_page(page)
         if target.get("visual"):
             conversation_id, message_id, visual_id = target["visual"]
@@ -392,6 +396,20 @@ class MainWindow(QMainWindow):
             self.s.reload_local_model()
         elif what.startswith("load:"):
             self.s.load_local_model(what[5:])
+        elif what in ("test", "levels"):
+            ok, why = self.s.selftest.start(levels=what == "levels")
+            if not ok:
+                self.monitor.replies.say(why)
+        elif what == "stop":
+            self.s.selftest.stop()
+        elif what == "history":
+            from ..core import performance
+            from ..visual.spec import checked_proposal
+
+            spec = performance.visual(self.s.selfwatch.log.samples)
+            if spec is not None:
+                self.show_page("home")
+                self.stage.show_visual(checked_proposal(spec), {"visual_id": "performance", "message_id": "performance", "rev": 1})
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
         if event.type() == QEvent.Type.Resize:

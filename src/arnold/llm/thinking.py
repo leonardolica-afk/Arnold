@@ -27,10 +27,12 @@ _HARD = re.compile(r"(?i)```|\b(?:prove|proof|derive|step by step|debug|refactor
 
 def budget(effort: str, text: str, tok_s: Optional[float] = None, limit_s: float = 0) -> int:
     """How many tokens a local model may think about this message: by the effort the user chose, half of it for a short and
-    easy question, and never more than it can write in ``limit_s`` seconds at the speed it was measured at."""
+    easy question, and never more than it can write in ``limit_s`` seconds at the speed it was measured at. An easy question
+    gets a third of that time: at ten tokens a second half the tokens were still the whole 45 seconds of silence."""
     most = BUDGETS.get(effort, BUDGETS["xhigh"])
     if len((text or "").split()) <= 12 and not _HARD.search(text or ""):
         most //= 2
+        limit_s /= 3
     if tok_s and limit_s:
         most = min(most, int(tok_s * limit_s))
     return max(LEAST, most)

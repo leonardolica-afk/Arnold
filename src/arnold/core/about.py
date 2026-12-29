@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.77"
+VERSION = "0.78"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,13 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.78", "2026-12-29", [
+        "I measure every reply of a local model: how fast I wrote, how long the first word took, how much of the model sat on the graphics card, its load and heat. "
+        "Each gets a score from 0 to 100 against what this computer can manage, and all are kept for comparison",
+        "I notice what holds me back and say so at once: a model that is only partly on the graphics card, an overfull card, heat, full memory, thinking past its limit; where loading again helps, one click does it",
+        "Ask \u201chow is your performance?\u201d or \u201cwhy are you so slow?\u201d and I answer from the measurements, with a chart. The Performance panel has a one-minute test and one that compares the positions of the dial",
+        "Easy questions get a third of the thinking time, and a model that goes on thinking after its limit is asked again without it",
+    ]),
     ("0.77", "2026-12-29", [
         "A new page, Library, holds everything Arnold can draw: 113 kinds of chart, diagram, map, sheet, formula, 3D scene and simulation, and 55 live labs, "
         "each with a small picture of a real example, sorted on twelve shelves and searchable",

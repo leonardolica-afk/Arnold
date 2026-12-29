@@ -9,4 +9,5 @@ model results "TBD". The code these documents describe was removed. The current 
 
 `HANDOFF-2026-12-14.md` is the original takeover brief (the vision, System 1 / System 2, the
 upstream references and the Phase 1 problems as reported then). It was the root `HANDOFF.md`
-until 2026-12-17; the current handoff is `HANDOFF.md` at the repository root.
+until 2026-12-17; the current handoff is `HANDOFF.md` at the repository root. The later `HANDOFF-<date>.md` files are
+the ones it replaced.

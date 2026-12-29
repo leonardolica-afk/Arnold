@@ -117,7 +117,11 @@ def _found_summary(found, full: bool = False) -> str:
     return "\n".join(lines)[:(3600 + websearch.DATA_CHARS if tables else 3600) if full else 1500]
 
 
+ANSWER_WITHIN_MS = 12_000                    # a model that was told to stop thinking and has not begun to answer by then is asked again
+
+
 class ChatSession(QObject):
+    about_performance = None               # (question, Portuguese?) -> (reply, visual) or None: core/selfwatch.py
     conversation_changed = Signal()
     message_added = Signal(dict)
     message_updated = Signal(str)          # message id
@@ -258,9 +262,12 @@ class ChatSession(QObject):
             message["thinking_cut"] = True
 
         def heard(done: bool) -> None:
-            if done or request is not self._request or (message or {}).get("content"):
+            if request is not self._request or (message or {}).get("content"):
                 return
-            log.info("the server cannot end the thinking; asking again without it")    # one that knows no control
+            if done:                                 # some models go on thinking all the same (one took 147 s of 45)
+                QTimer.singleShot(ANSWER_WITHIN_MS, self, lambda: heard(False))
+                return
+            log.info("the thinking did not end; asking again without it")
             last = self._last_send
             self._leave(request)
             self._start_request(last[0], last[1], last[2], think=False)
@@ -716,6 +723,13 @@ class ChatSession(QObject):
             user = self.conversation.add("user", text, status="ok", **extra)
             self.message_added.emit(user)
             self._say_at_once(ordered[0], None, user, ordered[1])
+            return True
+        told = self.about_performance(text, looks_portuguese_text(text)) if self.about_performance is not None else None
+        if told:                                     # "how fast are you?": its own measurements answer, no model is asked
+            user = self.conversation.add("user", text, status="ok", **extra)
+            self.message_added.emit(user)
+            shown = told[1] if self.visual_mode != "off" else None
+            self._say_at_once(told[0], _visual_record(checked_proposal(shown), "template") if shown else None, user)
             return True
         try:
             endpoint = resolve(self.s.config, self.s.credentials, self.s.runtime)

@@ -203,9 +203,13 @@ def estimate_speed(model: dict, hw, ctx: int = CONTEXT) -> Optional[float]:
     verdict = model_compatibility(model, hw, ctx)
     if verdict["tier"] in ("beyond", "unknown"):
         return None
-    bw = gpu_bandwidth(verdict["gpu"])
-    share = verdict["gpu_share"]
-    if share > 0 and bw is None:
+    return speed_at(model, verdict["gpu"], verdict["gpu_share"])
+
+
+def speed_at(model: dict, gpu: str, share: float) -> Optional[float]:
+    """The same with a given share of the model on the graphics card (0..1), whatever would fit."""
+    w, bw = weights_bytes(model), gpu_bandwidth(gpu)
+    if not w or (share > 0 and bw is None):
         return None
     gb = w / 1e9
     seconds = (gb * share) / ((bw or 1.0) * EFFICIENCY) + (gb * (1 - share)) / (SYSTEM_RAM_GBS * EFFICIENCY)

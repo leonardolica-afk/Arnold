@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-29 (bw): 0.78 pre-alpha — Arnold watches its own performance
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real replies, the test with a real model, the real window.**
+
+| item | result |
+|---|---|
+| Asked by the owner | access to its own performance (tokens, memory, graphics card, conditions of each reply), an expected value from model and hardware, a registry with scores, spotting problems by itself and telling them at once, a direct test |
+| Measuring (`core/selfwatch.py`) | one line per local reply in `performance.jsonl`: numbers only, never a word of the conversation; the card is read only while a reply runs |
+| Judging (`core/performance.py`) | `target` = best measured speed, else calculated; `expected` = the same for how it is loaded; score = half speed, half wait for the first word; eight causes, each only when the figures show it |
+| Telling | one notice per cause and load, also right after a model was loaded; a section in the hardware panel; questions in the chat answered without a model, with charts |
+| Testing (`SelfTest`) | three fixed requests; or the same at four positions of the dial, which goes back afterwards; a question from the user ends it |
+| Thinking | an easy question gets a third of the limit; a model that goes on thinking 12 s after its end is asked again without |
+| Found in the logs | the share of the big model on the card is decided once, at load: 65 of 65 layers wrote about 42 tokens a second, 13 of 65 under 3. It stayed so when the card became free. Arnold now says it; it does not yet reload by itself |
+| Handoff | `HANDOFF.md` written anew, the one of 2026-12-28 is in `docs/history/` |
+| Tests | full suite 3979 of 3979 |
+
 ## Checkpoint 2026-12-29 (bv): 0.77 pre-alpha — the Library, and priorities that follow the conversations
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's eye in the real window.**
