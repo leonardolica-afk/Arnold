@@ -373,7 +373,7 @@ class ChatSession(QObject):
             context = " ".join(recent[-3:] + [asked]) if asked else ""
             rules, facts = learn.recall(self.memory, asked=context)
             self._recall = (rules, facts)
-            parts.append(learn.section(rules, facts))
+            parts.append(learn.section(rules, learn.with_age(self.memory, facts)))
         parts.append(notes)
         subject = (self._subject or (asked if about.about_me(asked) else "")) if asked else ""
         library = self._library("core")
@@ -959,6 +959,12 @@ class ChatSession(QObject):
             query = followed
         self.search_next = False
         memo = self._learn_first(text)               # before the prompt: the reply sees what it was just taught
+        said, passed = self.conversation.messages, ""
+        if clock.asks_the_gap(text):                 # facts the small model does not have: the big one answers
+            ended = next((c["updated"] for c in self.store.list() if c["id"] != self.conversation.id and c["updated"]), "")
+            memo = "\n\n".join(x for x in (memo, clock.gap_answer(said, ended)) if x)
+        else:
+            passed = clock.pause(said)
         include_private = endpoint.kind == "local" or bool(self.s.config.get("privacy.share_profile_with_api"))
         system = self._system(local=endpoint.kind == "local", asked=text, include_private=include_private,
                               spoken=self._spoken(), diagrams=self.visual_mode != "off", context_tokens=endpoint.context_tokens)
@@ -974,8 +980,7 @@ class ChatSession(QObject):
         if not told and plan.action == "none" and self.visual_mode != "off":
             told = self.desk.note(text) or onstage.stage_note(self.on_stage(), text)
         prompt = f"{text}\n\n{told}" if told else text
-        if memo:
-            prompt = f"{prompt}\n\n{memo}"
+        prompt = "\n\n".join(x for x in (prompt, memo, passed) if x)
         try:
             messages, dropped = fit_messages(system, self.conversation.context_messages(), prompt,
                                              endpoint.context_tokens, reserve)
@@ -2124,9 +2129,7 @@ class ChatSession(QObject):
         if last_seen:
             try:
                 gap = _dt.datetime.now(_dt.timezone.utc) - _dt.datetime.fromisoformat(last_seen)
-                hours = gap.total_seconds() / 3600
-                ago = (f"{int(gap.total_seconds() // 60)} minutes" if hours < 1 else
-                       f"{hours:.0f} hours" if hours < 48 else f"{hours / 24:.0f} days")
+                ago = clock.ago(gap.total_seconds())
                 title = previous[0]["title"] if previous and not self.conversation.messages else self.conversation.title
                 # 0.44: given the title, a 27B greeted "I've been thinking about that last message of mine"
                 history = (f"You last talked {ago} ago (conversation: \"{title[:60]}\"). Between talks you were not "

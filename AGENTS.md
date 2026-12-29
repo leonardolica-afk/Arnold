@@ -93,6 +93,7 @@ Each step must end with:
   local reply, `SelfTest` runs the tests), shown by `ui/replies.py`. Since 0.79 `core/placer.py` (the big model goes back to the card by itself). Since 0.81 `llm/ahead.py` (the big model reads while the small one guesses).
 - Since 0.82: `knowledge/scribe.py` ("note this": a note made from the conversation, on order only). Since 0.83 `ui/palette.py` (the one
   rule for colours that tell groups and kinds apart), `ui/knowledge_graph.py` (the map beside the note), `ui/map_look.py` (its appearance).
+- Since 0.86: `core/clock.py` also says how long it has been (`pause`, `gap_answer`, `dated`).
 - Since 0.85: `llm/remote.py` (API models: room for thinking, the provider's word for the thinking knob, waiting when it is busy; pure).
 - Since 0.84: `record/sections.py` (every change belongs to a section), `docs/ROADMAP.md` (stages A to G up to 1.0).
 - What to work on next: `docs/PRIORITIES.md`, ordered by what goes wrong in real conversations. The skill `recurring-limits` keeps it

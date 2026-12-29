@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-29 (ce): 0.86 pre-alpha — a sense of time
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: how the real models speak of it.**
+
+| item | result |
+|---|---|
+| Stage A of the roadmap (step 3 of the first plan) | time since the last talk and the age of what is remembered (`core/clock.py`) |
+| A pause in a conversation | three hours or more since the user's last message: one line for the model beside the message, once, never in the transcript. Arnold's own greeting does not count as a sign of the user |
+| "How long has it been?" | eleven ways to ask in tests (English, Portuguese) and ten look-alikes; the line names the last message here and the end of the conversation before. The small model does not answer it alone |
+| Facts with their day | words such as "tomorrow", "next month", "semana que vem" get the date they were told; anything older than 60 days says the month. The stored fact and the map stay as they were |
+| Kept | the system prompt changes only with the facts themselves, so a local model still finds most of its prompt read |
+| Not proven | whether a 30B or the small model mentions the pause too often |
+| Tests | full suite 4580 of 4580, the tests of two parts not wired in yet among them |
+
 ## Checkpoint 2026-12-29 (cd): 0.85 pre-alpha — answers from an API that arrive whole
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a real provider (the owner's key, billed or free tier).**

@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from typing import Optional
 
+from . import clock
+
 MAX_LEN = 220
 MIN_LEN = 6
 
@@ -349,6 +351,15 @@ def recall(store, limit: int = 40, asked: str = "") -> tuple[list, list]:
     except Exception:  # noqa: BLE001 - a store without use counts still gives its memories
         pass
     return rules, facts
+
+
+def with_age(store, facts: list) -> list:
+    """The facts as the model gets them: with the day they were told where it matters (``clock.dated``)."""
+    try:
+        told = {m["text"]: m.get("created", "") for m in store.memories(("accepted",), 300)}
+    except Exception:  # noqa: BLE001 - a closed store: the facts as they are
+        return list(facts)
+    return [clock.dated(f, told[f]) if told.get(f) else f for f in facts]
 
 
 def prompt_section(store, limit: int = 40, asked: str = "") -> str:

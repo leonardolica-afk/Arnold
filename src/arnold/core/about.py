@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.85"
+VERSION = "0.86"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,11 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.86", "2026-12-29", [
+        "A sense of time: come back to a conversation after hours or days, and I know how long it was and that \"tomorrow\" said then is over by now",
+        "Ask \"how long has it been since we talked?\" or \"when did we last talk?\" and I answer from the records on this computer instead of guessing",
+        "What I remember about you carries the day it was told where that changes its meaning: \"my exam is tomorrow\" is tied to its date, and an old fact says that it is old",
+    ]),
     ("0.85", "2026-12-29", [
         "Answers from online models arrive whole: a model that thinks first gets room for its thoughts on top of the reply, and one that spent everything on thinking is asked again with less of it",
         "The thinking knob now works for Google's and OpenAI's models too, in their own words; a provider that refuses the word is asked without it",
@@ -879,7 +884,7 @@ CAN = [
     "depth, with diagrams of any past version, and discuss what should change",
     "keep its brain (.Brain) under a size limit, 10 GB by default, forgetting the least needed and least used "
     "records first and never the facts and rules the user accepted",
-    "know today's date, and the time when asked",
+    "know today's date, the time when asked, how long it has been since the last talk, and what \"tomorrow\" meant when it was said",
     "show each turn's route live on the Overview: which parts it used, in what order and for how long, and "
     "which memories reached it; connect or disconnect each part from the CORE there, and keep arrangements as "
     "presets",
@@ -887,7 +892,6 @@ CAN = [
 CANNOT = [
     "recall what was said in earlier conversations (stage C): only the facts and rules it learned carry "
     "over, not the conversations themselves",
-    "perceive time between sessions (stage A)",
     "keep running when the window is closed, or do something at a set time (stage E)",
     "change between API models by itself (stage B), or know how reliable each is (stage E)",
     "read or change files outside the notes folder, take screenshots or look at a picture (stages B and D)",
@@ -898,7 +902,7 @@ CANNOT = [
 CAN_SHORT = ["Chat with local or API models", "Listen and speak", "Interactive visuals",
              "Browser tasks and web search", "Memories, rules, vault",
              "Overview map and model fit"]
-CANNOT_SHORT = [("Recall past conversations", "Roadmap stage C"), ("Perceive time", "Roadmap stage A"),
+CANNOT_SHORT = [("Recall past conversations", "Roadmap stage C"),
                 ("Run with the window closed", "Roadmap stage E"), ("Read files or your screen", "Roadmap stage D"),
                 ("Operate the computer", "Roadmap stage F"), ("Run the code it writes", "Roadmap stage F")]
 
@@ -951,7 +955,7 @@ def brief() -> str:
                 f"newest, {latest[0]}: {latest[1]}. Next: {'; '.join(ahead)}. Newest changes: {newest}. "
                 f"The standing rules and the facts the user tells you are saved to your memory as you talk and "
                 f"apply in every conversation (the user reviews them on the Memory page); what was said in earlier "
-                f"conversations is not recalled yet, and you do not perceive time between sessions. When asked "
+                f"conversations is not recalled yet, and between sessions you are not running. When asked "
                 f"about your version, development, improvements, abilities or architecture, answer from this "
                 f"knowledge and your development record; when a detail is in neither, say you do not have it "
                 f"instead of guessing, and never invent features. Do not bring up your versions unless asked.")
