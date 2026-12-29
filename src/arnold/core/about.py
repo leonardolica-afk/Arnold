@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.79"
+VERSION = "0.80"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,11 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.80", "2026-12-29", [
+        "The vault has no built-in password any more: you choose one, twice, the first time you open it",
+        "A vault from an earlier version that is still on the temporary password opens with it once more, but shows and lends nothing until you have set your own",
+        "The Save button of the vault is no longer covered by the round chat button",
+    ]),
     ("0.79", "2026-12-29", [
         "Short and easy messages are answered sooner: I ask the big model to think only a little about them, and for at most a third of the time",
         "I remember which models go on thinking after they are told to stop. Those get a light thought for everything that is not careful work, and no second wait",

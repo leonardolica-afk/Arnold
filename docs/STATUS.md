@@ -1,5 +1,17 @@
 # Status
 
+## Checkpoint 2026-12-29 (by): 0.80 pre-alpha — a vault with your own password
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner creating the vault in the real window.**
+
+| item | result |
+|---|---|
+| Built-in password | gone. It had been published with the source. The work of `origin/claude/project-thread-4ryn1l` (`fd180a6`, 2026-12-18), carried over; one conflict with the redesign of 0.65 |
+| First use | the page asks for a password twice, at least 8 characters (`Vault.create`) |
+| Older vaults | open with their temporary password, then only offer to replace it; no detail is shown or given to a model before (`needs_new_password`, authenticated) |
+| Found while looking | the round chat button covered Save; it has its corner to itself now |
+| Tests | full suite 4007 of 4007 |
+
 ## Checkpoint 2026-12-29 (bx): 0.79 pre-alpha — sooner to the first word
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real replies; the performance log will show it.**

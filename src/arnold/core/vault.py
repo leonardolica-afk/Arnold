@@ -9,8 +9,10 @@ Rules:
 * Nothing here logs, prints or returns the password or the details except to the caller that
   unlocked the vault. The password itself is never stored; only the derived key is kept in memory
   while unlocked (Python cannot guarantee it is wiped from memory afterwards).
-* The vault starts with the temporary password ``BebamAgua`` the user chose; the UI keeps asking
-  to change it until it is changed.
+* There is no built-in password: the first use creates the vault with a password the user chooses
+  (``create``). Vaults made by older versions with their published temporary password carry the
+  ``default_password`` header flag; they still open with it (it is their only key), but the details
+  stay unavailable until a new password is set (``set_new_password``).
 * Wrong passwords are throttled (a growing wait after three wrong tries).
 * The details never go to a remote (API) model. A local model may read them only when the user
   turned that on and the vault is unlocked (``vault.share_with_local``).
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -31,7 +34,6 @@ from .paths import data_dir
 
 FORMAT = "arnold-vault"
 VERSION = 1
-DEFAULT_PASSWORD = "BebamAgua"
 MIN_PASSWORD = 8
 SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1}
 MAX_VALUE = 8000
@@ -116,26 +118,31 @@ class Vault:
         return self._key is not None
 
     @property
-    def uses_default_password(self) -> bool:
-        """True until the temporary first password was changed (readable while locked)."""
-        if not self.exists():
-            return True
-        envelope = read_json(self.path)
-        header = envelope.get("header") if isinstance(envelope, dict) else None
+    def needs_new_password(self) -> bool:
+        """True for a vault from an older version still on its published temporary password
+        (readable while locked; the flag is authenticated, so it cannot be cleared by editing the file)."""
+        header = self._header
+        if header is None:
+            if not self.exists():
+                return False
+            envelope = read_json(self.path)
+            header = envelope.get("header") if isinstance(envelope, dict) else None
         return bool(isinstance(header, dict) and header.get("default_password"))
 
     def wait_seconds(self) -> float:
         return max(0.0, self._blocked_until - self._clock())
 
     # -- unlock / lock -------------------------------------------------------------------------------------
+    def create(self, password: str) -> None:
+        """First use: make an empty vault protected by ``password`` (and leave it unlocked)."""
+        if self.exists():
+            raise VaultError("A vault already exists.")
+        _check_new(password)
+        self._rekey(password, _empty())
+
     def unlock(self, password: str) -> None:
         if not self.exists():
-            self._throttle()
-            if password != DEFAULT_PASSWORD:
-                self._failed()
-                raise VaultError("Wrong password. A new vault opens with the temporary password.")
-            self._create(password)
-            return
+            raise VaultError("There is no vault yet. Choose a password to create it.")
         self._key, self._header, self._data = self._open(password)
 
     def _throttle(self) -> None:
@@ -175,17 +182,20 @@ class Vault:
     def lock(self) -> None:
         self._key = self._header = self._data = None
 
-    def _create(self, password: str) -> None:
+    def _rekey(self, password: str, data: dict) -> None:
+        """Encrypt ``data`` under ``password`` with a fresh salt and write it (the vault stays unlocked)."""
         salt = secrets.token_bytes(16)
         header = {"format": FORMAT, "version": VERSION, "kdf": {"name": "scrypt", **SCRYPT, "salt": _b64(salt)},
-                  "default_password": password == DEFAULT_PASSWORD}
-        self._key, self._header, self._data = _derive(password, salt, header["kdf"]), header, _empty()
+                  "default_password": False}
+        self._key, self._header, self._data = _derive(password, salt, header["kdf"]), header, _clean(data)
         self.save()
 
     # -- data ---------------------------------------------------------------------------------------------
     def _need(self) -> dict:
         if self._data is None:
             raise VaultError("The vault is locked.")
+        if self.needs_new_password:
+            raise VaultError("Choose a new password before using the vault.")
         return self._data
 
     def data(self) -> dict:
@@ -208,19 +218,26 @@ class Vault:
         atomic_write_json(self.path, {"header": self._header, "nonce": _b64(nonce), "ciphertext": _b64(ciphertext)})
 
     def change_password(self, old: str, new: str) -> None:
-        if new == DEFAULT_PASSWORD:
-            raise VaultError("Choose a password other than the temporary one.")
-        if len(new) < MIN_PASSWORD:
-            raise VaultError(f"Use at least {MIN_PASSWORD} characters.")
         if not self.exists():
-            self.unlock(old)                     # creates it (only with the temporary password)
+            raise VaultError("There is no vault yet. Choose a password to create it.")
+        _check_new(new)
+        if new == old:
+            raise VaultError("Choose a password different from the current one.")
         _key, _header, stored = self._open(old)  # proves the old password; state is untouched on failure
-        data = self.data() if self.unlocked else stored
-        salt = secrets.token_bytes(16)
-        header = {"format": FORMAT, "version": VERSION, "kdf": {"name": "scrypt", **SCRYPT, "salt": _b64(salt)},
-                  "default_password": False}
-        self._key, self._header, self._data = _derive(new, salt, header["kdf"]), header, _clean(data)
-        self.save()
+        self._rekey(new, self._data if self._data is not None else stored)
+
+    def set_new_password(self, new: str) -> None:
+        """Replace the published temporary password of an older vault. Unlocking it just proved the
+        old password, so it is not asked again (and never kept: the new one is compared by key)."""
+        if self._key is None or self._header is None or self._data is None:
+            raise VaultError("The vault is locked.")
+        if not self.needs_new_password:
+            raise VaultError("Use Change password instead.")
+        _check_new(new)
+        kdf = self._header["kdf"]
+        if hmac.compare_digest(_derive(new, _unb64(kdf["salt"]), kdf), self._key):
+            raise VaultError("Choose a password different from the temporary one.")
+        self._rekey(new, self._data)
 
     # -- use ----------------------------------------------------------------------------------------------
     def profile_lines(self) -> list[str]:
@@ -229,6 +246,11 @@ class Vault:
         lines = [f"{label}: {d['fields'][key].strip()}" for key, label, _m in FIELDS if d["fields"][key].strip()]
         lines += [f"{c['label']}: {c['value'].strip()}" for c in d["custom"] if c["value"].strip()]
         return lines
+
+
+def _check_new(password: str) -> None:
+    if len(password) < MIN_PASSWORD:
+        raise VaultError(f"Use at least {MIN_PASSWORD} characters.")
 
 
 def vault_prompt(lines: list[str]) -> str:

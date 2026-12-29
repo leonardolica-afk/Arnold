@@ -1,13 +1,14 @@
 # Arnold: handoff (2026-12-29)
 
-This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.78, what the owner asked for,
+This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.80, what the owner asked for,
 how each thing was checked, what comes next, and which mistakes not to repeat.
 
 Earlier handoffs: `docs/history/HANDOFF-2026-12-28.md` (0.69; its sections 4 to 6 still hold and are not repeated here), and older ones beside it.
 
 **The one thing to know first:** when Arnold is slow, look at **how many layers of the big model are on the graphics card**. That is
 decided once, when the model loads, by what other programs hold in that second. The same file wrote about 42 tokens a second with
-65 of 65 layers there and under 3 with 13. Since 0.78 Arnold measures and says this; it does not yet cure it by itself (3.1).
+65 of 65 layers there and under 3 with 13. Since 0.78 Arnold measures and says this, since 0.79 it loads the model again by itself when there is room. The first real log then
+showed the second cause: **a model that goes on thinking after it was told to stop** (first words after 58 to 86 s). 0.79 asks for less thinking; whether that is enough only the next log can say (3.1).
 
 ---
 
@@ -16,16 +17,16 @@ decided once, when the model loads, by what other programs hold in that second. 
 | | |
 |---|---|
 | Repository | https://github.com/leonardolica-afk/Arnold (**public**, no licence yet) |
-| Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (85 commits on top of it) |
-| Other branches | `main` = tag `v0.01-pre-alpha`; `ui-polish` = `e7f3ab1`; `origin/claude/project-thread-4ryn1l` = one finished commit about the vault's password, never merged (3.4) |
-| Code | HEAD is the 0.78 commit, which also added this page |
-| Version | 0.78 pre-alpha, 2026-12-29. The source of truth is `src/arnold/core/about.py` |
+| Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (87 commits on top of it) |
+| Other branches | `main` = tag `v0.01-pre-alpha`; `ui-polish` = `e7f3ab1`; `origin/claude/project-thread-4ryn1l` = the vault's password; carried over in 0.80, the branch can go |
+| Code | HEAD is the 0.80 commit |
+| Version | 0.80 pre-alpha, 2026-12-29. The source of truth is `src/arnold/core/about.py` |
 | Machine | Windows 11 Pro; Ryzen 9 5900X (24 threads); 96 GB RAM; RTX 4070 Ti 12 GB; 3840 × 2160 at 120 Hz, scale 150 % |
 | Project folder | `C:\Users\Lica\OneDrive\Área de Trabalho\Arnold`. The "Á" matters |
-| Last full suite | **3979 of 3979 passed**, 16 processes, about a minute and a half (`scripts/run_tests.py`, 2026-12-29) |
+| Last full suite | **4007 of 4007 passed**, 16 processes, about a minute and a half (`scripts/run_tests.py`, 2026-12-29) |
 
 **Reading order:** `docs/PRIORITIES.md` (the skill `recurring-limits` runs first); this page; `AGENTS.md`; `CLAUDE.md`;
-`docs/STATUS.md`, checkpoints (bo) to (bw); `docs/ARCHITECTURE.md` for the part you touch.
+`docs/STATUS.md`, checkpoints (bo) to (by); `docs/ARCHITECTURE.md` for the part you touch.
 
 **A first message for the next session:**
 
@@ -36,7 +37,7 @@ decided once, when the model loads, by what other programs hold in that second. 
 
 ## 1. The current goal
 
-The owner's requests since the last handoff, shortened. **None of 0.75 to 0.78 has been seen in the real window or with a real model.**
+The owner's requests since the last handoff, shortened. The owner has run 0.78 once with a real model (five replies); the rest rests on tests and pictures.
 
 | asked | state | version | checked how |
 |---|---|---|---|
@@ -49,6 +50,7 @@ The owner's requests since the last handoff, shortened. **None of 0.75 to 0.78 h
 | A skill that reads the last conversations and orders the work | done | 0.77 | run on the real log |
 | Arnold's access to its own performance, expected values, scores, a registry, telling problems at once, a direct test | done | 0.78 | tests with scripted figures, pictures |
 | HANDOFF, CLAUDE, AGENTS; commit and push; thoughts on what is next | this page, section 10 | 0.78 | |
+| "Go on with that": speed first, then the vault's password | done | 0.79, 0.80 | tests; the cause read from the real log |
 
 ---
 
@@ -73,14 +75,16 @@ Out of scope until the owner says otherwise: merging, a licence, Linux, roadmap 
 
 `docs/PRIORITIES.md` holds the counts behind this order.
 
-### 3.1 Speed: put the model back on the card by itself
+### 3.1 Read the next performance log
 
-Arnold knows when loading again would help (`diagnose` → `room`), and offers a click. Next: do it alone when nobody waits.
+The question: did 0.79 shorten the wait? `performance.jsonl` in the data folder (reading is allowed, writing is not), rows with `version` 0.79 or later.
 
-* **When:** `room` holds for some minutes, no reply, no speech, no typing, no visual in the making, no test. Once, then a long pause, so that it never loads in circles.
-* **Where:** a small rule beside `SelfWatch` in `core/selfwatch.py`; the load itself is `services.reload_local_model()`; the levels of the dial decide how much of the card may be used (`core/governor.py`).
-* **Ask first:** whether Arnold may do it unasked, or only at levels above "Light".
-* **The other half:** when the card is never free enough, a smaller file that always fits beats a larger one that does not. `models/recommend.py` can say which; `best_seen` in the log now proves it.
+| if | then |
+|---|---|
+| first words come within about 20 s | mark the first line of `docs/PRIORITIES.md` as done, go to 3.3 |
+| the model still thinks long although asked with "low" | begin its answer for it: its template opens a thought with `to=self` and an answer with `to=user`. Needs a trial with the real model, so ask first |
+| answers became shallow | loosen `easy()` or the words in `_HARD` (`llm/thinking.py`) |
+| "placement" on every row | the file is too large for this card at this level: 43 of 53 layers is all that fits beside 3 GB of other programs. Recommend a smaller file (`models/recommend.py`; the log knows the speeds) |
 
 ### 3.2 Look at 0.75 to 0.78 with the owner
 
@@ -88,7 +92,7 @@ Arnold knows when loading again would help (`diagnose` → `room`), and offers a
 |---|---|
 | Are the score and the causes right for real replies? The limits (`WEAK`, `PARTLY`, `WAIT_S`, `OVERRUN`) are judgement, not measurement | `core/performance.py` |
 | Does the self-test finish on the real model, and does the dial go back? | `SelfTest` in `core/selfwatch.py` |
-| Is a third of the thinking time enough for easy questions? | `llm/thinking.py` |
+| Is a light thought enough for easy questions? | `llm/thinking.py` |
 | Are 12 seconds without a word right before asking again? At 3 tokens a second it is tight | `ANSWER_WITHIN_MS` in `chat.py` |
 | Is docking pleasant; are the cards smooth at 120 Hz and 150 %? | `ui/monitor_panel.py`, `ui/model_deck.py` |
 
@@ -103,10 +107,7 @@ Arnold knows when loading again would help (`diagnose` → `room`), and offers a
 
 ### 3.4 Decisions that belong to the owner
 
-* **The vault's password.** `core/vault.py` ships a published default. The branch `origin/claude/project-thread-4ryn1l` (`fd180a6`) replaces
-  it with a choice at first use; it must be carried over by hand. **Recommended: soon**, the repository is public.
 * Merge PR #2 into `ui-polish`, then `main`. Choose a licence.
-* May Arnold load its model again unasked (3.1)?
 * Any change to the page's security policy.
 
 ---
@@ -122,7 +123,9 @@ As in section 4 of the last handoff, and since then ("offscreen" = a real window
 | Hardware panel, knobs, bubble | floating, docked, resizable, 372 px and up | tests, pictures (bt) |
 | Model cards | 50 results shown in 26 ms (276 before); a resize step 18.5 ms | offscreen measurement (bu) |
 | Library | opens in 23 ms; every example valid | tests, offscreen (bv) |
-| Performance | measured, scored, told, asked, tested | scripted figures (bw) |
+| Performance | measured, scored, told, asked, tested | five real replies measured; the rest scripted (bw) |
+| Sooner to the first word | light thought for easy messages, models that run on remembered, back to the card by itself | tests only (bx) |
+| Vault | your own password from the first use | tests, pictures (by) |
 
 ---
 
@@ -160,7 +163,7 @@ Unchanged since the last handoff (its section 7): `.venv` (Python 3.14, PySide6 
 | Choice of charts | `visual/best.py`, `charts.py`, `web/forms*.js` |
 | Models on screen | `ui/model_deck.py`, `model_library.py`, `models_page.py`, `model_bubble.py`, `models/names.py`, `ui/brands.py` |
 | Knobs, panel | `ui/dial.py`, `core/effort.py`, `ui/monitor_panel.py`, `ui/meters.py` |
-| Performance | `core/performance.py`, `core/selfwatch.py`, `ui/replies.py`; data: `performance.jsonl` |
+| Performance | `core/performance.py`, `core/selfwatch.py`, `core/placer.py`, `llm/thinking.py`, `ui/replies.py`; data: `performance.jsonl` |
 | Library | `visual/library.py`, `library.json`, `scripts/build_visual_library.py`, `ui/library_page.py` |
 | Order of work | `scripts/recent_limits.py`, `docs/PRIORITIES.md`, `.claude/skills/recurring-limits` |
 
@@ -208,9 +211,9 @@ Git here is portable: put `%LOCALAPPDATA%\Programs\MinGit\cmd` in front of `PATH
 
 ## 10. Thoughts
 
-* **Speed comes before any feature.** Most of what went wrong in real conversations (late words, stopped replies, thoughts without an
-  answer) goes back to one cause, and it is about where the model sits, not about the model. 3.1 is small and would be felt every day.
-* **Four versions are waiting for one evening of real use.** Building a fifth on top adds risk. The performance log makes that evening worth more: it keeps the figures that used to be lost.
+* **Speed comes before any feature**, and it had two causes: where the model sits, and a model that does not stop thinking. Read the
+  log again before touching it a third time.
+* **Ten minutes of real use changed the plan** that a day of tests had confirmed. Ask for them after every version that touches the turn.
 * **The score is a means.** If it disagrees with how a reply felt, change the score.
 * **After speed, truth:** figures with sources, and an Arnold that knows what it can do. Both were asked for in conversation.
 * **`chat.py` is still the debt.** 0.78 added two more hooks to it. Split it before recall across conversations goes in.

@@ -80,7 +80,7 @@ PARTS = (
          r"identity|persona|(?<!api )profile"),
     Part("knowledge", "Knowledge", "document", "0.72", "keep",
          (("0.72", "A folder of Markdown notes to read, write, search and see as a map. Not used for thinking yet."), ("0.73", "Both minds are given the passages a question is about; a keeper decides what may be written back.")), r"\bknowledge\b|\bnotes?\b|written word|obsidian"),
-    Part("vault", "Vault", "lock", "0.01", "keep", (("0.01", "Encrypted personal data. It never reaches an API model."),), r"vault"),
+    Part("vault", "Vault", "lock", "0.01", "keep", (("0.01", "Encrypted personal data. It never reaches an API model."), ("0.80", "You choose the password at the first use; none is built in.")), r"vault"),
     Part("self", "Self-knowledge", "document", "0.04", "keep",
          (("0.04", "A file with its version, abilities and limits, in every prompt."), ("0.41", "The same, now written from the full list of changes."),
           ("0.63", "Arnold Updates: a database of its whole development, with diagrams.")), r"self-knowledge|own (?:version|record|development|improvement)|knows its|milestone|record|updates"),
