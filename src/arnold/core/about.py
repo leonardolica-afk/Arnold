@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.86"
+VERSION = "0.87"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,11 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.87", "2026-12-29", [
+        "Ask whether I can do something and I answer from an exact list with the state of the moment: \"yes, but Web search is off right now\", with the way to get it",
+        "I no longer promise what I cannot do: \"remind me tomorrow\", \"open my files\" or \"take a screenshot\" gets a plain \"not possible yet\" and what there is instead",
+        "My list of abilities is corrected: pictures need Web search, notes need a folder, and e-mail, messages and reminders are named as limits",
+    ]),
     ("0.86", "2026-12-29", [
         "A sense of time: come back to a conversation after hours or days, and I know how long it was and that \"tomorrow\" said then is over by now",
         "Ask \"how long has it been since we talked?\" or \"when did we last talk?\" and I answer from the records on this computer instead of guessing",
@@ -868,6 +873,7 @@ CAN = [
     "sure it is and how old; new facts are suggested for the notes and written only after a yes",
     "write notes from the conversation when the user orders it in plain words: \u201cnote this\u201d, \u201ccreate me a note\u201d, \u201ccreate a note about \u2026\u201d (also in Portuguese); "
     "\u201cadd to my notes: \u2026\u201d writes the user's own words",
+    "say exactly what it can and cannot do when asked, with the state of that moment (on, off, not set up) and the way to get it",
     "keep an encrypted vault, projects, notifications and an event log on this computer",
     "show its subsystems live on the Overview map, switch the models of its CORE and Conversational Cortex "
     "from their nodes, and judge how well each model fits this computer's GPU and RAM, with measured speed and "
@@ -875,7 +881,7 @@ CAN = [
     "recommend Hub models for this computer by category, with strengths, pros and cons from their model cards",
     "remember facts about the user and the standing rules the user gives (\"never ...\", \"always ...\"), "
     "learned as they talk and reviewable on the Memory page",
-    "show pictures from Wikimedia Commons, and generate images when a stable-diffusion.cpp model is set up",
+    "show pictures from Wikimedia Commons while Web search is on, and generate images when a stable-diffusion.cpp model is set up",
     "answer small talk and simple questions at once with a small local model (the Conversational Cortex), and on a harder "
     "one give its first take while the big model works on the full answer; sums, conversions and the time need no model",
     "stop thinking when it takes too long or when the user presses Answer now, and answer with what there is",
@@ -892,9 +898,10 @@ CAN = [
 CANNOT = [
     "recall what was said in earlier conversations (stage C): only the facts and rules it learned carry "
     "over, not the conversations themselves",
-    "keep running when the window is closed, or do something at a set time (stage E)",
+    "keep running when the window is closed, or do something at a set time: no reminders, alarms or scheduled tasks (stage E)",
     "change between API models by itself (stage B), or know how reliable each is (stage E)",
     "read or change files outside the notes folder, take screenshots or look at a picture (stages B and D)",
+    "send or read e-mail and messages, or use any account of the user",
     "operate the computer (stage F), or change its own personality (after 1.0)",
     "run code it writes: code is only shown as text (until there is a sandbox, stage F)",
 ]

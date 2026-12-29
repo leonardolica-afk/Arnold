@@ -16,7 +16,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .core import tasks as task_states
-from .core import about, clock, learn, websearch
+from .core import abilities, about, clock, learn, websearch
 from .core.about import FOLLOW_UP as _FOLLOW_UP
 from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
@@ -959,12 +959,16 @@ class ChatSession(QObject):
             query = followed
         self.search_next = False
         memo = self._learn_first(text)               # before the prompt: the reply sees what it was just taught
-        said, passed = self.conversation.messages, ""
+        learnt, said, passed = bool(memo), self.conversation.messages, ""
         if clock.asks_the_gap(text):                 # facts the small model does not have: the big one answers
             ended = next((c["updated"] for c in self.store.list() if c["id"] != self.conversation.id and c["updated"]), "")
             memo = "\n\n".join(x for x in (memo, clock.gap_answer(said, ended)) if x)
         else:
             passed = clock.pause(said)
+        # "can you ...?", "remind me ...": what Arnold can and cannot do, with its state now (beside the message: the big one says it)
+        doing = ({"web"} if query else set()) | ({"memory"} if learnt else set()) \
+            | ({"visuals", "pictures", "images"} if plan.action not in ("none", "maybe") or picture or person else set())
+        memo = "\n\n".join(x for x in (memo, abilities.for_prompt(self.s, text, doing)) if x)
         include_private = endpoint.kind == "local" or bool(self.s.config.get("privacy.share_profile_with_api"))
         system = self._system(local=endpoint.kind == "local", asked=text, include_private=include_private,
                               spoken=self._spoken(), diagrams=self.visual_mode != "off", context_tokens=endpoint.context_tokens)

@@ -28,7 +28,7 @@ The stages up to 1.0 stand in `docs/ROADMAP.md`; this page decides the order ins
 |---|---|
 | Real figures in charts, with their source, instead of estimates | open |
 | Recall across conversations | open |
-| Arnold knows what it can do and says so | notes built 0.82 (it writes them, and tells how to ask); the rest open |
+| Arnold knows what it can do and says so | built 0.87 (exact lines with the state of the moment, `core/abilities.py`); a real model has to show that it follows them |
 | `chat.py` split into smaller files | open |
 
 ## Done

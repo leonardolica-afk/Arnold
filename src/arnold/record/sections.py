@@ -23,6 +23,7 @@ SECTIONS = {   # letter -> (id, name, what belongs here)
 }
 
 OF = {
+    "0.87": "CCF",
     "0.86": "CCK",
     "0.85": "MMMM",
     "0.84": "KCD",

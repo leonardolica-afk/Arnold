@@ -1,5 +1,18 @@
 # Status
 
+## Checkpoint 2026-12-29 (cf): 0.87 pre-alpha — Arnold knows what it can and cannot do
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: how a real model uses the lines.**
+
+| item | result |
+|---|---|
+| Stage A of the roadmap | 14 abilities and 8 limits, each with a line, its state of the moment and how to ask for it (`core/abilities.py`, written by an agent, read and wired in afterwards) |
+| When | a question about being able; for limits also a plain order ("remind me tomorrow"). Compared from the first word of what is asked for, so "how do I take a screenshot?" adds nothing |
+| Where | beside the message, at most three lines and 700 characters, never in the transcript or the system prompt (a local model keeps what it has read). What the turn already does is left out. The small model does not answer alone |
+| Lists corrected | `CAN` / `CANNOT`: pictures need Web search on, notes need a folder; e-mail, messages and reminders are now named as limits |
+| Not proven | whether the real models follow the line; unusual wordings are missed |
+| Tests | full suite 4586 of 4586 |
+
 ## Checkpoint 2026-12-29 (ce): 0.86 pre-alpha — a sense of time
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: how the real models speak of it.**
