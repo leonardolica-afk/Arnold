@@ -120,7 +120,8 @@ class Replies(QWidget):
         if rows:
             s = rows[-1]
             self.mark.setText(f"<span style='font-size:30px; color:{tint(s.score)}'>{s.score}</span><span style='font-size:12px; color:{theme.MUTED}'> of 100</span>")
-            said = [f"{number(s.tok_s)} tokens a second" + (f" of about {number(s.target)} possible" if s.target else "") if s.tok_s else "", f"first word after {number(s.first_word_s)} s" if s.first_word_s is not None else ""]
+            said = [f"{number(s.tok_s)} tokens a second" + (f" of about {number(s.target)} possible" if s.target else "") if s.tok_s else "", f"first word after {number(s.first_word_s)} s" if s.first_word_s is not None else "",
+                    f"{number(s.ahead_s)} s of reading done ahead" if (s.ahead_s or 0) >= 0.5 else ""]
             self.line.setText(("Last test: " if s.source == "test" else "Last reply: ") + ", ".join(x for x in said if x) + ".")
         else:
             self.line.setText("Every reply of a local model is measured from now on.")

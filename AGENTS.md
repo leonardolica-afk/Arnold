@@ -90,7 +90,7 @@ Each step must end with:
   `ui/monitor_panel.py` (floats, or is docked: the pages stand on `MainWindow.desk`), `ui/model_deck.py` (cards as grid, carousel, hero
   or list, painted by one widget), `visual/library.py` + `library.json` + `ui/library_page.py` (an example of everything Arnold draws).
 - Since 0.78: `core/performance.py` (pure: score, expectation, causes, log, words) and `core/selfwatch.py` (`SelfWatch` measures each
-  local reply, `SelfTest` runs the tests), shown by `ui/replies.py`. Since 0.79 `core/placer.py` (the big model goes back to the card by itself).
+  local reply, `SelfTest` runs the tests), shown by `ui/replies.py`. Since 0.79 `core/placer.py` (the big model goes back to the card by itself). Since 0.81 `llm/ahead.py` (the big model reads while the small one guesses).
 - What to work on next: `docs/PRIORITIES.md`, ordered by what goes wrong in real conversations. The skill `recurring-limits` keeps it
   and runs at the start of every Claude session.
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:

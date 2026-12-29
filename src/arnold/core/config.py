@@ -59,6 +59,7 @@ DEFAULTS: dict[str, Any] = {
         "level": "balanced",              # background | light | balanced | strong | full
         "step_back": True,                # one level lower while another program is in front
         "move_back": True,                # load the big model again by itself when more of it fits the card (core/placer.py)
+        "read_ahead": True,               # the big model reads the conversation while the small one guesses (llm/ahead.py)
         "sleep": True,                    # the big model leaves the memory after a while without work
     },
     "visual": {

@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-29 (bz): 0.81 pre-alpha — reading ahead
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real replies; the performance log records the seconds saved (`ahead_s`).**
+
+| item | result |
+|---|---|
+| Asked by the owner | let the big model begin to read before the small one has finished, if the other parts allow it |
+| The gap | the big model stood idle for the 4 to 6 s of the first take, then read about 3,300 tokens at 584 a second: 5.6 s |
+| `llm/ahead.py` | the same prompt goes to the server once before, for one token nobody uses; the real request differs in its last lines only and finds the rest read. Also while the web is searched |
+| Measured (random weights, processor, 2,864 tokens) | reading after a reading ahead 0.8 s instead of 15.4 s; a reading that is cut off keeps what it has read |
+| When not | an API model, less than half of the model on the card, the small model on the card too, a test, a visual being prepared, small talk, simple questions, the switch off |
+| Honest figures | a prompt that was mostly kept no longer overwrites the reading speed (one real reply had shown 15.7 tokens a second) |
+| Studied, not built | **the owner's 30-billion model does have an off switch:** when the request ends with the first words of the answer, the server writes an empty thought before them. Up to 57 s of thinking per reply against 5 s of reading. Needs a trial with the real model: HANDOFF 3.1 |
+| Not proven | the seconds saved with the real models; whether the small one gets slower beside the reading |
+| Tests | full suite 4025 of 4025 |
+
 ## Checkpoint 2026-12-29 (by): 0.80 pre-alpha — a vault with your own password
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner creating the vault in the real window.**

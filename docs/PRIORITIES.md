@@ -11,10 +11,10 @@ conversation showed it.
 
 | limitation | seen | last | weight | points | state | cause, and where to start |
 |---|---|---|---|---|---|---|
-| The first real word takes too long (over 20 s) | 42 | 2026-12-29 | 2 | 84 | built 0.79 | some models pass their thinking budget and the order to stop. Easy questions now ask for a light thought, models known to run on do so for all but careful work. Watch the next log: it came back once after 0.78. `chat.py`, `llm/thinking.py` |
+| The first real word takes too long (over 20 s) | 44 | 2026-12-29 | 3 | 132 | open, came back in 0.80 | the light thought of 0.79 is not enough for a model that ignores it (19 and 57 s of thinking). 0.81 hides the reading (about 5 s) behind the first take. The cure for the thinking is found but needs a trial with the real model: begin its answer for it (`HANDOFF.md` 3.1). `chat.py`, `llm/thinking.py` |
+| It thinks, writes no answer and must start again | 18 | 2026-12-29 | 3 | 54 | open, came back in 0.80 | the same cause: asked again "without thinking", this model thinks once more. Same cure. `chat.py` (`answer_now`, `_on_finished`) |
 | The big model writes slowly (under 8 tokens a second) | 20 | 2026-12-29 | 2 | 40 | built 0.79 | how much of it is on the graphics card is decided once, when it loads: 13 to 65 of 65 layers, depending on what other programs hold at that moment. It goes back by itself when there is room (`core/placer.py`). Where there never is, only a smaller file helps |
 | The owner stops a reply | 15 | 2026-12-28 | 2 | 30 | open | cause unknown for each; most stand beside a slow first word |
-| It thinks, writes no answer and must start again | 16 | 2026-12-29 | 2 | 32 | built 0.79 | the same cause as the first line; the second request now follows at once. `chat.py` (`answer_now`) |
 | Something was wrong or missing, said the owner | 7 | 2026-12-28 | 2 | 14 | open | visuals announced but not seen, mostly before 0.71; watch whether it comes back |
 | The web search fails | 5 | 2026-12-24 | 2 | 10 | open | the search page refuses or answers late. `core/websearch.py` |
 | The small model's first take adds nothing or is wrong | 4 | 2026-12-29 | 2 | 8 | open | it writes about itself instead of the subject; the guard drops some of these lines. `cortex/prompts.py` |

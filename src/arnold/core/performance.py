@@ -47,6 +47,7 @@ class Sample:
     prompt_tok_s: Optional[float] = None    # tokens read a second
     first_token_s: Optional[float] = None
     first_word_s: Optional[float] = None    # from sending the question to the first word of the answer
+    ahead_s: Optional[float] = None         # seconds of reading that were over before the question was put (llm/ahead.py)
     thought_s: Optional[float] = None
     limit_s: Optional[float] = None         # how long it was allowed to think
     elapsed_s: Optional[float] = None
@@ -266,6 +267,8 @@ def words(samples: list[Sample], pt: bool = False, now: Iterable[Issue] = ()) ->
                    (say(f"; at its best this model manages about {num(s.target)} here.", f"; no melhor caso, este modelo chega a cerca de {num(s.target)} aqui.") if s.target else "."))
     if s.first_word_s is not None:
         out.append(say(f"The first word came after {num(s.first_word_s)} seconds.", f"A primeira palavra veio depois de {num(s.first_word_s)} segundos."))
+    if (s.ahead_s or 0) >= 0.5:
+        out.append(say(f"Another {num(s.ahead_s)} seconds of reading were already over when the first take came.", f"Outros {num(s.ahead_s)} segundos de leitura já tinham passado quando veio o primeiro palpite."))
     before = [x for x in rows[:-1] if x.key == s.key and x.source == s.source][-20:]
     if len(before) >= 3:
         usual = round(median(x.score for x in before))

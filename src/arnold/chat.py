@@ -30,6 +30,9 @@ from .cortex import route as cortex_route
 from .cortex import triage
 from .cortex.runtime import ALIAS as CORTEX_ALIAS
 from .knowledge import turn as knowledge_turn
+from .llm.ahead import ReadAhead
+from .llm.ahead import allowed as may_read_ahead
+from .llm.ahead import speed as read_speed
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
@@ -151,6 +154,7 @@ class ChatSession(QObject):
         self.s = services
         self.store: ConversationStore = services.conversations
         self.client = ChatClient(self)
+        self.ahead = ReadAhead(self.client, self)          # the big model reads while the small one guesses
         self.memory = getattr(services, "memory", None)   # long-term event log (core/memory.py), optional
         self._request: Optional[ChatRequest] = None
         self._reasoned = False
@@ -928,6 +932,7 @@ class ChatSession(QObject):
         self._user_id, self._assistant_id = user["id"], assistant["id"]
         # "now in 3D", "make it a line chart": the visual pass reads the request with the subject it borrowed
         self._turn_plan = (plan, plan.question or text, current, endpoint)
+        self.ahead.stop()
         self._turn_ctx = {"endpoint": endpoint, "system": system, "prompt": prompt, "max_tokens": max_tokens,
                           "reserve": reserve, "searched": False, "query": query, "question": plan.question or text}
         if route is not None and route.opener:
@@ -960,8 +965,11 @@ class ChatSession(QObject):
             self._draw_first(plan, plan.question or text, current, endpoint, assistant, "\n".join(p.text for p in self._knew))
         elif query:
             self._run_search(query)
+            self._read_ahead(endpoint, messages, max_tokens)      # what the search finds comes after these words
         else:
             self._when_taken(answer)
+            if self._holding is not None:
+                self._read_ahead(endpoint, messages, max_tokens)
         if "visual" in meta:                         # complete and validated: it may appear while Arnold talks
             # A new subject replaces what is on screen; a turn about the visual on screen never covers it.
             self.visual_ready.emit(self.conversation.id, assistant["id"], plan.explicit or current is None)
@@ -1563,7 +1571,19 @@ class ChatSession(QObject):
         self._hold_timer.start(TAKE_WAIT_MS if self._local_thinks() else TAKE_WAIT_FAST_MS)
         self.busy_changed.emit(True)
 
+    def _read_ahead(self, endpoint, messages: list[dict], max_tokens: int) -> None:
+        """The big model has nothing to do until the first take or the search is there: it reads the conversation now."""
+        if self.desk.studio.working is not None or not may_read_ahead(self.s, endpoint):
+            return
+        woken = getattr(self.s.runtime, "woken", None)
+        if woken is not None:
+            woken()
+        self.ahead.start(endpoint, messages, self._thinking(endpoint, max_tokens)[0])
+
     def _stop_waiting(self) -> None:
+        if self.ahead.reading and self.ahead.seconds() < 2 * TAKE_WAIT_MS / 1000:
+            self._hold_timer.start(250)              # the big model still reads: waiting for the take costs nothing yet
+            return
         log.info("the first take took too long; the reasoning model answers without it")
         self._drop_opener()
         self._let_go()
@@ -1802,11 +1822,37 @@ class ChatSession(QObject):
     def _start_request(self, endpoint, messages: list[dict], max_tokens: int, think: bool = True) -> None:
         stream = bool(self.s.config.get("reasoning.stream", True))
         self._last_send = (endpoint, messages, max_tokens, think)
+        extra, budget = self._thinking(endpoint, max_tokens, think)
+        small = endpoint.model == CORTEX_ALIAS
+        if endpoint.kind == "local" and stream and not small:
+            extra["return_progress"] = True
+            woken = getattr(self.s.runtime, "woken", None)
+            if woken is not None:
+                woken()                              # a model that left the graphics card comes back by itself
+        if not small:
+            self.ahead.asked()
+        request = self.client.send(endpoint, messages, stream=stream,
+                                   temperature=float(self.s.config.get("reasoning.temperature", 0.7)),
+                                   max_tokens=budget, extra=extra or None)
+        self._request = request
+        self._reasoned = self._answering = False
+        self._thoughts, self._read, self._thought_t0 = "", 0.0, 0.0
+        self._think_timer.stop()
+        if endpoint.kind == "local" and not small:
+            self._stall_timer.start(STALL_MS)
+        request.progress.connect(lambda share, r=request: self._on_progress(r, share))
+        request.delta.connect(lambda chunk, r=request: self._on_delta(r, chunk))
+        request.reasoning.connect(lambda chunk, r=request: self._on_reasoning(r, chunk))
+        request.finished.connect(lambda result, r=request: self._on_finished(r, result))
+        self.request_started.emit("cortex" if endpoint.model == CORTEX_ALIAS else "core")
+        self.busy_changed.emit(True)
+
+    def _thinking(self, endpoint, max_tokens: int, think: bool = True) -> tuple[dict, int]:
+        """(the request's fields about thinking, its token budget); sets how long the turn's model may think."""
         if think:
             self.allowed_s = self._think_limit()
         extra: dict = {}
         budget = max_tokens
-        small = endpoint.model == CORTEX_ALIAS
         if endpoint.kind == "local":
             effort = str(self.s.config.get("reasoning.effort", "") or "")
             if not think:
@@ -1825,26 +1871,7 @@ class ChatSession(QObject):
                 asks = strength(effort, asked, self._runs_on())
                 if asks:                            # else the template's own default (Qwen3.8 and Muse: "xhigh")
                     extra["chat_template_kwargs"] = {"reasoning_effort": asks}
-            if stream and not small:
-                extra["return_progress"] = True
-                woken = getattr(self.s.runtime, "woken", None)
-                if woken is not None:
-                    woken()                          # a model that left the graphics card comes back by itself
-        request = self.client.send(endpoint, messages, stream=stream,
-                                   temperature=float(self.s.config.get("reasoning.temperature", 0.7)),
-                                   max_tokens=budget, extra=extra or None)
-        self._request = request
-        self._reasoned = self._answering = False
-        self._thoughts, self._read, self._thought_t0 = "", 0.0, 0.0
-        self._think_timer.stop()
-        if endpoint.kind == "local" and not small:
-            self._stall_timer.start(STALL_MS)
-        request.progress.connect(lambda share, r=request: self._on_progress(r, share))
-        request.delta.connect(lambda chunk, r=request: self._on_delta(r, chunk))
-        request.reasoning.connect(lambda chunk, r=request: self._on_reasoning(r, chunk))
-        request.finished.connect(lambda result, r=request: self._on_finished(r, result))
-        self.request_started.emit("cortex" if endpoint.model == CORTEX_ALIAS else "core")
-        self.busy_changed.emit(True)
+        return extra, budget
 
     def _on_reasoning(self, request: ChatRequest, chunk: str = "") -> None:
         if request is self._request:
@@ -2020,6 +2047,7 @@ class ChatSession(QObject):
 
     def stop(self) -> None:
         self._drop_opener()
+        self.ahead.stop()
         drawing = self.drawing_first
         if self._holding is not None:
             self._holding, self._making_room = None, False
@@ -2114,9 +2142,12 @@ class ChatSession(QObject):
                 key = getattr(self.s.runtime, "model_key", "")
                 if last is not None and last[0].kind == "local" and key and message.get("by") != "cortex":
                     from .models.fit import upsert      # the measured speed, shown in Models and Overview
-                    self.s.config.set("models.speed", upsert(self.s.config.get("models.speed", []), {
+                    rows = self.s.config.get("models.speed", []) or []
+                    before = next((r.get("prompt_tok_s") for r in rows if isinstance(r, dict) and r.get("key") == key), None)
+                    message["read_ahead_s"] = self.ahead.saved_s()
+                    self.s.config.set("models.speed", upsert(rows, {      # (a prompt that was mostly kept tells no speed)
                         "key": key, "tok_s": message["tokens_per_s"],
-                        "prompt_tok_s": round(float(timings.get("prompt_per_second") or 0), 1) or None}))
+                        "prompt_tok_s": read_speed(timings) or self.ahead.read_speed() or before}))
             usage = result.get("usage") or {}
             if isinstance(usage, dict) and usage.get("completion_tokens"):
                 message["completion_tokens"] = usage["completion_tokens"]

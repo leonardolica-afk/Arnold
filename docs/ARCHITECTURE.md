@@ -124,6 +124,11 @@ The first take passes `cortex/guard.py`: no announcement ("let me think about it
 copied example, always marked as a guess. It reaches the big model for its own turn only (`prompts.take_note`) and never
 becomes context or memory. The thresholds of `triage.sure` are a first setting, not calibrated with a real model.
 
+**Reading ahead** (`llm/ahead.py`, 0.81): while the first take or a web search is awaited (`_holding`, `_search_token`), `ChatSession._read_ahead`
+sends the fitted messages with `max_tokens` 1. What comes later (`take_note`, the search block) stands at the end of the user message, so
+llama-server's one slot keeps everything before it; the real request queues behind an unfinished reading. Its fields must be those of the
+real request (`_thinking`), or the template writes another prompt. Whatever is added to the prompt later must stay behind the user's words.
+
 **Thinking has an end** (`llm/thinking.py`): the budget in tokens comes from the effort setting, the length of the question and
 the model's measured speed, and goes to llama-server as `thinking_budget_tokens`; `reasoning.think_limit_s` (45 s) and the
 reply's *Answer now* end it with the server's `reasoning_end`. A model that has not said a word for 20 s is looked into: when the
