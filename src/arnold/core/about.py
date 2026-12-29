@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.83"
+VERSION = "0.84"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.84", "2026-12-29", [
+        "The changes of a version are sorted into sections (Core functions, Bicameral mind, Memory and knowledge, Visual engine, Interface, Models and APIs, Voice, web and browser, "
+        "Performance, Security and privacy, Fixes, Development), all 83 earlier versions too; the Updates page can show the versions of one section only",
+        "Ask \u201cshow me your latest interface improvements\u201d or \u201cwhich bugs were fixed recently?\u201d and I answer from the notes of that section, with a timeline of it and a chart of where the work went",
+        "A roadmap to 1.0 in seven stages, from finishing phase 1 to working on projects by myself; it replaces the numbered steps",
+    ]),
     ("0.83", "2026-12-29", [
         "The map of the notes stands beside the open note and is there from the start; it can take the whole room (Ctrl+G), be made wider or be put away, and in a small window it moves under the files",
         "What Arnold did looks different on it: a note it wrote is a small eye, and what it learned in conversations circles the note it belongs to as small rings; a click shows it in Memory",
@@ -814,18 +820,16 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("next", "Close Phase 1", "Roadmap step 0: the owner's manual checks", "open"),
-    ("next", "Cross-conversation recall", "Step 2: a memory brief per request; memories proposed by a local "
-     "model and reviewed by the user", "planned"),
-    ("next", "Time perception", "Step 3: time since the last talk and since memories (the date, and the time "
-     "when asked, are in every prompt since 0.43)", "planned"),
-    ("next", "A core process", "Step 4: memory, recall and orchestration in their own local process; the "
-     "window becomes a client (continuous existence)", "planned"),
-    ("next", "Consult and calibrate", "Step 5: ask other models and keep a track record of how far to trust "
-     "each", "planned"),
-    ("next", "Reviewed self-adjustment", "Step 6: versioned, reversible personality changes the user "
-     "reviews", "planned"),
-    ("next", "Measure continuity", "Step 7: continuity across model swaps, consistency, calibration", "planned"),
+    ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
+     "what I can do, an end to overthinking, and the owner's own checks", "open"),
+    ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "
+     "listed, reading pictures", "planned"),
+    ("next", "Cross-conversation recall", "Stage C, memory and truth: remember earlier conversations and say which one; figures with their source", "planned"),
+    ("next", "Safe hands", "Stage D: one permission system with a log and undo, then files and screenshots", "planned"),
+    ("next", "Always on", "Stage E: a core that runs with the window closed, scheduled tasks, asking other models and keeping score", "planned"),
+    ("next", "Autonomy", "Stage F: code in a sandbox, operating the computer, projects led while it is idle, with approvals", "planned"),
+    ("next", "Arnold 1.0", "Stage G: no new functions; long tests, performance, a security review, an installer. Changes to my own "
+     "personality come after it", "planned"),
 ]
 
 CAN = [
@@ -875,21 +879,22 @@ CAN = [
     "presets",
 ]
 CANNOT = [
-    "recall what was said in earlier conversations (step 2): only the facts and rules it learned carry "
+    "recall what was said in earlier conversations (stage C): only the facts and rules it learned carry "
     "over, not the conversations themselves",
-    "perceive time between sessions (step 3)",
-    "keep running when the window is closed (step 4)",
-    "consult other models or know how reliable each is (step 5)",
-    "change its own personality (step 6)",
-    "run code it writes: code is only shown as text (by design)",
+    "perceive time between sessions (stage A)",
+    "keep running when the window is closed, or do something at a set time (stage E)",
+    "change between API models by itself (stage B), or know how reliable each is (stage E)",
+    "read or change files outside the notes folder, take screenshots or look at a picture (stages B and D)",
+    "operate the computer (stage F), or change its own personality (after 1.0)",
+    "run code it writes: code is only shown as text (until there is a sandbox, stage F)",
 ]
 # short forms for the table (a compare visual takes at most 12 rows: keep CAN_SHORT + CANNOT_SHORT <= 12)
 CAN_SHORT = ["Chat with local or API models", "Listen and speak", "Interactive visuals",
              "Browser tasks and web search", "Memories, rules, vault",
              "Overview map and model fit"]
-CANNOT_SHORT = [("Recall past conversations", "Roadmap step 2"), ("Perceive time", "Roadmap step 3"),
-                ("Run with the window closed", "Roadmap step 4"), ("Consult other models", "Roadmap step 5"),
-                ("Adjust its own personality", "Roadmap step 6"), ("Run the code it writes", "Never (by design)")]
+CANNOT_SHORT = [("Recall past conversations", "Roadmap stage C"), ("Perceive time", "Roadmap stage A"),
+                ("Run with the window closed", "Roadmap stage E"), ("Read files or your screen", "Roadmap stage D"),
+                ("Operate the computer", "Roadmap stage F"), ("Run the code it writes", "Roadmap stage F")]
 
 # the architecture, as nodes and connections (also drawn as a diagram)
 ARCHITECTURE = [
@@ -1287,10 +1292,17 @@ def visual_spec(text: str, previous: str = "") -> Optional[dict]:
     if _VISUAL_UPDATES.search(text) and _LATEST.search(text):
         ver, date, notes = CHANGELOG[0]
         nodes = [{"id": "v", "label": f"v{ver}", "detail": f"Released {date} ({STAGE})."}]
-        nodes += [{"id": f"c{i}", "label": _short_label(n), "detail": n[:200]} for i, n in enumerate(notes)]
+        from ..record.sections import grouped             # (the record reads this file)
+        edges, at = [], 0
+        for s, (name, group) in enumerate(grouped(ver, notes)):
+            nodes.append({"id": f"s{s}", "label": name, "detail": f"{len(group)} change{'s' * (len(group) != 1)} in this section."})
+            edges.append({"source": "v", "target": f"s{s}"})
+            for n in group:
+                nodes.append({"id": f"c{at}", "label": _short_label(n), "detail": n[:200]})
+                edges.append({"source": f"s{s}", "target": f"c{at}"})
+                at += 1
         return {"version": 1, "kind": "graph", "title": f"What's new in Arnold {ver}",
-                "summary": f"The changes in {ver}, released {date}. Select one for details.",
-                "nodes": nodes, "edges": [{"source": "v", "target": f"c{i}"} for i in range(len(notes))]}
+                "summary": f"The changes in {ver}, released {date}, by section. Select one for details.", "nodes": nodes, "edges": edges}
     if _VISUAL_UPDATES.search(text):
         shown = CHANGELOG[:TIMELINE_MAX]              # a timeline holds 16 events: the latest versions
         events = [{"date": date, "label": f"v{ver}" + (" (now)" if ver == VERSION else ""),

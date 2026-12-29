@@ -15,7 +15,7 @@ from typing import Iterable, Sequence
 
 from ..core import about
 from ..visual.spec import VisualError
-from . import anatomy, entries
+from . import anatomy, entries, sections
 from .library import Library, terms
 from .model import KINDS, Entry
 
@@ -259,6 +259,10 @@ def for_core(text: str, library: Library, room: int = CORE_ROOM) -> str:
     lines = ["From Arnold Updates, your own record of your development. It is yours: speak from it as \"I\", in your own words, and say you have no note of it when something is not there. " + _HOW[how]
              + (" " + _ARGUE if found.discuss else "")]
     left = room - len(lines[0]) - 200
+    section = sections.asked(text.splitlines()[-1] if text else "")
+    if section:                                           # "your latest UI improvements": those of the section, over the versions
+        lines.append(sections.told(section, left * 2 // 3))
+        left -= len(lines[-1]) + 2
     for n, e in enumerate(found.entries):
         share = left // max(1, len(found.entries) - n)
         if share < 220:
@@ -298,6 +302,9 @@ def views(text: str, library: Library, most: int = 3, shown: Iterable[str] = ())
 
     found = find(text, library)
     makers = []
+    section = sections.asked(text.splitlines()[-1] if text else "")
+    if section and sections.timeline(section) is not None:
+        makers += [lambda: sections.timeline(section), sections.chart]
     if len(found.versions) >= 2:                          # two versions compared: Arnold then and Arnold later
         makers += [lambda v=v: anatomy.at(v) for v in sorted(found.versions[:2], key=anatomy.key)]
     if found.whole == "story":

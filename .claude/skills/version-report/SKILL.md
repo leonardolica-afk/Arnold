@@ -16,7 +16,7 @@ by hand. `tests/test_reports.py` fails while a version has no report.
 
 1. **Gather facts, not memories:** `git diff --stat HEAD` and the diff itself; the owner's words; the test output; every number you
    measured, with how. A number you cannot point to does not go in.
-2. **Bump the version** as `AGENTS.md` says (`about.py`, `record/titles.py`, `docs/STATUS.md`).
+2. **Bump the version** as `AGENTS.md` says (`about.py`, `record/titles.py`, `record/sections.py`: one letter per note, `docs/STATUS.md`).
 3. **Write `v0_NN.py`.** Copy the shape of the newest file in the folder.
 4. **Look at every picture** (below) and correct what is cut, crowded or untrue.
 5. **Tests:** `scripts\run_tests.py test_reports test_record test_about`, then the whole suite, then commit report and change together.

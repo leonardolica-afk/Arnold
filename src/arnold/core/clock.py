@@ -2,8 +2,7 @@
 
 Every prompt says today's date; the minute only when the message asks for it ("what time is it?"), so the
 other turns keep the same prompt (a local runtime reuses what it already read). Before, only the greeting
-carried the clock, and Arnold guessed the date. Time since the last talk and the age of memories (roadmap
-step 3) are not here yet.
+carried the clock, and Arnold guessed the date. Time since the last talk and the age of memories are not here yet.
 """
 from __future__ import annotations
 

@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-29 (cc): 0.84 pre-alpha — updates in sections, and a road to 1.0
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a question about a section, answered by a real model.**
+
+| item | result |
+|---|---|
+| Asked by the owner | finish phase 1 in small steps, smaller pieces given to agents; updates and prepared visuals for every version, sorted into sections; the roadmap adapted to 1.0 |
+| Roadmap | `docs/ROADMAP.md`: seven stages A to G in place of steps 0 to 7; also in the milestones and on the shelf "Next" (two new entries with diagrams: the router, the gate for actions) |
+| Sections | eleven; one letter per note in `record/sections.py`, the changelog itself unchanged. 251 older notes sorted by an agent that read them, about forty read again |
+| Where they show | the version on the Updates page, a choice above the list of versions, the diagram of the newest version, both minds (`speak.for_core`, `views`) |
+| Understood | "your latest UI improvements", "which bugs were fixed recently?", also in Portuguese; "how does your interface work?" stays what it was |
+| Not proven | an answer by a real model |
+| Tests | full suite 4184 of 4184 |
+
 ## Checkpoint 2026-12-29 (cb): 0.83 pre-alpha — the map beside the note, one rule for colours
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's own vault in the real window.**

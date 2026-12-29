@@ -19,7 +19,7 @@ Each step must end with:
 5. Version bumped in `src/arnold/core/about.py` (`VERSION`, `RELEASED`, a new `CHANGELOG` entry at the top),
    and its milestones, abilities (`CAN`) and limits (`CANNOT`) moved if they changed: this is what Arnold
    knows about itself in every chat (and the number shown on the rail). `tests/test_about.py` checks it.
-   Each version gets a short name in `src/arnold/record/titles.py`; an important change also its entry in Arnold's own record (`src/arnold/record/`: a decision with its
+   Each version gets a short name in `src/arnold/record/titles.py` and one letter per note in `src/arnold/record/sections.py` (its section); an important change also its entry in Arnold's own record (`src/arnold/record/`: a decision with its
    reason and cost, a part, a chapter; what no longer holds is corrected). `tests/test_record.py` checks that every
    diagram is valid, every file named exists, every link leads somewhere and nothing personal about the owner is in it.
 6. The version's report written with the skill `version-report` (`.claude/skills/version-report/SKILL.md`): one file in
@@ -93,6 +93,7 @@ Each step must end with:
   local reply, `SelfTest` runs the tests), shown by `ui/replies.py`. Since 0.79 `core/placer.py` (the big model goes back to the card by itself). Since 0.81 `llm/ahead.py` (the big model reads while the small one guesses).
 - Since 0.82: `knowledge/scribe.py` ("note this": a note made from the conversation, on order only). Since 0.83 `ui/palette.py` (the one
   rule for colours that tell groups and kinds apart), `ui/knowledge_graph.py` (the map beside the note), `ui/map_look.py` (its appearance).
+- Since 0.84: `record/sections.py` (every change belongs to a section), `docs/ROADMAP.md` (stages A to G up to 1.0).
 - What to work on next: `docs/PRIORITIES.md`, ordered by what goes wrong in real conversations. The skill `recurring-limits` keeps it
   and runs at the start of every Claude session.
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:

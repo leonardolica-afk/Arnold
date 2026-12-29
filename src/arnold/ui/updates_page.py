@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
 
 from ..core import about
-from ..record import entries
+from ..record import entries, sections
 from ..record.model import KINDS, Entry
 from . import motion, theme, visual_sketch
 from .animated import Anim
@@ -22,7 +22,7 @@ from .chrome import _mixc
 from .kit import stagger_in
 from .model_detail import Switch
 from .visual_cards import _Miniature, _surface
-from .widgets import ScrollColumn, button, label
+from .widgets import Choice, ScrollColumn, button, label
 
 SHELVES = ("chapter", "decision", "part", "version", "next", "idea", "retired")
 LIST_W = 316
@@ -241,6 +241,15 @@ class UpdatesPage(QWidget):
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setFixedWidth(LIST_W)
         self.list.currentItemChanged.connect(self._on_row)
+        self.section = Choice()                            # the versions of one section only
+        self.section.setFixedWidth(LIST_W)
+        self.section.setAccessibleName("Section of the changes")
+        self.section.addItem("Changes in every section", "")
+        for ident, name, _what in sections.SECTIONS.values():
+            self.section.addItem(f"{name}  \u00b7  {len({v for v, _d, _n in sections.notes_of(ident)})} versions", ident)
+        self.section.currentIndexChanged.connect(lambda _i: self.refresh())
+        self.section.hide()
+        side.addWidget(self.section)
         side.addWidget(self.list, 1)
         self.switches: dict[str, Switch] = {}
         for key, text, tip in (("record.core", "The big model reads it", "Questions about Arnold are answered from these entries"),
@@ -291,11 +300,15 @@ class UpdatesPage(QWidget):
         text = self.q.text().strip()
         if not text:
             shelf = entries.of_kind(self.tabs.current)
+            only = self.section.currentData() if self.tabs.current == "version" else ""
+            if only:
+                shelf = [e for e in shelf if sections.IDS[only] in sections.OF.get(e.version, "")]
             return shelf[::-1] if self.tabs.current == "chapter" else shelf      # the newest chapter first, like the versions
         library = getattr(self.s, "record", None)
         return [e for e, _s in library.search(text, limit=40)] if library is not None else []
 
     def refresh(self) -> None:
+        self.section.setVisible(self.tabs.current == "version" and not self.q.text().strip())
         found = self._found()
         self.list.blockSignals(True)
         self.list.clear()
@@ -331,6 +344,9 @@ class UpdatesPage(QWidget):
         self.q.blockSignals(False)
         if e.kind in SHELVES:
             self.tabs.select(e.kind, tell=False)
+        self.section.blockSignals(True)
+        self.section.setCurrentIndex(0)
+        self.section.blockSignals(False)
         self.entry = e
         self.refresh()
         self.show_entry(ident, from_list=True)
@@ -356,12 +372,15 @@ class UpdatesPage(QWidget):
         self._deep = key == "deep"
         if self.entry is not None:
             self.text.setText(self._words(self.entry))
+            if self.told is not None:
+                self.told.setVisible(not self._deep)
+                self.text.setVisible(self._deep)
             if self.where is not None:
                 self.where.setVisible(self._deep)
 
     def _words(self, e: Entry) -> str:
-        text = e.deep if self._deep and e.deep else e.plain
-        return "\n\n".join(line.removeprefix("- ") for line in text.split("\n")) if e.kind == "version" else text       # one note, one paragraph
+        """A version in plain words is told by ``self.told`` instead, section by section."""
+        return e.deep if self._deep and e.deep else e.plain
 
     def _build(self, e: Entry) -> None:
         self.read.clear()
@@ -394,6 +413,13 @@ class UpdatesPage(QWidget):
         self.text = label(self._words(e), selectable=True)
         self.text.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px;")
         add(self.text)
+        self.told = None
+        if e.kind == "version":
+            notes = next(n for v, _d, n in about.CHANGELOG if v == e.version)
+            self.told = self._sections(sections.grouped(e.version, notes))
+            add(self.told)
+            self.told.setVisible(not (self._deep and e.deep))
+            self.text.setVisible(self._deep and bool(e.deep))
         rows = [(n, v) for n, v in (("Before", e.before), ("Why", e.why), ("What it cost", e.cost), ("Still open", e.ask)) if v]
         if rows:
             add(self._facts(rows))
@@ -442,6 +468,23 @@ class UpdatesPage(QWidget):
         self.read.verticalScrollBar().setValue(0)
         if self.isVisible():
             stagger_in([w for w in made[:8] if not w.isHidden()])
+
+    @staticmethod
+    def _sections(groups: list[tuple[str, list[str]]]) -> QWidget:
+        """The changes of a version under the name of their section."""
+        holder = QWidget()
+        col = QVBoxLayout(holder)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(10)
+        for i, (name, notes) in enumerate(groups):
+            head = label(name, "section", wrap=False)
+            head.setContentsMargins(0, 10 if i else 0, 0, 0)
+            col.addWidget(head)
+            for note in notes:
+                words = label(note, selectable=True)
+                words.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px;")
+                col.addWidget(words)
+        return holder
 
     @staticmethod
     def _facts(rows: list[tuple[str, str]], mono: bool = False) -> QWidget:

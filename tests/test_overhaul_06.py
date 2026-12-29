@@ -19,6 +19,7 @@ from arnold.core.credentials import CredentialStore
 from arnold.core.hardware import GpuInfo, HardwareInfo
 from arnold.core.identity import Brain
 from arnold.models import showcase
+from arnold.record import sections
 from helpers import FakeRuntime, pump, wait_until
 
 GB = 10**9
@@ -126,7 +127,7 @@ def test_more_about_those_updates_is_a_mind_map_of_the_newest_version():
     assert spec is not None and spec["kind"] == "graph"
     assert spec["title"] == f"What's new in Arnold {about.VERSION}"
     labels = [n["label"] for n in spec["nodes"]]
-    assert labels[0] == f"v{about.VERSION}" and len(labels) == len(about.CHANGELOG[0][2]) + 1
+    assert labels[0] == f"v{about.VERSION}" and len(labels) == 1 + len(sections.names(about.VERSION)) + len(about.CHANGELOG[0][2])
     assert all(len(n["detail"]) <= 200 for n in spec["nodes"])
     assert all(len(lab.split()) <= 4 for lab in labels)
     direct = about.visual_spec("show me what the latest updates about your visual engines are capable of")

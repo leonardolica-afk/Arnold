@@ -22,6 +22,8 @@ conversation showed it.
 
 ## Asked for, waiting for their turn
 
+The stages up to 1.0 stand in `docs/ROADMAP.md`; this page decides the order inside a stage.
+
 | what | state |
 |---|---|
 | Real figures in charts, with their source, instead of estimates | open |
