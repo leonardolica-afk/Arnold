@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-29 (cd): 0.85 pre-alpha — answers from an API that arrive whole
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a real provider (the owner's key, billed or free tier).**
+
+| item | result |
+|---|---|
+| Why | the owner wants to try Google's models; reading the path before the first call showed four faults |
+| Room for thinking (`llm/remote.py`) | 2,048 / 8,192 / 24,576 tokens on top of "Max reply tokens" by the knob's position, at most half the context, only for models that think by their name. Google does not document whether its thoughts count in `max_tokens`; users report that they do |
+| The knob | `reasoning_effort` low / medium / high for Google and OpenAI; "none" only for gemini-2.5-flash. HTTP 400: asked once more without it, not offered again until the next start |
+| Thought, but no word | asked again once with little thought; empty twice is an error with advice, never an empty bubble (before: local models only) |
+| Limits | `Retry-After`, Google's `RetryInfo` or the words of the error; waits at most 45 s, twice; state "waiting" in `doing()`. The day's quota and missing credit are told apart and not waited for |
+| Also | notes, visuals and browser tasks use the same rules; Google's errors in a list are read |
+| Not done | OpenAI's `max_completion_tokens` in the chat; no model is ever changed by itself (stage B) |
+| Not proven | any real provider |
+| Tests | full suite 4505 of 4506. `test_the_review_on_the_page` failed once under full load (the scroll place was looked at after 0.3 s) and passed four times alone; nothing on that page was changed |
+
 ## Checkpoint 2026-12-29 (cc): 0.84 pre-alpha — updates in sections, and a road to 1.0
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a question about a section, answered by a real model.**

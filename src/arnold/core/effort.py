@@ -1,8 +1,8 @@
-"""How long a local model may think before it answers: the second knob, beside the performance dial.
+"""How long the big model may think before it answers: the second knob, beside the performance dial.
 
 Four positions over one setting (``reasoning.effort``), which Settings shows as well. What a position is worth in tokens stands in
-``llm/thinking.py``; it counts from the next question on, nothing has to be loaded again. A small model that never thinks and
-API models are not touched by it: an API may refuse a field it does not know.
+``llm/thinking.py``; it counts from the next question on, nothing has to be loaded again. A small model that never thinks is not
+touched by it; an API model is told in its provider's own word where that is known (``llm/remote.py``, since 0.85).
 """
 from __future__ import annotations
 

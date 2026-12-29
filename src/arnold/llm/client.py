@@ -21,6 +21,7 @@ from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
 from ..core.qtlife import retire
+from . import remote
 from .endpoints import Endpoint
 from .protocol import build_chat_request, extract_assistant_text, extract_reasoning_text
 from .sse import SSEParser
@@ -35,7 +36,9 @@ CONTROL_TIMEOUT_MS = 5_000
 def describe_http_error(status: int, body: bytes) -> tuple[str, str]:
     excerpt = body.decode("utf-8", "replace").strip().replace("\n", " ")
     try:
-        parsed = json.loads(excerpt)
+        parsed = json.loads(body.decode("utf-8", "replace"))
+        if isinstance(parsed, list):                       # Google wraps its errors in a list
+            parsed = next((x for x in parsed if isinstance(x, dict)), None)
         err = parsed.get("error") if isinstance(parsed, dict) else None
         if isinstance(err, dict) and err.get("message"):
             excerpt = str(err["message"])
@@ -79,6 +82,7 @@ class ChatRequest(QObject):
         super().__init__(parent)
         self.endpoint = endpoint
         self.stream = bool(payload.get("stream"))
+        self.asked_effort = "reasoning_effort" in payload      # a word some API models refuse
         self._parser = SSEParser()
         self._text: list[str] = []
         self._reasoning: list[str] = []
@@ -195,8 +199,9 @@ class ChatRequest(QObject):
         elif error == QNetworkReply.NetworkError.OperationCanceledError:
             result.update(kind="timeout", error="The model stopped responding (no data received in time).")
         elif status and not (200 <= status < 300):
-            kind, message = describe_http_error(status, bytes(reply.readAll()))
-            result.update(kind=kind, error=message)
+            body = bytes(reply.readAll())
+            kind, message = describe_http_error(status, body)
+            result.update(kind=kind, error=message, **remote.trouble(status, body, bytes(reply.rawHeader("Retry-After")).decode("ascii", "replace")))
         elif error != QNetworkReply.NetworkError.NoError:
             result.update(kind="network", error=f"Network error: {reply.errorString()}")
         elif self.stream:

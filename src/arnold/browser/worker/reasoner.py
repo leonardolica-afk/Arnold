@@ -169,6 +169,7 @@ class Reasoner:
         self.model = endpoint["model"]
         self.headers = {"Content-Type": "application/json", **(endpoint.get("headers") or {})}
         self.kind = endpoint.get("kind", "api")
+        self.extra, self.room = dict(endpoint.get("extra") or {}), int(endpoint.get("room") or 0)    # an API's word and room for thinking
         self.timeout = float(endpoint.get("timeout_s", 90))
         self.structured = "json_schema"      # downgraded automatically if unsupported
         self.calls = 0
@@ -190,8 +191,8 @@ class Reasoner:
 
     async def _complete(self, messages: list[dict], schema_name: str, schema: dict, max_tokens: int) -> dict:
         client = await self._http()
-        payload = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": max_tokens,
-                   "stream": False}
+        payload = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": max_tokens + self.room,
+                   "stream": False, **self.extra}
         if self.kind == "local":
             # both switches (Qwen: enable_thinking; Qwen3.8 and Muse: reasoning_effort), as arnold.llm.thinking;
             # a literal here: the worker runs in the browser runtime's own interpreter
@@ -210,6 +211,11 @@ class Reasoner:
             t0 = time.perf_counter()
             response = await client.post(self.url, headers=self.headers, json=body)
             elapsed = (time.perf_counter() - t0) * 1000
+            if response.status_code == 400 and self.extra:             # the word about thinking first, then the form of the reply
+                self.extra = {}
+                body = {k: v for k, v in body.items() if k != "reasoning_effort"}
+                payload.pop("reasoning_effort", None)
+                response = await client.post(self.url, headers=self.headers, json=body)
             if response.status_code == 400 and fmt != "none":
                 last_error = response.text[:200]
                 self.structured = attempts[attempts.index(fmt) + 1]

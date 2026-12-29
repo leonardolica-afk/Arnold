@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.84"
+VERSION = "0.85"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.85", "2026-12-29", [
+        "Answers from online models arrive whole: a model that thinks first gets room for its thoughts on top of the reply, and one that spent everything on thinking is asked again with less of it",
+        "The thinking knob now works for Google's and OpenAI's models too, in their own words; a provider that refuses the word is asked without it",
+        "A busy provider or a limit per minute no longer ends the turn: I wait as long as it asks (twice at most, in sight, Stop works) and ask the same model again. A used-up day's quota is said at once, with when it starts again",
+        "A new Google profile starts with a larger context (65,536 tokens), so long conversations keep their beginning",
+    ]),
     ("0.84", "2026-12-29", [
         "The changes of a version are sorted into sections (Core functions, Bicameral mind, Memory and knowledge, Visual engine, Interface, Models and APIs, Voice, web and browser, "
         "Performance, Security and privacy, Fixes, Development), all 83 earlier versions too; the Updates page can show the versions of one section only",

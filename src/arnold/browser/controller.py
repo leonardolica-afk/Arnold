@@ -24,6 +24,7 @@ from ..core import tasks as T
 from ..core.childproc import JsonLineProcess
 from ..core.paths import browser_data_dir, playwright_chromium, venv_python
 from ..core.qtlife import retire
+from ..llm import remote
 from ..llm.endpoints import EndpointUnavailable, resolve
 from .policy import is_private_network, normalize_url, validate_navigation_target
 from .worker.rules import goal_urls
@@ -208,7 +209,8 @@ class BrowserController(QObject):
                 raise EndpointUnavailable(
                     f"Browser tasks send page content to the reasoning model, and {endpoint.label} is a remote "
                     "API. Allow that in Settings → Browser, or load a local model.", "remote_page_content")
-            reasoning = {"url": endpoint.url, "model": endpoint.model, "headers": dict(endpoint.headers),
+            extra, room = ({}, 0) if endpoint.kind == "local" else remote.fields(endpoint.url, endpoint.model, "low", "", endpoint.context_tokens)
+            reasoning = {"extra": extra, "room": room, "url": endpoint.url, "model": endpoint.model, "headers": dict(endpoint.headers),
                          "kind": endpoint.kind, "timeout_s": 120 if endpoint.kind == "local" else 90,
                          "label": endpoint.label}
         decision = self.s.decision.endpoint() if router in ("hybrid", "decision") else None

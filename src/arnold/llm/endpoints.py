@@ -16,6 +16,7 @@ from ..models.registry import display_name
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 DEFAULT_API_CONTEXT = 16384
+GOOGLE_CONTEXT = 65536     # Gemini takes far more; every message is billed with all that goes with it, so not all of it by itself
 # A base URL that already names its version is used as it stands: ".../v1", ".../v4", and Google's OpenAI-compatible
 # ".../v1beta/openai" (up to 0.59 it got a second "/v1" and answered 404). Anything else gets "/v1".
 _VERSIONED = re.compile(r"/v\d+[a-z0-9]*(?:/openai)?$", re.I)

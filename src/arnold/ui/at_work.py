@@ -18,8 +18,8 @@ from .widgets import button
 
 WORDS = {"guessing": "Having a first guess", "searching": "Searching the web", "drawing": "Drawing",
          "room": "Making room on the graphics card", "reading": "Reading your message", "thinking": "Thinking",
-         "writing": "Writing", "noting": "Writing the note", "talking": "Answering"}
-TIMED = ("noting", "searching", "drawing", "room", "reading", "thinking")      # how long matters while nothing else is seen
+         "writing": "Writing", "waiting": "The provider is busy, asking again shortly", "noting": "Writing the note", "talking": "Answering"}
+TIMED = ("waiting", "noting", "searching", "drawing", "room", "reading", "thinking")      # how long matters while nothing else is seen
 OFFER_AFTER_S = 5.0            # "Answer now" appears once the thinking is long enough to be impatient about
 FRAME_S = 1.0 / 32.0
 SWEEP_S = 2.4                  # one pass of the light over the words

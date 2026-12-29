@@ -35,6 +35,7 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from ..llm import remote
 from ..llm.protocol import json_schema_format
 from ..llm.thinking import no_thinking
 from . import best, builders, catalog, chem, choose, claims, extract, fit, geo, intent, kind_normalize, kinds, labs, lenient, normalize, router, templates
@@ -43,7 +44,7 @@ from .spec import VisualError, checked_proposal, model_schema
 log = logging.getLogger(__name__)
 
 MAX_TOKENS = 3000            # room for reasoning models, which think before they write the JSON
-API_ROOM = 6000              # on top of that for an API: its thinking counts against the same limit
+API_ROOM = 9000              # on top of that for an API: its thinking counts against the same limit
 SMALL_TOKENS = 1200          # the small model only copies out short lists, in a context of 4096 tokens
 MAX_REQUESTS = 6             # per job: decide + panels + repairs
 WRITTEN_MS = 280             # how often what is being written is looked at
@@ -79,10 +80,10 @@ def structured_extra(endpoint) -> Optional[dict]:
     Measured with a 27B reasoning model (Qwen3.8, thinking effort "xhigh" by default): a decide request
     took 6-20 s and a flowchart 55 s with thinking, 3 s and 19 s without, with the same or better content.
     ``chat_template_kwargs`` reaches the chat template of the local llama-server only (templates that have
-    no thinking switch ignore it); API providers never get it (unknown fields can be rejected there)."""
+    no thinking switch ignore it); an API whose word for it is known is asked for a light thought (``llm/remote.py``)."""
     if getattr(endpoint, "kind", "") == "local":
         return no_thinking()
-    return None
+    return remote.fields(getattr(endpoint, "url", ""), getattr(endpoint, "model", ""), "low")[0] or None
 
 
 _LISTS = ("steps", "events", "nodes", "items", "rows", "points", "objects", "panels", "entries", "cells", "categories", "series", "atoms", "parts",
@@ -466,7 +467,7 @@ class VisualComposer(QObject):
         req = self.client.send(endpoint, self._messages, stream=streamed, temperature=None if bare else 0.2,
                                max_tokens=None if bare else min(self._tokens, SMALL_TOKENS) if self._small else
                                self._tokens + (API_ROOM if remote else 0),
-                               response_format=None if job.plain else self._format, extra=structured_extra(endpoint))
+                               response_format=None if job.plain else self._format, extra=None if bare else structured_extra(endpoint))
         self._request, self._said = req, (0, "")
         token = self._token
         if streamed:

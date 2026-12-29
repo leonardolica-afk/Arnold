@@ -38,6 +38,7 @@ from .llm.ahead import speed as read_speed
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
+from .llm import remote
 from .llm.protocol import json_schema_format
 from .llm.thinking import LEAST, NONE, allowed_s, no_thinking, strength
 from .llm.thinking import budget as thinking_budget
@@ -175,6 +176,9 @@ class ChatSession(QObject):
         self._turn_t0 = 0.0                               # when the running turn was sent (time to first word)
         self._holding = None                              # the reasoning model's request, waiting for the first take
         self._hold_timer = self._timer(self._stop_waiting)
+        self._again_timer = self._timer(self._let_go)     # an API said "later": the same question once more
+        self._waits = False                               # ... and this turn waits for it
+        self._no_effort: set[str] = set()                 # API models that refused the word about thinking, until the next start
         self._think_timer = self._timer(self.answer_now)   # reasoning.think_limit_s after the thinking began
         self._stall_timer = self._timer(self._look_into)   # no word yet: is the graphics card overfull?
         self._answering = False                           # the thinking was asked to end
@@ -236,6 +240,8 @@ class ChatSession(QObject):
             what = "room" if self._making_room else ""
         elif self._making_room:
             what = "room"
+        elif self._waits:
+            what = "waiting"
         elif self._noting is not None:
             what = "noting"
         elif self._search_token is not None:
@@ -696,8 +702,9 @@ class ChatSession(QObject):
         woken = getattr(self.s.runtime, "woken", None)
         if local and woken is not None:
             woken()
-        request = self.client.send(endpoint, messages, stream=False, temperature=0.2 if local else None, max_tokens=None if bare else scribe.TOKENS,
-                                   response_format=None if bare else json_schema_format("arnold_note", scribe.SCHEMA), extra=no_thinking() if local else None)
+        extra, room = ({}, 0) if local else remote.fields(endpoint.url, endpoint.model, "low", "", endpoint.context_tokens)
+        request = self.client.send(endpoint, messages, stream=False, temperature=0.2 if local else None, max_tokens=None if bare else scribe.TOKENS + room,
+                                   response_format=None if bare else json_schema_format("arnold_note", scribe.SCHEMA), extra=no_thinking() if local else None if bare else (extra or None))
         self._request, self._reasoned = request, False
         again = None if bare or local else lambda: self._ask_note(endpoint, messages, True)
         request.finished.connect(lambda result, r=request: self._on_note(r, result, again))
@@ -1684,6 +1691,8 @@ class ChatSession(QObject):
     def _let_go(self) -> None:
         go, self._holding = self._holding, None
         self._hold_timer.stop()
+        self._again_timer.stop()
+        self._waits = False
         if go is not None:
             go()
 
@@ -1964,6 +1973,15 @@ class ChatSession(QObject):
                 asks = strength(effort, asked, self._runs_on())
                 if asks:                            # else the template's own default (Qwen3.8 and Muse: "xhigh")
                     extra["chat_template_kwargs"] = {"reasoning_effort": asks}
+        else:
+            effort = str(self.s.config.get("reasoning.effort", "") or "")
+            asked = str((self.conversation.find(self._user_id) or {}).get("content") or "")
+            extra, room = remote.fields(endpoint.url, endpoint.model, effort if think else "none", asked, endpoint.context_tokens)
+            if not think:                           # it thought and wrote nothing: less thought, and no less room than before
+                room = max(room, remote.fields(endpoint.url, endpoint.model, effort, asked, endpoint.context_tokens)[1])
+            if endpoint.label in self._no_effort:
+                extra = {}
+            budget = max_tokens + room
         return extra, budget
 
     def _on_reasoning(self, request: ChatRequest, chunk: str = "") -> None:
@@ -2143,8 +2161,9 @@ class ChatSession(QObject):
         self.ahead.stop()
         drawing = self.drawing_first
         if self._holding is not None:
-            self._holding, self._making_room = None, False
+            self._holding, self._making_room, self._waits = None, False, False
             self._hold_timer.stop()
+            self._again_timer.stop()
             self._finish_without_request("stopped")
         if self._search_token is not None:
             self._search_token = None
@@ -2176,6 +2195,26 @@ class ChatSession(QObject):
                     "[search".startswith(message["content"].lstrip()[:7].lower()):
                 return                     # possibly "[search: …]": not shown or spoken
             self.message_updated.emit(message["id"])
+
+    def _ask_api_again(self, request: ChatRequest, last: tuple, result: dict) -> bool:
+        """An API refused: the word about thinking (asked once more without it), or the moment (waited for, twice at most, in
+        sight and with Stop). The same model of the same profile, always: another one is the user's choice."""
+        ctx = self._turn_ctx if self._turn_ctx is not None else {}
+        if result.get("kind") == "bad_request" and request.asked_effort and last[0].label not in self._no_effort:
+            log.info("the API refused the field about thinking; asking without it from now on")
+            self._no_effort.add(last[0].label)
+            self._start_request(*last)
+            return True
+        wait = remote.patience(result, int(ctx.get("api_tries", 0)))
+        if wait is None or self._turn_ctx is None:
+            return False
+        ctx["api_tries"] = int(ctx.get("api_tries", 0)) + 1
+        log.info("the API asks for patience (HTTP %s): once more in %.1f s", result.get("status"), wait)
+        self._holding, self._waits = (lambda: self._start_request(*last)), True
+        self._again_timer.start(round(wait * 1000))
+        self.phase.emit()
+        self.busy_changed.emit(True)
+        return True
 
     def _on_finished(self, request: ChatRequest, result: dict) -> None:
         if request is not self._request:
@@ -2213,9 +2252,10 @@ class ChatSession(QObject):
             self._run_search(wanted)        # the model asked to look it up: search, then ask again
             return
         last = self._last_send
-        if (result.get("ok") and not (result.get("text") or "").strip()
-                and (result.get("reasoning") or "").strip() and last is not None and last[0].kind == "local"
-                and last[3] and message is not None):
+        if last is not None and last[0].kind == "api" and message is not None and self._ask_api_again(request, last, result):
+            return
+        if (result.get("ok") and not (result.get("text") or "").strip() and last is not None and last[3] and message is not None
+                and ((result.get("reasoning") or "").strip() or last[0].kind == "api")):
             # A reasoning model thought and never wrote the answer: it ran out of tokens ("length"), or it
             # ended its turn after thinking ("stop", seen with a 27B model). Answer again without thinking
             # rather than show an empty reply (once: the retry does not think, so it cannot loop).
@@ -2254,13 +2294,16 @@ class ChatSession(QObject):
                 message["finish_reason"] = result.get("finish_reason")
                 if user is not None:
                     user["status"] = "ok"
+                if last is not None and last[0].kind == "api" and not message["content"].strip():
+                    message.update(status="error", error_kind="empty", content="The API model answered twice without a word. It may have spent all its tokens on thinking: "
+                                   "turn the thinking knob down, or raise Max reply tokens in Settings, Reasoning.")
             elif result.get("cancelled"):
                 message["content"] = result.get("text", "")
                 message["status"] = "stopped"
                 if user is not None:
                     user["status"] = "ok"
             else:
-                message["content"] = result.get("error", "The request failed.")
+                message["content"] = remote.explained(result, last[0].url if last else "") or "The request failed."
                 message["status"] = "error"
                 message["error_kind"] = result.get("kind", "")
                 if user is not None:

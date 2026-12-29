@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
 from ..core.logsetup import redact
 from ..core.paths import data_dir, logs_dir, playwright_chromium, runtimes_dir, venv_python
 from ..core.qtlife import retire
-from ..llm.endpoints import PROVIDERS, chat_models, models_endpoint, validate_api_base_url
+from ..llm.endpoints import DEFAULT_API_CONTEXT, GOOGLE_CONTEXT, PROVIDERS, chat_models, models_endpoint, validate_api_base_url
 from ..models.registry import default_hf_cache, display_name
 from ..models.runtime import resolve_server
 from .forms import Group, SwitchRow
@@ -495,6 +495,7 @@ class SettingsPage(QWidget):
         self.p_wait = Skeleton("lines", 5)                 # where the list will be
         box.addRow("", self.p_wait)
         self.p_wait.hide()
+        self.p_ctx.setToolTip("How much of the conversation goes with each message. More is remembered, and each message costs more.")
         box.addRow("Context window", self.p_ctx)
         box.addRow("API key", self.p_key)
         box.addRow("", self.p_remember)
@@ -702,6 +703,8 @@ class SettingsPage(QWidget):
         url = self.p_provider.currentData()
         if url:
             self.p_url.setText(url)
+            if "googleapis" in url and self.p_ctx.value() == DEFAULT_API_CONTEXT:
+                self.p_ctx.setValue(GOOGLE_CONTEXT)
             if not self.p_name.text().strip():
                 self.p_name.setText(self.p_provider.currentText().split(" ")[0])
             self.p_key.setFocus()

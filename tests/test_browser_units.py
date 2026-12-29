@@ -213,6 +213,15 @@ def test_api_kind_uses_the_strict_schema():
     assert "chat_template_kwargs" not in r._client.bodies[0]
 
 
+def test_an_api_that_refuses_the_word_about_thinking_keeps_the_schema():
+    r = reasoner("api", [FakeResponse(400, {"error": {"message": "unknown field"}}), chat_reply('{"action": "done", "answer": "1"}'), chat_reply('{"action": "done", "answer": "2"}')])
+    r.extra, r.room = {"reasoning_effort": "low"}, 2048
+    assert asyncio.run(r.decide("g", obs(), [], "read_only", []))["_format"] == "json_schema"
+    asyncio.run(r.decide("g", obs(), [], "read_only", []))
+    assert ["reasoning_effort" in b for b in r._client.bodies] == [True, False, False]
+    assert all(b["max_tokens"] > 2048 and "response_format" in b for b in r._client.bodies)
+
+
 @pytest.mark.parametrize("content, message", [('{"action": "hack_the_planet"}', "unknown action"),
                                               ("I cannot decide", "did not return valid JSON")])
 def test_bad_model_output_is_rejected(content, message):
