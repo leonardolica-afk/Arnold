@@ -598,9 +598,8 @@ class FilterChips(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self.box = QHBoxLayout(self)
-        self.box.setContentsMargins(0, 0, 0, 0)
-        self.box.setSpacing(8)
+        self.box = flow()
+        self.setLayout(self.box)
 
     def set_filters(self, filters: dict) -> None:
         while self.box.count():
@@ -629,7 +628,6 @@ class FilterChips(QWidget):
             reset.setCursor(Qt.CursorShape.PointingHandCursor)
             reset.clicked.connect(self.reset.emit)
             self.box.addWidget(reset)
-        self.box.addStretch(1)
         self.setVisible(bool(n))
 
 

@@ -26,6 +26,7 @@ dependencies are pinned in `requirements/*.txt` and `scripts/setup_runtimes.py`.
 | Cytoscape.js | npm `cytoscape` | **3.35.1** | MIT | Node graphs (flowchart, cycle, tree, mind map, network). The layouts are Arnold's own (no layout plug-ins). |
 | three.js | npm `three` | **0.187.0** (r187) | MIT | 3D: the orbit, the globe, the solar system, atoms, basic shapes; a Canvas 2D fallback without WebGL 2. ES modules turned into a global by a checked rewrite of import/export lines. |
 | d3 | npm `d3` | **7.9.2** | ISC | Flat map projections and geo maths for `kind: map`/`globe`; the full build since 0.59 (contours, forces, hierarchies for the labs); since 0.74 also the hand-drawn chart types (`visual/web/forms*.js`). |
+| lobe-icons | npm `@lobehub/icons-static-svg` | **1.107.0** | MIT | 61 one-colour maker logos in `ui/assets/brands/` (see its NOTICE.txt); trademarks of their owners, shown only to say whose model it is. |
 | topojson-client | npm `topojson-client` | **3.1.0** | ISC | Decodes the country shapes. |
 | KaTeX (+ mhchem) | npm `katex` | **0.19.4** | MIT (fonts: SIL OFL 1.1) | Formulas in the visual page (`visual/web/tex.js`), rendered with `trust: false`. Since 0.66 its 20 TrueType fonts are also in `src/arnold/maths/fonts/` (licence beside them) for the chat's formulas, which Arnold's own code sets (`maths/`, `ui/formula.py`). |
 | matter-js | npm `matter-js` | **0.20.0** | MIT | 2D rigid bodies in the labs that stack, collide and swing. |

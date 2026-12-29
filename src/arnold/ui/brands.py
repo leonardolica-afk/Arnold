@@ -1,8 +1,8 @@
 """Model-family emblems: the family's monochrome logo (assets/brands, lobe-icons, MIT; see NOTICE.txt)
 in light silver on a dark-glass badge, larger than the UI icons around it.
 
-The family comes from the model's names (repo id, file name, architecture). A family without a logo
-in the folder keeps its functional category icon: no logo is made up.
+The family comes from the model's names (repo id, file name, architecture). A family without a logo in the folder shows the
+first letter of its name in the same silver: no logo is made up, and two such models can still be told apart.
 """
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPen, QPixmap
+from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from . import icons, theme
@@ -30,7 +30,7 @@ _RULES = [
     ("mistral", r"mistral|mixtral|devstral|magistral|codestral|ministral|pixtral"),
     ("nvidia", r"nemotron|nvidia"),
     ("nousresearch", r"hermes|nousresearch"),
-    ("meta", r"llama|meta-llama"),
+    ("meta", r"llama|meta-llama|muse-?glimmer|meta-models"),
     ("microsoft", r"(?<![a-z])phi(?:-?\d|mo?e)?(?![a-z])|microsoft"),
     ("openai", r"gpt-oss|whisper|openai"),
     ("flux", r"(?<![a-z])flux"),
@@ -51,8 +51,51 @@ _RULES = [
     ("stepfun", r"stepfun|(?<![a-z])step-?\d"),
     ("skywork", r"skywork"),
     ("huggingface", r"smollm|huggingfacetb"),
+    ("ai21", r"jamba|ai21"),
+    ("arcee", r"arcee|(?<![a-z])afm-?\d|trinity"),
+    ("apple", r"openelm|(?<![a-z])apple/"),
+    ("baidu", r"ernie|baidu"),
+    ("bytedance", r"seed-?oss|seed-?coder|bytedance|ui-tars"),
+    ("dbrx", r"dbrx|databricks"),
+    ("dolphin", r"dolphin"),
+    ("deepcogito", r"cogito"),
+    ("antgroup", r"inclusionai|(?<![a-z])(?:ling|ring)-(?:\d|mini|lite|flash|plus)"),
+    ("kwaipilot", r"kwaipilot|kat-(?:coder|dev)"),
+    ("lightricks", r"(?<![a-z])ltx|lightricks"),
+    ("longcat", r"longcat"),
+    ("menlo", r"(?<![a-z])jan-|menlo"),
+    ("perplexity", r"r1-1776|perplexity"),
+    ("reka", r"(?<![a-z])reka"),
+    ("rwkv", r"rwkv"),
+    ("sakana", r"sakana|tinyswallow"),
+    ("snowflake", r"arctic|snowflake"),
+    ("tii", r"falcon|tiiuae"),
+    ("upstage", r"(?<![a-z])solar|upstage"),
+    ("xiaomimimo", r"(?<![a-z])mimo|xiaomi"),
+    ("sensenova", r"sensenova"),
+    ("fishaudio", r"fish-?(?:speech|audio)"),
+    ("myshell", r"melo-?tts|openvoice|myshell"),
+    ("suno", r"(?<![a-z])bark(?![a-z])|suno"),
+    ("jina", r"(?<![a-z])jina"),
+    ("codegeex", r"codegeex"),
+    ("kolors", r"kolors"),
+    ("briaai", r"(?<![a-z])bria"),
+    ("bilibili", r"index-?tts|bilibili"),
+    ("google", r"(?<![a-z])(?:flan|t5|embeddinggemma)(?![a-z])"),
+    ("cerebras", r"cerebras"),
+    ("essentialai", r"essentialai|(?<![a-z])rnj"),
 ]
 _COMPILED = [(name, re.compile(rx)) for name, rx in _RULES]
+
+
+@lru_cache(maxsize=2048)
+def _first(text: str) -> Optional[str]:
+    best = None
+    for order, (name, rx) in enumerate(_COMPILED):
+        m = rx.search(text)
+        if m and (ASSETS / f"{name}.svg").exists() and (best is None or (m.start(), order) < best[:2]):
+            best = (m.start(), order, name)
+    return best[2] if best else None
 
 
 def brand_for(model: dict) -> Optional[str]:
@@ -60,19 +103,35 @@ def brand_for(model: dict) -> Optional[str]:
     in the model's name wins ("DeepSeek-R1-Distill-Qwen-14B" is DeepSeek's, "Huihui-Qwen3" is Qwen);
     the architecture decides only when the name names no maker (a fine-tune keeps its base's
     architecture: "qwen2" says nothing about who made "DeepSeek-R1-Distill-Qwen")."""
-    def first(text: str) -> Optional[str]:
-        best = None
-        for order, (name, rx) in enumerate(_COMPILED):
-            m = rx.search(text)
-            if m and (ASSETS / f"{name}.svg").exists() and (best is None or (m.start(), order) < best[:2]):
-                best = (m.start(), order, name)
-        return best[2] if best else None
-
     names = " ".join(str(model.get(k) or "") for k in ("id", "repo_id", "filename", "name")).lower()
-    return first(names) or first(str(model.get("architecture") or "").lower())
+    return _first(names) or _first(str(model.get("architecture") or "").lower())
 
 
-@lru_cache(maxsize=128)
+def letter_for(model: dict) -> str:
+    """What stands for a family without a logo: the first letter of its short name ("K" for Kokoro)."""
+    from ..models.names import short_name
+
+    name = str(model.get("filename") or model.get("id") or model.get("repo_id") or model.get("name") or "")
+    return next((c.upper() for c in short_name(name) if c.isalnum()), "") if name else ""
+
+
+def paint_mark(p: QPainter, model: dict, box: QRectF, color: str, dpr: float, share: float = 1.0) -> bool:
+    """The family's logo or its letter inside ``box``; False when the model has no name at all."""
+    brand = brand_for(model)
+    pic = logo_pixmap(brand, max(1, round(box.width() * share)), color, dpr) if brand else None
+    if pic is not None:
+        side = pic.width() / pic.devicePixelRatio()
+        p.drawPixmap(QPointF(box.center().x() - side / 2, box.center().y() - side / 2), pic)
+        return True
+    letter = letter_for(model)
+    if letter:
+        p.setFont(theme.ui_font(max(9, round(box.height() * 0.84)), QFont.Weight.DemiBold))
+        p.setPen(QColor(color))
+        p.drawText(box.adjusted(-4, -4, 4, 4), Qt.AlignmentFlag.AlignCenter, letter)
+    return bool(letter)
+
+
+@lru_cache(maxsize=512)
 def logo_pixmap(name: str, size: int, color: str = SILVER, dpr: float = 1.0) -> Optional[QPixmap]:
     """The logo rendered in one colour, alpha kept (cached per size and colour)."""
     from PySide6.QtSvg import QSvgRenderer
@@ -105,7 +164,7 @@ class BrandBadge(QWidget):
     def __init__(self, model: dict, cat: str = "conversational", cat_color: str = theme.MUTED, size: int = 52,
                  parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self.brand = brand_for(model)
+        self.model, self.brand = model, brand_for(model)
         self.cat, self.cat_color = cat, cat_color
         self.setFixedSize(size, size)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -132,11 +191,8 @@ class BrandBadge(QWidget):
         side = int(r.width() * (0.56 if self.brand else 0.42))
         x = (self.width() - side) / 2
         y = (self.height() - side) / 2
-        if self.brand:
-            pm = logo_pixmap(self.brand, side, SILVER, self.devicePixelRatioF())
-            if pm is not None:
-                p.drawPixmap(int(x), int(y), pm)
-                return
+        if paint_mark(p, self.model, QRectF(x, y, side, side), SILVER, self.devicePixelRatioF()):
+            return
         from .kit import CategoryBadge
 
         icons.icon(CategoryBadge.ICONS.get(self.cat, "chat"), self.cat_color, side).paint(p, int(x), int(y), side, side)

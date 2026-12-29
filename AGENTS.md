@@ -61,7 +61,7 @@ Each step must end with:
   speed estimate, categories, abliterated pairing; use it everywhere a model's fit is shown),
   `models/bench.py` (the user-triggered 12-question quick check), `core/debuglog.py` (chat debug copy),
   `ui/overview_page.py` (subsystem map), `ui/kit.py` (drawer, pills, animated bars, stagger: the motion
-  standard), `ui/model_library.py` (Models list), `ui/toast.py` and notice targets
+  standard), `ui/model_library.py` (My models), `ui/model_deck.py` (its cards), `ui/toast.py` and notice targets
   (`core/notices.TARGETS`: a problem links to the setting that fixes it), `ui/floating_chat.py`.
 - Since 0.06: `ui/model_detail.py` (`model_view` for any model, `ModelTile`, the More info page; replaces
   the 0.05 drawer), `ui/model_showcase.py` + `models/showcase.py` + `hub_cli showcase` +

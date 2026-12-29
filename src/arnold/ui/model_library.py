@@ -1,7 +1,7 @@
-"""Models → My models: a calm, scannable list of the installed models and this PC's Hub picks.
+"""Models → My models: the cards (``model_deck``: grid, carousel, one large, list) of the installed models and this PC's Hub picks.
 
 Search, the Filter popover (model type, hardware compatibility, availability) and removable chips
-narrow the list; each tile shows the family emblem, name, category, compatibility verdict
+narrow them; each card shows the family emblem, name, category, compatibility verdict
 (``models.fit``) and one line of facts, and a click anywhere on it opens More info. The
 "Recommended for this PC" banner opens the category showcase.
 """
@@ -12,9 +12,10 @@ from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, 
 
 from ..models import fit
 from . import icons, theme
-from .kit import FilterChips, FilterPopover, RecBanner, matches, stagger_in
-from .model_detail import ModelTile, model_view
-from .widgets import ScrollColumn, label
+from .kit import FilterChips, FilterPopover, RecBanner, matches
+from .model_deck import Card, ModelDeck, ViewSwitch
+from .model_detail import model_view
+from .widgets import label
 
 
 def filter_button() -> QPushButton:
@@ -55,6 +56,10 @@ class LibraryView(QWidget):
         self.popover.applied.connect(self.set_filters)
         self.btn_filter.clicked.connect(lambda: self.popover.open_at(self.btn_filter, self.filters))
         top.addWidget(self.btn_filter)
+        self.deck = ModelDeck(str(services.config.get("ui.models_view", "grid")))
+        self.deck.clicked.connect(self.open_model.emit)
+        self.switch = ViewSwitch(services.config, self.deck)
+        top.addWidget(self.switch)
         box.addLayout(top)
         self.chips = FilterChips()
         self.chips.removed.connect(self._remove_filter)
@@ -63,11 +68,7 @@ class LibraryView(QWidget):
         box.addWidget(self.chips)
         self.count = label("", "faint", wrap=False)
         box.addWidget(self.count)
-        self.list = ScrollColumn(spacing=8)
-        self.list.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        self.list.body.setStyleSheet("background: transparent;")
-        box.addWidget(self.list, 1)
-        self.rows: list[ModelTile] = []
+        box.addWidget(self.deck, 1)
         s = services
         s.registry.changed.connect(self.render)
         s.recommender.changed.connect(self.render)
@@ -86,6 +87,10 @@ class LibraryView(QWidget):
         f = {g: set(v) for g, v in self.filters.items()}
         f[group].discard(value)
         self.set_filters(f)
+
+    @property
+    def rows(self) -> list[Card]:
+        return self.deck.cards
 
     # -- rows ---------------------------------------------------------------------------------------
     def views(self) -> list[dict]:
@@ -118,28 +123,18 @@ class LibraryView(QWidget):
             self.banner.sub.setText(f"Hardware-optimized picks for your {gpu.vram_total_mb / 1024:.0f} GB VRAM & "
                                     f"{hw.ram_total_mb / 1024:.0f} GB RAM, by category" if gpu else
                                     f"Picks that run from your {hw.ram_total_mb / 1024:.0f} GB of RAM, by category")
-        self.list.clear()
-        self.rows = []
         views = self.visible()
-        for v in views:
-            row = ModelTile(v)
-            row.clicked.connect(self.open_model.emit)
-            self.list.add(row)
-            self.rows.append(row)
         installed = sum(1 for v in views if v["installed"])
         self.count.setText(f"{installed} installed" + (f" • {len(views) - installed} suggested" if
                                                        len(views) > installed else ""))
-        if not views:
-            any_models = bool(self.s.registry.entries() or self.s.recommender.items)
-            self.list.add(label("Nothing matches the search or filters." if any_models else
-                                "No local models yet. Find one in Discover, or rescan the Hugging Face cache in "
-                                "Downloaded.", "muted"))
-        if animate and self.isVisible():
-            stagger_in(list(self.rows))
+        any_models = bool(self.s.registry.entries() or self.s.recommender.items)
+        self.deck.say("Nothing matches the search or filters." if any_models else
+                      "No local models yet. Find one in Discover, or rescan the Hugging Face cache in Downloaded.")
+        self.deck.set_views(views, animate=animate and self.isVisible())
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        stagger_in(list(self.rows))
+        self.deck.enter()
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(800, 600)

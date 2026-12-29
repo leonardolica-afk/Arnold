@@ -41,6 +41,20 @@ def tiles(width: float, n: int) -> tuple[list[Block], list[Block], float]:
     return frames, blocks, n * tall + (n - 1) * gap
 
 
+def cards(width: float, n: int) -> tuple[list[Block], list[Block], float]:
+    """Models → the grid (as ``model_deck.grid``)."""
+    from .model_deck import grid
+
+    places, tall = grid(width, n)
+    frames, blocks = [], []
+    for i, r in enumerate(places):
+        x, y, w = r.x(), r.y(), r.width()
+        frames.append((x + 0.5, y + 0.5, w - 1, r.height() - 1, theme.R_CARD))
+        blocks += [(x + 16, y + 16, 44, 44, theme.R_CARD), (x + 74, y + 22, w * (0.42, 0.34, 0.5)[i % 3], 13, 4), (x + 74, y + 44, w - 100, 8, 4),
+                   (x + 16, y + 84, 96, 9, 4), (x + 16, y + 107, 120, 9, 4), (x + 16, y + 144, w * 0.6, 8, 4)]
+    return frames, blocks, tall
+
+
 def spotlights(width: float, n: int) -> tuple[list[Block], list[Block], float]:
     """Models → Recommended: cards side by side (as ``SpotlightCard``)."""
     cols, gap, tall = (2 if width >= 860 else 1), 20.0, 320.0
@@ -76,7 +90,7 @@ def lines(width: float, n: int) -> tuple[list[Block], list[Block], float]:
 
 
 SHAPES: dict[str, Callable[[float, int], tuple[list[Block], list[Block], float]]] = {
-    "tiles": tiles, "spotlights": spotlights, "table": table, "lines": lines}
+    "tiles": tiles, "cards": cards, "spotlights": spotlights, "table": table, "lines": lines}
 
 
 def paint(p: QPainter, frames: list[Block], blocks: list[Block], width: float, now: Optional[float]) -> None:

@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.75"
+VERSION = "0.76"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,13 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.76", "2026-12-29", [
+        "My models and Discover show cards with the maker's logo, and four small buttons choose how: a grid, a carousel, one model large with the others under it, or a list. "
+        "The choice holds for both pages and is kept",
+        "Cards glide to their new places when the window, the filters or the view change; fifty search results appear in about a tenth of the time they took",
+        "Thirty-three more makers have their logo; a model whose maker has none shows its first letter",
+        "Filters that are switched on wrap onto the next line instead of being squeezed into one",
+    ]),
     ("0.75", "2026-12-29", [
         "The Performance panel can be docked: the pages move over and stay visible beside it. Its left edge is dragged to any width, nothing in it is cut any more, "
         "and it starts with how busy and how warm the computer is, then the memory, then the rest",

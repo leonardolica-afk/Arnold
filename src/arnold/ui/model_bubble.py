@@ -20,7 +20,7 @@ from ..models.names import quant_of, short_name
 from ..models.registry import display_name
 from . import icons, motion, theme
 from .animated import Anim
-from .brands import brand_for, logo_pixmap
+from .brands import paint_mark
 from .chrome import StatusDot, _KeyboardFocus, _mixc
 from .kit import EASE_OUT
 from .tuning import T
@@ -30,11 +30,7 @@ OPEN_MS = 280
 
 
 def _logo(p: QPainter, widget: QWidget, model: dict, box: QRectF, color: str, sign: str = "models") -> None:
-    brand = brand_for(model)
-    pic = logo_pixmap(brand, round(box.width()), color, widget.devicePixelRatioF()) if brand else None
-    if pic is not None:
-        p.drawPixmap(box.topLeft(), pic)
-    else:
+    if not (model and paint_mark(p, model, box, color, widget.devicePixelRatioF())):
         icons.paint(p, sign, box, QColor(color), 1.3)
 
 

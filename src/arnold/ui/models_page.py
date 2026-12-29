@@ -26,8 +26,9 @@ from ..models.registry import display_name
 from ..models.runtime import describe_placement
 from . import icons, theme
 from .forms import Group
-from .kit import DISCOVER_GROUPS, FilterChips, FilterPopover, RecBanner, matches, stagger_in
-from .model_detail import ModelDetailPage, ModelTile, hw_line, model_view
+from .kit import DISCOVER_GROUPS, FilterChips, FilterPopover, RecBanner, matches
+from .model_deck import Card, ModelDeck, ViewSwitch
+from .model_detail import ModelDetailPage, hw_line, model_view
 from .lists import two_lines
 from .model_library import LibraryView, count_text, filter_button
 from .model_showcase import RecommendedPage
@@ -93,7 +94,6 @@ class ModelsPage(QWidget):
         self._searched_once = False
         self._awaited = False              # a search has no answer yet
         self._job_widgets: dict[str, dict] = {}
-        self.tiles: list[ModelTile] = []
         self.filters: dict[str, set] = {"cat": set(), "tier": set(), "state": set(), "opt": {"chat"}}
         self._kind = "gguf"                # what the last search asked the Hub for (gguf, voice, decision)
         self._back_to = 0
@@ -233,11 +233,31 @@ class ModelsPage(QWidget):
         box.addLayout(line)
         self.search_status = label("", "muted")
         box.addWidget(self.search_status)
-        self.results = ScrollColumn(spacing=8)
-        self.results.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        self.results.body.setStyleSheet("background: transparent;")
-        box.addWidget(self.results, 1)
+        self.results = ModelDeck(str(self.s.config.get("ui.models_view", "grid")))
+        self.results.clicked.connect(lambda m: self.open_details(m, "Back to Discover"))
+        self.switch = ViewSwitch(self.s.config, self.results)
+        line.insertWidget(line.count() - 1, self.switch)
+        self.waiting = ScrollColumn(spacing=8)               # placeholders where the results will be
+        self.waiting.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.waiting.body.setStyleSheet("background: transparent;")
+        self.found = QStackedWidget()
+        self.found.addWidget(self.results)
+        self.found.addWidget(self.waiting)
+        box.addWidget(self.found, 1)
         return page
+
+    @property
+    def tiles(self) -> list[Card]:
+        return self.results.cards
+
+    def _wait(self, waiting: bool) -> None:
+        """Placeholders while a search is under way, the cards afterwards."""
+        self.waiting.clear()
+        self._awaited = waiting
+        if waiting:
+            self.results.set_views([], animate=False)
+            self.waiting.add(Skeleton("tiles", 7) if self.results.mode == "list" else Skeleton("cards", 12))
+        self.found.setCurrentWidget(self.waiting if waiting else self.results)
 
     def set_filters(self, filters: dict) -> None:
         self.filters = {g: set(filters.get(g, set())) for g, _ in DISCOVER_GROUPS}
@@ -273,11 +293,10 @@ class ModelsPage(QWidget):
         self._kind = search_kind(self.filters)
         self._search_seq = self.s.hub.search(query, author, self.sort.currentData(), limit=50, kind=self._kind)
         what = {"voice": "Voice Engine models", "decision": "System 1 decision models"}.get(self._kind, "GGUF models")
+        self.search_status.setProperty("role", "muted")
+        self.search_status.style().polish(self.search_status)
         self.search_status.setText(f"Searching Hugging Face for {what}…")
-        self.results.clear()
-        self.tiles = []
-        self.results.add(Skeleton("tiles", 7))              # where the results will be
-        self._awaited = True
+        self._wait(True)
 
     def _on_hub_busy(self, kind: str, busy: bool) -> None:
         if kind == "search":
@@ -286,11 +305,9 @@ class ModelsPage(QWidget):
     def _on_search(self, seq: int, payload: dict) -> None:
         if seq != self._search_seq:
             return
-        self._awaited = False
+        self._wait(False)
         if not payload.get("ok"):
             self._results = []
-            self.results.clear()
-            self.tiles = []
             self.search_status.setText(f"Search failed: {payload.get('message') or payload.get('error')} "
                                        "— nothing is shown instead of real results.")
             self.search_status.setProperty("role", "error")
@@ -317,14 +334,8 @@ class ModelsPage(QWidget):
     def _render_results(self, animate: bool = True) -> None:
         if self._awaited:                      # a search is under way: its own results come next
             return
-        self.results.clear()
-        self.tiles = []
         views = self._visible_results()
-        for v in views:
-            tile = ModelTile(v)
-            tile.clicked.connect(lambda m: self.open_details(m, "Back to Discover"))
-            self.results.add(tile)
-            self.tiles.append(tile)
+        self.results.set_views(views, animate=animate and self.isVisible())
         hidden = len(self._results) - len(views)
         why = "by filters (\u201cChat models only\u201d is one)" if "chat" in self.filters.get("opt", ()) else "by filters"
         text = f"{len(views)} models found" + (f" ({hidden} hidden {why})" if hidden else "")
@@ -332,8 +343,6 @@ class ModelsPage(QWidget):
             what = {"voice": "Voice Engine", "decision": "System 1"}.get(self._kind, "GGUF")
             text = f"No {what} models matched. Try a broader search." if self._searched_once else ""
         self.search_status.setText(text)
-        if animate and self.isVisible():
-            stagger_in(self.tiles[:12])
 
 
     # ======================================================================

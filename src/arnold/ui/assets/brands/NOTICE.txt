@@ -3,10 +3,11 @@ Model-family logos in this folder
 
 Source: @lobehub/icons-static-svg 1.107.0 (https://github.com/lobehub/lobe-icons), the monochrome
 variants, unchanged. Downloaded 2026-12-23 and checked: single-colour paths, no scripts, no external
-references. Arnold renders them in silver to identify a model's family (Qwen, DeepSeek, Llama...).
+references. More makers were added from the same version on 2026-12-29 (package checked by its
+sha512). Arnold renders them in silver to identify a model's family (Qwen, DeepSeek, Llama...).
 
 The logos are trademarks of their owners; showing them does not imply endorsement. Families without a
-logo here (e.g. MiniCPM) keep their category icon: no logo is made up.
+logo here (e.g. MiniCPM) show the first letter of their name: no logo is made up.
 
 ---- lobe-icons (LICENSE) ----
 MIT License

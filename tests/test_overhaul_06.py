@@ -178,7 +178,9 @@ def test_a_draw_first_follow_up_is_given_the_previous_answer(qapp, vworld):
     ({"id": "ggerganov/whisper.cpp"}, "openai"),
     ({"id": "microsoft/Phi-4-mini-instruct-gguf"}, "microsoft"),
     ({"id": "someone/graphite-7b"}, None),
-    ({"id": "openbmb/MiniCPM-V-4-gguf"}, None),                    # no logo shipped: the category icon instead
+    ({"id": "openbmb/MiniCPM-V-4-gguf"}, None),                    # no logo shipped: the first letter instead
+    ({"id": "tiiuae/Falcon-H1-7B-GGUF"}, "tii"), ({"id": "ai21labs/Jamba-mini-GGUF"}, "ai21"), ({"id": "x/Muse-Glimmer-30B-GGUF"}, "meta"),
+    ({"id": "google/flan-t5-xl"}, "google"), ({"id": "RekaAI/reka-flash-3"}, "reka"),
     ({"id": "unsloth/DeepSeek-R1-Distill-Qwen-14B-GGUF", "architecture": "qwen2"}, "deepseek"),   # the maker first
     ({"filename": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf", "architecture": "qwen3"}, "meta"),     # name over arch
     ({"id": "example/FLUX.1-schnell-gguf", "architecture": "qwen3"}, "flux"),
@@ -200,7 +202,7 @@ def test_every_shipped_logo_renders_silver_and_carries_no_script(qapp):
     for name in names:
         raw = (ASSETS / f"{name}.svg").read_text(encoding="utf-8").lower()
         assert "<script" not in raw and "href=\"http" not in raw and "onload" not in raw
-        pm = logo_pixmap(name, 40)
+        pm = logo_pixmap(name, 96)                              # large enough for a logo drawn in fine lines
         assert pm is not None and not pm.isNull()
         img = pm.toImage()
         seen = {img.pixelColor(x, y).name() for x in range(0, img.width(), 2) for y in range(0, img.height(), 2)
@@ -296,17 +298,15 @@ def test_web_search_is_off_at_every_start_and_the_header_switch_drives_it(qapp, 
 
 
 def test_clicking_anywhere_on_a_model_tile_opens_more_info(qapp, window):
-    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-
-    from arnold.ui.model_detail import ModelTile
 
     win, _services = window
     win.show_page("models")
     pump(qapp, 0.1)
-    tile = win.models.library_view.rows[0]
-    assert isinstance(tile, ModelTile)
-    QTest.mouseClick(tile, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(24, tile.height() // 2))
+    deck = win.models.library_view.deck
+    tile = deck.cards[0]
+    QTest.mouseClick(deck.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, deck.rect_of(0).center().toPoint())
     pump(qapp, 0.3)
     assert win.models.stack.currentWidget() is win.models.detail
     assert win.models.detail.model["key"] == tile.view["model"]["key"]

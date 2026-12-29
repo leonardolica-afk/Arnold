@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-29 (bu): 0.76 pre-alpha — models as cards, with their makers' logos
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's eye in the real window.**
+
+| item | result |
+|---|---|
+| Cards (`ui/model_deck.py`) | grid, carousel, hero, list painted by one widget; only what is in sight is drawn; nothing ticks at rest; choice in `ui.models_view` |
+| Speed (offscreen, 1300 × 820, 50 results) | results shown in 26 ms (0.75: 276 ms); a resize step of the whole window 18.5 ms, p95 20.8 (0.75: 21.9, p95 27.1); the cards alone 2 to 6 ms a frame |
+| Logos (`ui/brands.py`) | 61 makers (was 28), the first letter for the others |
+| Tests | full suite 3710 of 3710 |
+
 ## Checkpoint 2026-12-29 (bt): 0.75 pre-alpha — two knobs, one bubble, a docked panel
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending: the owner's eye in the real window.**
