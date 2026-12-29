@@ -1,5 +1,16 @@
 # Status
 
+## Checkpoint 2026-12-29 (bv): 0.77 pre-alpha — the Library, and priorities that follow the conversations
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's eye in the real window.**
+
+| item | result |
+|---|---|
+| Library (`visual/library.py`, `library.json`, `ui/library_page.py`) | 168 items on 12 shelves; every catalogue type has a valid example and a miniature (tested one by one); opens in 23 ms, nothing is read before the page is opened |
+| Examples | written by `scripts/build_visual_library.py` from the fixtures; made-up figures say so |
+| Priorities | `docs/PRIORITIES.md`, kept by the skill `recurring-limits`; `scripts/recent_limits.py` counts at the start of each Claude session (read only; no conversation text in the repository) |
+| Tests | full suite 3939 of 3939 |
+
 ## Checkpoint 2026-12-29 (bu): 0.76 pre-alpha — models as cards, with their makers' logos
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's eye in the real window.**

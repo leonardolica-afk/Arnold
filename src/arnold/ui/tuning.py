@@ -207,7 +207,7 @@ class Layout:
     header_h: int = 56
     rail_w: int = 84
     rail_compact_w: int = 60
-    rail_compact_below: int = 720     # window height below which the rail drops its labels
+    rail_compact_below: int = 748     # window height below which the rail drops its labels
     chat_fraction: float = 0.34
     chat_min: int = 300
     stage_min: int = 360

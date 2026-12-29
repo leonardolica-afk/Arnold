@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 from PySide6.QtCore import QByteArray, QEvent, QPoint, Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QVBoxLayout, QWidget
 
 from ..core import about
@@ -34,6 +34,7 @@ from .chat_page import ChatPage
 from .chrome import Header, NavRail, NotificationsPanel, StatusPanel
 from .knowledge_page import KnowledgePage
 from .layout_host import SplitHost
+from .library_page import LibraryPage
 from .logs_page import LogsPage
 from .memory_page import MemoryPage
 from .floating_chat import ChatBubble, FloatingChat
@@ -58,10 +59,10 @@ MIN_WINDOW_W, MIN_WINDOW_H = 960, 620
 
 NAV = [("overview", "overview", "Overview"), ("home", "home", "Home"), ("memory", "memory", "Memory"),
        ("knowledge", "book", "Knowledge"),
-       ("models", "models", "Models"),
+       ("models", "models", "Models"), ("library", "gallery", "Library"),
        ("browser", "browser", "Browser"), ("vault", "lock", "Vault"), ("settings", "settings", "Settings")]
 NAV_BOTTOM = [("updates", "journal", "Updates", about.version_label()), ("logs", "logs", "Logs")]    # the version, always in sight, leads to its story
-PAGES = ["overview", "home", "memory", "knowledge", "models", "browser", "vault", "settings", "updates", "logs"]
+PAGES = ["overview", "home", "memory", "knowledge", "models", "library", "browser", "vault", "settings", "updates", "logs"]
 ALIASES = {"chat": "home"}
 
 
@@ -103,6 +104,9 @@ class MainWindow(QMainWindow):
         self.knowledge = KnowledgePage(services)
         self.models = ModelsPage(services)
         step()
+        self.library = LibraryPage()
+        self.library.opened.connect(self._show_example)
+        self.library.asked.connect(self._start_question)
         self.browser = BrowserPage(services)
         self.vault = VaultPage(services)
         step()
@@ -115,7 +119,7 @@ class MainWindow(QMainWindow):
         self.overview = OverviewPage(services)
         step()
         self.stack = PageStack()
-        self.pages = {"overview": self.overview, "home": self.home, "memory": self.memory, "knowledge": self.knowledge, "models": self.models, "browser": self.browser,
+        self.pages = {"overview": self.overview, "home": self.home, "memory": self.memory, "knowledge": self.knowledge, "models": self.models, "library": self.library, "browser": self.browser,
                       "vault": self.vault, "settings": self.settings, "updates": self.updates, "logs": self.logs}
         for name in PAGES:
             self.stack.addWidget(self.pages[name])
@@ -450,6 +454,21 @@ class MainWindow(QMainWindow):
         """A picture from the Updates page goes on the stage; no message owns it."""
         self.show_page("home")
         self.stage.show_visual(spec, {"visual_id": spec["title"], "message_id": f"record-{entry}", "rev": 1})
+
+    def _show_example(self, item_id: str) -> None:
+        """An example from the Library goes on the stage; no message owns it."""
+        from ..visual import library
+        from ..visual.spec import checked_proposal
+
+        self.show_page("home")
+        self.stage.show_visual(checked_proposal(library.spec(item_id)), {"visual_id": f"library-{item_id}", "message_id": "library", "rev": 1})
+
+    def _start_question(self, start: str) -> None:
+        """The beginning of a question waits in the box for its subject."""
+        self.show_page("chat")
+        self.chat.input.setPlainText(start)
+        self.chat.input.moveCursor(QTextCursor.MoveOperation.End)
+        self.chat.input.setFocus()
 
     def _ask_about_record(self, question: str) -> None:
         self.show_page("chat")

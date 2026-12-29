@@ -80,4 +80,4 @@ def note(pt: bool = False) -> str:
             "of the kinds of visual you can draw, a 3D globe highlighting Brazil, Italy and Japan, and an "
             "interactive 3D ball-and-stick model of the caffeine molecule. Describe exactly these four briefly and "
             "invite the user to ask about a "
-            "real topic. Do not promise or describe any other visual, live data or feature.")
+            "real topic; the Library page holds an example of every kind you can draw. Do not promise or describe any other visual, live data or feature.")

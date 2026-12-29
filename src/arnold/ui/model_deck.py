@@ -32,15 +32,15 @@ KEY = "ui.models_view"
 
 
 # -- where the cards go (pure) ------------------------------------------------------------------------------------------
-def columns(width: float) -> int:
-    return max(1, int((width + GAP) // (LEAST + GAP)))
+def columns(width: float, least: float = LEAST) -> int:
+    return max(1, int((width + GAP) // (least + GAP)))
 
 
-def grid(width: float, n: int) -> tuple[list[QRectF], float]:
-    cols = columns(width)
+def grid(width: float, n: int, least: float = LEAST, high: float = HIGH) -> tuple[list[QRectF], float]:
+    cols = columns(width, least)
     w = (width - GAP * (cols - 1)) / cols
     lines = -(-n // cols)
-    return [QRectF((i % cols) * (w + GAP), (i // cols) * (HIGH + GAP), w, HIGH) for i in range(n)], max(0.0, lines * (HIGH + GAP) - GAP)
+    return [QRectF((i % cols) * (w + GAP), (i // cols) * (high + GAP), w, high) for i in range(n)], max(0.0, lines * (high + GAP) - GAP)
 
 
 def rows(width: float, n: int) -> tuple[list[QRectF], float]:
@@ -135,7 +135,7 @@ class _Canvas(QWidget):
             i = self.deck.hit(QPointF(e.pos()))
             if i >= 0:
                 c = self.deck.cards[i]
-                QToolTip.showText(e.globalPos(), c.whole + "\n" + c.view["verdict"]["why"], self)
+                QToolTip.showText(e.globalPos(), self.deck.tip(c), self)
             return True
         return super().event(e)
 
@@ -170,6 +170,7 @@ class _Canvas(QWidget):
 
 class ModelDeck(QScrollArea):
     clicked = Signal(dict)                              # a card was opened (the model it shows)
+    CARD, LEAST, HIGH = Card, LEAST, HIGH               # another kind of card brings its own (``library_page``)
 
     def __init__(self, mode: str = "grid") -> None:
         super().__init__()
@@ -197,9 +198,9 @@ class ModelDeck(QScrollArea):
         """New contents. A card that stays glides to its new place, a new one comes in."""
         now = motion.clock()
         old = {c.ident: (c, r) for c, r in zip(self.cards, self.placed())}
-        same = [str(c.ident) for c in self.cards] == [Card(v).ident for v in views]
+        same = [str(c.ident) for c in self.cards] == [self.CARD(v).ident for v in views]
         front = self.cards[self.at].ident if self.at < len(self.cards) else ""
-        self.cards = [Card(v) for v in views]
+        self.cards = [self.CARD(v) for v in views]
         came = False
         for i, c in enumerate(self.cards):
             if c.ident in old:
@@ -235,6 +236,9 @@ class ModelDeck(QScrollArea):
         self.anim.track("come").set(0.0)
         self.anim.go("come", 1.0, (11 * 0.03 + COME_S) * 1000 + 40, motion.LIGHT)
 
+    def tip(self, c: Card) -> str:
+        return c.whole + "\n" + c.view["verdict"]["why"]
+
     def count(self) -> int:
         return len(self.cards)
 
@@ -261,7 +265,7 @@ class ModelDeck(QScrollArea):
             return [r for r, _a in fan(w, h, n, self.anim.springs["at"].x)]
         if self.mode == "hero":
             return hero(w, h, n)[1]
-        return (grid if self.mode == "grid" else rows)(w, n)[0]
+        return grid(w, n, self.LEAST, self.HIGH)[0] if self.mode == "grid" else rows(w, n)[0]
 
     def placed(self) -> list[QRectF]:
         """Where every card is on this frame."""
@@ -282,13 +286,13 @@ class ModelDeck(QScrollArea):
         self.anim.go("go", 1.0, GLIDE_MS, motion.RELEASE)
 
     def _across(self, w: float) -> int:
-        return columns(w) if self.mode == "grid" else max(1, int((w + 10) // 200)) if self.mode == "hero" else 0
+        return columns(w, self.LEAST) if self.mode == "grid" else max(1, int((w + 10) // 200)) if self.mode == "hero" else 0
 
     def _fit(self) -> None:
         """The surface is as tall as its cards."""
         self._w = w = max(1.0, self.width() - (0.0 if self.mode == "carousel" else BAR))
         h, n = float(self.viewport().height()), len(self.cards)
-        tall = {"carousel": lambda: 0.0, "hero": lambda: hero(w, h, n)[2] if n else 0.0, "grid": lambda: grid(w, n)[1], "list": lambda: rows(w, n)[1]}[self.mode]()
+        tall = {"carousel": lambda: 0.0, "hero": lambda: hero(w, h, n)[2] if n else 0.0, "grid": lambda: grid(w, n, self.LEAST, self.HIGH)[1], "list": lambda: rows(w, n)[1]}[self.mode]()
         if self.canvas.minimumHeight() != int(tall + 4):
             self.canvas.setMinimumHeight(int(tall + 4))
         self._cols = self._across(w)

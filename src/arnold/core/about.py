@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.76"
+VERSION = "0.77"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.77", "2026-12-29", [
+        "A new page, Library, holds everything Arnold can draw: 113 kinds of chart, diagram, map, sheet, formula, 3D scene and simulation, and 55 live labs, "
+        "each with a small picture of a real example, sorted on twelve shelves and searchable",
+        "A click puts the example on the stage; \u201cAsk for one\u201d begins the question for a subject of your own",
+        "Every example with figures says that they are made up",
+    ]),
     ("0.76", "2026-12-29", [
         "My models and Discover show cards with the maker's logo, and four small buttons choose how: a grid, a carousel, one model large with the others under it, or a list. "
         "The choice holds for both pages and is kept",
