@@ -87,6 +87,20 @@ DEFAULTS: dict[str, Any] = {
         "suggest": True,                  # what is learned in the chat is proposed for the vault (never written by itself)
         "always": "",                     # the note whose words go with every reply; "" = the one of type "interaction-guide"
         "pinned": [],                     # notes the owner pinned
+        "look": {                         # how the map of the notes is drawn (ui/map_look.py, ui/palette.py)
+            "map": True,                  # beside the note
+            "map_width": 330,
+            "preset": "arnold",           # a palette of ui/palette.PRESETS, or "own": the three numbers below
+            "base": 228.0,                # hue the others step away from
+            "spread": 1.0,                # how far
+            "strength": 1.0,
+            "by": "group",                # what a colour says: group, sure (how sure the note is), age
+            "slots": [],                  # [group, step of the palette]: a group keeps its colour
+            "size": 1.0,                  # of the dots
+            "names": True,
+            "missing": True,              # names that are linked and have no note
+            "learned": True,              # what Arnold learned by itself, around the notes it belongs to
+        },
     },
     "record": {                           # Arnold Updates: its own development, record.db (the Overview's node)
         "core": True,                     # the reasoning model is given the entries a question about Arnold is about
@@ -369,6 +383,14 @@ class ConfigStore:
         d["min_probability"] = min(0.99, max(0.0, float(d["min_probability"])))
         g = self._data["general"]
         g["new_chat_after_min"] = min(24 * 60, max(1, int(g["new_chat_after_min"])))
+        look = self._data["knowledge"]["look"]
+        look["map_width"] = min(700, max(240, int(look["map_width"])))
+        look["base"] = float(look["base"]) % 360
+        look["spread"], look["strength"] = min(1.0, max(0.0, float(look["spread"]))), min(1.3, max(0.3, float(look["strength"])))
+        look["size"] = min(1.6, max(0.6, float(look["size"])))
+        if look["by"] not in ("group", "sure", "age"):
+            look["by"] = "group"
+        look["slots"] = [[str(s[0]), int(s[1])] for s in look["slots"] if isinstance(s, (list, tuple)) and len(s) == 2 and isinstance(s[1], int)][:200]
         u = self._data["ui"]
         if u["reduced_motion"] not in ("system", "on", "off"):
             u["reduced_motion"] = "system"

@@ -79,7 +79,7 @@ PARTS = (
     Part("identity", "Identity", "person", "0.0", "keep", (("0.0", "Name, manner and what you chose to tell it, in a file of its own that no model can change."),),
          r"identity|persona|(?<!api )profile"),
     Part("knowledge", "Knowledge", "document", "0.72", "keep",
-         (("0.72", "A folder of Markdown notes to read, write, search and see as a map. Not used for thinking yet."), ("0.73", "Both minds are given the passages a question is about; a keeper decides what may be written back."), ("0.82", "Say \u201cnote this\u201d and I write a note from the conversation.")), r"\bknowledge\b|\bnotes?\b|written word|obsidian"),
+         (("0.72", "A folder of Markdown notes to read, write, search and see as a map. Not used for thinking yet."), ("0.73", "Both minds are given the passages a question is about; a keeper decides what may be written back."), ("0.82", "Say \u201cnote this\u201d and I write a note from the conversation."), ("0.83", "The map stands beside the note and shows what I wrote and learned.")), r"\bknowledge\b|\bnotes?\b|written word|obsidian"),
     Part("vault", "Vault", "lock", "0.01", "keep", (("0.01", "Encrypted personal data. It never reaches an API model."), ("0.80", "You choose the password at the first use; none is built in.")), r"vault"),
     Part("self", "Self-knowledge", "document", "0.04", "keep",
          (("0.04", "A file with its version, abilities and limits, in every prompt."), ("0.41", "The same, now written from the full list of changes."),

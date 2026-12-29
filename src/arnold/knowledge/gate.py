@@ -124,8 +124,9 @@ def judge(index: Index, statement: str, how: str = TOLD, target: str = "") -> Ju
     return Judgement(NEW, text, path)
 
 
-def place(index: Index, text: str) -> str:
-    """The note a statement belongs to: the one that speaks most of its subject, else the inbox."""
+def place(index: Index, text: str, least: float = 3.0) -> str:
+    """The note a statement belongs to: the one that speaks most of its subject, else the inbox. ``least``: how clearly it must be
+    that note (the map, which writes nothing, is content with less)."""
     terms = {t: w for t, w in _terms(text, "").items() if t not in _GENERIC}
     if not terms:
         return INBOX
@@ -143,7 +144,7 @@ def place(index: Index, text: str) -> str:
         if p not in by_name or _RULES.search(str(index.notes[p].front.get("type") or index.notes[p].name)):
             del score[p]
     best = max(score, key=lambda p: (score[p], p), default="")
-    return best if best and score[best] >= 3.0 else INBOX
+    return best if best and score[best] >= least else INBOX
 
 
 # -- the words that are written ----------------------------------------------------------------------------------------

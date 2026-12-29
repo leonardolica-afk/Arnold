@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.82"
+VERSION = "0.83"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,15 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.83", "2026-12-29", [
+        "The map of the notes stands beside the open note and is there from the start; it can take the whole room (Ctrl+G), be made wider or be put away, and in a small window it moves under the files",
+        "What Arnold did looks different on it: a note it wrote is a small eye, and what it learned in conversations circles the note it belongs to as small rings; a click shows it in Memory",
+        "Colours follow one rule now: Arnold's blue and seven steps away from it, equally strong, chosen so that colour-blind eyes can tell them apart too. A drop above the map opens the appearance: five palettes, one of your own, "
+        "what a colour says (group, how sure, how new), the colour of every group, size and names",
+        "The map moves: notes appear from the middle outwards, a light runs along the links under the pointer, a new note sends out a ring, and a note has the same sign in the list as on the map",
+        "Model cards carry a breath of the colour of their kind; the name of the Settings page is as large as that of the others",
+        "Moving the pointer over the banner \u201cRecommended for this PC\u201d no longer raises an error (a missing name since 0.65)",
+    ]),
     ("0.82", "2026-12-29", [
         "\u201cNote this\u201d, \u201ccreate me a note\u201d, \u201ccreate a note about \u2026\u201d, \u201canota isso\u201d: Arnold reads the conversation and writes a note with a title, a summary, points and "
         "open questions into the Knowledge folder, in a folder of its own. Only when asked; the reply names the note, and a click opens it",

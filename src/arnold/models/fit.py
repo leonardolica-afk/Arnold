@@ -43,14 +43,14 @@ TIERS = {
 }
 TIER_ORDER = ["recommended", "full", "ram", "slow", "beyond", "unknown"]
 
-CATEGORIES = {                      # functional categories with their colour
-    "conversational": ("Conversational", "#65D8E7"),
-    "image": ("Image Generation", "#9887EF"),
-    "multimodal": ("Multi-Modal", "#D9A441"),
-    "coder": ("Coder", "#4FC79A"),
-    "agentic": ("Agentic", "#E77FA6"),
-    "voice": ("Voice Engine", "#7FA3F2"),        # speech recognition / synthesis for the Auditory Cortex
-    "decision": ("System 1", "#3DBBA4"),         # fast typed-decision models for the Brainstem
+CATEGORIES = {                      # functional categories with their colour: steps of the default palette (ui/palette.py)
+    "conversational": ("Conversational", "#4FC7F6"),
+    "image": ("Image Generation", "#9D6FBE"),
+    "multimodal": ("Multi-Modal", "#C99436"),
+    "coder": ("Coder", "#9CE79E"),
+    "agentic": ("Agentic", "#F695BB"),
+    "voice": ("Voice Engine", "#8399EC"),        # speech recognition / synthesis for the Auditory Cortex
+    "decision": ("System 1", "#0D9B8B"),         # fast typed-decision models for the Brainstem
 }
 CPU_CATEGORIES = {"voice"}                      # run on the CPU worker: judged against system RAM only
 CHAT_CATEGORIES = {"conversational", "multimodal", "coder", "agentic"}   # what the reasoning core can load

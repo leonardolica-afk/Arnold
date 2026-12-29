@@ -186,6 +186,7 @@ class MainWindow(QMainWindow):
         self.dial = CornerDial(services.governor, self.stage, services.effort)
         self.presence = Presence(services.governor, parent=self)
         self.overview.navigate.connect(self.open_target)
+        self.knowledge.navigate.connect(self.open_target)
         self.settings.navigate.connect(self.open_target)
         self.overview.open_model.connect(self._open_model_info)
 
@@ -291,6 +292,8 @@ class MainWindow(QMainWindow):
         elif page == "models" and target.get("find") in FINDS:
             query, cats = FINDS[target["find"]]
             self.models.find(query, cats)
+        elif page == "memory" and target.get("memory"):
+            self.memory.reveal(int(target["memory"]))
         elif page == "knowledge" and target.get("section") == "review":
             self.knowledge.view.select("review")
         elif page == "knowledge" and target.get("note"):

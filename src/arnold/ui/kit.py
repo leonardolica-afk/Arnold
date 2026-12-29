@@ -23,6 +23,7 @@ from . import icons, motion, theme
 from .animated import Anim, driver, ms, reduced_motion
 from .chrome import IconButton
 from .glass import Frost, Rest
+from .tuning import T
 from .widgets import ScrollColumn, flow
 
 EASE_OUT = motion.CubicBezier(0.22, 1.0, 0.36, 1.0)

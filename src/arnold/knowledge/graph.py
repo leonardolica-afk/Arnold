@@ -1,7 +1,9 @@
 """The vault as a picture: which notes are joined, which belong together, and where each stands.
 
 Groups are the folders; in a flat vault they are the headings of its index note (the one that links to most others), under which
-its author already sorted them. Places come from a force layout computed once, off the window's thread, the same for the same notes.
+its author already sorted them. What Arnold wrote is a group of its own, so its first note does not change how the others are
+sorted. What it learned without writing a note (``core/memory``) has no dot: a ``Fact`` circles the note it belongs to, or Arnold
+itself where no note speaks of it. Places come from a force layout computed once, off the window's thread, the same for the same notes.
 """
 from __future__ import annotations
 
@@ -20,6 +22,24 @@ class Dot:
     group: str
     weight: int                                     # how many links it has
     missing: bool = False
+    own: bool = False                               # Arnold wrote it
+    sure: str = ""                                  # how sure it is (``note.SURE``)
+    saved: float = 0.0                              # when it was last written, seconds
+
+    @property
+    def key(self) -> str:
+        """What it is known by when the vault is read again (Arnold's own dot is not a note called Arnold)."""
+        return self.name if self.path or self.missing else "\0"
+
+
+@dataclass(frozen=True)
+class Fact:
+    id: int
+    text: str
+    at: int                                         # the dot it circles
+
+
+ARNOLD, WROTE = "Arnold", "From Arnold"             # the dot that is Arnold itself; the group of what it wrote
 
 
 @dataclass
@@ -27,6 +47,9 @@ class Graph:
     dots: list[Dot] = field(default_factory=list)
     lines: list[tuple[int, int]] = field(default_factory=list)     # from, to
     groups: list[str] = field(default_factory=list)                # the largest first
+    ties: list[tuple[int, int]] = field(default_factory=list)      # Arnold's dot to the notes it wrote: not links of the vault
+    facts: list[Fact] = field(default_factory=list)
+    arnold: int = -1                                               # its dot, if it has one
 
     def around(self, i: int) -> tuple[set[int], set[int]]:
         """(dots it links to, dots that link to it)."""
@@ -35,20 +58,21 @@ class Graph:
 
 def groups(index: Index) -> dict[str, str]:
     with index.lock:
-        notes = dict(index.notes)
+        own = {p: WROTE for p, n in index.notes.items() if n.by_arnold}
+        notes = {p: n for p, n in index.notes.items() if p not in own}
         if any(n.folder for n in notes.values()):
-            return {p: n.folder.split("/")[0] or "Top level" for p, n in notes.items()}
+            return {p: n.folder.split("/")[0] or "Top level" for p, n in notes.items()} | own
         out = {p: len(index.outgoing(p)[0]) for p in notes}
         # the index note: one that says it is one, else the note with most links, if it leads to a good part of the vault
         hub = max(notes, key=lambda p: (str(notes[p].front.get("type", "")).lower() in ("index", "moc", "map"), out[p]), default="")
         if not hub or out[hub] < max(3, len(notes) // 3):
-            return {p: (n.tags[0] if n.tags else "Notes") for p, n in notes.items()}
+            return {p: (n.tags[0] if n.tags else "Notes") for p, n in notes.items()} | own
         found = {hub: "Index"}
         for link in notes[hub].links:
             to = index.resolve(link.target, hub)
-            if to and to not in found:
+            if to and to not in found and to not in own:
                 found[to] = _heading_at(index, hub, link.start) or "Index"
-        return {p: found.get(p, "Other notes") for p in notes}
+        return {p: found.get(p, "Other notes") for p in notes} | own
 
 
 def _heading_at(index: Index, path: str, at: int) -> str:
@@ -57,7 +81,8 @@ def _heading_at(index: Index, path: str, at: int) -> str:
     return next((s.heading for s in reversed(index.notes[path].sections) if s.line <= line), "")
 
 
-def build(index: Index, missing: bool = True) -> Graph:
+def build(index: Index, missing: bool = True, facts: list[tuple[int, str, str]] = ()) -> Graph:
+    """``facts``: (number, words, the note they belong to or "") of what Arnold learned by itself."""
     with index.lock:
         group, dots, at, lines = groups(index), [], {}, set()
         for p, n in sorted(index.notes.items()):
@@ -74,25 +99,36 @@ def build(index: Index, missing: bool = True) -> Graph:
                 lines.add((at[p], at[key]))
     weight = Counter(i for line in lines for i in line)
     sizes = Counter(g for _p, _n, g, _m in dots)
-    return Graph([Dot(p, n, g, weight[i], m) for i, (p, n, g, m) in enumerate(dots)], sorted(lines), [g for g, _n in sizes.most_common()])
+    out = []
+    for i, (p, n, g, m) in enumerate(dots):
+        note = index.notes.get(p)
+        out.append(Dot(p, n, g, weight[i], m, bool(note and note.by_arnold), note.confidence if note else "", index.stamps[p][0] / 1e9 if p in index.stamps else 0.0))
+    graph = Graph(out, sorted(lines), [g for g, _n in sizes.most_common()])
+    wrote = [i for i, d in enumerate(out) if d.own]
+    if out and (wrote or facts):
+        graph.arnold = len(out)
+        out.append(Dot("", ARNOLD, "", len(wrote), own=True))
+        graph.ties = [(graph.arnold, i) for i in wrote]
+        graph.facts = [Fact(n, text, at.get(p, graph.arnold)) for n, text, p in facts]
+    return graph
 
 
 def places(graph: Graph, before: dict[str, tuple[float, float]] | None = None, steps: int = 0) -> list[tuple[float, float]]:
-    """A place for every dot, about one unit apart. ``before``: places by name that are kept as the start, so a small change
+    """A place for every dot, about one unit apart. ``before``: places by key that are kept as the start, so a small change
     of the vault is a small change of the picture."""
     n, before = len(graph.dots), before or {}
     if n == 0:
         return []
     rng = random.Random(7)
-    order = {g: i for i, g in enumerate(graph.groups)}
+    order = {g: i for i, g in enumerate([*graph.groups, ""])}         # (Arnold's own dot has no group)
     spread = math.sqrt(n) * 0.9
     xs, ys = [], []
     for d in graph.dots:
         turn = math.tau * order[d.group] / len(order)
-        x, y = before.get(d.name, (math.cos(turn) * spread + rng.uniform(-0.8, 0.8), math.sin(turn) * spread + rng.uniform(-0.8, 0.8)))
+        x, y = before.get(d.key, (math.cos(turn) * spread + rng.uniform(-0.8, 0.8), math.sin(turn) * spread + rng.uniform(-0.8, 0.8)))
         xs.append(x)
         ys.append(y)
-    known = sum(d.name in before for d in graph.dots)
+    known = sum(d.key in before for d in graph.dots)
     steps = steps or (60 if known > 0.8 * n else 260 if n <= 400 else 140)
     heat = 0.12 if known > 0.8 * n else 0.5
     degree = [max(1, d.weight) for d in graph.dots]
@@ -115,7 +151,7 @@ def places(graph: Graph, before: dict[str, tuple[float, float]] | None = None, s
                     fy[i] += dy * push
                     fx[j] -= dx * push
                     fy[j] -= dy * push
-        for a, b in graph.lines:
+        for a, b in graph.lines + graph.ties:
             dx, dy = xs[b] - xs[a], ys[b] - ys[a]
             pull = 0.22 / math.sqrt(min(degree[a], degree[b]))        # a hub does not swallow its notes
             fx[a] += dx * pull

@@ -91,7 +91,8 @@ Each step must end with:
   or list, painted by one widget), `visual/library.py` + `library.json` + `ui/library_page.py` (an example of everything Arnold draws).
 - Since 0.78: `core/performance.py` (pure: score, expectation, causes, log, words) and `core/selfwatch.py` (`SelfWatch` measures each
   local reply, `SelfTest` runs the tests), shown by `ui/replies.py`. Since 0.79 `core/placer.py` (the big model goes back to the card by itself). Since 0.81 `llm/ahead.py` (the big model reads while the small one guesses).
-- Since 0.82: `knowledge/scribe.py` ("note this": a note made from the conversation, on order only).
+- Since 0.82: `knowledge/scribe.py` ("note this": a note made from the conversation, on order only). Since 0.83 `ui/palette.py` (the one
+  rule for colours that tell groups and kinds apart), `ui/knowledge_graph.py` (the map beside the note), `ui/map_look.py` (its appearance).
 - What to work on next: `docs/PRIORITIES.md`, ordered by what goes wrong in real conversations. The skill `recurring-limits` keeps it
   and runs at the start of every Claude session.
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:

@@ -201,7 +201,11 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * `index.py` compares time and size, reads what differs, recognises renames by content. A write by Arnold is entered at once with its
   digest, so its own echo is no news: there is no loop. FTS5 over sections; links are resolved like Obsidian does (path, name, alias).
 * `note.py`: front matter through `yaml.safe_load`; `confidence` as one of six kinds; `stale()` by kind and age or `review:`.
-* `graph.py`: groups are folders, or in a flat vault the headings of its index note; force layout in the background.
+* `graph.py`: groups are folders, or in a flat vault the headings of its index note; what Arnold wrote is a group of its own; force layout in
+  the background. `Fact`s (accepted memories without a note) circle the note `gate.place` finds for them, or Arnold's own dot.
+* Colours come from `ui/palette.py` (0.83): hue, spread and strength are chosen, lightness is solved so that any two of the eight steps stay
+  apart, also for colour-blind eyes. `fit.CATEGORIES` holds steps of the default palette as plain values (a test compares them). A ninth
+  group is grey; an order (how sure, how new) is one hue from dim to bright. Never pick a new colour for a group by hand.
 * **In a turn (0.73)**, `turn.py` is the only door between the chat and the vault. `may_read(services, reader, kind)`: the switches
   `knowledge.core` and `knowledge.cortex`; an API model only with both `privacy.share_profile_with_api` and `knowledge.share_with_api`.
 

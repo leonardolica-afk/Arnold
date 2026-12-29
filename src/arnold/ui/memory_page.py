@@ -103,6 +103,19 @@ class MemoryPage(QWidget):
         super().showEvent(event)
         self.refresh()
 
+    def reveal(self, number: int) -> bool:
+        """Show one memory, chosen and in view (a click on it on the map of the notes)."""
+        self.q.clear()
+        self.refresh()
+        for widget in (self.memories, self.rules):
+            for i in range(widget.count()):
+                if widget.item(i).data(Qt.ItemDataRole.UserRole) == number:
+                    widget.setCurrentRow(i)
+                    widget.scrollToItem(widget.item(i))
+                    widget.setFocus()
+                    return True
+        return False
+
     def refresh(self) -> None:
         query = self.q.text().strip()
         try:

@@ -12,7 +12,7 @@ from functools import lru_cache
 from typing import Optional
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QSizePolicy, QToolTip, QWidget
 
 from ..models.hub import format_count, format_params, format_size
@@ -452,16 +452,28 @@ class ModelDeck(QScrollArea):
             p.drawRoundedRect(QRectF(w / 2 - n * 7 + i * 14 + 4 - 4 * near, y - 3, 6 + 8 * near, 6), 3, 3)
 
     @staticmethod
-    def _plate(p: QPainter, r: QRectF, hover: float, lit: bool, radius: float = theme.R_CARD) -> None:
-        p.setBrush(_mixc(theme.PANEL, "#141B23", hover))
-        p.setPen(QPen(_mixc(theme.SELECTED_EDGE if lit else theme.HAIRLINE_SOFT, theme.GLOW if lit else theme.SELECTED_EDGE, hover if not lit else 0.55), 1))
+    def _plate(p: QPainter, r: QRectF, hover: float, lit: bool, radius: float = theme.R_CARD, tint: str = "") -> None:
+        """The ground of a card. ``tint``: the colour of the model's kind, a breath of it from the corner where its sign stands."""
+        ground, edge = _mixc(theme.PANEL, "#141B23", hover), _mixc(theme.SELECTED_EDGE if lit else theme.HAIRLINE_SOFT, theme.GLOW if lit else theme.SELECTED_EDGE, hover if not lit else 0.55)
+        if tint:
+            reach = min(r.width(), 460.0)                       # a long row is not washed over from end to end
+            wash = QRadialGradient(r.topLeft(), max(reach, r.height()) * 1.05)
+            for stop, much in ((0.0, 0.17 + 0.05 * hover), (0.5, 0.07 + 0.03 * hover), (1.0, 0.018)):
+                wash.setColorAt(stop, _mixc(ground, tint, much))
+            p.setBrush(wash)
+            edge = _mixc(edge, tint, 0.16 if lit else 0.2 + 0.16 * hover)
+        else:
+            p.setBrush(ground)
+        p.setPen(QPen(edge, 1))
         p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
 
     def _badge(self, p: QPainter, c: Card, box: QRectF) -> None:
-        shine = QLinearGradient(box.topLeft(), box.bottomRight())
-        shine.setColorAt(0.0, QColor(255, 255, 255, 18))
-        shine.setColorAt(1.0, QColor(255, 255, 255, 4))
-        p.setPen(QPen(QColor(255, 255, 255, 20), 1))
+        shine, kind = QLinearGradient(box.topLeft(), box.bottomRight()), QColor(c.view["cat_color"])
+        for stop, alpha in ((0.0, 46), (1.0, 14)):
+            kind.setAlpha(alpha)
+            shine.setColorAt(stop, kind)
+        kind.setAlpha(52)
+        p.setPen(QPen(kind, 1))
         p.setBrush(shine)
         p.drawRoundedRect(box, box.width() * 0.26, box.width() * 0.26)
         side = round(box.width() * 0.56)
@@ -494,7 +506,7 @@ class ModelDeck(QScrollArea):
     def _card(self, p: QPainter, c: Card, r: QRectF, hover: float, front: bool, ink: Optional[float] = None) -> None:
         """One card at whatever size it has on this frame: a slim one is a line, a tall one a full card. In the carousel the plate
         stays solid (nothing shines through from behind) and only the words fade (``ink``)."""
-        self._plate(p, r, hover, front or c.view["active"])
+        self._plate(p, r, hover, front or c.view["active"], tint=c.view["cat_color"])
         if ink is not None:
             p.setOpacity(ink)
         x, y, w, h = r.x(), r.y(), r.width(), r.height()
@@ -563,7 +575,7 @@ class ModelDeck(QScrollArea):
 
     def _large(self, p: QPainter, c: Card, r: QRectF, hover: float, drop: float) -> None:
         """The hero's card."""
-        self._plate(p, r, hover, c.view["active"], theme.R_SHEET)
+        self._plate(p, r, hover, c.view["active"], theme.R_SHEET, c.view["cat_color"])
         low = r.height() < 232                          # a low window: without the sentence about the fit
         side = min(132.0, r.height() - 60, r.width() * 0.22)
         self._badge(p, c, QRectF(r.x() + 30, r.y() + 30, side, side))

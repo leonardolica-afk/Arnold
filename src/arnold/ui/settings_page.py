@@ -68,8 +68,8 @@ class SettingsPage(QWidget):
         self.stack = QStackedWidget()
         left = QVBoxLayout()
         left.setSpacing(8)
-        caption = label("Settings", "section", wrap=False)
-        caption.setContentsMargins(12, 8, 0, 0)
+        caption = label("Settings", "title", wrap=False)      # as large as the name of any other page: it is this page's
+        caption.setContentsMargins(12, 0, 0, 6)
         left.addWidget(caption)
         left.addWidget(self.nav, 1)
         outer.addLayout(left)

@@ -359,7 +359,15 @@ def test_a_flat_vault_is_grouped_by_its_index_note(tmp_path):
         (tmp_path / "v" / f"{name}.md").write_text(text, encoding="utf-8")
     i = Index(Files(tmp_path / "v"))
     i.sync()
-    assert G.groups(i) == {"Home.md": "Index", "A.md": "Work", "B.md": "Work", "C.md": "Life", "D.md": "Other notes"}
+    owner = {"Home.md": "Index", "A.md": "Work", "B.md": "Work", "C.md": "Life", "D.md": "Other notes"}
+    assert G.groups(i) == owner
+    (tmp_path / "v" / "From Arnold").mkdir()                                         # Arnold's first note, in a folder of its own ...
+    (tmp_path / "v" / "From Arnold" / "E.md").write_text("---\nauthor: arnold\n---\n[[A]]", encoding="utf-8")
+    i.sync()
+    assert G.groups(i) == {**owner, "From Arnold/E.md": G.WROTE}                     # ... leaves the others sorted as they were
+    g = G.build(i, facts=[(1, "one", "A.md"), (2, "two", ""), (3, "three", "gone.md")])
+    assert [g.dots[f.at].name for f in g.facts] == ["A", "Arnold", "Arnold"] and [d.name for d in g.dots if d.own] == ["E", "Arnold"]
+    assert len(G.places(g)) == len(g.dots) and all(g.arnold not in line for line in g.lines)      # its ties are no links of the vault
     i.close()
 
 

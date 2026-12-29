@@ -34,6 +34,7 @@ conversation showed it.
 | limitation | version | checked how |
 |---|---|---|
 | The hardware panel was cut beside its scrollbar and always covered the page | 0.75 | built: pictures at four widths |
+| The colours of the map and of the model kinds looked random, some alike for colour-blind eyes | 0.83 | built: measured (smallest distance 0.4 before, 8.0 now), pictures |
 | Long file names cluttered the header; everything was almost white | 0.75 | built: pictures |
 | Model lists were slow and without logos | 0.76 | built: measured offscreen |
 | Nobody could see what Arnold can draw | 0.77 | built: pictures, a test for every type |

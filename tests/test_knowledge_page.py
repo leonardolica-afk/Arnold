@@ -218,7 +218,7 @@ def test_what_is_joined_is_beside_the_note(qapp, page):
 
 
 def test_the_map(qapp, page):
-    page.view.select("map")
+    assert page.map.isVisible() and page.right.isVisible() and page.map_button.isChecked()            # there without being asked for
     assert wait_until(qapp, lambda: len(page.map.spots) == 5, 5)
     pump(qapp, 0.6)
     page.grab()
@@ -227,12 +227,148 @@ def test_the_map(qapp, page):
     assert page.map.hit(spot) == i
     QTest.mouseMove(page.map, spot.toPoint())
     QTest.mouseClick(page.map, Qt.MouseButton.LeftButton, pos=spot.toPoint())
-    assert page.note.path == "Career.md" and page.view.current == "note"
+    assert page.note.path == "Career.md" and page.map.chosen == "Career.md"
     (page.root / "Extra.md").write_text("[[Career]]", encoding="utf-8")
-    page.view.select("map")
     assert wait_until(qapp, lambda: len(page.map.spots) == 6, 5)
     page.map.off.add(page.map.graph.dots[i].group)
     assert not page.map.lit(next(n for n, d in enumerate(page.map.graph.dots) if d.name == "Career"))
+
+
+def dot(p, name):
+    return next(i for i, d in enumerate(p.map.graph.dots) if d.name == name)
+
+
+def mapped(qapp, page, dots=5):
+    assert wait_until(qapp, lambda: len(page.map.spots) == dots, 5)
+    pump(qapp, 0.1)
+
+
+def test_the_map_takes_the_room_and_gives_it_back(qapp, page):
+    mapped(qapp, page)
+    page.open_note("Career.md")
+    small, home = page.map.width(), page.map.parentWidget()
+    page.enlarge(True)
+    pump(qapp, 0.6)
+    assert page.map.width() > 1.5 * small and not page.middle.isVisible() and page.info.isVisible()
+    QTest.keyClick(page.map, Qt.Key.Key_Escape)
+    pump(qapp, 0.05)
+    assert page.big is False and page.middle.isVisible() and page.map.width() == small
+    page.enlarge(True)
+    page.open_note("Food.md")                                                        # a note that is opened is seen
+    assert page.big is False and page.note.isVisible()
+    page.enlarge(True)
+    page.view.select("review")                                                       # and so is the review
+    assert page.big is False and page.review.isVisible()
+    page.view.select("note")
+    page.resize(840, 540)
+    pump(qapp, 0.05)
+    assert page.map.isVisible() and page.map_box.parentWidget() is page._files_side and not page.right.isVisible()
+    page.enlarge(True)
+    assert page.map.parentWidget() is home and page.right.isVisible() and page.minimumSizeHint().width() <= 876
+    page.enlarge(False)
+    page.resize(1200, 700)
+    pump(qapp, 0.05)
+    page.show_map(False)
+    assert not page.map.isVisible() and page.s.config.get("knowledge.look.map") is False
+    page._keys["Ctrl+G"].activated.emit()                                              # asked for: it is there again, large
+    assert page.big and page.map.isVisible()
+
+
+def test_the_map_keeps_its_width_and_leaves_the_note_room(qapp, page):
+    mapped(qapp, page)
+    page._widen(420, True)
+    pump(qapp, 0.05)
+    assert page.s.config.get("knowledge.look.map_width") == 420 and page.right.width() == 420 + 25
+    page._widen(5000, True)
+    page.resize(1030, 700)
+    pump(qapp, 0.05)
+    assert page.middle.width() >= KP.NOTE_W and page.minimumSizeHint().width() <= 876
+
+
+def test_the_map_rests(qapp, page):
+    mapped(qapp, page)
+    assert wait_until(qapp, lambda: page.map.anim._token is None, 4)
+    page.map.point("Food.md")
+    assert page.map.over == dot(page, "Food") and page.map.anim._token is not None
+    page.map.point("")
+    assert page.map.over == -1 and wait_until(qapp, lambda: page.map.anim._token is None, 3)
+
+
+def test_a_new_note_joins_the_map_where_the_others_stay(qapp, page):
+    mapped(qapp, page)
+    wait_until(qapp, lambda: page.map.anim._token is None, 4)
+    before = page.map.at(dot(page, "Home"))
+    (page.root / "Extra.md").write_text("[[Career]]", encoding="utf-8")
+    seen = []
+    page.map.shown.connect(lambda: seen.append((page.map.at(dot(page, "Home")), set(page.map._born))))
+    assert wait_until(qapp, lambda: seen, 5)
+    assert seen[0][1] == {dot(page, "Extra")} and (seen[0][0] - before).manhattanLength() < 25        # it glides from where it was
+
+
+def test_what_arnold_did_looks_different(qapp, page):
+    class Store:
+        rows = [{"id": 7, "text": "The user bakes bread with rye.", "kind": "semantic"}, {"id": 8, "text": "The user plays the cello.", "kind": "semantic"},
+                {"id": 9, "text": "Never use tables.", "kind": "procedural"}]
+
+        def memories(self, _statuses, _limit):
+            return self.rows
+
+    page.s.memory = Store()
+    (page.root / "Rye.md").write_text("---\nauthor: arnold\n---\n# Rye\n[[Food]]\n", encoding="utf-8")
+    assert wait_until(qapp, lambda: any(d.own and d.path for d in page.map.graph.dots) and page.map.graph.facts, 5)
+    g = page.map.graph
+    assert g.dots[g.arnold].path == "" and g.ties == [(g.arnold, dot(page, "Rye"))]
+    assert {f.id: g.dots[f.at].name for f in g.facts} == {7: "Food", 8: "Arnold"}                      # a rule is about nobody
+    assert page.map.sign_of("Rye.md") == (KP.theme.FOCUS, True) and page.map.sign_of("Food.md")[1] is False
+    went, opened = [], []
+    page.navigate.connect(went.append)
+    page.map.opened.connect(lambda *a: opened.append(a))
+    wait_until(qapp, lambda: page.map.anim._token is None, 4)
+    spot = next(c for n, c in page.map._moons() if g.facts[n].id == 7)
+    QTest.mouseClick(page.map, Qt.MouseButton.LeftButton, pos=spot.toPoint())
+    QTest.mouseClick(page.map, Qt.MouseButton.LeftButton, pos=page.map.at(g.arnold).toPoint())
+    assert went == [{"page": "memory", "memory": 7}] and not opened
+    page.hide()
+    Store.rows = Store.rows[1:]                                                      # forgotten in Memory
+    page.show()
+    assert wait_until(qapp, lambda: [f.id for f in page.map.graph.facts] == [8], 5)
+    page.s.config.set("knowledge.look.learned", False)
+    assert wait_until(qapp, lambda: not page.map.graph.facts, 5)
+
+
+def test_a_group_keeps_its_colour(qapp, page):
+    mapped(qapp, page)
+    was = page.map.sign_of("Projects/Rocket.md")[0]
+    for i in range(6):
+        (page.root / "More").mkdir(exist_ok=True)
+        (page.root / "More" / f"n{i}.md").write_text("words", encoding="utf-8")
+    assert wait_until(qapp, lambda: "More" in page.map.graph.groups, 5)
+    assert page.map.graph.groups[0] == "More" and page.map.sign_of("Projects/Rocket.md")[0] == was != page.map.sign_of("More/n1.md")[0]
+    assert dict(page.s.config.get("knowledge.look.slots")).keys() == {"Projects", "More"}
+
+
+def test_the_look_is_chosen_and_kept(qapp, page):
+    mapped(qapp, page)
+    page._open_look()
+    menu = page._menu()
+    menu.presets["ember"].picked.emit(-1)
+    assert page.s.config.get("knowledge.look.preset") == "ember" and page.map.sign_of("Projects/Rocket.md")[0] == KP.palette.of({"preset": "ember"})[0]
+    menu.presets["own"].picked.emit(-1)
+    assert menu.base.isVisible() and page.s.config.get("knowledge.look.base") == 48.0                      # it begins where the last one stood
+    menu.base.moved.emit(120.0)
+    assert page.map.look["base"] == 120.0 and page.s.config.get("knowledge.look.base") == 48.0              # shown at once, saved
+    menu.base.dropped.emit()
+    assert page.s.config.get("knowledge.look.base") == 120.0                                               # when the hand lets go
+    menu.groups["Projects"].picked.emit(3)
+    assert page.map.sign_of("Projects/Rocket.md")[0] == KP.palette.of(page.map.look)[3]
+    menu.by.select("sure")
+    assert page.map.sign_of("Projects/Rocket.md")[0] != page.map.sign_of("Career.md")[0] and not menu.groups["Projects"].isVisible()
+    menu.names_switch.click()
+    menu.grab()
+    menu.reset()
+    look = page.s.config.get("knowledge.look")
+    assert (look["preset"], look["by"], look["names"], dict(look["slots"])) == ("arnold", "group", True, {"Projects": 0})
+    menu.close()
 
 
 # -- the editor's hands -------------------------------------------------------------------------------------------------------

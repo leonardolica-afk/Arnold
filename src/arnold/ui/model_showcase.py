@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QMessage
 
 from ..models import fit, showcase
 from ..models.hub import format_params, format_size
-from . import theme
+from . import palette, theme
 from .brands import BrandBadge
 from .kit import CategoryBadge, Segmented, TierPill, stagger_in
 from .model_detail import hw_line, model_view
@@ -39,9 +39,11 @@ class SpotlightCard(QFrame):
         self.item = item
         self.setObjectName("spotlight")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setStyleSheet(f"QFrame#spotlight {{ background: {theme.PANEL}; border: 1px solid {theme.HAIRLINE_SOFT}; "
-                           f"border-radius: {theme.R_CARD}px; }} QFrame#spotlight:hover {{ border-color: {theme.SELECTED_EDGE}; }}")
         v = model_view(services, item)
+        kind = v["cat_color"]                          # the colour of its kind, a breath of it from the corner of its sign
+        self.setStyleSheet(f"QFrame#spotlight {{ background: qradialgradient(cx:0, cy:0, radius:1.1, fx:0, fy:0, stop:0 {palette.tint(kind, 0.17)}, "
+                           f"stop:0.5 {palette.tint(kind, 0.07)}, stop:1 {palette.tint(kind, 0.018)}); border: 1px solid {palette.tint(kind, 0.2, theme.HAIRLINE_SOFT)}; "
+                           f"border-radius: {theme.R_CARD}px; }} QFrame#spotlight:hover {{ border-color: {palette.tint(kind, 0.36, theme.SELECTED_EDGE)}; }}")
         hw = services.hardware
         gpu = hw.best_gpu.name.replace("NVIDIA GeForce ", "") if hw is not None and hw.best_gpu else ""
         pros, cons = showcase.pros_cons(item, v["verdict"], v["speed"], gpu)

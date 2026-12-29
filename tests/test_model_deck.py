@@ -109,6 +109,25 @@ def test_a_card_in_front_opens_and_one_beside_it_comes_to_the_front(qapp, deck):
     assert opened == ["maker/Qwen3-2B-GGUF"]
 
 
+def test_a_card_shows_the_colour_of_its_kind(qapp):
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    from arnold.ui.model_deck import ModelDeck
+
+    seen = {}
+    for kind in ("", *(color for _t, color in fit.CATEGORIES.values())):
+        pic = QImage(200, 120, QImage.Format.Format_RGB32)
+        p = QPainter(pic)
+        ModelDeck._plate(p, QRectF(0, 0, 200, 120), 0.0, False, tint=kind)
+        p.end()
+        seen[kind] = QColor(pic.pixel(14, 14))
+    plain = seen.pop("")
+    assert len({c.name() for c in seen.values()}) == len(fit.CATEGORIES) and plain.name() == "#0c1116"
+    for kind, c in seen.items():                                                     # towards its colour, and still a dark ground for the words
+        assert all(abs(getattr(c, k)() - getattr(plain, k)()) < 45 for k in ("red", "green", "blue")) and c.lightness() < 45, kind
+
+
 def test_the_keyboard_walks_and_opens(qapp, deck):
     opened = []
     deck.clicked.connect(lambda m: opened.append(m["id"]))

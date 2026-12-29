@@ -1,5 +1,23 @@
 # Status
 
+## Checkpoint 2026-12-29 (cb): 0.83 pre-alpha — the map beside the note, one rule for colours
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's own vault in the real window.**
+
+| item | result |
+|---|---|
+| Asked by the owner | the map in a side window, visible by default; better visuals and animations; what Arnold notes about the owner in the same map but different; a colour palette by proven rules with a menu; the Settings label larger; model cards tinted by type |
+| The map (`ui/knowledge_graph.py`, `knowledge_page.py`) | right of the note from 1,020 px page width (240 to 700 px, dragged), under the files below that; Ctrl+G or its button gives it the whole room; the switch is in the header. Under it what is joined with the note |
+| What Arnold did (`knowledge/graph.py`) | notes with `author: arnold` are a small eye and a group of their own; accepted facts of the memory circle the note they belong to (`gate.place`, less strict here), else Arnold's own dot; a click opens Memory at that fact. Standing rules are left out |
+| Colours (`ui/palette.py`) | three choices (hue, spread, strength), equal strength in OKLCH, lightness solved for the largest distance between the two most alike. Smallest distance (OKLab × 100), all eyes / without red / without green: map before 6.5 / 1.4 / 0.4, model kinds before 4.4 / 4.3 / 1.5, now both 11.5 / 8.6 / 8.0; contrast with the ground at least 4.9 |
+| Whatever the sliders say | tests over hue, spread and strength: at least 4 apart and at least 3 : 1 against the ground |
+| Appearance (`ui/map_look.py`) | five palettes and an own one, colour by group, certainty or age, colour of each group (groups trade), dots, names, unwritten notes, what Arnold learned. Saved in `knowledge.look`; a group keeps its colour when others come |
+| Movement | once and then rest; reduced motion skips it. A frame of the large map (28 dots) took 5 ms offscreen |
+| Found on the way | `kit.RecBanner` used a name it never imported since 0.65: an error whenever the pointer reached the banner. The suite met it by chance. `tests/test_names.py` now looks for such names in every source; there was no other |
+| Not changed | the nine colours of the hardware panel |
+| Not proven | a vault of many hundred notes in motion; the look in the real window |
+| Tests | full suite 4126 of 4126 |
+
 ## Checkpoint 2026-12-29 (ca): 0.82 pre-alpha — "note this"
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a note written by a real model.**

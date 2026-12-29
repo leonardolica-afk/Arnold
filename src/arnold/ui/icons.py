@@ -127,6 +127,16 @@ def _path_close(p: QPainterPath) -> None:
     p.lineTo(6.5, 17.5)
 
 
+def _path_drop(p: QPainterPath) -> None:                # a drop of colour
+    p.moveTo(12, 4)
+    p.cubicTo(15.6, 8.4, 17.8, 11.2, 17.8, 14.2)
+    p.cubicTo(17.8, 17.6, 15.2, 20, 12, 20)
+    p.cubicTo(8.8, 20, 6.2, 17.6, 6.2, 14.2)
+    p.cubicTo(6.2, 11.2, 8.4, 8.4, 12, 4)
+    p.moveTo(9.2, 14.4)
+    p.cubicTo(9.4, 16, 10.4, 17, 12, 17.2)
+
+
 def _path_minimize(p: QPainterPath) -> None:
     p.moveTo(6, 12)
     p.lineTo(18, 12)
@@ -667,7 +677,7 @@ def _path_gallery(p: QPainterPath) -> None:             # pictures of data: bars
         p.lineTo(x, y)
 
 
-_PATHS = {"journal": _path_journal, "bell": _path_bell, "lock": _path_lock, "folder": _path_folder, "globe": _path_globe,
+_PATHS = {"journal": _path_journal, "drop": _path_drop, "bell": _path_bell, "lock": _path_lock, "folder": _path_folder, "globe": _path_globe,
           "copy": _path_copy, "replay": _path_replay, "check": _path_check, "home": _path_home, "memory": _path_memory, "models": _path_models, "browser": _path_browser,
           "settings": _path_settings, "logs": _path_logs, "pulse": _path_pulse, "mic": _path_mic,
           "stop": _path_stop, "chat": _path_chat, "close": _path_close, "minimize": _path_minimize,

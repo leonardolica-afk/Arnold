@@ -361,6 +361,12 @@ from the state of the computer needs somebody who compares it with the state lat
 
 The whole file then stands in the diff. Edit such files by bytes and look at `git diff --stat` before a commit.
 
+### A missing import lived for eighteen versions (0.83)
+
+One hover on one banner used a name the file never imported. Python says so only when the line runs, and no test moved the pointer there; the suite met it
+by chance, when a window happened to open under the pointer. `tests/test_names.py` reads every source and lists names that nobody makes. An
+odd failure in a file one did not touch is worth reading to the end.
+
 ### The second measurement overturned the first plan (0.79)
 
 The plan was to put the model back on the graphics card. The first real log said that it sat well enough and that the wait was the

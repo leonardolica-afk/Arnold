@@ -66,6 +66,21 @@ def test_missing_letters_leave_the_systems_own(dressed, monkeypatch, tmp_path, c
     assert theme.FONT_FAMILIES[1:] and theme.MONO_FAMILIES[1:]            # what stands in for them
 
 
+def test_the_name_of_the_settings_is_as_large_as_that_of_any_page(window):
+    win, _s = window
+    names = {w.text(): w for w in win.settings.findChildren(QLabel) if w.text() == "Settings"}
+    assert names["Settings"].property("role") == "title" and names["Settings"].fontInfo().pixelSize() == theme.TITLE
+
+
+def test_a_thing_arnold_learned_opens_in_memory(window):
+    win, s = window
+    s.memory.add_memory("The user plays the cello.", status="accepted")
+    number = s.memory.add_memory("The user bakes bread.", status="accepted")
+    s.memory.add_memory("The user has a grey cat.", status="accepted")
+    win.knowledge.navigate.emit({"page": "memory", "memory": number if isinstance(number, int) else number["id"]})
+    assert win.stack.currentWidget() is win.memory and "bakes bread" in win.memory.memories.currentItem().text()
+
+
 # -- one scale ---------------------------------------------------------------------------------------------
 STOCK = {  # the default colours of a well-known web toolkit: what made the interface look like every generated page
     "#34D399", "#FBBF24", "#F87171", "#38BDF8", "#A78BFA", "#22D3EE", "#60A5FA", "#818CF8", "#F472B6", "#4ADE80", "#FB923C",

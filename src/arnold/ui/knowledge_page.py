@@ -1,8 +1,10 @@
 """Knowledge: the owner's vault of Markdown notes, to browse, write, search and see as a map (``knowledge/``).
 
 The folder on the left (files, what is recent, what is pinned, tags; what a search finds takes their place), the open note in
-the middle, what is joined with it on the right. "Map" puts the graph where the note was. Everything follows the folder: a note
-changed in Obsidian or by Arnold itself is seen here a moment later.
+the middle, the map of all notes on the right with what is joined with the note under it. The map can take the whole room
+(Ctrl+G), be put away, made wider and given other colours (``map_look.py``); on a narrow page it stands under the files. List and
+map are one thing: a note has the same sign in both, and the pointer over a row shows where the note stands. Everything follows
+the folder: a note changed in Obsidian or by Arnold itself is seen here a moment later.
 """
 from __future__ import annotations
 
@@ -10,21 +12,27 @@ import datetime as _dt
 from typing import Optional
 from urllib.parse import unquote, urlsplit
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetricsF, QGuiApplication, QKeySequence, QPainter, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QMessageBox, QStackedWidget, QStyle, QStyledItemDelegate, QTreeWidget,
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QBoxLayout, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QMessageBox, QStackedWidget, QStyle, QStyledItemDelegate, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..knowledge.files import VaultError
-from . import icons, theme
-from .chrome import IconButton
-from .knowledge_graph import GraphView
+from . import icons, motion, palette, theme
+from .animated import Anim
+from .chrome import IconButton, _mixc
+from .kit import stagger_in
+from .knowledge_graph import GraphView, mark
 from .knowledge_review import ReviewView
+from .map_look import MapLook
 from .note_editor import NoteView
+from .thought_panel import _Grip
 from .updates_page import _Tabs
 from .widgets import ScrollColumn, button, label
 
-SIDE_W, INFO_W, INFO_FROM = 252, 250, 1130                 # the right column opens by itself from this page width on
+SIDE_W, NOTE_W = 252, 400                                   # the files; what a note keeps at least while the map is beside it
+WIDE = 1020                                                 # from this page width on the map stands beside the note, below under the files
+MAP_LEAST, INFO_FROM = 240, 430                             # the map's narrowest; from this height on there is room for both under each other
 PATH, KIND, SUB = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 2
 FOLDER, NOTE, TAG, HIT, EMPTY = "folder", "note", "tag", "hit", "empty"
 
@@ -53,7 +61,9 @@ class _Rows(QStyledItemDelegate):
             icons.paint(p, "folder", QRectF(x, r.center().y() - 8, 16, 16), QColor(theme.FOCUS if option.state & QStyle.StateFlag.State_Open else theme.MUTED), 1.4)
             x += 22
         elif kind == NOTE:
-            icons.paint(p, "page", QRectF(x, r.center().y() - 7, 14, 14), QColor(theme.TEXT_2 if chosen else theme.FAINT), 1.3)
+            sign = self.tree.page.map.sign_of(index.data(PATH))                    # the note's own sign on the map
+            ground = theme.SELECTED if chosen else "#131A21" if over else theme.CANVAS
+            mark(p, QPointF(x + 7, r.center().y()), 4.6 if sign and sign[1] else 3.6, sign[0] if sign else theme.FAINT, bool(sign and sign[1]), ground=ground)
             x += 20
         side = str(index.data(SUB) or "") if kind != HIT else ""
         small = QFontMetricsF(theme.ui_font(12))
@@ -119,6 +129,16 @@ class _Tree(QTreeWidget):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.setAccessibleName("Notes and folders")
+        self.setStyleSheet("QTreeWidget { selection-background-color: transparent; } QTreeWidget::item:selected { background: transparent; }")
+        self.itemEntered.connect(lambda i, _c: page.map.point(i.data(0, PATH) if i.data(0, KIND) in (NOTE, HIT) else ""))
+
+    def drawBranches(self, p, r, index) -> None:  # noqa: N802
+        if self.model().hasChildren(index):                                        # (a chosen note paints its own row, without a step at its left)
+            super().drawBranches(p, r, index)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self.page.map.point("")
+        super().leaveEvent(e)
 
     def dropEvent(self, e) -> None:  # noqa: N802
         source, onto = self.currentItem(), self.itemAt(e.position().toPoint())
@@ -131,13 +151,76 @@ class _Tree(QTreeWidget):
         QTimer.singleShot(0, lambda: self.page.move_to(path, to))
 
 
+class _Go(QAbstractButton):
+    """One line that leads somewhere, with the sign the note has on the map."""
+
+    def __init__(self, words: str, do, tip: str = "", path: str = "", inset: int = 0) -> None:
+        super().__init__()
+        self.words, self.path, self.inset, self.sign = words, path, inset, None
+        self.setFixedHeight(27)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setAccessibleName(words)
+        self.setToolTip(tip or words)
+        self.clicked.connect(lambda _c=False: do())
+        self.anim = Anim(self)
+        self.anim.track("hover")
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(120, 27)
+
+    def enterEvent(self, e) -> None:  # noqa: N802
+        self.anim.go("hover", 1.0, 110, motion.RELEASE)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self.anim.go("hover", 0.0, 180, motion.RELEASE)
+        super().leaveEvent(e)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        hover = max(self.anim.value("hover"), 1.0 if self.hasFocus() else 0.0)
+        ground = _mixc(theme.CANVAS, theme.RAISED, hover)
+        if hover > 0:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(ground)
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0, 0.5, -2, -0.5), theme.R_MARK, theme.R_MARK)
+        x = 8.0 + self.inset
+        if self.path:
+            color, own = self.sign or (theme.FAINT, False)
+            mark(p, QPointF(x + 5, self.height() / 2), 4.4 if own else 3.4, color, own, ground=ground.name())
+            x += 18
+        font = theme.ui_font(13)
+        p.setFont(font)
+        p.setPen(_mixc(theme.TEXT_2, theme.TEXT, hover))
+        room = self.width() - x - 8
+        p.drawText(QRectF(x + 2 * hover, 0, room, self.height()), int(Qt.AlignmentFlag.AlignVCenter), QFontMetricsF(font).elidedText(self.words, Qt.TextElideMode.ElideRight, room))
+
+
+class _Side(QWidget):
+    """The column beside the note: as wide as the owner made it, narrower before the window has to grow."""
+
+    wide = 330
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.wide + 25, 400)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(200, 120)
+
+
 class KnowledgePage(QWidget):
+    navigate = Signal(dict)
+
     def __init__(self, services) -> None:
         super().__init__()
         self.setObjectName("page")
         self.s, self.k = services, services.knowledge
         self._open_folders: set[str] = set()
-        self._info_wanted: Optional[bool] = None
+        self.big = False                                                           # the map has the whole room
+        self._shown_note = ""
+        self._facts: list[tuple[int, str]] = []
         self._building = False
         outer = QVBoxLayout(self)
         outer.setContentsMargins(*theme.PAGE)
@@ -150,13 +233,13 @@ class KnowledgePage(QWidget):
         self.about = label("", "muted")
         words.addWidget(self.about)
         head.addLayout(words, 1)
-        self.view = _Tabs([("note", "Notes"), ("map", "Map"), ("review", "Review")])
-        self.view.changed.connect(lambda _v: self._show_view())
+        self.view = _Tabs([("note", "Notes"), ("review", "Review")])
+        self.view.changed.connect(lambda _v: (self.enlarge(False), self._show_view()))
         head.addWidget(self.view, 0, Qt.AlignmentFlag.AlignTop)
-        self.info_button = IconButton("mind", "What is joined with this note")
-        self.info_button.setCheckable(True)
-        self.info_button.clicked.connect(self._toggle_info)
-        head.addWidget(self.info_button, 0, Qt.AlignmentFlag.AlignTop)
+        self.map_button = IconButton("dock", "The map beside the note")
+        self.map_button.setCheckable(True)
+        self.map_button.clicked.connect(lambda: self.show_map(self.map_button.isChecked()))
+        head.addWidget(self.map_button, 0, Qt.AlignmentFlag.AlignTop)
         outer.addLayout(head)
 
         self.whole = QStackedWidget()
@@ -168,6 +251,7 @@ class KnowledgePage(QWidget):
         cols.setSpacing(theme.GAP_L)
         self.whole.addWidget(work)
 
+        self.map = GraphView(self.k)
         side = QVBoxLayout()
         side.setSpacing(8)
         top = QHBoxLayout()
@@ -199,6 +283,7 @@ class KnowledgePage(QWidget):
         holder.setFixedWidth(SIDE_W)
         side.setContentsMargins(0, 0, 0, 0)
         holder.setLayout(side)
+        self._files_side, self._under_files = holder, side
         cols.addWidget(holder)
 
         self.middle = QStackedWidget()
@@ -214,16 +299,12 @@ class KnowledgePage(QWidget):
         self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         inner.addWidget(self.hint)
         inner.addStretch(1)
-        self.map = GraphView(self.k)
-        self.map.opened.connect(self._from_map)
         self.review = ReviewView(self.k)
         self.review.opened.connect(self.open_note)
-        for w in (blank, self.note, self.map, self.review):
+        for w in (blank, self.note, self.review):
             self.middle.addWidget(w)
         cols.addWidget(self.middle, 1)
-        self.info = ScrollColumn(spacing=4)
-        self.info.setFixedWidth(INFO_W)
-        cols.addWidget(self.info)
+        cols.addWidget(self._make_right())
 
         self._wait = QTimer(self, interval=130, singleShot=True)
         self._wait.timeout.connect(self._list)
@@ -231,10 +312,144 @@ class KnowledgePage(QWidget):
         self._later.timeout.connect(self.refresh)
         self.k.changed.connect(self._on_changed)
         self.k.opened.connect(self._on_opened)
-        for keys, do in (("Ctrl+N", lambda: self.new_note()), ("Ctrl+P", self.q.setFocus), ("Ctrl+G", lambda: self.view.select("note" if self.view.current == "map" else "map"))):
-            QShortcut(QKeySequence(keys), self, activated=do).setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._keys = {}
+        for keys, do in (("Ctrl+N", lambda: self.new_note()), ("Ctrl+P", self.q.setFocus), ("Ctrl+G", lambda: self.enlarge(not self.big)),
+                         ("Escape", lambda: self.enlarge(False))):
+            self._keys[keys] = QShortcut(QKeySequence(keys), self, activated=do)
+            self._keys[keys].setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._keys["Escape"].setEnabled(False)                                     # only while the map is large
         self._fresh = True
+        self.s.config.subscribe(self._on_config)
         self._place()
+
+    def _make_right(self) -> QWidget:
+        """The map with its own small head, and under it what is joined with the open note."""
+        self.map.look = self._look()
+        self.map.memory = self._learned
+        self.map.opened.connect(self._from_map)
+        self.map.learned.connect(lambda n: self.navigate.emit({"page": "memory", "memory": n}))
+        self.map.slots_changed.connect(self._keep_slots)
+        self.map.shown.connect(self._signs)
+        self.map_box = QWidget()
+        inner = QVBoxLayout(self.map_box)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(4)
+        head = QHBoxLayout()
+        head.setSpacing(0)
+        self.map_words = label("Map", "section", wrap=False)
+        self.map_words.setContentsMargins(8, 0, 0, 0)
+        head.addWidget(self.map_words, 1)
+        self.look_button = IconButton("drop", "Colours and what the map shows", size=QSize(30, 28))
+        self.look_button.clicked.connect(self._open_look)
+        self.big_button = IconButton("maximize", "Give the map the whole room   (Ctrl+G)", size=QSize(30, 28))
+        self.big_button.clicked.connect(lambda: self.enlarge(not self.big))
+        head.addWidget(self.look_button)
+        head.addWidget(self.big_button)
+        inner.addLayout(head)
+        inner.addWidget(self.map, 1)
+        self.info = ScrollColumn(spacing=4)
+        self.right = _Side()
+        self.grip = _Grip(self.right, True, "Width of the map")
+        self.grip.setFixedWidth(9)
+        self.grip.dragged.connect(lambda x: self._widen(self.right.width() - x - self.right.layout().contentsMargins().left(), False))
+        self.grip.released.connect(lambda: self._widen(self.right.wide, True))
+        row = QHBoxLayout(self.right)
+        row.setContentsMargins(8, 0, 0, 0)
+        row.setSpacing(8)
+        row.addWidget(self.grip)
+        self._beside = QBoxLayout(QBoxLayout.Direction.TopToBottom)
+        self._beside.setSpacing(4)
+        self._beside.addWidget(self.map_box, 3)
+        self._beside.addWidget(self.info, 2)
+        row.addLayout(self._beside, 1)
+        self.right.wide = int(self.s.config.get("knowledge.look.map_width", 330))
+        return self.right
+
+    # -- the map -----------------------------------------------------------------------------------------------------------
+    def _look(self) -> dict:
+        return dict(self.s.config.get("knowledge.look", {}) or {})
+
+    def _on_config(self, key: str) -> None:
+        if key.startswith("knowledge.look"):
+            try:
+                self.map.set_look(self._look())
+                self._signs()
+                self._place()
+            except RuntimeError:                                                   # the page is gone; its subscription outlives it
+                pass
+
+    def _learned(self) -> list[tuple[int, str]]:
+        """What Arnold keeps about its owner without a note of it; standing rules are not about anybody."""
+        store = getattr(self.s, "memory", None)
+        try:
+            self._facts = [(m["id"], m["text"]) for m in store.memories(("accepted",), 200) if m["kind"] != "procedural"] if store is not None else []
+        except Exception:  # noqa: BLE001 - the map without them, rather than no map
+            self._facts = []
+        return self._facts
+
+    def _keep_slots(self, slots: list) -> None:
+        self.s.config.set("knowledge.look.slots", slots)
+        if self._menu() is not None:
+            self._menu().set_slots(slots)
+
+    def _menu(self) -> Optional[MapLook]:
+        return next(iter(self.findChildren(MapLook)), None)
+
+    def _open_look(self) -> None:
+        menu = MapLook(self._look(), self.map.graph.groups, self)
+        menu.changed.connect(self._restyle)
+        menu.open_at(self.look_button)
+
+    def _restyle(self, look: dict, done: bool) -> None:
+        look = {**self._look(), **look}
+        self.map.set_look(look)
+        self._signs()
+        if done:
+            self.s.config.set("knowledge.look", {**look, "slots": self.map.look["slots"]})
+
+    def _signs(self) -> None:
+        """The colours of the map in the list and beside the names of what is joined."""
+        self.tree.viewport().update()
+        for w in self.info.body.findChildren(_Go):
+            w.sign = self.map.sign_of(w.path)
+            w.update()
+
+    def show_map(self, on: bool) -> None:
+        self.s.config.set("knowledge.look.map", on)
+        if not on:
+            self.enlarge(False)
+        self._place()
+
+    def enlarge(self, on: bool) -> None:
+        """The map takes the note's place, or gives it back; its dots glide from where they stood."""
+        if on == self.big or self.k.index is None:
+            return
+
+        def middle() -> QPointF:
+            return QPointF(self.map.mapTo(self, self.map.rect().center()))
+
+        shown, before, view, held = self.map.isVisible(), middle(), self.map.view, self.map.hasFocus()
+        self.big = on
+        if on and not self.s.config.get("knowledge.look.map", True):
+            self.s.config.set("knowledge.look.map", True)
+        self._place()
+        for part in (self, self.whole.currentWidget(), self.right, self.map_box):
+            part.layout().activate()
+        if shown and self.map.isVisible():
+            self.map.regrow(view, before - middle())
+        if on:
+            self.map.setFocus()
+        elif held:
+            self.tree.setFocus()
+
+    def _widen(self, width: float, done: bool) -> None:
+        self.right.wide = int(min(self._most(), max(MAP_LEAST, width)))
+        self.right.updateGeometry()
+        if done:
+            self.s.config.set("knowledge.look.map_width", self.right.wide)
+
+    def _most(self) -> int:
+        return max(MAP_LEAST, self.width() - theme.PAGE[0] - theme.PAGE[2] - SIDE_W - 2 * theme.GAP_L - NOTE_W - 25)
 
     def _make_empty(self) -> QWidget:
         page = QWidget()
@@ -253,13 +468,16 @@ class KnowledgePage(QWidget):
     # -- what there is -------------------------------------------------------------------------------------------------
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
+        known = self._facts
         if self._fresh:
             self.refresh()
+        elif self._learned() != known:                                              # something was learned or forgotten meanwhile
+            self.map.refresh()
 
     def _on_opened(self) -> None:
         self.note.close_note()
         self._open_folders.clear()
-        self.map.graph, self.map.spots, self.map._fit = type(self.map.graph)(), [], True
+        self.map.reset()
         self._on_changed(None)
 
     def _on_changed(self, what) -> None:
@@ -409,6 +627,7 @@ class KnowledgePage(QWidget):
             self._mark()
             return False
         self.view.select("note", tell=False)
+        self.enlarge(False)
         self._show_view()
         up = path.rpartition("/")[0]
         while up:                                           # its folders open with it
@@ -444,7 +663,7 @@ class KnowledgePage(QWidget):
 
     def _show_view(self) -> None:
         where = self.view.current
-        self.middle.setCurrentIndex(3 if where == "review" else 2 if where == "map" else 1 if self.note.path else 0)
+        self.middle.setCurrentIndex(2 if where == "review" else 1 if self.note.path else 0)
         if where == "review":
             self.review.refresh()
         self.map.choose(self.note.path)
@@ -617,35 +836,52 @@ class KnowledgePage(QWidget):
         sub.setEnabled(not sub.isEmpty())
 
     # -- what is joined with the note ---------------------------------------------------------------------------------------
-    def _toggle_info(self) -> None:
-        self._info_wanted = self.info_button.isChecked()
-        self._place()
-
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         self._place()
 
     def _place(self) -> None:
-        on = self.width() >= INFO_FROM if self._info_wanted is None else self._info_wanted
-        self.info_button.setChecked(on)
+        """Where the map stands: beside the note, under the files where the page is narrow, or in the note's place."""
+        on, wide = bool(self.s.config.get("knowledge.look.map", True)), self.width() >= WIDE
+        beside, across = wide or self.big, wide and self.big
         on_note = self.view.current == "note" and bool(self.note.path)
-        self.info_button.setVisible(on_note)
-        self.info.setVisible(on and on_note)
+        home = self.right if beside else self._files_side
+        if self.map_box.parentWidget() is not home:
+            if beside:
+                self._beside.insertWidget(0, self.map_box, 3)
+            else:
+                self._under_files.addWidget(self.map_box)
+        low = 16777215 if beside else max(170, min(300, int(self.height() * 0.38)))
+        self.map_box.setMaximumHeight(low)
+        self.map_box.setMinimumHeight(0 if beside else low)
+        self._beside.setDirection(QBoxLayout.Direction.LeftToRight if across else QBoxLayout.Direction.TopToBottom)
+        self._beside.setSpacing(theme.GAP_L if across else 4)
+        self.info.setMaximumWidth(260 if across else 16777215)
+        self.right.wide = min(int(self.s.config.get("knowledge.look.map_width", 330)), self._most()) if not self.grip._held else self.right.wide
+        self.right.updateGeometry()
+        self.middle.setVisible(not self.big)
+        self.map_box.setVisible(on)
+        self.info.setVisible(on and wide and on_note and (across or self.height() >= INFO_FROM))
+        self.right.setVisible(on and beside)
+        self.grip.setVisible(not self.big)
+        self.map_button.setChecked(on)
+        self.big_button.set_icon("restore" if self.big else "maximize")
+        self.big_button.setToolTip("Back beside the note   (Ctrl+G)" if self.big else "Give the map the whole room   (Ctrl+G)")
+        self._keys["Escape"].setEnabled(self.big)
 
-    def _go(self, words: str, do, tip: str = "") -> QWidget:
-        room = INFO_W - 34
-        b = button(QFontMetricsF(theme.ui_font(13)).elidedText(words, Qt.TextElideMode.ElideRight, room), "quiet", do, tip or words)
-        b.setStyleSheet(f"QPushButton {{ text-align: left; padding: 4px 8px; font-size: 13px; font-weight: 400; background: transparent; border: none; color: {theme.TEXT_2}; }}"
-                        f"QPushButton:hover {{ background: {theme.RAISED}; color: {theme.TEXT}; }}")
-        b.setAccessibleName(words)
-        return b
+    def _go(self, words: str, do, tip: str = "", path: str = "", inset: int = 0) -> QWidget:
+        go = _Go(words, do, tip, path, inset)
+        go.sign = self.map.sign_of(path)
+        return go
 
     def _show_info(self) -> None:
         self.info.clear()
         index, path = self.k.index, self.note.path
         note = index.notes.get(path) if index is not None else None
         if note is None:
+            self._shown_note = ""
             return
+        come: list[QWidget] = []
 
         def part(title: str, rows: list[QWidget], none: str = "") -> None:
             if rows or none:
@@ -654,6 +890,7 @@ class KnowledgePage(QWidget):
                 self.info.add(head)
                 for w in rows:
                     self.info.add(w)
+                come.extend([head, *rows])
                 if not rows:
                     w = label(none, "faint")
                     w.setContentsMargins(8, 0, 0, 0)
@@ -661,14 +898,14 @@ class KnowledgePage(QWidget):
 
         def goes(p: str) -> QWidget:
             line = next((ln.strip() for ln in index.text(path if p in there else p).split("\n") if (index.notes[p].name if p in there else note.name) in ln), "")
-            return self._go(index.notes[p].name, lambda: self.open_note(p), line[:300])
+            return self._go(index.notes[p].name, lambda: self.open_note(p), line[:300], p)
 
         there, gone = index.outgoing(path)
         part("Linked from", [goes(p) for p in index.backlinks(path)], "No note links here yet.")
         part("Links to", [goes(p) for p in there], "No links to other notes.")
         part("Not written yet", [self._go(name, lambda n=name: self.offer(n), "No note has this name: click to make it") for name in gone])
-        part("Related", [self._go(index.notes[p].name, lambda q=p: self.open_note(q), "Shares tags or neighbours") for p in index.related(path)])
-        part("Headings", [self._go("   " * (s.level - 1) + s.heading, lambda h=s.heading: self.note.go(h)) for s in note.sections if s.heading])
+        part("Related", [self._go(index.notes[p].name, lambda q=p: self.open_note(q), "Shares tags or neighbours", p) for p in index.related(path)])
+        part("Headings", [self._go(s.heading, lambda h=s.heading: self.note.go(h), inset=10 * (s.level - 1)) for s in note.sections if s.heading])
         part("Tags", [self._go(f"#{t}", lambda x=t: self.q.setText(f"tag:{x}")) for t in note.tags])
         changed = _dt.datetime.fromtimestamp(index.stamps[path][0] / 1e9)
         facts = [f"{note.words} words", f"Saved {changed:%Y-%m-%d %H:%M}"] + [f"{str(k).capitalize()}: {v}" for k, v in note.front.items() if k not in ("tags", "aliases") and not isinstance(v, (dict, list))]
@@ -678,3 +915,8 @@ class KnowledgePage(QWidget):
             w.setContentsMargins(8, 0, 0, 0)
             rows.append(w)
         part("This note", rows)
+        if path != self._shown_note:                                                   # another note: it comes in, once
+            self._shown_note = path
+            if self.isVisible():
+                stagger_in([self.note], 0, 240, 6)
+                stagger_in(come[:16], 16, 240, 6)
