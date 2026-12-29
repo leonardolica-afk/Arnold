@@ -111,6 +111,9 @@ class Services(QObject):
         self.selfwatch = SelfWatch(self, self)            # every reply measured, judged and kept; problems told at once
         self.selftest = SelfTest(self, self)              # the same small requests on order, to compare
         self.chat.about_performance = self.selfwatch.command
+        from .core.placer import Placer
+        self.placer = Placer(self, self)                  # puts the big model back on the card when nobody waits
+        self.placer.settled.connect(self.chat.model_is_back)
         from .browser.controller import BrowserController
         from .decision.runtime import DecisionRuntime
         from .voice.director import SpeechDirector
@@ -442,6 +445,7 @@ class Services(QObject):
         self._greet_pending = False
         self._greet_timer.stop()
         self.selftest.stop()
+        self.placer.stop()
         self.chat.stop()
         self.chat.desk.studio.drop()
         self.voice.shutdown()

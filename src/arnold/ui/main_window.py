@@ -96,6 +96,7 @@ class MainWindow(QMainWindow):
 
         self.stage = Stage()
         self.chat = ChatPage(services)
+        self.chat.input.textChanged.connect(self._typed)
         self.thoughts = ThoughtPanel(services.mind, services.config)
         self.side = SideHost(self.stage, self.thoughts, services.config)
         self.home = SplitHost(self.side, self.chat, services.config)
@@ -352,6 +353,9 @@ class MainWindow(QMainWindow):
         """The small dial stands in the stage's corner while the eye has the stage to itself."""
         self.dial.setVisible(not self.stage.graphic_visible and self.stage.width() >= 340 and self.stage.height() >= 260)
         self.dial.place()
+
+    def _typed(self) -> None:
+        self.s.placer.touch()               # somebody is writing a message: the model stays where it is
 
     def toggle_monitor(self) -> None:
         self.monitor.toggle()

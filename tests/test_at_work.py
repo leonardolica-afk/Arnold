@@ -132,7 +132,35 @@ def test_a_model_that_goes_on_thinking_is_asked_again_without_it(qapp, window, m
     monkeypatch.setattr(first, "end_thinking", lambda heard: heard(True) or True)
     assert w.chat.answer_now()
     assert wait_until(qapp, lambda: not w.chat.busy, 8) and w.chat._request is not first
+    last = w.chat.conversation.messages[-1]
+    assert "less dense" in last["content"] and last["thought_s"] >= 0.1 and "thought_lost" not in last      # the lost seconds count
+    assert w.s.config.get("models.runs_on") == ["k1"]                                                      # ... and it is remembered
+
+
+def test_a_model_known_to_run_on_is_asked_again_at_once(qapp, window, monkeypatch):
+    w = window
+    w.s.config.set("models.runs_on", ["k1"])
+    w.server.script = [("think_slow", ["Hmm. "] * 400, 0.05, "Too late."), "Because it is less dense."]
+    assert w.chat.send("why does ice float on the ocean in the winter months?")
+    assert wait_until(qapp, lambda: w.chat.can_answer_now, 10)
+    monkeypatch.setattr(w.chat._request, "end_thinking", lambda heard: heard(True) or True)
+    assert w.chat.answer_now()
+    assert wait_until(qapp, lambda: not w.chat.busy, 5)                                                    # (12 s would be the wait)
     assert "less dense" in w.chat.conversation.messages[-1]["content"]
+
+
+def test_the_time_to_think_follows_the_question(qapp, window, monkeypatch):
+    w = window
+    monkeypatch.setattr(w.chat, "_local_thinks", lambda: True)
+    w.s.config.set("reasoning.think_limit_s", 45)
+    seen = []
+    real = w.chat.client.send
+    monkeypatch.setattr(w.chat.client, "send", lambda *a, **k: seen.append((w.chat.allowed_s, k["extra"].get("chat_template_kwargs"))) or real(*a, **k))
+    for text in ("fair enough, my friend", "tell me about the way a river finds its bed, from the first spring in the hills down to the sea"):
+        w.server.script = ["Yes."]
+        assert w.chat.send(text)
+        assert wait_until(qapp, lambda: not w.chat.busy, 10)
+    assert seen[0] == (15.0, {"reasoning_effort": "low"}) and seen[-1] == (45.0, {"reasoning_effort": "medium"})
 
 
 def test_the_globe_is_on_with_web_search_and_stays_on(qapp, window):

@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-29 (bx): 0.79 pre-alpha — sooner to the first word
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real replies; the performance log will show it.**
+
+| item | result |
+|---|---|
+| What the first real log of 0.78 showed | five replies of one 30-billion model: 43 of 53 layers on the card, a steady 9 to 10 tokens a second, yet the first word after 13, 58, 86, 65 and 70 s. Not the card: the thinking. The model passes its token budget and the order to stop; asked again with "low" it thought 3 and 15 s |
+| Strength by question (`llm/thinking.py`, `strength`) | easy messages ask for "low"; so does everything but careful work for a model known to run on (`models.runs_on` in the settings, learned after 6 s of silence). "xhigh" and the model's own default are left alone |
+| Time by question (`allowed_s`) | the clock follows the question too: before, only the token budget did |
+| No second wait | a model known to run on is asked again at once instead of after 12 s |
+| Honest figures | thinking that was cut off counts in `thought_s`; two of the five replies had looked as if they thought 3 and 15 s |
+| Back to the card (`core/placer.py`) | four looks in a row with room for 15 % more of the model, two quiet minutes; then a pause of 30 min, doubled when it gained nothing; the chat holds a message sent meanwhile |
+| Not proven | how much sooner the first word comes with the real model; that "low" is enough for ordinary questions |
+| Tests | 3996 of 3998 in the full run; the last two asked a question that now counts as easy, were given a longer one and pass |
+
 ## Checkpoint 2026-12-29 (bw): 0.78 pre-alpha — Arnold watches its own performance
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real replies, the test with a real model, the real window.**

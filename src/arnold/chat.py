@@ -33,7 +33,7 @@ from .knowledge import turn as knowledge_turn
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
-from .llm.thinking import EFFORTS, LEAST, NONE, no_thinking
+from .llm.thinking import LEAST, NONE, allowed_s, no_thinking, strength
 from .llm.thinking import budget as thinking_budget
 from .record import speak as self_talk
 from .record import turn as self_turn
@@ -176,6 +176,7 @@ class ChatSession(QObject):
         self._harder = False                              # regenerate: the next message goes to the reasoning model
         self._read = 0.0                                  # how much of the prompt the local model has read
         self._thought_t0 = 0.0
+        self.allowed_s = 0.0                              # how long the running turn's model may think
         self._did: tuple = ("", 0.0)
         self._user_id = ""
         self.composer = VisualComposer(self.client, self)
@@ -224,7 +225,7 @@ class ChatSession(QObject):
         message = self.conversation.find(self._assistant_id) if self.busy else None
         detail = ""
         if message is None:
-            what = ""
+            what = "room" if self._making_room else ""
         elif self._making_room:
             what = "room"
         elif self._search_token is not None:
@@ -261,13 +262,18 @@ class ChatSession(QObject):
         if message is not None:
             message["thinking_cut"] = True
 
+        def waiting() -> bool:
+            return request is self._request and not (message or {}).get("content")
+
         def heard(done: bool) -> None:
-            if request is not self._request or (message or {}).get("content"):
+            if not waiting():
                 return
-            if done:                                 # some models go on thinking all the same (one took 147 s of 45)
+            if done and not self._runs_on():         # some models go on thinking all the same (one took 147 s of 45)
+                QTimer.singleShot(ANSWER_WITHIN_MS // 2, self, lambda: self._note_runs_on() if waiting() else None)
                 QTimer.singleShot(ANSWER_WITHIN_MS, self, lambda: heard(False))
                 return
             log.info("the thinking did not end; asking again without it")
+            self._keep_thought(message)
             last = self._last_send
             self._leave(request)
             self._start_request(last[0], last[1], last[2], think=False)
@@ -698,12 +704,27 @@ class ChatSession(QObject):
         text = (text or "").strip()
         if not text or self.busy:
             return False
+        placer = getattr(self.s, "placer", None)
+        if placer is not None and placer.moving and self.s.config.get("reasoning.mode") == "local":
+            self._assistant_id = self._user_id = ""     # (nothing of this turn exists yet, and the last one is over)
+            self._holding, self._making_room = (lambda: self.send(text, via, visual)), True
+            self.busy_changed.emit(True)
+            return True
         self.turn_started.emit(via)
         try:
             return self._send(text, via, visual)
         finally:
             if not self.busy:                        # answered at once: no request, no search, no first drawing
                 self.turn_ended.emit()
+
+    def model_is_back(self) -> None:
+        """The model was loaded again by itself (core/placer.py): a message sent meanwhile goes on its way."""
+        if self._holding is None or not self._making_room or self._assistant_id:
+            return
+        self._making_room = False
+        self._let_go()
+        if not self.busy:                            # answered without a model, or not at all
+            self.busy_changed.emit(False)
 
     def _send(self, text: str, via: str, visual: Optional[dict]) -> bool:
         self._recall, self._knew = ([], []), []      # filled by _system when memories reach the prompt
@@ -1781,6 +1802,8 @@ class ChatSession(QObject):
     def _start_request(self, endpoint, messages: list[dict], max_tokens: int, think: bool = True) -> None:
         stream = bool(self.s.config.get("reasoning.stream", True))
         self._last_send = (endpoint, messages, max_tokens, think)
+        if think:
+            self.allowed_s = self._think_limit()
         extra: dict = {}
         budget = max_tokens
         small = endpoint.model == CORTEX_ALIAS
@@ -1798,8 +1821,10 @@ class ChatSession(QObject):
                 thoughts = thinking_budget(effort, asked, self._speed(), self._think_limit())
                 budget = max_tokens + thoughts
                 extra = {"thinking_budget_tokens": thoughts, "reasoning_control": True}
-                if effort in EFFORTS:               # else the template's own default (Qwen3.8 and Muse: "xhigh")
-                    extra["chat_template_kwargs"] = {"reasoning_effort": effort}
+                self.allowed_s = allowed_s(asked, self._think_limit())
+                asks = strength(effort, asked, self._runs_on())
+                if asks:                            # else the template's own default (Qwen3.8 and Muse: "xhigh")
+                    extra["chat_template_kwargs"] = {"reasoning_effort": asks}
             if stream and not small:
                 extra["return_progress"] = True
                 woken = getattr(self.s.runtime, "woken", None)
@@ -1826,8 +1851,8 @@ class ChatSession(QObject):
             if not self._reasoned:
                 self._reasoned, self._thought_t0 = True, time.monotonic()
                 self._stall_timer.stop()
-                if self._think_limit() and self._last_send[0].kind == "local":
-                    self._think_timer.start(int(self._think_limit() * 1000))
+                if self.allowed_s and self._last_send[0].kind == "local":
+                    self._think_timer.start(int(self.allowed_s * 1000))
             if chunk:
                 self.thinking.emit(chunk)
             self._thoughts += chunk                  # what the Cortex's next progress line may talk about
@@ -1835,6 +1860,21 @@ class ChatSession(QObject):
     def _on_progress(self, request: ChatRequest, share: float) -> None:
         if request is self._request:
             self._read = share
+
+    def _runs_on(self) -> bool:
+        """Has the loaded model gone on thinking after it was told to stop?"""
+        return getattr(self.s.runtime, "model_key", "") in (self.s.config.get("models.runs_on", []) or [])
+
+    def _note_runs_on(self) -> None:
+        key = getattr(self.s.runtime, "model_key", "")
+        if key and not self._runs_on():
+            log.info("this model goes on thinking when it is told to stop; from now on it is asked to think less")
+            self.s.config.set("models.runs_on", [*(self.s.config.get("models.runs_on", []) or []), key][-40:])
+
+    def _keep_thought(self, message: Optional[dict]) -> None:
+        """The question is asked again: the seconds already spent thinking still count."""
+        if message is not None and self._thought_t0:
+            message["thought_lost"] = round(message.get("thought_lost", 0.0) + time.monotonic() - self._thought_t0, 1)
 
     def _think_limit(self) -> float:
         return max(0.0, float(self.s.config.get("reasoning.think_limit_s", 45) or 0))
@@ -2002,8 +2042,9 @@ class ChatSession(QObject):
         if message is not None:
             if not message["content"]:
                 self._first_word(message)
-            if self._reasoned and not message["content"]:
-                message["thought_s"] = round(time.monotonic() - self._thought_t0, 1)
+            if not message["content"] and (self._reasoned or message.get("thought_lost")):
+                now = time.monotonic() - self._thought_t0 if self._reasoned else 0.0
+                message["thought_s"] = round(now + message.pop("thought_lost", 0.0), 1)
                 self.phase.emit()          # the model finished thinking and starts the answer
             self._stall_timer.stop()
             self._think_timer.stop()
@@ -2061,6 +2102,7 @@ class ChatSession(QObject):
                      result.get("finish_reason"))
             message["content"] = ""
             message["thinking_cut"] = True
+            self._keep_thought(message)
             self._start_request(last[0], last[1], last[2], think=False)
             return
         if message is not None:

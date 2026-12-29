@@ -141,7 +141,7 @@ def test_a_reasoning_model_that_thinks_but_writes_no_answer_is_asked_again_witho
     # ("stop"), or the token limit ("length"). Either way the user would see an empty reply.
     monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
     world.server.script = [("think", "Cats are independent, dogs need walks...", "", finish), "Cats: calm. Dogs: active."]
-    posts = turn(qapp, world, "hello there, how are you today?", settle=False)
+    posts = turn(qapp, world, "hello there, how are you today, and how was the long quiet evening for you?", settle=False)
     assert len(posts) == 2
     first = posts[0]["payload"].get("chat_template_kwargs") or {}
     assert first.get("enable_thinking") is not False and first.get("reasoning_effort") != "low"   # it thought

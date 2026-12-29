@@ -58,6 +58,7 @@ DEFAULTS: dict[str, Any] = {
     "performance": {                      # the dial (core/governor.py)
         "level": "balanced",              # background | light | balanced | strong | full
         "step_back": True,                # one level lower while another program is in front
+        "move_back": True,                # load the big model again by itself when more of it fits the card (core/placer.py)
         "sleep": True,                    # the big model leaves the memory after a while without work
     },
     "visual": {

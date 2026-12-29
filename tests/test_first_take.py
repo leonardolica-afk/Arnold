@@ -109,3 +109,15 @@ def test_the_stream_tells_its_id_and_how_much_was_read():
     events = list(p.parse(b'data: {"id": "chatcmpl-9", "prompt_progress": {"total": 1000, "cache": 200, "processed": 600, "time_ms": 5}, "choices": []}\n'
                           b'data: {"id": "chatcmpl-9", "prompt_progress": {"total": 200, "cache": 200, "processed": 200}, "choices": []}\n'))
     assert events == [("progress", "0.500")] and p.id == "chatcmpl-9"
+
+
+def test_how_strongly_a_model_is_asked_to_think():
+    from arnold.llm.thinking import allowed_s, strength
+
+    plain = "tell me what this update lets you do and what was repaired since the last one, in your own words"
+    hard = plain + ", step by step"
+    assert strength("medium", "fair enough") == "low" and strength("medium", plain) == "medium"
+    assert strength("medium", plain, runs_on=True) == "low" and strength("medium", hard, runs_on=True) == "medium"
+    assert strength("xhigh", "fair enough", runs_on=True) == "xhigh"                    # the user's own wish
+    assert strength("", plain) == "" and strength("", "fair enough", runs_on=True) == ""
+    assert allowed_s("fair enough", 45) == 15 and allowed_s(plain, 45) == 45 and allowed_s("hi", 0) == 0

@@ -221,6 +221,8 @@ class SettingsPage(QWidget):
         box.add(self.dial)
         box.add(self._bind_check(SwitchRow("Step back while I use another program (full screen: to the lowest level)"),
                                        "performance.step_back"))
+        box.add(self._bind_check(SwitchRow("Load the big model again by itself when more of it fits on the graphics card"),
+                                       "performance.move_back"))
         box.add(self._bind_check(SwitchRow("Let the big model leave the memory after a while without work"),
                                        "performance.sleep"))
         box.add(label("The model comes back by itself with your next question; that takes a few seconds. A fixed "

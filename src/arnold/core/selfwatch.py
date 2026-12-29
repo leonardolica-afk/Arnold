@@ -78,8 +78,8 @@ class SelfWatch(QObject):
         if not m.get("tokens_per_s") and first is None:
             return
         row = next((r for r in self.s.config.get("models.speed", []) or [] if r.get("key") == self.s.runtime.model_key), {})
-        self.keep(tok_s=m.get("tokens_per_s"), prompt_tok_s=row.get("prompt_tok_s"), first_token_s=m.get("first_token_s"), first_word_s=first, thought_s=m.get("thought_s"),
-                  limit_s=float(self.s.config.get("reasoning.think_limit_s", 45) or 0) or None, elapsed_s=m.get("elapsed_s"))
+        self.keep(tok_s=m.get("tokens_per_s"), prompt_tok_s=row.get("prompt_tok_s"), first_token_s=m.get("first_token_s"), first_word_s=round(first, 1) if first is not None else None, thought_s=m.get("thought_s"),
+                  limit_s=round(self.s.chat.allowed_s, 1) or None, elapsed_s=m.get("elapsed_s"))
 
     def conditions(self) -> dict:
         """How the model is loaded and what the computer was doing, over the last looks at it."""

@@ -105,6 +105,7 @@ def loaded(window, monkeypatch):
 
 
 def reply(s, **more):
+    s.chat.allowed_s = 45.0
     m = s.chat.conversation.add("assistant", "x", status="ok", **{"endpoint_kind": "local", "tokens_per_s": 2.7, "first_token_s": 2.0, "thought_s": 44.0, "route": {"first_word_s": 52.0}, **more})
     s.chat.busy_changed.emit(True)
     s.chat.busy_changed.emit(False)

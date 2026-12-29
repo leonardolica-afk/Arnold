@@ -360,3 +360,9 @@ from the state of the computer needs somebody who compares it with the state lat
 ### `sed -i` in Git Bash turns CRLF files into LF (0.76)
 
 The whole file then stands in the diff. Edit such files by bytes and look at `git diff --stat` before a commit.
+
+### The second measurement overturned the first plan (0.79)
+
+The plan was to put the model back on the graphics card. The first real log said that it sat well enough and that the wait was the
+thinking: an order to stop that the server confirmed and the model ignored. Measure in real use between two steps, even when the next step looks certain.
+A figure that starts from zero after a retry hides exactly the slowest cases.

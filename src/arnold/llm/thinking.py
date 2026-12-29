@@ -2,6 +2,7 @@
 
 Qwen3 and Qwen3.8 read ``enable_thinking``; Qwen3.8 and Muse Glimmer 1.5 read ``reasoning_effort`` (Muse has no
 other switch: without one it thinks at "xhigh"). A template ignores the switch it does not have, so both are sent.
+``strength`` picks the value by the question.
 Only the values every such template accepts are used: Qwen3.8 refuses "high", Muse refuses anything unlisted.
 These fields reach a local llama-server only; API providers never get them (unknown fields can be rejected).
 
@@ -25,14 +26,36 @@ _HARD = re.compile(r"(?i)```|\b(?:prove|proof|derive|step by step|debug|refactor
                    r"prove|deriv[ea]|passo a passo|depur|otimiz|em detalhes?|compare|analis[ea]|planeje|resolva)\b|\d\s*[-+*/^=]\s*\d")
 
 
+def easy(text: str) -> bool:
+    """A short message that asks for no careful work."""
+    return 0 < len((text or "").split()) <= 12 and not _HARD.search(text or "")
+
+
+def allowed_s(text: str, limit_s: float) -> float:
+    """How long it may think about this message: the user's limit, a third of it for an easy one (0: no limit)."""
+    return limit_s / 3 if easy(text) else limit_s
+
+
+def strength(effort: str, text: str, runs_on: bool = False) -> str:
+    """The effort to ask the template for. Muse Glimmer knows no other brake: measured on 2026-12-29 it went past its token
+    budget and past the order to stop, and thought about 57 s before a two-word message was answered; asked with "low" it
+    thought 3 and 15 s. So an easy message is asked with "low", and so is every one without careful work for a model that
+    is known to run on. "xhigh" and the model's own default ("") are the user's own wish and stay."""
+    if effort not in EFFORTS:
+        return ""
+    if effort == "xhigh":
+        return effort
+    return "low" if easy(text) or runs_on and not _HARD.search(text or "") else effort
+
+
 def budget(effort: str, text: str, tok_s: Optional[float] = None, limit_s: float = 0) -> int:
     """How many tokens a local model may think about this message: by the effort the user chose, half of it for a short and
     easy question, and never more than it can write in ``limit_s`` seconds at the speed it was measured at. An easy question
     gets a third of that time: at ten tokens a second half the tokens were still the whole 45 seconds of silence."""
     most = BUDGETS.get(effort, BUDGETS["xhigh"])
-    if len((text or "").split()) <= 12 and not _HARD.search(text or ""):
+    if easy(text):
         most //= 2
-        limit_s /= 3
+        limit_s = allowed_s(text, limit_s)
     if tok_s and limit_s:
         most = min(most, int(tok_s * limit_s))
     return max(LEAST, most)

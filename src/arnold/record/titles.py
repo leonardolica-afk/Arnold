@@ -3,6 +3,7 @@ takes the beginning of its first change (``anatomy._name``)."""
 
 TITLES = {
     "0.72": "A folder of notes that stays alive",
+    "0.79": "Sooner to the first word",
     "0.78": "Arnold watches its own performance",
     "0.77": "A library of everything Arnold can draw",
     "0.76": "Models as cards, with their makers' logos",

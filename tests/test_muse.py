@@ -50,7 +50,8 @@ def test_a_thinking_turn_asks_for_the_chosen_effort(qapp, fake_openai, keyring_b
     for effort in ("", "medium", "high"):          # "high": Qwen3.8's template refuses it, so it is never sent
         cfg.set("reasoning.effort", effort)
         before = len(fake_openai.posts())
-        assert chat.send("Why is the sea salty?")
+        # (an easy question would be asked with "low": tests/test_first_take.py)
+        assert chat.send("Why is the sea salty while the rivers that run into it, year after year, are not?")
         assert wait_until(qapp, lambda: not chat.busy, 15)
         sent.append(fake_openai.posts()[before]["payload"].get("chat_template_kwargs"))
     assert sent == [None, {"reasoning_effort": "medium"}, None]

@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.78"
+VERSION = "0.79"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-29"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.79", "2026-12-29", [
+        "Short and easy messages are answered sooner: I ask the big model to think only a little about them, and for at most a third of the time",
+        "I remember which models go on thinking after they are told to stop. Those get a light thought for everything that is not careful work, and no second wait",
+        "When the big model sits mostly off the graphics card and room appears, I load it again by myself while nobody is waiting; a message sent in that moment waits and is answered. The switch is in Settings, Performance",
+        "The measured thinking time now counts the thoughts that were cut off as well",
+    ]),
     ("0.78", "2026-12-29", [
         "I measure every reply of a local model: how fast I wrote, how long the first word took, how much of the model sat on the graphics card, its load and heat. "
         "Each gets a score from 0 to 100 against what this computer can manage, and all are kept for comparison",
