@@ -17,14 +17,23 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.74"
+VERSION = "0.75"
 STAGE = "pre-alpha"
-RELEASED = "2026-12-28"
+RELEASED = "2026-12-29"
 
 TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 events
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.75", "2026-12-29", [
+        "The Performance panel can be docked: the pages move over and stay visible beside it. Its left edge is dragged to any width, nothing in it is cut any more, "
+        "and it starts with how busy and how warm the computer is, then the memory, then the rest",
+        "A second knob says how long the big model may think, from \u201cat once\u201d to \u201cdeep\u201d; it stands beside the performance dial on Home and in the panel. "
+        "Both are smaller, carry a sign of what they are for, and say their level only while they are touched",
+        "The model in use is a small bubble in the header: logo, short name, quantization. A click shows the whole name and the other models as bubbles, "
+        "and \u201cAll parts\u201d the small model, the voice, the drawing, the browser and the reflex",
+        "Text steps back in five shades instead of being almost white everywhere: the name of a page is the brightest, then what is read, then what explains it",
+    ]),
     ("0.74", "2026-12-28", [
         "52 more chart types, 80 in all: Venn and Euler, Gantt, violin, swarm and ridges, slope, bump and stream, candles, bullet, waffle, chord, population "
         "pyramid, tile map of the states and more; also the gauge with named bands, places as heat on the map, and countries as equal blocks",

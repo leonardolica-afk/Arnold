@@ -163,7 +163,7 @@ def test_a_look_fills_the_instruments(window, qapp):
     p.show_kind("ram")
     assert "Free 56.6 GB" in p.mine.text() and p.picks["ram"].isChecked() and not p.picks["vram"].isChecked()
     assert p.words.count() == 1 and "RTX 4070 Ti" in p.foot.text()
-    assert "Graphics card: 80 %" in p.load.accessibleName() and p.tiles[3].accessibleName().endswith("not reported")
+    assert "Graphics card: 80 %" in p.load.accessibleName() and p.tiles[1].accessibleName().endswith("not reported")
     feed(window)
     assert p.words.count() == 1                                                          # nothing piles up
     pump(qapp, 0.1)

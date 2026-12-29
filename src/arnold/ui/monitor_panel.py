@@ -1,8 +1,11 @@
 """The hardware panel: what the computer does right now and which part of it is Arnold's, on every page.
 
-A slim tab at the right edge opens it (Ctrl+M too): the performance dial, the memory of the graphics card and of the
-computer split into Arnold's parts, live graphs, temperatures, the running model's layers, and one or two sentences that
-say what the numbers mean. It is made of the same frosted glass as the Overview's inspector.
+A slim tab at the right edge opens it (Ctrl+M too). From the top: how busy the computer is and how warm, the memory of
+the graphics card and of the computer split into Arnold's parts, one or two sentences that say what the numbers mean,
+the two knobs, the parts one by one, the processor's cores and the running model's layers.
+
+It lies over the page as frosted glass, or it is docked (the button beside Close): then it is a piece of the window and
+the pages get the room beside it. Its left edge is dragged to any width; what is in it follows the width it has.
 
 It looks at the hardware only while it is open (``core/monitor.py`` samples once a second in a worker thread) and draws
 at most 30 frames a second: a monitor must not be what slows the computer down.
@@ -19,7 +22,8 @@ from ..core import advice, monitor
 from ..models.registry import display_name
 from . import icons, motion, theme
 from .animated import Anim, driver, reduced_motion
-from .dial import PerformanceDial
+from .chrome import IconButton
+from .dial import KnobPair
 from .kit import FrostedDrawer
 from .meters import (CPU_INK, GPU_INK, Cores, Graph, Layers, MemoryBar, PartsTable, Ring, Said, Shared, Tile, gb,
                      percent)
@@ -112,29 +116,102 @@ def heading(text: str) -> QWidget:
     return lab
 
 
+class Grip(QWidget):
+    """The panel's left edge: drag it to make the panel wider or slimmer, double-click for the usual width."""
+
+    WIDE = 9
+
+    def __init__(self, panel: "MonitorPanel") -> None:
+        super().__init__(panel)
+        self.panel = panel
+        self._from: Optional[tuple[float, int]] = None
+        self.setCursor(Qt.CursorShape.SizeHorCursor)
+        self.setToolTip("Drag to resize, double-click for the usual width")
+        self.anim = Anim(self)
+        self.anim.track("hover", 0.0)
+
+    def enterEvent(self, _e) -> None:  # noqa: N802
+        self.anim.go("hover", 1.0, 160, motion.RELEASE)
+
+    def leaveEvent(self, _e) -> None:  # noqa: N802
+        if self._from is None:
+            self.anim.go("hover", 0.0, 240, motion.RELEASE)
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._from = (e.globalPosition().x(), self.panel.width())
+        e.accept()
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if self._from is not None:
+            self.panel.set_width(round(self._from[1] + self._from[0] - e.globalPosition().x()), save=False)
+        e.accept()
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if self._from is not None:
+            self._from = None
+            self.panel.set_width(self.panel.drawer_w)
+            if not self.underMouse():
+                self.leaveEvent(None)
+        e.accept()
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        self.panel.set_width(MonitorPanel.WIDTH)
+        e.accept()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        lit = self.anim.value("hover")
+        if lit > 0.01:
+            c = QColor(theme.FOCUS)
+            c.setAlphaF(0.55 * lit)
+            QPainter(self).fillRect(QRectF(1, 18, 2, self.height() - 36), c)
+
+
 class MonitorPanel(FrostedDrawer):
-    placed = Signal()                               # it moved: the tab stays at its edge
+    placed = Signal()                               # it moved: the tab stays at its edge, a page beside it gets the rest
     asked = Signal(str)                             # advice was taken: "reload" or "load:<key>"
 
-    WIDTH = 432
+    WIDTH, LEAST, MOST = 404, 372, 720
+    BESIDE = 560                                    # a docked panel leaves a page at least this much, or it floats
+    docked = False
     s = None                                        # (the base class hides the panel before it has its services)
 
     def __init__(self, host: QWidget, services) -> None:
-        super().__init__(host, width=self.WIDTH, backdrop=False, bottom=16)
+        super().__init__(host, width=self._fair(services.config.get("ui.monitor_width", 0)), backdrop=False, bottom=16)
         self.s = services
+        self.docked = bool(services.config.get("ui.monitor_docked", False))
+        self.grip = Grip(self)
+        self.btn_dock = IconButton("dock", "Dock", size=QSize(30, 30))
+        self.btn_dock.setCheckable(True)
+        self.btn_dock.setChecked(self.docked)
+        self.btn_dock.toggled.connect(self.set_docked)
+        head = self.layout().itemAt(0).layout()
+        head.insertWidget(head.count() - 1, self.btn_dock, 0, Qt.AlignmentFlag.AlignTop)
+        self._dock_said()
         self.shared = Shared(self)
         self._token: Optional[int] = None
         self._last = 0.0
         self._said: Optional[tuple] = None
         self.set_title(self._title("Performance"))
         self.body.box.setSpacing(18)
-        self.body.box.setContentsMargins(0, 0, 10, 8)
+        self.body.box.setContentsMargins(0, 0, 12, 8)
 
-        self.dial = PerformanceDial(services.governor, lambda: self.asked.emit("reload"), side=116)
-        self.body.add(self.dial)
-        self.words = QVBoxLayout()
-        self.words.setSpacing(10)
-        self.body.add(self.words)
+        self.load = Graph([("Graphics card", GPU_INK, lambda s: s.gpu.load if s.gpu else None),
+                           ("Processor", CPU_INK, lambda s: s.cpu)])
+        self.body.add(self.load)
+        gpu = lambda field: lambda s: getattr(s.gpu, field) if s.gpu else None      # noqa: E731
+        self.tiles = [
+            Tile("Graphics card temperature", gpu("temp_c"), "°C", low=25, high=lambda _s: 90.0),
+            Tile("Processor temperature", lambda s: s.cpu_temp_c, "°C", low=25, high=lambda _s: 95.0),
+            Tile("Graphics card power", gpu("power_w"), "W", low=0, high=lambda s: (s.gpu and s.gpu.power_limit_w) or 300.0,
+                 limit=lambda s: f"of {s.gpu.power_limit_w:.0f}" if s.gpu and s.gpu.power_limit_w else ""),
+            Tile("Graphics card clock", gpu("clock_mhz"), "MHz", low=0,
+                 high=lambda s: (s.gpu and s.gpu.clock_max_mhz) or 3000.0)]
+        self.grid = QGridLayout()
+        self.grid.setHorizontalSpacing(24)
+        self.grid.setVerticalSpacing(14)
+        self.body.add(self.grid)
+        self._tiled = 0
         self.body.add(_Rule())
 
         self.vram = MemoryBar("Graphics memory", self.shared)
@@ -156,6 +233,7 @@ class MonitorPanel(FrostedDrawer):
             b.setStyleSheet("QPushButton { background: transparent; border: none; border-radius: 6px; padding: 5px 10px; "
                             f"text-align: left; color: {theme.MUTED}; }} QPushButton:hover {{ color: {theme.TEXT}; }} "
                             f"QPushButton:checked {{ background: rgba(255, 255, 255, 0.07); color: {theme.TEXT}; }}")
+            b.setMinimumWidth(60)                   # (a narrow panel cuts a word sooner than the page)
             self.picks[key] = b
             side.addWidget(b)
         self.mine = label("", "faint")
@@ -166,25 +244,13 @@ class MonitorPanel(FrostedDrawer):
         self.body.add(around)
         self.table = PartsTable(self.shared)
         self.body.add(self.table)
+        self.words = QVBoxLayout()
+        self.words.setSpacing(10)
+        self.body.add(self.words)
         self.body.add(_Rule())
 
-        self.load = Graph([("Graphics card", GPU_INK, lambda s: s.gpu.load if s.gpu else None),
-                           ("Processor", CPU_INK, lambda s: s.cpu)])
-        self.body.add(self.load)
-        gpu = lambda field: lambda s: getattr(s.gpu, field) if s.gpu else None      # noqa: E731
-        self.tiles = [
-            Tile("Graphics card temperature", gpu("temp_c"), "°C", low=25, high=lambda _s: 90.0),
-            Tile("Graphics card power", gpu("power_w"), "W", low=0, high=lambda s: (s.gpu and s.gpu.power_limit_w) or 300.0,
-                 limit=lambda s: f"of {s.gpu.power_limit_w:.0f}" if s.gpu and s.gpu.power_limit_w else ""),
-            Tile("Graphics card clock", gpu("clock_mhz"), "MHz", low=0,
-                 high=lambda s: (s.gpu and s.gpu.clock_max_mhz) or 3000.0),
-            Tile("Processor temperature", lambda s: s.cpu_temp_c, "°C", low=25, high=lambda _s: 95.0)]
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(24)
-        grid.setVerticalSpacing(14)
-        for i, tile in enumerate(self.tiles):
-            grid.addWidget(tile, i // 2, i % 2)
-        self.body.add(grid)
+        self.dial = KnobPair(services.governor, services.effort, lambda: self.asked.emit("reload"))
+        self.body.add(self.dial)
         self.body.add(_Rule())
 
         self.cores_title = heading("Processor cores")
@@ -206,8 +272,55 @@ class MonitorPanel(FrostedDrawer):
         services.governor.changed.connect(self._words_again)
         services.runtime.state_changed.connect(lambda _s: self._words_again())
         services.runtime.sleep_changed.connect(lambda _on: self._words_again())
+        self.body.width_changed.connect(lambda _w: self._reflow())
+        self._reflow()
         self.show_kind("vram")
         self._model()
+
+    # -- its width and its place -----------------------------------------------------------------------------
+    @classmethod
+    def _fair(cls, width) -> int:
+        return max(cls.LEAST, min(cls.MOST, int(width or cls.WIDTH)))
+
+    def set_width(self, width: int, save: bool = True) -> None:
+        self.drawer_w = self._fair(min(width, max(self.LEAST, self.host.width() - 120)))
+        self.relayout()
+        if save:
+            self.s.config.set("ui.monitor_width", self.drawer_w)
+
+    def _reflow(self) -> None:
+        """What is in the panel follows its width: nothing in it may ask for more than there is."""
+        columns = 4 if self.body.viewport().width() >= 680 else 2
+        if columns != self._tiled:
+            self._tiled = columns
+            for i, tile in enumerate(self.tiles):
+                self.grid.addWidget(tile, i // columns, i % columns)
+            for i in range(4):
+                self.grid.setColumnStretch(i, 1 if i < columns else 0)
+
+    @property
+    def beside(self) -> bool:
+        """Docked, and there is room for a page next to it."""
+        return self.docked and self.host.width() - self.drawer_w >= self.BESIDE
+
+    def room(self) -> int:
+        """How much of the page's width it takes right now (0: it lies over the page)."""
+        return max(0, self.host.width() - self.x()) if self.beside and self.isVisible() else 0
+
+    def set_docked(self, on: bool) -> None:
+        if on != self.docked:
+            self.docked = on
+            self.s.config.set("ui.monitor_docked", on)
+        self.btn_dock.setChecked(on)
+        self._dock_said()
+        self.relayout()
+        self.update()
+        self.placed.emit()
+
+    def _dock_said(self) -> None:
+        said = "Let it float over the page" if self.docked else "Dock it: the pages move over and stay visible"
+        self.btn_dock.setToolTip(said)
+        self.btn_dock.setAccessibleName(said)
 
     @staticmethod
     def _title(text: str) -> QWidget:
@@ -224,8 +337,26 @@ class MonitorPanel(FrostedDrawer):
             self.open_drawer()
 
     def _place(self, t: float) -> None:
-        super()._place(t)
-        self.placed.emit()
+        if self.beside:
+            w, there = self.drawer_w, self.host.width()
+            self.setGeometry(round(there - w * t), 0, w, self.host.height())
+        else:
+            super()._place(t)
+        if self.s is not None:
+            self.placed.emit()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        if self.s is not None:
+            self.grip.setGeometry(0, 0, Grip.WIDE, self.height())
+            self.grip.raise_()
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        if not self.beside:
+            return super().paintEvent(e)
+        p = QPainter(self)                              # a piece of the window, like the rail: nothing shows through
+        p.fillRect(self.rect(), QColor(theme.PANEL))
+        p.fillRect(0, 0, 1, self.height(), QColor(theme.HAIRLINE_SOFT))
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
@@ -236,6 +367,7 @@ class MonitorPanel(FrostedDrawer):
         super().hideEvent(e)
         if self.s is not None:
             self.s.monitor.watch(WATCHER, False)
+            self.placed.emit()                      # a page beside it gets its room back
 
     def kick(self) -> None:
         """Start the panel's clock (it stops by itself while nobody can see it)."""

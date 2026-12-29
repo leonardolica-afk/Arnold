@@ -243,9 +243,19 @@ class ActivityAdapter(QObject):
             activity = self._error
         return status, color, activity
 
+    def model_shown(self) -> tuple[Optional[dict], str]:
+        """(the library entry the bubble shows, the words it shows without one)."""
+        mode = self.s.config.get("reasoning.mode", "disabled")
+        if mode == "local":
+            rt = self.s.runtime
+            return rt.model or self.s.registry.get(self.s.config.get("reasoning.local.model_key", "")), "No model"
+        profile = self.s.config.active_api_profile() if mode == "api" else None
+        return None, str(profile["name"]) if profile else ""
+
     def _update_status(self) -> None:
         status, color, activity = self.status_text()
-        self.header.status_button.set_status(status, color)
+        model, name = self.model_shown()
+        self.header.status_button.set_status(status, color, model, name)
         self.header.activity.setText(activity)
         style = f"color: {theme.ERROR_TEXT if activity and activity == self._error else theme.MUTED}; font-size: 12px;"
         if self.header.activity.styleSheet() != style:

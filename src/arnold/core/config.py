@@ -50,6 +50,10 @@ DEFAULTS: dict[str, Any] = {
         "thoughts_map": True,
         "thoughts_map_share": 0.46,       # the part of the panel's height the map takes
         "thoughts_3d": False,
+        "monitor_docked": False,          # the hardware panel: a piece of the window, or glass over the page
+        "monitor_open": False,            # a docked panel comes back at the next start
+        "monitor_width": 0,               # (0 = default)
+        "models_view": "grid",            # the model lists: grid | carousel | hero | list
     },
     "performance": {                      # the dial (core/governor.py)
         "level": "balanced",              # background | light | balanced | strong | full
@@ -367,6 +371,9 @@ class ConfigStore:
         if u["reduced_motion"] not in ("system", "on", "off"):
             u["reduced_motion"] = "system"
         u["chat_width"] = min(4000, max(0, int(u["chat_width"])))
+        u["monitor_width"] = min(4000, max(0, int(u["monitor_width"])))
+        if u["models_view"] not in ("grid", "carousel", "hero", "list"):
+            u["models_view"] = "grid"
         u["thoughts_width"] = min(4000, max(0, int(u["thoughts_width"])))
         u["thoughts_map_share"] = min(0.8, max(0.2, float(u["thoughts_map_share"])))
         perf = self._data["performance"]

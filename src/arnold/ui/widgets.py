@@ -165,6 +165,9 @@ def flow(*widgets, spacing: int = 8) -> QLayout:
     return layout
 
 
+SHORT = int(Qt.ItemDataRole.UserRole) + 7            # an item's words for the closed box, when the list says more
+
+
 class Choice(QComboBox):
     """A combo box whose chosen words end in "…" when there is no room for them, instead of being cut."""
 
@@ -174,7 +177,8 @@ class Choice(QComboBox):
         self.initStyleOption(option)
         p.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
         room = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option, QStyle.SubControl.SC_ComboBoxEditField, self).width()
-        option.currentText = option.fontMetrics.elidedText(option.currentText, Qt.TextElideMode.ElideRight, room - 6)
+        short = self.currentData(SHORT)
+        option.currentText = option.fontMetrics.elidedText(short or option.currentText, Qt.TextElideMode.ElideRight, room - 6)
         p.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
 
 

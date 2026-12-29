@@ -28,11 +28,13 @@ HAIRLINE = "#262D35"
 HAIRLINE_SOFT = "#1B2128"
 SELECTED = "#1C2A35"
 SELECTED_EDGE = "#2C4658"
-# text
-TEXT = "#F1F4F7"
-TEXT_2 = "#AFB9C3"
-MUTED = "#8A949E"
-FAINT = "#646E78"
+# text: five steps, and only what a page is called gets the brightest. White (#F1F4F7) for every heading, value and button made
+# them all shout alike; now size and weight say what comes first, and the ink steps back with them.
+TITLE_INK = "#E8ECF0"             # the name of a page, the wordmark
+TEXT = "#D3DAE1"                  # what is read: headings, values, replies
+TEXT_2 = "#A3ADB7"                # what explains it
+MUTED = "#828C96"                 # labels, notes
+FAINT = "#646E78"                 # there when looked for
 # signals
 FOCUS = "#9BDFFF"
 CONNECTED = "#65D8E7"
@@ -64,10 +66,10 @@ STYLESHEET = f"""
 QWidget {{ color: {TEXT_2}; font-size: {BODY}px; }}
 QMainWindow, QWidget#page, QWidget#shell {{ background: {CANVAS}; }}
 QWidget#pageInner {{ background: transparent; }}
-QLabel[role="title"] {{ color: {TEXT}; font-size: {TITLE}px; font-weight: 600; letter-spacing: -0.3px; }}
+QLabel[role="title"] {{ color: {TITLE_INK}; font-size: {TITLE}px; font-weight: 600; letter-spacing: -0.3px; }}
 QLabel[role="subtitle"] {{ color: {TEXT}; font-size: {HEADING}px; font-weight: 600; letter-spacing: -0.1px; }}
-QLabel[role="heading"] {{ color: {TEXT}; font-size: {LEAD}px; font-weight: 600; }}
-QLabel[role="section"] {{ color: {TEXT_2}; font-size: 13px; font-weight: 500; }}
+QLabel[role="heading"] {{ color: {TEXT}; font-size: {LEAD}px; font-weight: 500; }}
+QLabel[role="section"] {{ color: {MUTED}; font-size: 13px; font-weight: 500; }}
 QLabel[role="muted"] {{ color: {TEXT_2}; }}
 QLabel[role="faint"] {{ color: {MUTED}; font-size: {SMALL}px; }}
 QLabel[role="error"] {{ color: {ERROR_TEXT}; }}

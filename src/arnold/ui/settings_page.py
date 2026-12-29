@@ -217,7 +217,7 @@ class SettingsPage(QWidget):
                        "free.", "muted"))
         box = Group("Power")
         self._anchors["performance"] = ("Performance", box)
-        self.dial = PerformanceDial(self.s.governor, self.s.reload_local_model, side=184)
+        self.dial = PerformanceDial(self.s.governor, self.s.reload_local_model, side=148)
         box.add(self.dial)
         box.add(self._bind_check(SwitchRow("Step back while I use another program (full screen: to the lowest level)"),
                                        "performance.step_back"))
@@ -408,8 +408,8 @@ class SettingsPage(QWidget):
         tokens.setSingleStep(256)
         form.addRow("Max reply tokens", self._bind_spin(tokens, "reasoning.max_tokens"))
         form.addRow("Thinking effort", self._bind_combo(Choice(), "reasoning.effort",
-                                                        [("low", "Low (quickest)"), ("medium", "Medium"),
-                                                         ("xhigh", "Highest (slowest)"), ("", "The model's own default")]))
+                                                        [("none", "At once (no thinking)"), ("low", "Brief"), ("medium", "Careful"),
+                                                         ("xhigh", "Deep (slowest)"), ("", "The model's own default")]))
         limit = QSpinBox()
         limit.setRange(0, 1800)
         limit.setSingleStep(15)

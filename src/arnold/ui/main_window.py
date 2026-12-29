@@ -37,6 +37,7 @@ from .layout_host import SplitHost
 from .logs_page import LogsPage
 from .memory_page import MemoryPage
 from .floating_chat import ChatBubble, FloatingChat
+from .model_bubble import ModelSheet
 from .models_page import ModelsPage
 from .monitor_panel import EdgeTab, MonitorPanel
 from .overview_page import OverviewPage
@@ -120,11 +121,14 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(self.pages[name])
         self.pages["chat"] = self.home            # the chat lives on Home, beside the stage
         # the page area: the stack plus what floats over it (toast, chat bubble, floating chat)
+        # (it stands on ``desk``: a docked hardware panel takes its room from the desk, and everything on it moves over)
         self.content = QWidget()
-        content_box = QVBoxLayout(self.content)
-        content_box.setContentsMargins(0, 0, 0, 0)
-        content_box.addWidget(self.stack)
+        self.desk = QWidget(self.content)
+        desk_box = QVBoxLayout(self.desk)
+        desk_box.setContentsMargins(0, 0, 0, 0)
+        desk_box.addWidget(self.stack)
         self.content.installEventFilter(self)
+        self.desk.installEventFilter(self)
         body.addWidget(self.content, 1)
         outer.addLayout(body, 1)
         self.setCentralWidget(root)
@@ -137,12 +141,16 @@ class MainWindow(QMainWindow):
         self.status_browser: QLabel = self.status_panel.browser
         self.status_voice: QLabel = self.status_panel.voice
         self.status_download: QLabel = self.status_panel.download
-        self.header.status_clicked.connect(self._show_status_panel)
+        self.sheet = ModelSheet(root, services, self.header.status_button)      # the models behind the header's bubble
+        self.header.status_clicked.connect(self.sheet.toggle)
+        self.sheet.opened.connect(self.header.status_button.set_open)
+        self.sheet.details.connect(self._show_status_panel)
+        self.sheet.navigate.connect(self.open_target)
         self.notices_panel = NotificationsPanel(services.notices, self)
         self.notices_panel.act.connect(self.open_target)
         self.header.bell.clicked.connect(self._show_notices)
         services.notices.added.connect(lambda _id: self._refresh_bell())
-        self.toast = ActionToast(self.content)
+        self.toast = ActionToast(self.desk)
         self.toast.act.connect(self.open_target)
         services.notices.added.connect(self._maybe_toast)
         services.notices.changed.connect(self._refresh_bell)
@@ -151,17 +159,17 @@ class MainWindow(QMainWindow):
         self.visuals = VisualController(services, self.stage, self.chat, self)
         self.chat.submit = self.visuals.submit
         self.activity.offer_visual = self.visuals.offer_reply
-        self.bubble = ChatBubble(self.content)
+        self.bubble = ChatBubble(self.desk)
         self.bubble.eye.set_source(self.stage)          # the bubble and the header show the home eye
         self.header.mark.set_source(self.stage)
-        self.float_chat = FloatingChat(self.content, services, self.visuals.submit)
+        self.float_chat = FloatingChat(self.desk, services, self.visuals.submit)
         self.bubble.clicked.connect(self.float_chat.toggle)
         self.float_chat.go_home.connect(self._float_to_home)
         self.monitor = MonitorPanel(self.content, services)
         self.monitor.asked.connect(self._take_advice)
         self.edge = EdgeTab(self.content)               # on every page: opens the hardware panel
         self.edge.clicked.connect(self.toggle_monitor)
-        self.monitor.placed.connect(self._place_edge)
+        self.monitor.placed.connect(self._place_monitor)
         self.monitor.closed.connect(lambda: self.edge.setChecked(False))
         self.think_tab = ThoughtTab(self.side)          # at Home's left edge: opens the chain of thought
         self.think_tab.clicked.connect(self.toggle_thoughts)
@@ -170,7 +178,7 @@ class MainWindow(QMainWindow):
         self.thoughts.show_visual.connect(self._show_visual)
         services.mind.began.connect(lambda _t: self.think_tab.set_live(True))
         services.mind.grew.connect(lambda t: t.done and self.think_tab.set_live(False))
-        self.dial = CornerDial(services.governor, self.stage)
+        self.dial = CornerDial(services.governor, self.stage, services.effort)
         self.presence = Presence(services.governor, parent=self)
         self.overview.navigate.connect(self.open_target)
         self.settings.navigate.connect(self.open_target)
@@ -225,6 +233,8 @@ class MainWindow(QMainWindow):
         self.show_page(start if start in PAGES else "home", animated=False)
         if services.config.get("ui.thoughts_open", False):
             self.side.set_open(True, animated=False)
+        if self.monitor.docked and services.config.get("ui.monitor_open", False):      # as it was left
+            self.toggle_monitor()
         self._compositor = winframe.prepare_composition(root)
         if use_custom_frame:
             self._frame = winframe.NativeFrame(self, self._is_caption)
@@ -298,7 +308,7 @@ class MainWindow(QMainWindow):
     def _place_floating(self) -> None:
         """The chat bubble lives on every page but Home (Home has the chat pane)."""
         on_home = self.stack.currentWidget() is self.home
-        r = self.content.rect()
+        r = self.desk.rect()
         self.bubble.move(r.width() - self.bubble.width() - 24, r.height() - self.bubble.height() - 24)
         self.bubble.setVisible(not on_home)
         self.bubble.raise_()
@@ -308,13 +318,19 @@ class MainWindow(QMainWindow):
             self.float_chat.place()
             self.float_chat.raise_()
         self.monitor.bottom = 16 if on_home else 92           # the chat button keeps its corner
-        self.monitor.relayout()
-        if self.monitor.isVisible():
-            self.monitor.raise_()
         self._place_edge()
         if self.toast.isVisible():
             self.toast.place()
             self.toast.raise_()
+
+    def _place_monitor(self) -> None:
+        """The panel moved. Docked, it takes its room from the pages: on Home they follow it frame by frame (the stage and
+        the chat are made for that), any other page moves over once, before the panel slides in or after it has left."""
+        room, gliding = self.monitor.room(), self.monitor.anim.value("open") < 0.999
+        if room and gliding and self.stack.currentWidget() is not self.home:
+            room = self.monitor.drawer_w
+        self.desk.setGeometry(0, 0, self.content.width() - room, self.content.height())
+        self._place_edge()
 
     def _place_edge(self) -> None:
         """The tab sits at the page's right edge, or at the open panel's left one."""
@@ -331,6 +347,7 @@ class MainWindow(QMainWindow):
 
     def toggle_monitor(self) -> None:
         self.monitor.toggle()
+        self.s.config.set("ui.monitor_open", self.monitor.is_open)
         self.edge.setChecked(self.monitor.is_open)
         if self.monitor.is_open and self.float_chat.is_open:
             self.float_chat.close_popover()
@@ -375,6 +392,9 @@ class MainWindow(QMainWindow):
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
         if event.type() == QEvent.Type.Resize:
             if obj is self.content:
+                self.monitor.relayout()
+                self._place_monitor()
+            elif obj is self.desk:
                 self._place_floating()
             elif obj is self.stage:
                 self._place_dial()
@@ -404,7 +424,9 @@ class MainWindow(QMainWindow):
         """Escape closes the innermost thing: the hardware panel, the graphic, then the chat (popups and dialogs close
         themselves)."""
         on_home = self.stack.currentWidget() is self.home
-        if self.monitor.is_open:
+        if self.sheet.is_open:
+            self.sheet.close_sheet()
+        elif self.monitor.is_open and not self.monitor.beside:      # docked, it is a piece of the window
             self.monitor.close_drawer()
         elif on_home and self.side.is_open and (self.thoughts.wide or self.thoughts.isAncestorOf(self.focusWidget())):
             self.thoughts.set_wide(False) if self.thoughts.wide else self.side.set_open(False)
@@ -503,6 +525,7 @@ class MainWindow(QMainWindow):
         compact_rail = self.height() < T.layout.rail_compact_below
         self.rail.set_compact(compact_rail)
         self.rail.setFixedWidth(T.layout.rail_compact_w if compact_rail else T.layout.rail_w)
+        self.sheet.relayout()
 
     # -- status -------------------------------------------------------------------------------------
     def _on_config(self, key: str) -> None:

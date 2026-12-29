@@ -1,7 +1,7 @@
 /* {{KATEX}} */
 :root{color-scheme:dark;background:transparent;color:var(--text);font:14px/1.5 var(--font);font-feature-settings:"ss01";
   --font:"Hubot Sans","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--mono:"JetBrains Mono","Cascadia Mono",Consolas,monospace;
-  --text:#f1f4f7;--soft:#afb9c3;--dim:#7f8b97;--accent:#9bdfff;--live:#65d8e7;
+  --title:#e8ecf0;--text:#d3dae1;--soft:#a3adb7;--dim:#7f8b97;--accent:#9bdfff;--live:#65d8e7;
   --s1:#0c1117;--s2:#121820;--s3:#1a222b;--s4:#232d38;--line:#1d242c;--rule:#262d35;--edge:#ffffff12;
   --good:#5fd39a;--bad:#ff8f8f;--r1:8px;--r2:12px;--ease:cubic-bezier(.22,.8,.24,1);--pad:clamp(14px,1.9vw,28px)}
 *{box-sizing:border-box}
@@ -37,7 +37,7 @@ main.on{opacity:1}
 .av-scene.on{opacity:1;pointer-events:auto}
 .av-scene.leaving{pointer-events:none;z-index:0}
 .av-head{padding-right:210px;min-height:44px}
-h1{font-size:21px;font-weight:600;letter-spacing:-.012em;line-height:1.28}
+h1{color:var(--title);font-size:21px;font-weight:600;letter-spacing:-.012em;line-height:1.28}
 .av-head p{color:var(--soft);font-size:13.5px;max-width:86ch;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .av-bar{position:absolute;top:calc(var(--pad) - 4px);right:calc(var(--pad) + var(--side) - 6px);display:flex;align-items:center;gap:2px;z-index:3}
 .av-hist{display:flex;align-items:center;margin-right:8px;padding-right:8px;border-right:1px solid var(--rule)}
@@ -256,7 +256,7 @@ body.quiet .av-image{animation:none;opacity:1;transform:none}
 .av-form.has-sel [data-i]:not(.sel){opacity:.28}
 .av-form-tip{position:absolute;z-index:6;max-width:min(300px,70%);padding:8px 11px;border-radius:9px;background:#10161df2;border:1px solid var(--rule);color:#c6d1dc;font-size:12.5px;line-height:1.4;pointer-events:none;box-shadow:0 6px 22px #0008}
 .av-form-tip[hidden]{display:none}
-.av-form-tip b{display:block;color:#f1f4f7;font-weight:600}
+.av-form-tip b{display:block;color:var(--text);font-weight:600}
 .av-waffles{position:absolute;inset:0;display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:center;overflow:auto}
 .av-waffle{display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer}
 .av-waffle .g{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;width:clamp(110px,18vw,170px)}

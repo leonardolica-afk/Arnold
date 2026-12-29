@@ -71,7 +71,7 @@ def test_library_models_appear_in_the_selector_with_a_load_button(qapp, app_wind
     services.config.set("reasoning.local.model_key", entry["key"])
     window.show_page("chat")                       # the chat pane opens beside Arnold's stage
     pump(qapp, 0.1)
-    assert window.chat.btn_load.isVisible() and "Tiny-Q4_K_M is not loaded" in window.chat.status_detail.text()
+    assert window.chat.btn_load.isVisible() and "Tiny is not loaded" in window.chat.status_detail.text()
 
 
 def test_discover_shows_real_results_or_an_honest_error(qapp, app_window, monkeypatch):

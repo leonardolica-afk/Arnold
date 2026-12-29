@@ -193,7 +193,7 @@ def test_a_spoken_word_repaints_and_lays_nothing_out(qapp, monkeypatch):
     assert ink(view.shown[3][1]) < 200                                                          # the table has not been reached
     view.set_heard(None)
     pump(qapp, 0.05)
-    assert ink(view.shown[3][1]) > 220 and not laid
+    assert ink(view.shown[3][1]) > 210 and not laid
     view.hide()
 
 

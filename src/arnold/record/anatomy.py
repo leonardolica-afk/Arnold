@@ -89,7 +89,7 @@ PARTS = (
           ("0.64", "The same, and beside the chat a second map that shows how one reply comes about.")),
          r"overview|route|preset|node\b|hippocampus|chain of thought|thoughts?\b"),
     Part("governor", "Performance dial", "energy", "0.60", "care",
-         (("0.60", "Limits how much of the computer the models may take."), ("0.62", "The same as one dial in three places, with a live hardware panel.")),
+         (("0.60", "Limits how much of the computer the models may take."), ("0.62", "The same as one dial in three places, with a live hardware panel."), ("0.75", "A second knob for how long I think, and a panel that can be docked.")),
          r"performance|room|dial|hardware panel|processor time|graphics memory|computer smooth"),
     Part("studio", "Background studio", "clock", "0.62", "care", (("0.62", "Prepares richer visuals of the last answers while nobody is waiting."),), r"nobody is waiting|in the background"),
 )

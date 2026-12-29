@@ -624,6 +624,49 @@ def _path_wide(p: QPainterPath) -> None:
     p.lineTo(10.6, 13.4)
 
 
+def _path_dock(p: QPainterPath) -> None:                # a page with a panel set into its right side
+    p.addRoundedRect(QRectF(3.5, 5, 17, 14), 2, 2)
+    p.moveTo(14, 5)
+    p.lineTo(14, 19)
+    p.moveTo(6.5, 12)
+    p.lineTo(11, 12)
+    p.moveTo(9, 10)
+    p.lineTo(11, 12)
+    p.lineTo(9, 14)
+
+
+def _path_grid(p: QPainterPath) -> None:
+    for x in (4, 13.5):
+        for y in (4, 13.5):
+            p.addRoundedRect(QRectF(x, y, 6.5, 6.5), 1.5, 1.5)
+
+
+def _path_rows(p: QPainterPath) -> None:
+    for y in (4.5, 13.5):
+        p.addRoundedRect(QRectF(4, y, 16, 6), 1.5, 1.5)
+
+
+def _path_deck(p: QPainterPath) -> None:                # one card in front, its neighbours beside it
+    p.addRoundedRect(QRectF(7.5, 5, 9, 14), 1.5, 1.5)
+    p.moveTo(4, 7.5)
+    p.lineTo(4, 16.5)
+    p.moveTo(20, 7.5)
+    p.lineTo(20, 16.5)
+
+
+def _path_hero(p: QPainterPath) -> None:                # one large, a row of small ones under it
+    p.addRoundedRect(QRectF(4, 4, 16, 10), 1.5, 1.5)
+    for x in (4, 10, 16):
+        p.addRoundedRect(QRectF(x, 17, 4, 3), 0.8, 0.8)
+
+
+def _path_gallery(p: QPainterPath) -> None:             # pictures of data: bars in a frame
+    p.addRoundedRect(QRectF(3.5, 4.5, 17, 15), 2, 2)
+    for x, y in ((8, 12), (12, 8.5), (16, 10.5)):
+        p.moveTo(x, 16)
+        p.lineTo(x, y)
+
+
 _PATHS = {"journal": _path_journal, "bell": _path_bell, "lock": _path_lock, "folder": _path_folder, "globe": _path_globe,
           "copy": _path_copy, "replay": _path_replay, "check": _path_check, "home": _path_home, "memory": _path_memory, "models": _path_models, "browser": _path_browser,
           "settings": _path_settings, "logs": _path_logs, "pulse": _path_pulse, "mic": _path_mic,
@@ -636,7 +679,8 @@ _PATHS = {"journal": _path_journal, "bell": _path_bell, "lock": _path_lock, "fol
           "arrow": _path_arrow, "open": _path_open, "reset": _path_reset, "cursor": _path_cursor, "star": _path_star,
           "brain": _path_brain, "spark": _path_spark, "idea": _path_idea, "goal": _path_goal, "sum": _path_sum, "fork": _path_fork,
           "doubt": _path_doubt, "answer": _path_answer, "page": _path_page, "mind": _path_mind, "wide": _path_wide,
-          "book": _path_vault, "more": _path_more}
+          "book": _path_vault, "more": _path_more, "dock": _path_dock, "grid": _path_grid, "rows": _path_rows, "deck": _path_deck,
+          "hero": _path_hero, "gallery": _path_gallery}
 
 
 def paint(painter: QPainter, name: str, rect: QRectF, color: QColor, stroke: float = 1.5,

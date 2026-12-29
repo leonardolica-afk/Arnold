@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QGraphicsEffect, QHBoxLayout, 
 
 from ..core import tasks as TS
 from ..models.choices import choose, core_choices
+from ..models.names import quant_of, short_name
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
 from ..visual import claims, planner, records
@@ -35,7 +36,7 @@ from .blocks import BlockView
 from .chrome import IconButton
 from .tuning import T
 from .visual_cards import VisualStrip
-from .widgets import Choice, Pill, ScrollColumn, button, clear_layout, label
+from .widgets import SHORT, Choice, Pill, ScrollColumn, button, clear_layout, label
 
 SENDER_NAMES = {"notice": "Notice", "task": "Browser task"}
 
@@ -585,9 +586,9 @@ class ChatPage(QWidget):
 
         # backend row: selector, status, load
         self.selector = Choice()
-        self.selector.setMinimumWidth(150)
+        self.selector.setMinimumWidth(110)
         self.selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.selector.setMinimumContentsLength(14)
+        self.selector.setMinimumContentsLength(8)
         self.selector.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.selector.activated.connect(self._on_selector)
         self.selector.setToolTip("Which model answers")
@@ -696,6 +697,9 @@ class ChatPage(QWidget):
         selected = 0
         for choice in core_choices(self.s.config, self.s.registry):     # the Overview's CORE lists the same
             self.selector.addItem(choice.label, choice)
+            if choice.kind == "local":
+                e = self.s.registry.get(choice.ident)
+                self.selector.setItemData(self.selector.count() - 1, f"{short_name(display_name(e))} · {quant_of(e)}".rstrip(" ·"), SHORT)
             if choice.current:
                 selected = self.selector.count() - 1
         self.selector.setCurrentIndex(selected)
@@ -722,24 +726,26 @@ class ChatPage(QWidget):
                                        + self._models_link("Open Models"))
         elif mode == "local":
             entry = self.s.registry.get(self.s.config.get("reasoning.local.model_key", ""))
-            name = display_name(rt.model) if rt.model else (display_name(entry) if entry else "no model")
+            whole = display_name(rt.model) if rt.model else (display_name(entry) if entry else "")
+            name = short_name(whole) if whole else "no model"           # the whole one is a hover away
+            self.status_detail.setToolTip(whole)
             state = rt.state
             if state == "ready":
-                self.status.set("Local · ready", "ok")
+                self.status.set("Ready", "ok")
                 info = f"{name} on this computer · context {rt.n_ctx or '?'} tokens · loaded in {rt.load_seconds}s"
                 placement = describe_placement(rt.load_info)
                 if placement:
                     info += f" · {placement}"
                 self.status_detail.setText(html.escape(info + " · nothing leaves this machine"))
             elif state in ("starting", "loading"):
-                self.status.set("Local · loading", "busy")
+                self.status.set("Loading", "busy")
                 self.status_detail.setText(html.escape(f"Loading {name}…"))
             elif state == "failed":
-                self.status.set("Local · failed", "bad")
+                self.status.set("Failed", "bad")
                 self.status_detail.setText(f"{html.escape(str(rt.error))}  ({self._models_link('Models')} → Downloaded "
                                            "to retry)")
             else:
-                self.status.set("Local · not loaded", "warn")
+                self.status.set("Not loaded", "warn")
                 auto = self.s.config.get("general.autoload_model", True)
                 self.status_detail.setText(html.escape(
                     f"{name} is not loaded. Press Load" + (" (the last model also loads at start-up; "

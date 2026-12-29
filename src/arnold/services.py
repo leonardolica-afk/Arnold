@@ -23,6 +23,7 @@ from .core.background import run_in_background
 from .core.config import ConfigStore, migrate_legacy_qsettings
 from .core.conversations import ConversationStore
 from .core.credentials import CredentialStore
+from .core.effort import ThinkingEffort
 from .core.governor import CORE, CORTEX, Governor
 from .core.hardware import HardwareInfo, probe
 from .core.identity import Brain
@@ -84,6 +85,7 @@ class Services(QObject):
         self.voice_installer = VoiceInstaller(self.config, self)   # Voice Engine models from Models
         self.runtime = LlamaServer(self)
         self.governor = Governor(self.config, parent=self)      # how much of the computer the models may take
+        self.effort = ThinkingEffort(self.config, lambda: self.config.measured_speed(self.runtime.model_key), self)   # how long a model may think
         self.monitor = Sampler(parent=self)                     # looks at the hardware while somebody watches
         self.hardware: Optional[HardwareInfo] = None
         self._pending_load: Optional[str] = None

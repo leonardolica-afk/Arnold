@@ -33,7 +33,7 @@ from .knowledge import turn as knowledge_turn
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
-from .llm.thinking import EFFORTS, no_thinking
+from .llm.thinking import EFFORTS, LEAST, NONE, no_thinking
 from .llm.thinking import budget as thinking_budget
 from .record import speak as self_talk
 from .record import turn as self_turn
@@ -1771,12 +1771,15 @@ class ChatSession(QObject):
         budget = max_tokens
         small = endpoint.model == CORTEX_ALIAS
         if endpoint.kind == "local":
+            effort = str(self.s.config.get("reasoning.effort", "") or "")
             if not think:
                 extra = no_thinking()
+            elif effort == NONE and self._local_thinks():      # a template without a switch (Muse) still thinks: only a little
+                extra = {**no_thinking(), "thinking_budget_tokens": LEAST, "reasoning_control": True}
+                budget = max_tokens + LEAST
             elif self._local_thinks():
                 # The token limit counts the thinking too: "Max tokens" is the answer's budget, so a reasoning model gets
                 # room to think on top. How much, and for how long: thinking.budget and reasoning.think_limit_s.
-                effort = str(self.s.config.get("reasoning.effort", "") or "")
                 asked = str((self.conversation.find(self._user_id) or {}).get("content") or "")
                 thoughts = thinking_budget(effort, asked, self._speed(), self._think_limit())
                 budget = max_tokens + thoughts

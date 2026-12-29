@@ -1,8 +1,11 @@
-"""The performance dial: one knob for how much of the computer Arnold may take (``core/governor.py``).
+"""The two knobs: how much of the computer Arnold may take (``core/governor.py``) and how long the big model may think
+(``core/effort.py``).
 
-The same knob stands in Settings, in the hardware panel and on the Home stage. It is drawn like the eye: a dark disc
-with a silver rim and fine ridges, one small light, and rays around it that light up as it is turned. It has five
-detents; between them it follows the hand and falls into the nearest one, and every detent takes effect at once.
+They stand together in the hardware panel and on the Home stage; Settings has the first with all its words. A knob is
+drawn like the eye: a dark disc with a silver rim and fine ridges, one small light, rays around it that light up as it
+is turned, and in its middle the sign of what it is for. What a position is called and does is said while a knob is
+pointed at or has the keyboard. Between its detents a knob follows the hand and falls into the nearest one, and every
+detent takes effect at once.
 The wheel never turns it (a scrolled page must not change a setting): drag, click a place on the ring, or the arrow keys.
 """
 from __future__ import annotations
@@ -10,13 +13,14 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFont, QLinearGradient, QPainter, QPen, QPixmap,
                            QRadialGradient)
 from PySide6.QtWidgets import QDial, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from ..core.effort import LEVELS as EFFORTS
 from ..core.governor import LEVELS, facts
-from . import motion, theme
+from . import icons, motion, theme
 from .animated import Anim
 from .widgets import button, label
 
@@ -25,17 +29,17 @@ SETTLE_MS, HOVER_MS = 260, 160
 LAST = len(LEVELS) - 1
 
 
-def angle_of(value: float) -> float:
-    """Degrees (counter-clockwise from three o'clock, as Qt counts) of a position from 0 to 4."""
-    return START - SPAN * value / LAST
+def angle_of(value: float, last: int = LAST) -> float:
+    """Degrees (counter-clockwise from three o'clock, as Qt counts) of a position from 0 to ``last``."""
+    return START - SPAN * value / last
 
 
-def value_at(dx: float, dy: float) -> float:
+def value_at(dx: float, dy: float, last: int = LAST) -> float:
     """The position under a point (relative to the centre, y down); the gap at the bottom goes to the nearer end."""
     turned = (START - math.degrees(math.atan2(-dy, dx))) % 360.0
     if turned > SPAN:
-        return 0.0 if turned > SPAN + (360.0 - SPAN) / 2 else float(LAST)
-    return LAST * turned / SPAN
+        return 0.0 if turned > SPAN + (360.0 - SPAN) / 2 else float(last)
+    return last * turned / SPAN
 
 
 def pulled(value: float) -> float:
@@ -50,15 +54,17 @@ class Knob(QDial):
 
     hovered = Signal(bool)
 
-    def __init__(self, side: int = 120, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, side: int = 120, parent: Optional[QWidget] = None, levels: tuple = LEVELS, sign: str = "pulse",
+                 name: str = "Performance dial") -> None:
         super().__init__(parent)
-        self.side = side
-        self.setRange(0, LAST)
+        self.side, self.levels, self.last, self.sign = side, levels, len(levels) - 1, sign
+        self.setRange(0, self.last)
         self.setPageStep(1)
         self.setFixedSize(side, side)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName("Performance dial")
+        self.setAccessibleName(name)
+        self.setAccessibleDescription(levels[0].name)
         self._drag = False
         self._keyboard = False
         self._body: Optional[QPixmap] = None
@@ -78,13 +84,13 @@ class Knob(QDial):
             self._moved(index)
 
     def _moved(self, index: int) -> None:
-        self.setAccessibleDescription(LEVELS[index].name)
+        self.setAccessibleDescription(self.levels[index].name)
         if not self._drag:
             self.anim.go("at", float(index), SETTLE_MS, motion.RELEASE)
 
     def _under(self, event) -> float:
         c, p = self.side / 2.0, event.position()
-        return value_at(p.x() - c, p.y() - c)
+        return value_at(p.x() - c, p.y() - c, self.last)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         if e.button() != Qt.MouseButton.LeftButton:
@@ -129,6 +135,13 @@ class Knob(QDial):
     def focusInEvent(self, e) -> None:  # noqa: N802
         self._keyboard = e.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
         super().focusInEvent(e)
+        if self._keyboard:
+            self.hovered.emit(True)
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802
+        super().focusOutEvent(e)
+        if self._keyboard and not self.underMouse():
+            self.hovered.emit(False)
 
     def enterEvent(self, e) -> None:  # noqa: N802
         self.anim.go("hover", 1.0, HOVER_MS, motion.RELEASE)
@@ -202,7 +215,11 @@ class Knob(QDial):
         self._rays(p, c, half, at, hover)
         p.drawPixmap(0, 0, self._plate())
         r = 0.66 * half
-        turn = angle_of(at)
+        turn = angle_of(at, self.last)
+        ink = QColor(theme.TEXT_2)
+        ink.setAlphaF(0.62 + 0.38 * hover)
+        mark = (0.62 if s >= 72 else 0.94) * r                          # what the knob is for
+        icons.paint(p, self.sign, QRectF(c.x() - mark / 2, c.y() - mark / 2, mark, mark), ink, 1.5 if s >= 72 else 1.2)
         if s >= 72:                                                    # ridges that turn with the knob
             pen = QPen(QColor(222, 233, 242, round(20 + 16 * hover)), 1)
             p.setPen(pen)
@@ -234,16 +251,16 @@ class Knob(QDial):
 
     def _rays(self, p: QPainter, c: QPointF, half: float, at: float, hover: float) -> None:
         between = 9 if self.side >= 110 else 6 if self.side >= 72 else 3
-        count = LAST * (between + 1)
+        count = self.last * (between + 1)
         off = QColor("#33404C") if hover < 0.5 else QColor("#3E4D5B")
         dim, lit = QColor("#4C9DBB"), QColor("#DFF5FF")
         for i in range(count + 1):
-            v = LAST * i / count
+            v = self.last * i / count
             detent = i % (between + 1) == 0
-            a = math.radians(angle_of(v))
+            a = math.radians(angle_of(v, self.last))
             x, y = math.cos(a), -math.sin(a)
             share = max(0.0, min(1.0, (at - v) * (between + 1) + 1.0))         # the ray at the edge lights up softly
-            k = v / LAST
+            k = v / self.last
             tone = QColor(round(dim.red() + (lit.red() - dim.red()) * k), round(dim.green() + (lit.green() - dim.green()) * k),
                           round(dim.blue() + (lit.blue() - dim.blue()) * k))
             tone = QColor(round(off.red() + (tone.red() - off.red()) * share),
@@ -303,54 +320,131 @@ class PerformanceDial(QWidget):
         self.btn_reload.setVisible(self._can_reload and self.governor.outdated)
 
 
-class CornerDial(QWidget):
-    """The small one on the Home stage: the knob, the level's name, and a line about it while it is touched."""
+def _knob_of(source, side: int, parent: Optional[QWidget] = None) -> Knob:
+    """The knob of a governor or of the thinking effort, turned with it wherever else it is turned."""
+    if hasattr(source, "server_args"):
+        knob = Knob(side, parent)
+    else:
+        knob = Knob(side, parent, EFFORTS, "brain", "Thinking effort")
+    knob.source = source
+    knob.put(source.index)
+    knob.valueChanged.connect(source.set_index)
+    source.changed.connect(lambda: knob.put(source.index))
+    return knob
 
-    MARGIN = 18
 
-    def __init__(self, governor, parent: QWidget) -> None:
+def _said(source) -> tuple[str, str, list[str]]:
+    """(what the knob is for, the level's name, what it means in numbers)."""
+    if hasattr(source, "server_args"):
+        return "Power", source.level.name, facts(source.level)
+    return "Thinking", source.level.name, source.facts()
+
+
+class _Words(QWidget):
+    """What the knob under the pointer says: its position and what that means. Empty while no knob is touched."""
+
+    def __init__(self, knobs: list[Knob], parent: Optional[QWidget] = None, full: bool = False) -> None:
         super().__init__(parent)
-        self.governor = governor
-        self.knob = Knob(48, self)
-        self.knob.setToolTip("How much of the computer Arnold may take. Drag it, or press an arrow key.")
+        self.full, self.of = full, knobs[0]
         self.anim = Anim(self)
         self.anim.track("words", 0.0)
-        self.anim.track("shown", 1.0)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
-        self.setFixedSize(312, 56)
-        self.knob.move(4, 4)
-        self.knob.valueChanged.connect(governor.set_index)
-        self.knob.hovered.connect(lambda on: self.anim.go("words", 1.0 if on else 0.0, 220 if on else 420, motion.RELEASE))
+        for knob in knobs:
+            knob.hovered.connect(lambda on, k=knob: self._point(k, on))
+            knob.source.changed.connect(self.update)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def _point(self, knob: Knob, on: bool) -> None:
+        if on:
+            self.of = knob
+            self.update()
+        elif knob is not self.of:
+            return
+        self.anim.go("words", 1.0 if on else 0.0, 180 if on else 420, motion.RELEASE)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        shown = self.anim.value("words")
+        if shown <= 0.01:
+            return
+        p = QPainter(self)
+        p.setOpacity(shown)
+        what, name, lines = _said(self.of.source)
+        w, h, x = float(self.width()), float(self.height()), -6.0 * (1.0 - shown)
+        head, small = theme.ui_font(14 if self.full else 13, QFont.Weight.DemiBold), theme.ui_font(12)
+        text = self.of.source.level.note + "\n" + "\n".join(x[0].upper() + x[1:] for x in lines) if self.full else lines[0][0].upper() + lines[0][1:]
+        wrap = int(Qt.TextFlag.TextWordWrap) if self.full else int(Qt.TextFlag.TextSingleLine)
+        p.setFont(small)
+        body = p.fontMetrics().boundingRect(QRect(0, 0, int(w), 400), wrap, text).height()
+        p.setFont(head)
+        top = max(0.0, (h - 20 - body) / 2)
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(QRectF(x, top, w, 19), Qt.AlignmentFlag.AlignVCenter, name)
+        at = p.fontMetrics().horizontalAdvance(name) + 7
+        p.setFont(small)
+        p.setPen(QColor(theme.FAINT))
+        p.drawText(QRectF(x + at, top, w - at, 19), Qt.AlignmentFlag.AlignVCenter, what)
+        p.setPen(QColor(theme.MUTED))
+        p.drawText(QRectF(x, top + 20, w, h - top - 20), wrap, text)
+
+
+class KnobPair(QWidget):
+    """Both knobs side by side, their words on the right while one is touched, and "load again" when that is needed."""
+
+    def __init__(self, governor, effort, reload=None, side: int = 84, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.governor = governor
+        self.knob, self.effort = _knob_of(governor, side), _knob_of(effort, side)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(6)
+        line = QHBoxLayout()
+        line.setSpacing(12)
+        line.addWidget(self.knob)
+        line.addWidget(self.effort)
+        self.words = _Words([self.knob, self.effort], full=True)
+        self.words.setMinimumHeight(side + 6)
+        line.addWidget(self.words, 1)
+        box.addLayout(line)
+        self.now = label("", "faint")
+        box.addWidget(self.now)
+        self.btn_reload = button("Load the model again to apply", "link", reload)
+        self.btn_reload.setStyleSheet("padding: 2px 0;")
+        box.addWidget(self.btn_reload, 0, Qt.AlignmentFlag.AlignLeft)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         governor.changed.connect(self.refresh)
         self.refresh()
 
     def refresh(self) -> None:
-        self.knob.put(self.governor.index)
-        self.update()
+        now = self.governor.now
+        self.now.setText(f"Right now {now.name}: another program is in front." if now is not self.governor.level else "")
+        self.now.setVisible(now is not self.governor.level)
+        self.btn_reload.setVisible(self.governor.outdated)
+
+
+class CornerDial(QWidget):
+    """The small ones on the Home stage. At rest only the knobs; what one says appears while it is touched."""
+
+    MARGIN, SIDE = 18, 42
+
+    def __init__(self, governor, parent: QWidget, effort=None) -> None:
+        super().__init__(parent)
+        self.governor = governor
+        self.knob = _knob_of(governor, self.SIDE, self)
+        self.knob.setToolTip("How much of the computer Arnold may take. Drag it, or press an arrow key.")
+        knobs = [self.knob]
+        if effort is not None:
+            self.effort = _knob_of(effort, self.SIDE, self)
+            self.effort.setToolTip("How long the big model may think before it answers. Drag it, or press an arrow key.")
+            knobs.append(self.effort)
+        for i, knob in enumerate(knobs):
+            knob.move(4 + i * (self.SIDE + 6), 4)
+        self.words = _Words(knobs, self)
+        left = 4 + len(knobs) * (self.SIDE + 6) + 6
+        self.words.setGeometry(left, 0, 250, self.SIDE + 8)
+        self.setFixedSize(left + 250, self.SIDE + 8)
 
     def place(self) -> None:
         host = self.parentWidget()
         self.move(self.MARGIN, host.height() - self.height() - self.MARGIN)
 
-    def mousePressEvent(self, e) -> None:  # noqa: N802 - beside the knob the stage gets the click
+    def mousePressEvent(self, e) -> None:  # noqa: N802 - beside the knobs the stage gets the click
         e.ignore()
-
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        p = QPainter(self)
-        words = self.anim.value("words")
-        level = self.governor.level
-        x, w = 62, self.width() - 62
-        p.setFont(theme.ui_font(13, QFont.Weight.Medium))
-        name = QColor(theme.TEXT_2)
-        name.setAlphaF(0.62 + 0.38 * words)
-        p.setPen(name)
-        lift = 9.0 * words
-        p.drawText(QRectF(x, 0, w, 56).translated(0, -lift), Qt.AlignmentFlag.AlignVCenter, level.name)
-        if words > 0.01:
-            p.setFont(theme.ui_font(12))
-            faint = QColor(theme.MUTED)
-            faint.setAlphaF(words)
-            p.setPen(faint)
-            first = facts(level)[0]
-            p.drawText(QRectF(x, 0, w, 56).translated(0, 18.0 - lift), Qt.AlignmentFlag.AlignVCenter,
-                       first[0].upper() + first[1:])

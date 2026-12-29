@@ -1,6 +1,6 @@
 {
   "page": "arnold-visual-board",
-  "stage_sha256": "9b040c8d61b3c19b90540be0df7854ad913d01b56dfba4c6add8dfd20ddf3017",
+  "stage_sha256": "1832a7f0a9e4b0b4a7be0f6cd80de5ce1d4cb47163577f5ffa0861fc4557a831",
   "script_hashes": [
     "sha256-KSUGMFffdUsLlPiRqx8VNQwsDFFk1cECGpOAswrZaPs=",
     "sha256-3tnsoaw43erohP65nVHyt8konvJKmaIADqT90CKnwC4=",
@@ -13,7 +13,7 @@
     "sha256-kSERCY6plQOm9JZzYdK73J2/WM+cZ4yOJ+WwLRoH8ME=",
     "sha256-Jc0CrkhsxQY+AhWk5M+xXeg3AMh6xIusTVfcaq8+u4k=",
     "sha256-z7N0YoWt2IKORYfjgKindZNKUnE1kd9HmT4ePjPiHAU=",
-    "sha256-HjIg9T7EMc8ePimkVPAty4Zra3xnUjtzDakyYD+rvJY="
+    "sha256-XkKw2V7LR9qVDPDa/flQniVoRi7nYJC7/Dxqyy7637Y="
   ],
   "libraries": {
     "echarts": "6.1.0",
@@ -28,8 +28,8 @@
   },
   "sources": {
     "page.html": "b479251910e1956ab1863b705e4bd1c01a10a598f03340d0c1619e7a8df33712",
-    "board.css": "5cdc3f6c9aca966203bf0cb9578c30cc5420d226faa24dfa4fcaacc85976580a",
-    "core.js": "bf77c57243ab1d04cc828cd2910cb55e8c292c9f806cb354e762d2ecfe0e0827",
+    "board.css": "af2c5a2ecbe5280f1b1c962a2240672ee9dbd6e124372f7e5861d87cc73a713d",
+    "core.js": "ecb848b573f0edcafa5eb058de0803e6d653f2c68d013d3c287ccbd9c48501c2",
     "expr.js": "959f87c373cf8d7abc1aa3e9489765c27a6e1accd734b2e61b543e68eb70d133",
     "tex.js": "f5e1b79d60575090739b3624e3da61435dbe69fbb84f7d5bc326787525a64513",
     "type.js": "0575d5d804250bf3c77f65587ecf2c2d92f2916d4dab5e41510c1ecd8a4d97c4",

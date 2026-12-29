@@ -201,7 +201,7 @@ def test_thinking_effort_defaults_to_medium_and_can_be_changed(qapp, services):
     page = SettingsPage(services)
     _section, box = page._anchors["reasoning"]
     effort = next(c for c in box.findChildren(QComboBox) if c.findData("xhigh") >= 0)
-    assert [effort.itemData(i) for i in range(effort.count())] == ["low", "medium", "xhigh", ""]
+    assert [effort.itemData(i) for i in range(effort.count())] == ["none", "low", "medium", "xhigh", ""]
     effort.setCurrentIndex(effort.findData("xhigh"))
     assert services.config.get("reasoning.effort") == "xhigh"
     page.deleteLater()

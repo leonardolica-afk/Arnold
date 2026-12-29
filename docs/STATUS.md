@@ -1,5 +1,17 @@
 # Status
 
+## Checkpoint 2026-12-29 (bt): 0.75 pre-alpha — two knobs, one bubble, a docked panel
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending: the owner's eye in the real window.**
+
+| item | result |
+|---|---|
+| Hardware panel (`ui/monitor_panel.py`) | nothing is cut beside the scrollbar; usage and temperatures, memory, the rest; width by dragging; docked, the pages stand on `MainWindow.desk`, which gives up the room |
+| Knobs (`ui/dial.py`, `core/effort.py`) | 42 px on Home, 84 px in the panel, a sign in the middle, words only while touched; the second sets `reasoning.effort`, new value `none` |
+| Model bubble (`ui/model_bubble.py`, `models/names.py`) | short names, a sheet of bubbles, every part of Arnold behind "All parts" |
+| Text (`ui/theme.py`) | five inks from #E8ECF0 to #646E78; the visuals use the same |
+| Tests | 3684 of 3684 passed |
+
 ## Checkpoint 2026-12-28 (bs): 0.74 pre-alpha — eighty chart types and a better choice
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2` (PR #2); acceptance pending: a real model filling in the new forms.**

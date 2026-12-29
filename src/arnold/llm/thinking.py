@@ -14,6 +14,7 @@ import re
 from typing import Optional
 
 EFFORTS = ("low", "medium", "xhigh")
+NONE = "none"                                               # Arnold's own word: the big model answers without thinking first
 NO_THINKING = {"enable_thinking": False, "reasoning_effort": "low"}
 
 

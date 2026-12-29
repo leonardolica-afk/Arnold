@@ -359,14 +359,15 @@ class Header(QWidget):
         box.setContentsMargins(20, 0, 12, 0)
         box.setSpacing(10)
         from .eye_mini import MiniEye
+        from .model_bubble import ModelBubble
 
         self.mark = MiniEye(32, self)          # the home eye, small (its source is set by the main window)
         box.addWidget(self.mark)
         self.wordmark = QLabel(name)
-        self.wordmark.setStyleSheet(f"color: {theme.TEXT}; font-size: 17px; font-weight: 600; letter-spacing: -0.2px;")
+        self.wordmark.setStyleSheet(f"color: {theme.TITLE_INK}; font-size: 16px; font-weight: 600; letter-spacing: -0.2px;")
         box.addWidget(self.wordmark)
         box.addSpacing(14)
-        self.status_button = _StatusButton(self)
+        self.status_button = ModelBubble(self)       # the model in use; its sheet is the main window's
         self.status_button.clicked.connect(self.status_clicked.emit)
         box.addWidget(self.status_button)
         box.addStretch(1)
@@ -406,61 +407,6 @@ class Header(QWidget):
         p.fillRect(self.rect(), QColor(theme.HEADER))
         p.setPen(QColor(theme.HAIRLINE_SOFT))
         p.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
-
-
-class _StatusButton(_KeyboardFocus, QAbstractButton):
-    """'● Ready · model' — opens the status details (every subsystem, real states)."""
-
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.text_value = ""
-        self.color = QColor(theme.FAINT)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(30)
-        self.anim = Anim(self)
-        self.anim.track("hover")
-
-    def set_status(self, text: str, color: str) -> None:
-        if text != self.text_value or QColor(color) != self.color:
-            self.text_value, self.color = text, QColor(color)
-            self.setAccessibleName(f"Status: {text}")
-            self.updateGeometry()
-            self.update()
-
-    def sizeHint(self) -> QSize:  # noqa: N802
-        fm = QFontMetricsF(theme.ui_font(13))
-        return QSize(int(fm.horizontalAdvance(self.text_value)) + 34, 30)
-
-    def enterEvent(self, e) -> None:  # noqa: N802
-        self.anim.go("hover", 1.0, T.motion.hover_ms, motion.RELEASE)
-        super().enterEvent(e)
-
-    def leaveEvent(self, e) -> None:  # noqa: N802
-        self.anim.go("hover", 0.0, T.motion.hover_ms, motion.RELEASE)
-        super().leaveEvent(e)
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        hover = self.anim.value("hover")
-        if hover > 0.01:
-            bg = QColor(theme.RAISED)
-            bg.setAlphaF(0.8 * hover)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(bg)
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(0, 2, 0, -2), 8, 8)
-        if self._kb_focus and self.hasFocus():
-            p.setPen(QPen(QColor(theme.FOCUS), 1))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 2.5, -0.5, -2.5), 8, 8)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(self.color)
-        p.drawEllipse(QPointF(12, self.height() / 2), 3, 3)
-        p.setFont(theme.ui_font(13))
-        p.setPen(_mixc(theme.TEXT_2, theme.TEXT, hover))
-        p.drawText(QRectF(22, 0, self.width() - 22, self.height()), Qt.AlignmentFlag.AlignVCenter, self.text_value)
 
 
 class StatusPanel(QFrame):
