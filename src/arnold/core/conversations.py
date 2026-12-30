@@ -22,14 +22,33 @@ def _now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat()
 
 
+# A file may have been damaged or edited: what is not of the kind it has to be counts as missing, and one broken conversation neither
+# hides the others nor stops Arnold from starting.
+def _said(data: dict, key: str) -> str:
+    return data[key] if isinstance(data.get(key), str) else ""
+
+
+def _messages(data: dict) -> list:
+    return data["messages"] if isinstance(data.get("messages"), list) else []
+
+
+def _whole(message: dict) -> dict:
+    for key in ("content", "status", "task_id"):
+        if key in message and not isinstance(message[key], str) or key == "content":
+            message[key] = _said(message, key)
+    if not _said(message, "id"):
+        message["id"] = uuid.uuid4().hex[:12]
+    return message
+
+
 class Conversation:
     def __init__(self, data: Optional[dict] = None) -> None:
         data = data or {}
-        self.id: str = data.get("id") or uuid.uuid4().hex[:16]
-        self.title: str = data.get("title") or "New conversation"
-        self.created: str = data.get("created") or _now()
-        self.updated: str = data.get("updated") or self.created
-        self.messages: list[dict[str, Any]] = [m for m in data.get("messages", []) if isinstance(m, dict)]
+        self.id: str = _said(data, "id") or uuid.uuid4().hex[:16]
+        self.title: str = _said(data, "title") or "New conversation"
+        self.created: str = _said(data, "created") or _now()
+        self.updated: str = _said(data, "updated") or self.created
+        self.messages: list[dict[str, Any]] = [_whole(m) for m in _messages(data) if isinstance(m, dict) and isinstance(m.get("role"), str)]
         self.project: str = str(data.get("project") or "")       # core/projects.py id, "" = none
 
     def add(self, role: str, content: str, **meta: Any) -> dict:
@@ -94,10 +113,9 @@ class ConversationStore:
         items = []
         for path in self.root.glob("*.json"):
             data = read_json(path)
-            if isinstance(data, dict) and data.get("id"):
-                items.append({"id": data["id"], "title": data.get("title", ""),
-                              "updated": data.get("updated", ""), "project": str(data.get("project") or ""),
-                              "messages": len(data.get("messages", []))})
+            if isinstance(data, dict) and _said(data, "id"):
+                items.append({"id": data["id"], "title": _said(data, "title"), "updated": _said(data, "updated"), "project": _said(data, "project"),
+                              "messages": len(_messages(data))})
         return sorted(items, key=lambda item: item["updated"], reverse=True)
 
     def set_project(self, conv_id: str, project_id: str) -> bool:

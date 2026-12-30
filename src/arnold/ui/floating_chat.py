@@ -14,7 +14,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLineEdit,
                                QPushButton, QVBoxLayout, QWidget)
 
 from ..visual import claims
@@ -22,7 +22,7 @@ from . import at_work, icons, motion, theme
 from .animated import Anim, driver, reduced_motion
 from .blocks import BlockView
 from .chrome import IconButton
-from .widgets import ScrollColumn, label
+from .widgets import ScrollColumn, label, text_label
 
 STIFFNESS, DAMPING, MASS = 340.0, 24.0, 0.9
 POP_W, POP_H, BUBBLE = 360, 480, 52
@@ -142,7 +142,7 @@ class FloatingChat(QFrame):
         box.setSpacing(12)
         head = QHBoxLayout()
         head.setSpacing(8)
-        title = QLabel("Arnold")
+        title = text_label("Arnold")
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600;")
         head.addWidget(title)
         head.addStretch(1)

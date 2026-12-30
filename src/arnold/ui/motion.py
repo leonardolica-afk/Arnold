@@ -396,9 +396,6 @@ class FrameDriver:
         if not busy:
             self._timer.stop()
 
-    def reset_stats(self) -> None:
-        self.intervals.clear()
-
     def stats(self) -> dict:
         data = sorted(self.intervals)
         if not data:

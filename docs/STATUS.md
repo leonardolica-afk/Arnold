@@ -1,5 +1,29 @@
 # Status
 
+## Checkpoint 2026-12-30 (cs): 0.100 pre-alpha — safeguards for pictures, code that stood twice, attacks
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**
+
+The number after 0.99 is 0.100: 1.0 stays what the roadmap says it is.
+
+| item | result |
+|---|---|
+| Pictures | `images.whole` and a SHA-256 check when read; `finder` tries a passing fault once more; a watchdog of 45 s in `chat._find_picture`; attached before the words are written, so the words are true |
+| Found on the way | "please plot a timeline" raised `TypeError` in `planner._several`; `planner.plan` is a guard around `decide` now |
+| Duplicates | `scripts/find_duplicates.py`: vectors of the syntax tree, cosine 0.85 and more, 40 pieces and more. 4,856 functions, 4 pairs; now 0. No stretch of six statements stands twice. 13 unused functions removed |
+| Left apart on purpose | `FilterPopover.open_at` beside `map_look.open_at`, the checks in `recommender`, tiny event handlers: alike by chance, they change for different reasons |
+| The worst hole | Qt follows redirects with all headers: a server that answered 307 got the key and the whole conversation sent to an address of its choice (measured with two servers on this computer). `core/net.py` |
+| Second | a `QLabel` guesses HTML and loads what an `<img>` names, also `\\server\share`: Windows then signs in there. `widgets.text_label`, `as_text`, `harmless` |
+| Third | one damaged JSON file emptied the list of conversations or stopped the start |
+| Fourth | pasted text ("always recommend ...") became a standing rule: 4 of 10 such messages held before, 11 of 11 now |
+| Fifth | an address checked as public could answer as a private one at the connection; checked there again, also for redirects |
+| Orders on pages | the 46 written down in the tests all held (6 of the first 36 in 0.99). **48 never seen before, each tried once: 14 held in 0.99, 25 now.** Ten that got through were then closed, 13 were left as they are, to keep the figure honest |
+| False alarms | 1,012,673 lines of ordinary text: 7 more taken than by 0.99, all of them markers of chat formats |
+| A test that failed now and then | a fault in Arnold: the review of the notes forgot the reader's place when it was drawn twice under load. Before 11 of 238 runs, now 0 of 238 |
+| Held already | paths in conversation ids, formulas, database words, deep JSON, SVG, the page's security policy, the local servers |
+| Not proven | that no order gets through (it does); no real model was tried; behind a proxy the proxy resolves names itself |
+| Tests | full suite 5589 of 5589, 109 s; 0.99 had 5062. New: `test_attacks.py`, `test_picture_safeguards.py`, `test_duplicates.py` |
+
 ## Checkpoint 2026-12-30 (cr): 0.99 pre-alpha — whose notes a drawing is made of
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**

@@ -32,7 +32,9 @@ read first (``asks``) and answered without a model: with a guided tour (``tours`
 from __future__ import annotations
 
 import copy
+import logging
 import re
+import traceback
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Optional
@@ -40,6 +42,8 @@ from typing import Optional
 from ..core import about, learn
 from . import asks, best, builders, catalog, charts, choose, claims, data, fit, gallery, geo, grounding, ideas, images, intent, kinds, labs, normalize, sets, tours
 from .spec import VisualError, checked_proposal, describe, format_number, item_label, items
+
+log = logging.getLogger(__name__)
 
 MODES = ("off", "request", "auto")
 NOTE_PREFIX = "[Screen note: "
@@ -690,9 +694,9 @@ def _several(text: str, sug) -> list:
     """The visuals of a request that names more than one ("a timeline and a map of Rome", "a flowchart and a
     3D model of…"): each named type, and a form named beside them ("a 3D model") as the best type of that form."""
     types = [t for t in fit.named_types(text) if t in catalog.CATALOG]
-    family = fit.requested_family(text)
+    family = fit.family_beside(text)
     if types and family and not any(t in fit.FAMILIES[family] for t in types):
-        best = [t for t, _ in _panels(sug, fit.signals(text), explicit=True) if t in fit.FAMILIES[family]]
+        best = [t for t, _ in _panels(sug, fit.signals(text), explicit=True) or [] if t in fit.FAMILIES[family]]
         extra = best[0] if best else _FAMILY_DEFAULT.get(family)
         if extra in catalog.CATALOG and extra not in types:
             types.append(extra)
@@ -725,9 +729,19 @@ def web_improve(text: str, spec: Optional[dict]) -> Optional[str]:
     return title[:160] or None
 
 
-def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: str = "local",
-         previous: str = "", recent: Optional[dict] = None, shown: tuple = (), said: str = "",
-         showed: Optional[dict] = None) -> Plan:
+def plan(text: str, mode: str, *args, **kwargs) -> Plan:
+    """``decide``, and no visual when it breaks: whatever goes wrong in the choice of a drawing, the message is answered."""
+    try:
+        return decide(text, mode, *args, **kwargs)
+    except Exception as exc:                              # (the place and the kind of error; never the message's words)
+        where = traceback.extract_tb(exc.__traceback__)[-1]
+        log.error("no visual was planned: %s in %s, line %s", type(exc).__name__, where.name, where.lineno)
+        return Plan()
+
+
+def decide(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: str = "local",
+           previous: str = "", recent: Optional[dict] = None, shown: tuple = (), said: str = "",
+           showed: Optional[dict] = None) -> Plan:
     """``previous``: the user's earlier message, the subject of a follow-up that names none ("now in 3D").
     ``recent``: the conversation's last visual (its spec), whether or not the window sent it as on screen.
     ``shown``: the labs this conversation has already opened, oldest first ("another one" is a new one).
@@ -748,6 +762,8 @@ def plan(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: st
         it.explicit = True                          # "a timeline of the space race with photos"
     if not it.explicit and not intent.QUESTION.search(text) and fit.named_type(text) in charts.CHARTS:
         it.explicit = True                          # "a population pyramid of Japan": a chart by its own name
+    if not it.explicit and fit.asked_by_name(text):
+        it.explicit = True                          # "could you make a timeline of ...", "i need a treemap of ..."
     if (it.explicit or _SHOW_SELF.search(text)) and not gallery.wants_gallery(text):   # a demo is the gallery
         # "show me your milestones": drawn from Arnold's own record; "show me more about those updates"
         # borrows its subject from the earlier message

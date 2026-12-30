@@ -397,6 +397,39 @@ def named_type(text: str) -> Optional[str]:
     return None
 
 
+# "make a timeline of ...", "could you build me a treemap", "i'd like to see a histogram": the words before the name when it is asked for.
+# At the start of a sentence only: "how do i make a timeline?" and "do not make a timeline" ask for something else.
+_BEFORE_NAME = re.compile(
+    r"(?:^|[.!?;:\n])\s*(?:(?:hey|hi|hello|ok|okay|please|now|then|and|so|arnold|oi|agora|ent[aã]o|por favor)[\s,]+)*"
+    r"(?:(?:(?:can|could|would|will) you\s+(?:please\s+|kindly\s+)?|(?:voc[eê]\s+)?(?:pode|poderia)\s+)?(?:me\s+)?"
+    r"(?:show|draw|make|create|build|generate|give|prepare|design|display|plot|put together|"
+    r"mostr[ae]r?|desenh[ae]r?|fa[cç]a|fazer|cri[ae]r?|mont[ae]r?|ger[ae]r?|prepar[ae]r?|d[eê])"
+    r"|(?:can|could|may) (?:i|we) (?:please )?(?:have|see|get)|let (?:me|us) (?:see|have)"
+    r"|(?:i|we)(?:'d| would) (?:like|love)(?: to (?:see|have|get))?|(?:i|we) (?:want|need)(?: to (?:see|have|get))?"
+    r"|(?:eu\s+)?(?:quero|queria|gostaria de|preciso de)(?:\s+ver)?)"
+    r"(?:\s+(?:me|us))?(?:\s+(?:an?|the|some|another|one|um|uma|o|a|outr[ao])(?:\s+[\w-]+){0,2}?)?\s+$", _F)
+# Names that are also things of the day ("give me a pizza", "i need a table"): these need a clearer word.
+_EVERYDAY = re.compile(r"pie|pizza|donut|doughnut|rosca|waterfall|cascata|funnel|funil|gauge|speedometer|veloc[ií]metro|bars|barras|teia|table|tabela|maps?|mapa|globe|globo|radar|"
+                       r"key figures|in numbers|em n[uú]meros|kpis?|quiz(?:zes)?|spread ?sheets?|planilhas?|data sheets?", _F)
+_ELSEWHERE = re.compile(r"\b(?:in|with|using|for|em|com|usando|no|para)\s+(?:the\s+|o\s+)?(?:excel|word|powerpoint|google \w+|matplotlib|python|java\w*|html|css|latex|react|sql|canva|figma|visio|"
+                        r"d3|ggplot2?|seaborn|plotly|matlab|mermaid|power ?bi|tableau|notion|code|c[oó]digo)\b", _F)
+
+
+def asked_by_name(text: str) -> bool:
+    """Does a sentence ask outright for a visual by its name, whatever the verb? Then it gets that one, always, and not only when the
+    subject seems worth a drawing."""
+    text = text or ""
+    return not _ELSEWHERE.search(text) and any(_BEFORE_NAME.search(text[:start]) and not _EVERYDAY.fullmatch(text[start:end]) for start, end, _ in _named_spans(text))
+
+
+def family_beside(text: str) -> Optional[str]:
+    """The form asked for beside the visuals that are named: "a flowchart and a 3D model". The verb before a name is none: "plot a
+    timeline" is one visual, not a timeline and a chart."""
+    for start, _, _ in reversed(_named_spans(text)):
+        text = re.sub(r"\b(?:plot(?:ar|e)?|chart|graph|simulate|simular?|simule)(?:\s+(?:me|us))?(?:\s+(?:an?|the|um|uma|o|a))?\s+$", " ", text[:start], flags=_F) + text[start:]
+    return requested_family(text)
+
+
 def named_types(text: str) -> list:
     """Every visual type named, in the order written: "a bar chart and a map of…" is two visuals."""
     out: list = []

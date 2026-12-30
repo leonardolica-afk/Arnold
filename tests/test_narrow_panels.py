@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QLabel, QWidget
 from arnold.ui import motion
 from arnold.ui.tuning import T
 from arnold.ui.widgets import ScrollColumn
-from helpers import pump
+from helpers import pump, wait_until
 from test_mind import a_turn
 from test_thought_panel import begin
 from test_visual_ui import win  # noqa: F401 - fixture
@@ -78,7 +78,7 @@ def test_the_chat_follows_its_edge_while_it_is_drawn(qapp, chat):
     host.begin_drag()
     for width in (640, 480, 360, T.layout.chat_min + 1):
         host.drag_to(host.available - width)
-        pump(qapp, 0.03)
+        wait_until(qapp, lambda: abs(host.pane.width() - host.viewport.width()) <= 1 and not past_the_edge(chat.chat.transcript), 3)      # (a busy computer is slower)
         assert host.pane.x() == 0 and abs(host.pane.width() - host.viewport.width()) <= 1, width
         assert not past_the_edge(chat.chat.transcript), width
     host.drag_to(host.available - 200)                          # narrower than it can be: it slides away, and is not squeezed

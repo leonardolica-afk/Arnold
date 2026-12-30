@@ -11,13 +11,14 @@ from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QKeyEvent, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QFrame, QHBoxLayout, QLabel, QSizePolicy,
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QFrame, QHBoxLayout, QSizePolicy,
                                QVBoxLayout, QWidget)
 
 from . import icons, motion, theme
 from .switches import paint_switch
 from .animated import Anim, ms
 from .tuning import T
+from .widgets import text_label
 
 
 _KEYBOARD_REASONS = (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason,
@@ -366,7 +367,7 @@ class Header(QWidget):
 
         self.mark = MiniEye(32, self)          # the home eye, small (its source is set by the main window)
         box.addWidget(self.mark)
-        self.wordmark = QLabel(name)
+        self.wordmark = text_label(name)
         self.wordmark.setStyleSheet(f"color: {theme.TITLE_INK}; font-size: 16px; font-weight: 600; letter-spacing: -0.2px;")
         box.addWidget(self.wordmark)
         box.addSpacing(14)
@@ -374,7 +375,7 @@ class Header(QWidget):
         self.status_button.clicked.connect(self.status_clicked.emit)
         box.addWidget(self.status_button)
         box.addStretch(1)
-        self.activity = QLabel("")
+        self.activity = text_label("")
         self.activity.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
         box.addWidget(self.activity)
         box.addSpacing(8)
@@ -423,12 +424,12 @@ class StatusPanel(QFrame):
         box = QVBoxLayout(self)
         box.setContentsMargins(16, 14, 16, 14)
         box.setSpacing(7)
-        self.reasoning = QLabel()
-        self.decision = QLabel()
-        self.browser = QLabel()
-        self.voice = QLabel()
-        self.download = QLabel()
-        self.perf = QLabel()
+        self.reasoning = text_label()
+        self.decision = text_label()
+        self.browser = text_label()
+        self.voice = text_label()
+        self.download = text_label()
+        self.perf = text_label()
         self.perf.setStyleSheet(f"color: {theme.FAINT}; font-size: 12px;")
         for w in (self.reasoning, self.decision, self.browser, self.voice, self.download, self.perf):
             w.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -492,7 +493,7 @@ class NotificationsPanel(QFrame):
         box.setSpacing(10)
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 6, 0)
-        title = QLabel("Notifications")
+        title = text_label("Notifications")
         title.setFont(theme.ui_font(15, QFont.Weight.DemiBold))
         title.setStyleSheet(f"color: {theme.TEXT};")
         self.btn_clear = QPushButton("Clear")
@@ -538,7 +539,7 @@ class NotificationsPanel(QFrame):
         items = self.center.items()
         now = _time.time()
         if not items:
-            empty = QLabel("Nothing new. Model, download, network and voice events appear here.")
+            empty = text_label("Nothing new. Model, download, network and voice events appear here.")
             empty.setWordWrap(True)
             empty.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; padding: 10px 2px;")
             self.rows.addWidget(empty)
@@ -555,17 +556,17 @@ class NotificationsPanel(QFrame):
             grid.addWidget(dot, 0, Qt.AlignmentFlag.AlignTop)
             text = QVBoxLayout()
             text.setSpacing(2)
-            head = QLabel(n.title + (f"  ×{n.count}" if n.count > 1 else ""))
+            head = text_label(n.title + (f"  ×{n.count}" if n.count > 1 else ""))
             head.setWordWrap(True)
             head.setStyleSheet(f"color: {theme.TEXT}; font-size: 13px;")
             text.addWidget(head)
             if n.detail:
-                detail = QLabel(n.detail)
+                detail = text_label(n.detail)
                 detail.setWordWrap(True)
                 detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 detail.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
                 text.addWidget(detail)
-            when = QLabel(f"{n.source} · {_ago(n.ts, now)}")
+            when = text_label(f"{n.source} · {_ago(n.ts, now)}")
             when.setStyleSheet(f"color: {theme.FAINT}; font-size: 11px;")
             text.addWidget(when)
             if n.target:

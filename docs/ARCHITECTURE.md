@@ -545,6 +545,18 @@ to a model is counted (an API request is billed).
   slider values; 400 ms limit) and sends only that verified context; clicks alone never reach a
   model. Items are highlighted as the real playback reaches the words naming them.
 
+## Words, files and servers from outside (0.100)
+
+* `core/untrusted.py` reads a page's lines as they were meant (look-alike letters, slips, spaces, backwards, Base64, five languages) and takes
+  orders to a model out; `without_orders` is the narrow half for the owner's notes. It is a list of patterns: of 48 attacks it had never
+  seen it held 25. What protects is the fence (`websearch.prompt_block`) and that no reply can act by itself. Never give a reply such a power because the filter exists.
+* `core/net.py` is the only place that builds a `QNetworkRequest`: no redirect is followed, for it would take the key and the conversation along.
+* `core/websearch.py` checks the address again at the connection (`_connect_public`), so a name that changes after the check reaches nothing private.
+* `ui/widgets.text_label` instead of `QLabel(`, `as_text` for tooltips and message boxes: a bare label opens files that a text names.
+* `core/learn._own_words`: quoted, pasted and handed-over text teaches nothing.
+* A store leaves out an entry that it cannot read and keeps the others.
+* `scripts/find_duplicates.py` compares functions as vectors of their syntax tree (`--unused`: functions nobody calls). `tests/test_duplicates.py` runs it.
+
 ## Tests
 
 `tests/` (2416 tests at 0.59) run against temporary data dirs, an empty HF cache, no

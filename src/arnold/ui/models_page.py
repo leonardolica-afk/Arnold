@@ -33,7 +33,7 @@ from .lists import two_lines
 from .model_library import LibraryView, count_text, filter_button
 from .model_showcase import RecommendedPage
 from .skeleton import Skeleton
-from .widgets import Card, Choice, OneLine, Pill, ScrollColumn, button, flow, format_duration, label, page_header, row
+from .widgets import (Card, Choice, OneLine, Pill, ScrollColumn, as_text, button, flow, format_duration, label, page_header, row)
 
 SORTS = [("Sort: Most downloads", "downloads"), ("Sort: Most likes", "likes"),
          ("Sort: Recently updated", "lastModified"), ("Sort: Trending", "trendingScore")]
@@ -480,7 +480,7 @@ class ModelsPage(QWidget):
     def _load(self, key: str, then_chat: bool) -> None:
         ok, message = self.s.load_local_model(key)
         if not ok:
-            QMessageBox.warning(self, "Load model", message)
+            QMessageBox.warning(self, "Load model", as_text(message))
             return
         if then_chat:
             self.use_in_chat.emit()
@@ -495,12 +495,12 @@ class ModelsPage(QWidget):
         if delete_file:
             text = (f"Delete {e['path']} from disk ({format_size(e.get('size'))})?\n\nOnly this file is removed; "
                     "other files in the Hugging Face cache are not touched.")
-            if QMessageBox.question(self, "Delete model file", text) != QMessageBox.StandardButton.Yes:
+            if QMessageBox.question(self, "Delete model file", as_text(text)) != QMessageBox.StandardButton.Yes:
                 return
             try:
                 Path(e["path"]).unlink(missing_ok=True)
             except OSError as exc:
-                QMessageBox.warning(self, "Delete model file", f"Could not delete the file: {exc}")
+                QMessageBox.warning(self, "Delete model file", as_text(f"Could not delete the file: {exc}"))
                 return
         self.s.registry.remove(key)
         if self.s.config.get("reasoning.local.model_key") == key:
@@ -522,7 +522,7 @@ class ModelsPage(QWidget):
         try:
             self.s.registry.add(path=path, source="local-file")
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Add model", f"This file cannot be used: {exc}")
+            QMessageBox.warning(self, "Add model", as_text(f"This file cannot be used: {exc}"))
 
     def _refresh_runtime(self) -> None:
         rt = self.s.runtime

@@ -1,6 +1,6 @@
-# Arnold: handoff (2026-12-29, brought to 0.99 on 2026-12-30)
+# Arnold: handoff (2026-12-29, brought to 0.100 on 2026-12-30)
 
-This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.99, what the owner asked for,
+This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.100, what the owner asked for,
 how each thing was checked, what comes next, and which mistakes not to repeat.
 
 Earlier handoffs: `docs/history/HANDOFF-2026-12-28.md` (0.69; its sections 4 to 6 still hold and are not repeated here), and older ones beside it.
@@ -21,20 +21,20 @@ ran on 2026-12-30; since 0.89 short, easy questions are answered this way too: s
 | | |
 |---|---|
 | Repository | https://github.com/leonardolica-afk/Arnold (**public**, no licence yet) |
-| Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (106 commits on top of it) |
+| Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (107 commits on top of it) |
 | Other branches | `main` = tag `v0.01-pre-alpha`; `ui-polish` = `e7f3ab1`; `origin/claude/project-thread-4ryn1l` = the vault's password; carried over in 0.80, the branch can go |
 | Code | one commit for each version from 0.84 on, pushed to the work branch up to 0.96; for later ones ask `git status -sb` |
-| Version | 0.99 pre-alpha, 2026-12-30. The source of truth is `src/arnold/core/about.py` |
+| Version | 0.100 pre-alpha, 2026-12-30. The source of truth is `src/arnold/core/about.py` |
 | Machine | Windows 11 Pro; Ryzen 9 5900X (24 threads); 96 GB RAM; RTX 4070 Ti 12 GB; 3840 × 2160 at 120 Hz, scale 150 % |
 | Project folder | `C:\Users\Lica\OneDrive\Área de Trabalho\Arnold`. The "Á" matters |
-| Last full suite | **5062 of 5062 passed**, 16 processes, 117 s (`scripts/run_tests.py`, 2026-12-30) |
+| Last full suite | **5589 of 5589 passed**, 16 processes, 109 s (`scripts/run_tests.py`, 2026-12-30) |
 
 **Reading order:** `docs/PRIORITIES.md` (the skill `recurring-limits` runs first); this page; `docs/ROADMAP.md` (stages A to G up to 1.0); `AGENTS.md`; `CLAUDE.md`;
-`docs/STATUS.md`, checkpoints (bo) to (cr); `docs/ARCHITECTURE.md` for the part you touch.
+`docs/STATUS.md`, checkpoints (bo) to (cs); `docs/ARCHITECTURE.md` for the part you touch.
 
 **A first message for the next session:**
 
-> Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I used 0.99
+> Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I used 0.100
 > for a while: read performance.jsonl and the log, tell me whether easy questions start at once and whether the last layers came
 > back to the card, and go on with 3.1. This is what I noticed on the screen: ...
 
@@ -83,6 +83,7 @@ local, open and configurable, working with online models through a router, and l
 | Why a photograph did not come and strangers came; a reliable cure | done: looks first, speaks after; the right article or none | 0.97 | 153 checks with a stand-in Wikipedia, 104 requests against recorded answers of the real one; the owner got two photographs as they should be |
 | "Now X" after a photograph brings X; a complaint is about the one it names | done | 0.98 | 43 checks, the real messages replayed against Wikipedia; not yet tried by the owner |
 | Why the owner's own studies were drawn as a film director's; theories, fixes compared | done: whose subject it is, notes never as the answer, the source said | 0.99 | 41 checks, 53 messages compared by single fixes, the real sentence on a copy of the notes; no real model yet |
+| Safeguards for pictures; code that stands twice, found by vectors; tests with injections, poisoned data and attacks on the program | done: five holes closed, 4 pairs joined, 13 dead functions removed | 0.100 | attacks and faults with servers on this computer; 25 of 48 unseen orders to a model held, the rest is up to the fence; no real model |
 | The same for easy questions | done; harder ones and web searches still think | 0.89 | the real model: 18 answers read side by side; the rule itself with a stand-in server |
 | Interface repairs | wait for the owner's list and pictures | - | 3.2 |
 
@@ -303,16 +304,16 @@ Git here is portable: put `%LOCALAPPDATA%\Programs\MinGit\cmd` in front of `PATH
 ## 10. Thoughts
 
 * **Speed comes before any feature.** Its second cause is now understood instead of worked around; one trial decides how far the cure goes.
-* **Most of 0.81 to 0.99 stands on tests and pictures alone** (the trial of 0.89 is the exception). That is too many versions without real use. No stage B before the owner has used this one.
+* **Most of 0.81 to 0.100 stands on tests and pictures alone** (the trial of 0.89 is the exception). That is too many versions without real use. No stage B before the owner has used this one.
 * **Ten minutes of real use changed the plan** that a day of tests had confirmed. Ask for them after every version that touches the turn.
 * **The score is a means.** If it disagrees with how a reply felt, change the score.
 * **After speed, truth:** figures with their sources. An Arnold that knows what it can do is built, not proven.
 * **`chat.py` is still the debt.** 0.85 to 0.88 added more to it. Split it before the router or recall goes in.
-* **One flaky test:** `test_the_review_on_the_page` failed once under full load (scroll position looked at after 0.3 s) and again on 2026-12-30: it scrolled before the page was laid out. It waits for the layout now (0.92). The third time (0.95) showed a real fault behind it: a list drawn twice in a row lost its place. Fixed, with a check that failed on the old file.
+* **One test that was flaky until 0.100** (the fault was in the page: a late look back from an older drawing): `test_the_review_on_the_page` failed once under full load (scroll position looked at after 0.3 s) and again on 2026-12-30: it scrolled before the page was laid out. It waits for the layout now (0.92). The third time (0.95) showed a real fault behind it: a list drawn twice in a row lost its place. Fixed, with a check that failed on the old file.
 
 ---
 
 ## 11. How this file is made
 
-By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one was updated in the same work stream (0.84 to 0.99) and is
+By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one was updated in the same work stream (0.84 to 0.100) and is
 shorter than usual: what did not change since 2026-12-28 is linked, not copied. To change what goes in, edit the skill.

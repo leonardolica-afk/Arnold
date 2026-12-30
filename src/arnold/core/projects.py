@@ -34,8 +34,9 @@ class ProjectStore:
     def __init__(self, path: Optional[Path] = None) -> None:
         self.path = path or (data_dir() / "projects.json")
         data = read_json(self.path)
-        items = data.get("projects", []) if isinstance(data, dict) else []
-        self._items: list[dict] = [p for p in items if isinstance(p, dict) and p.get("id") and p.get("name")]
+        items = data.get("projects") if isinstance(data, dict) else None
+        self._items: list[dict] = [dict(p, instructions=p["instructions"] if isinstance(p.get("instructions"), str) else "") for p in (items if isinstance(items, list) else [])
+                                   if isinstance(p, dict) and all(p.get(k) and isinstance(p[k], str) for k in ("id", "name"))]      # (a damaged entry is left out)
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

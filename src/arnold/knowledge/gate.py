@@ -42,11 +42,6 @@ class Judgement:
     similar: list[tuple[str, str]] = field(default_factory=list)     # (note, its line)
     why: str = ""
 
-    @property
-    def writes_itself(self) -> bool:
-        return self.verdict == NEW
-
-
 def sensitive(text: str) -> str:
     """"" or what is wrong with writing this down: "refused" kinds are never written, "sensitive" ones only on the owner's word."""
     if _SECRET.search(text) or _PAPERS.search(text) or _NUMBERS.search(text):

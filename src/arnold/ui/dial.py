@@ -16,13 +16,13 @@ from typing import Optional
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFont, QLinearGradient, QPainter, QPen, QPixmap,
                            QRadialGradient)
-from PySide6.QtWidgets import QDial, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDial, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from ..core.effort import LEVELS as EFFORTS
 from ..core.governor import LEVELS, facts
 from . import icons, motion, theme
 from .animated import Anim
-from .widgets import button, label
+from .widgets import button, label, text_label
 
 START, SPAN = 225.0, 270.0                  # degrees: seven o'clock, clockwise to five o'clock
 SETTLE_MS, HOVER_MS = 260, 160
@@ -284,7 +284,7 @@ class PerformanceDial(QWidget):
         lay.addWidget(self.knob, 0, Qt.AlignmentFlag.AlignTop)
         words = QVBoxLayout()
         words.setSpacing(4)
-        self.name = QLabel()
+        self.name = text_label()
         self.name.setFont(theme.ui_font(20 if side >= 150 else 18, QFont.Weight.DemiBold))
         self.name.setStyleSheet(f"color: {theme.TEXT}; font-size: {20 if side >= 150 else 18}px;")
         self.note = label("", "muted")

@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
-from ..core import learn
+from ..core import learn, untrusted
 from . import note as N
 from . import whose
 from .index import Index
@@ -64,7 +64,7 @@ class Passage:
 def tidy(text: str, room: int, pictures: bool = False) -> str:
     """The words of a passage for a mind: no markup that only a screen needs, no secrets, whole lines, not longer than ``room``.
     ``pictures``: a line that shows one stays as it is, so that the mind can show it too."""
-    text = re.sub(r"<!--.*?-->|<[^>\n]{1,200}>|[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]", "", text, flags=re.S)
+    text = untrusted.without_orders(re.sub(r"<!--.*?-->|<[^>\n]{1,200}>|[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]", "", text, flags=re.S))
     text = re.sub(r"(!?)\[\[([^\]|\n]+)(?:\|([^\]\n]*))?\]\]", lambda m: f"![[{m.group(2)}]]" if pictures and m.group(1) and is_picture(m.group(2)) else
                   m.group(3) if m.group(3) and not re.fullmatch(r"\d+(?:x\d+)?", m.group(3)) else m.group(2), text)
     out, left = [], room
@@ -241,7 +241,8 @@ _HOW_SURE = {N.CONFIRMED: "confirmed", N.PREFERENCE: "a recurring preference", N
 
 def _where(p: Passage) -> str:
     facts = [_HOW_SURE[p.sure], f"updated {p.updated}" if p.updated else "", "may be outdated" if p.stale else ""]
-    return f"{p.name}{f' > {p.heading}' if p.heading else ''} ({'; '.join(f for f in facts if f) or 'not labelled'})"
+    name, heading = (re.sub(r"[\s<>\"]+", " ", x).strip() for x in (p.name, p.heading))       # (neither may close the mark around it)
+    return f"{name}{f' > {heading}' if heading else ''} ({'; '.join(f for f in facts if f) or 'not labelled'})"
 
 
 def guide_for(p: Optional[Passage]) -> str:

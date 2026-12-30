@@ -184,9 +184,6 @@ class SplitHost(QWidget):
     def edge_x(self) -> float:
         return self.available - self.spring.x
 
-    def stage_rect(self) -> QRect:
-        return split_rects(self.available, self.height(), self.spring.x)[0]
-
     def chat_rect(self) -> QRect:
         return split_rects(self.available, self.height(), self.spring.x)[1]
 

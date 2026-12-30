@@ -40,6 +40,10 @@ Each step must end with:
 - If tests pass but UI behavior is wrong, investigate and fix
 - Never assume test coverage == functional verification
 
+### Rules the tests hold since 0.100
+- No bare `QLabel(` in `ui/` (`widgets.text_label`) and no bare `QNetworkRequest(` outside `core/net.py`; no text of others in a tooltip without `widgets.as_text`.
+- No function twice and none that nobody calls: `scripts/find_duplicates.py`. A new way in from outside gets its attacks in `tests/test_attacks.py`.
+
 ### Project Map (since the Phase 1 recovery, 2026-12-15)
 - Entry: `main.py` -> `src/arnold/app.py`; composition root `src/arnold/services.py`.
 - Packages: `core/` (config, credentials, .Brain, stores, child processes), `llm/` (endpoints, client),

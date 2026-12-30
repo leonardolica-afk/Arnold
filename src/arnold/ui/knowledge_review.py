@@ -14,7 +14,7 @@ from ..knowledge.files import VaultError
 from ..knowledge.review import KINDS, review
 from . import theme
 from .kit import card
-from .widgets import ScrollColumn, _Flow, button, label
+from .widgets import ScrollColumn, _Flow, as_text, button, label
 
 ROWS = 8                                                   # of one kind before "Show all"
 HOW = {gate.TOLD: "You said this in a conversation", gate.INFERRED: "Arnold concluded this; you did not say it", gate.WRITTEN: "You asked for this to be written down"}
@@ -36,7 +36,7 @@ class ReviewView(ScrollColumn):
 
     def __init__(self, knowledge) -> None:
         super().__init__(spacing=8)
-        self.k, self.found, self._all, self._asked = knowledge, None, set(), 0
+        self.k, self.found, self._all, self._asked, self._drawn = knowledge, None, set(), 0, 0
         self._at: Optional[int] = None                     # where the list stood, until it stands there again
         knowledge.proposals_changed.connect(self._news)
 
@@ -92,17 +92,21 @@ class ReviewView(ScrollColumn):
             for w in wrote:
                 self.add(self._row(_words(str(w.get("line", "")).removeprefix("- ")) or "A new note", f"{_name(str(w.get('note', '')))}, {str(w.get('when', ''))[:16].replace('T', ' ')}",
                                    lambda x=w: self.opened.emit(str(x.get("note", "")), "")))
-        QTimer.singleShot(0, self, self._back)             # once the rows have their places
+        self._drawn += 1
+        QTimer.singleShot(0, self, lambda n=self._drawn: self._back(n))        # once the rows have their places
 
-    def _back(self, tries: int = 8) -> None:
-        if self._at is None:
+    def _back(self, drawn: int, tries: int = 8, there: bool = False) -> None:
+        """Put the list where the reader left it. It counts as there when it still is at the next look: the first may come before the
+        new rows have their places, and the list is empty for a moment after it (0.100: it stayed at the top on a busy computer)."""
+        if self._at is None or drawn != self._drawn:
             return
         bar = self.verticalScrollBar()
+        stayed = there and bar.value() == self._at
         bar.setValue(self._at)
-        if bar.value() == self._at or not tries:
+        if stayed or not tries:
             self._at = None
         else:
-            QTimer.singleShot(25, self, lambda: self._back(tries - 1))
+            QTimer.singleShot(25, self, lambda: self._back(drawn, tries - 1, bar.value() == self._at))
 
     def _show_all(self, kind: str) -> None:
         self._all.add(kind)
@@ -159,7 +163,7 @@ class ReviewView(ScrollColumn):
         try:
             what()
         except VaultError as exc:
-            QMessageBox.warning(self, "Knowledge", str(exc))
+            QMessageBox.warning(self, "Knowledge", as_text(str(exc)))
 
 
 def _short(name: str) -> str:

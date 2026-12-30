@@ -28,6 +28,7 @@ from ..core.mind import Mind, Node
 from . import icons, motion, theme
 from .animated import driver, reduced_motion
 from .blit import blit, plain
+from .widgets import as_text
 
 # kind -> (icon, colour, radius, name). Few hues, each with a meaning: silver for who thinks, cyan for thought, blue for the
 # web, violet for what was remembered, amber for a doubt, green for what became the answer.
@@ -1062,7 +1063,7 @@ class MindView(QWidget):
             if b is None:
                 QToolTip.hideText()
             else:
-                QToolTip.showText(e.globalPos(), self.told(b.node), self)
+                QToolTip.showText(e.globalPos(), as_text(self.told(b.node)), self)
             return True
         return super().event(e)
 

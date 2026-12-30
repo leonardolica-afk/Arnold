@@ -31,7 +31,7 @@ from .note_editor import NoteView
 from .picture_search import PictureSearch
 from .thought_panel import _Grip
 from .updates_page import _Tabs
-from .widgets import ScrollColumn, button, label
+from .widgets import ScrollColumn, as_text, button, label
 
 SIDE_W, NOTE_W = 252, 400                                   # the files; what a note keeps at least while the map is beside it
 WIDE = 1020                                                 # from this page width on the map stands beside the note, below under the files
@@ -165,7 +165,7 @@ class _Go(QAbstractButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setAccessibleName(words)
-        self.setToolTip(tip or words)
+        self.setToolTip(as_text(tip or words))
         self.clicked.connect(lambda _c=False: do())
         self.anim = Anim(self)
         self.anim.track("hover")
@@ -695,7 +695,7 @@ class KnowledgePage(QWidget):
             self.offer(name)
 
     def offer(self, name: str) -> None:
-        if QMessageBox.question(self, "New note", f"There is no note called \u201c{name}\u201d yet. Make it?") == QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, "New note", as_text(f"There is no note called \u201c{name}\u201d yet. Make it?")) == QMessageBox.StandardButton.Yes:
             folder, _, last = name.rpartition("/")
             self._try(lambda: self.open_note(self.k.create(last, folder or self.note.path.rpartition("/")[0])))
 
@@ -738,7 +738,7 @@ class KnowledgePage(QWidget):
             do()
             return True
         except VaultError as exc:
-            QMessageBox.warning(self, "Knowledge", str(exc))
+            QMessageBox.warning(self, "Knowledge", as_text(str(exc)))
             return False
 
     def _free(self, folder: str, name: str, end: str = "") -> str:
@@ -827,7 +827,7 @@ class KnowledgePage(QWidget):
             words += f" It holds {len(inside)} note{'s' * (len(inside) != 1)}."
         elif back:
             words += f" {len(back)} other note{'s link' if len(back) != 1 else ' links'} to it."
-        if QMessageBox.question(self, "Delete", words + "\n\nIt stays in the folder .trash and can be put back from there.") != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, "Delete", as_text(words + "\n\nIt stays in the folder .trash and can be put back from there.")) != QMessageBox.StandardButton.Yes:
             return
         if (path == self.note.path or self.note.path in inside) and not self.note.flush():
             return

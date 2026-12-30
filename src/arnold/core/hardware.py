@@ -144,14 +144,3 @@ def probe() -> HardwareInfo:
     info.ram_total_mb, info.ram_free_mb = _memory_mb()
     info.gpus = _nvidia_gpus(info.notes)
     return info
-
-
-def disk_free_bytes(path: Path) -> Optional[int]:
-    """Free bytes on the volume holding ``path`` (or its nearest existing parent)."""
-    p = Path(path)
-    while not p.exists() and p.parent != p:
-        p = p.parent
-    try:
-        return shutil.disk_usage(p).free
-    except OSError:
-        return None

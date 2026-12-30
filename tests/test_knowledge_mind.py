@@ -310,6 +310,7 @@ def test_the_notes_under_a_reply_open(qapp):
 
 
 def test_the_review_on_the_page(qapp, known, vault):
+    from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QLabel, QPushButton
 
     from arnold.ui import theme
@@ -344,6 +345,11 @@ def test_the_review_on_the_page(qapp, known, vault):
     view.draw()                                                                      # news again: the list's place is still the reader's
     pump(qapp, 0.3)
     assert view.verticalScrollBar().value() == 60
+    bar, most = view.verticalScrollBar(), view.verticalScrollBar().maximum()
+    view.draw()
+    QTimer.singleShot(8, view, lambda: (bar.setRange(0, 0), bar.setRange(0, most)))  # the rows get their places only after the first look back
+    pump(qapp, 0.3)
+    assert bar.value() == 60
     next(b for b in view.findChildren(QPushButton) if b.isVisible() and b.text() == "Not this").click()
     assert known.proposals() == []
     pump(qapp, 0.1)

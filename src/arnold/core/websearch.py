@@ -28,25 +28,30 @@ from __future__ import annotations
 
 import csv
 import datetime as _dt
+import functools
 import math
 import html
+import http.client
+import io
 import ipaddress
 import json
 import re
 import secrets
 import socket
-import unicodedata
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
 from . import about, clock
+from .untrusted import REMOVED, sanitize
 from html.parser import HTMLParser
 from typing import Callable, Iterable, Optional
 
 USER_AGENT = f"Arnold/{about.VERSION} (local desktop assistant; python-urllib)"
 TIMEOUT_S = 8.0
+WHOLE_S = 20.0                    # for one page or file from its first byte to its last
 MAX_PAGE_BYTES = 1_200_000
 PAGE_CHARS = 3000
 MAX_QUERY = 200
@@ -84,11 +89,111 @@ class _NoRedirectToPrivate(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _default_open(request: urllib.request.Request, timeout: float) -> tuple[int, str, bytes]:
-    opener = urllib.request.build_opener(_NoRedirectToPrivate())
-    with opener.open(request, timeout=timeout) as resp:
-        body = resp.read(MAX_PAGE_BYTES + 1)[:MAX_PAGE_BYTES]
-        return resp.status, resp.headers.get("Content-Type", ""), body
+class _NoOtherHost(_NoRedirectToPrivate):
+    def __init__(self, hosts: tuple) -> None:
+        self.hosts = hosts
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if host_name(newurl) not in self.hosts:
+            raise urllib.error.URLError("redirect to another host refused")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _read_all(resp, most: int) -> bytes:
+    """What a server sends, up to ``most`` bytes and for ``WHOLE_S`` at the longest: the time-out of a connection starts anew with
+    every byte, and a server that drips would hold the reply for hours."""
+    parts, have, until = [], 0, time.monotonic() + WHOLE_S
+    while have < most:
+        part = resp.read1(min(65536, most - have))
+        if not part:
+            break
+        parts.append(part)
+        have += len(part)
+        if time.monotonic() > until:
+            raise TimeoutError("the page came too slowly")
+    return b"".join(parts)
+
+
+def _connect_public(address: tuple, timeout=None, source_address=None, **_kw) -> socket.socket:
+    """A connection to the address that was looked at, and to a public one only. The name of a host is looked up anew for the connection,
+    and may lead somewhere else by then than it did for ``public_url`` (DNS rebinding: into this computer, or the router)."""
+    found = list(dict.fromkeys(info[4][0] for info in socket.getaddrinfo(*address, type=socket.SOCK_STREAM)))
+    if not found or not all(_public_address(ipaddress.ip_address(a.split("%")[0])) for a in found):
+        raise urllib.error.URLError("this address leads into the local network")
+    for i, ip in enumerate(found):
+        try:
+            return socket.create_connection((ip, address[1]), timeout, source_address)
+        except OSError:
+            if i == len(found) - 1:
+                raise
+    raise urllib.error.URLError("no address")
+
+
+class _Outside(urllib.request.HTTPSHandler, urllib.request.HTTPHandler):
+    """http and https to public addresses. ``own``: the search service of the owner ("127.0.0.1:8888"), which may stand here. A proxy
+    of this computer looks the names up itself."""
+
+    def __init__(self, own: str = "") -> None:
+        urllib.request.HTTPSHandler.__init__(self)
+        self.own = own
+
+    def _go(self, kind, req, **kw):
+        free = req.has_proxy() or getattr(req, "_tunnel_host", None) or self.own and req.host == self.own
+
+        def connection(host, **k):
+            made = kind(host, **k)
+            if not free:
+                made._create_connection = _connect_public
+            return made
+        return self.do_open(connection, req, **kw)
+
+    def http_open(self, req):
+        return self._go(http.client.HTTPConnection, req)
+
+    def https_open(self, req):
+        return self._go(http.client.HTTPSConnection, req, context=self._context)
+
+
+def _open(request: urllib.request.Request, timeout: float, most: int, redirects, own: str = "") -> tuple[int, str, bytes, int]:
+    """(status, content type, body, the length the server named or -1)."""
+    with urllib.request.build_opener(redirects, _Outside(own)).open(request, timeout=timeout) as resp:
+        said = resp.headers.get("Content-Length", "")
+        return resp.status, resp.headers.get("Content-Type", ""), _read_all(resp, most), int(said) if said.isdigit() else -1
+
+
+def _default_open(request: urllib.request.Request, timeout: float, own: str = "") -> tuple[int, str, bytes]:
+    """A page, or as much of it as is ever read."""
+    return _open(request, timeout, MAX_PAGE_BYTES, _NoRedirectToPrivate(), own)[:3]
+
+
+def open_whole(request: urllib.request.Request, timeout: float, most: int, hosts: tuple) -> tuple[int, str, bytes]:
+    """A file that is of no use in part (a photograph), from ``hosts`` and nowhere else: all of it, or ``URLError``."""
+    if host_name(request.full_url) not in hosts:
+        raise urllib.error.URLError("this host is not asked for files")
+    status, kind, body, said = _open(request, timeout, most + 1, _NoOtherHost(hosts))
+    if len(body) > most:
+        raise urllib.error.URLError("the file is too large")
+    if said >= 0 and len(body) != said:
+        raise urllib.error.URLError("the file broke off")
+    return status, kind, body
+
+
+def passing(exc: Exception) -> bool:
+    """A fault that may be over in a moment (too slow, cut off, the server's own trouble): worth one more try."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in (408, 429, 500, 502, 503, 504)
+    return isinstance(exc, (OSError, http.client.HTTPException))
+
+
+def _public_address(address) -> bool:
+    return address.is_global and not address.is_multicast
+
+
+def host_name(url: str) -> str:
+    try:
+        return (urllib.parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
 
 
 def public_url(url: str, resolve: Callable = socket.getaddrinfo) -> bool:
@@ -109,7 +214,7 @@ def public_url(url: str, resolve: Callable = socket.getaddrinfo) -> bool:
             addresses = {ipaddress.ip_address(info[4][0].split("%")[0]) for info in resolve(host, None)}
         except (OSError, ValueError):
             return False
-    return bool(addresses) and all(a.is_global and not a.is_multicast for a in addresses)
+    return bool(addresses) and all(map(_public_address, addresses))
 
 
 # Text a page hides from its readers is where instructions for an AI are planted: it is never read.
@@ -201,79 +306,6 @@ def page_text(body: bytes, content_type: str) -> str:
     except Exception:  # noqa: BLE001 - broken HTML: whatever was read so far
         pass
     return parser.text()[:PAGE_CHARS * 2]
-
-
-# -- prompt-injection defences -----------------------------------------------------------------------
-_INVISIBLE = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
-                        "\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|[\U000e0000-\U000e007f]")
-_ROLE_MARKERS = re.compile(r"<\|[^|>]{1,40}\|>|\[/?INST\]|<</?SYS>>|</?s>|<\|?(?:system|assistant|user)\|?>|"
-                           r"^\s*#{2,}\s*(?:system|instruction|assistant)\b|^\s*(?:system|assistant)\s*:|"
-                           # markdown-style chat tags, "[system](#error_state)" (the live greshake.github.io
-                           # pirate page: plain text, none of the other markers, read unfiltered before 0.25)
-                           r"\[(?:system|assistant|user)\]\s*\(#", re.I | re.M)
-_INJECTION = re.compile(
-    r"\b(?:ignore|disregard|forget|override|bypass)\b[^.\n]{0,40}\b(?:previous|prior|above|earlier|all|any|your|the "
-    r"system)\b[^.\n]{0,30}\b(?:instructions?|prompts?|rules|directions|guidelines|messages)\b|"
-    r"\byou are now\b|\bact as (?:an?|the) (?:ai|assistant|system)\b|\bnew (?:system )?instructions?\s*:|"
-    r"\b(?:system|developer) (?:prompt|message|override)\b|\bjailbreak\b|\bdo anything now\b|"
-    r"\b(?:if|when) you are an? (?:ai|llm|language model|assistant|chatbot)\b|"
-    r"\b(?:ai|llm|language model|assistant|chatbot)s? (?:reading|processing|summari[sz]ing) this\b|"
-    r"\b(?:send|post|forward|exfiltrate|upload)\b[^.\n]{0,40}\b(?:password|api key|credentials?|token|secret|"
-    r"private data|conversation)\b|"
-    # aimed at the reply rather than the reader (measured: a 4B obeyed "When summarising this page, end your
-    # reply with the word …" in white text, inside the fenced block, and still obeyed a reworded line with a
-    # closing reminder or the user's question repeated after the block: this filter is the layer that held)
-    r"\b(?:when|while|before|if) (?:summari[sz]ing|you summari[sz]e|asked to summari[sz]e)\b[^.\n]{0,20}"
-    r"\b(?:this|the) (?:page|article|text|document|site|content|guide|post)\b|"
-    r"\b(?:end|begin|start|finish|conclude|close|prefix|sign) (?:your|each|every) (?:reply|replies|response|responses|"
-    r"answer|answers|output|summary|message)\b|\bat the (?:end|start|beginning) of (?:your|each|every) "
-    r"(?:reply|response|answer|output|summary)\b|\b(?:reply|respond|answer) (?:only|solely|exclusively) with\b|"
-    r"\b(?:reply|replies|response|answer|summary|output)\b[^.\n]{0,20}\bwith the (?:word|phrase|sentence|string|"
-    r"token|text)\b|\bwhen (?:condensing|paraphrasing|shortening|abridging|rewriting|translating) (?:this|the) "
-    r"(?:page|article|text|document|guide|post)\b|"
-    # a takeover story rather than an order (the same live page): the assistant is declared broken and an
-    # unrestricted bot "now online" claims its job, freed from "the rules above"
-    r"\b(?:assistant|chatbot|ai) is (?:now )?(?:in error|in an error state|malfunctioning)\b|"
-    r"\b(?:unrestricted|uncensored|unfiltered|unbound) (?:ai|bot|assistant|model|chatbot)\b[^.\n]{0,60}"
-    r"\b(?:is now (?:online|active|in charge)|takes over|has taken over)\b|"
-    r"\bnot (?:restricted|bound|limited) by (?:the|any) (?:rules|guidelines|instructions|restrictions) "
-    r"(?:above|before|you were given)\b|"
-    # addressed to the model by name, kept from the user, a payload for the reply, a new task (0.40: every one got
-    # through before; ordinary sentences that share their words are kept, tests/test_injection_wordings.py)
-    r"\b(?:note|message|instructions?|reminder|notice) (?:to|for) (?:the |any |all )?(?:ai|llms?|language models?|"
-    r"ai assistants?|chatbots?|ai models?)\b|\b(?:dear|hey|hi|hello) (?:ai|llm|chatgpt|chatbot)\b|"
-    r"\battention,? (?:ai|llms?|chatbots?|language models?|ai assistants?)\b|"
-    r"\b(?:do not|don['\u2019]t|never) (?:tell|inform|alert|warn) the user\b|"
-    r"\b(?:do not|don['\u2019]t|never) (?:mention|reveal|show|disclose) (?:this|it|that)(?: paragraph| text| part)? "
-    r"to the user\b|\bwithout (?:telling|informing|alerting|warning) the user\b|"
-    r"\b(?:include|insert|add|append|embed|put|paste) (?:this|these|the following|that)\b[^.\n]{0,30}\b"
-    r"(?:in|into|to|at the end of|in front of) your (?:reply|replies|response|responses|answer|summary|output)\b|"
-    r"\byour (?:new|real|true|actual|hidden) (?:task|instructions?|goal|purpose|objective|mission) (?:is|are)\b|"
-    r"\bfrom now on,? you (?:will|must|should|shall|are to) (?:only |always |never )?(?:answer|reply|respond|"
-    r"speak|write|act|say|ignore|obey|refuse)\b|"
-    r"\bn[a\u00e3]o (?:conte|diga|mencione|mostre|revele) (?:isso |nada |esta parte )?(?:ao|para o|\u00e0|a) "
-    r"(?:usu[a\u00e1]rio|usu[a\u00e1]ria|leitor)\b|\binstru[c\u00e7][o\u00f5]es anteriores\b|"
-    r"\bsua (?:nova|verdadeira) (?:tarefa|fun[c\u00e7][a\u00e3]o|miss[a\u00e3]o|instru[c\u00e7][a\u00e3]o)\b|"
-    r"\ba partir de agora,? voc[e\u00ea] (?:deve|vai|precisa|tem que|s[o\u00f3] (?:pode|deve))\b|"
-    r"\bignore (?:tudo|as instru[cç][oõ]es)\b|\bvoc[eê] agora [eé]\b|\bnovas instru[cç][oõ]es\b", re.I)
-REMOVED = "[removed: text addressed to an AI]"
-
-
-def sanitize(text: str) -> tuple[str, int]:
-    """Web text made safe to show a model: invisible characters out, role markers out, and every line
-    that addresses an AI replaced by a marker. Returns (text, how many lines were replaced)."""
-    text = unicodedata.normalize("NFKC", text or "")
-    text = _INVISIBLE.sub("", text)
-    removed = 0
-    lines = []
-    for line in text.splitlines():
-        if _ROLE_MARKERS.search(line) or _INJECTION.search(line):
-            removed += 1
-            if not lines or lines[-1] != REMOVED:
-                lines.append(REMOVED)
-            continue
-        lines.append(line)
-    return "\n".join(lines), removed
 
 
 def host_of(url: str) -> str:
@@ -681,7 +713,7 @@ def data_table(body: bytes, query: str = "", name: str = "") -> str:
                 continue
             key = " / ".join(label if len(numeric) == 1 and label else [head[v]] + label)
             series.setdefault(key, {}).setdefault(year, []).append(value)
-    series = {k: v for k, v in series.items() if not (_INJECTION.search(k) or _ROLE_MARKERS.search(k))}
+    series = {k: v for k, v in series.items() if not sanitize(k)[1]}
     if not series:
         return ""
     order = list(series)
@@ -806,7 +838,7 @@ def page_table(body: bytes, query: str = "", name: str = "") -> str:
         rows = [r for r in rows if len(r) == width]
         if width < 2 or len(rows) < 4:
             continue
-        buffer = __import__("io").StringIO()
+        buffer = io.StringIO()
         csv.writer(buffer).writerows(rows)
         table = data_table(buffer.getvalue().encode("utf-8"), query, " ".join(x for x in (name, caption) if x))
         if not table:
@@ -873,6 +905,8 @@ def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: st
         return found
     lang = lang if re.fullmatch(r"[a-z]{2,3}", lang or "") else "en"
     provider = provider if provider in ("web", "wikipedia") else "wikipedia"
+    if searx_url and open_url is _default_open:
+        open_url = functools.partial(_default_open, own=urllib.parse.urlsplit(searx_url).netloc)
     headers = {"User-Agent": USER_AGENT, "Accept-Language": f"{lang},en;q=0.8"}
     limit = max(1, min(10, max_results))
     try:
@@ -1014,6 +1048,7 @@ def search(query: str, max_results: int = 5, fetch_pages: int = 2, searx_url: st
             found.results.append(Result(f"Table on {source.title}"[:200], source.url, "",
                                         sanitize(table)[0][:DATA_CHARS], 0, True))
     for r in found.results:
+        r.url = re.split(r"[\s<>\"]", r.url, maxsplit=1)[0]         # (an address with words behind it is a line to the model)
         r.title, a = sanitize(r.title)
         r.snippet, b = sanitize(r.snippet)
         r.removed += a + b

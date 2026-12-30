@@ -13,7 +13,7 @@ from html import escape
 from typing import Optional
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..core.mind import Mind, Trace, host
@@ -22,10 +22,11 @@ from .animated import Anim, driver, reduced_motion
 from .at_work import clock
 from .blocks import BlockView
 from .chrome import IconButton
+from .kit import EdgeTab
 from .mind_view import AMBER, BLUE, CYAN, GREEN, LOOK, ROSE, SILVER, VIOLET, MindView
 from .motion import SpringTrack
 from .tuning import T
-from .widgets import ScrollColumn, label
+from .widgets import ScrollColumn, label, text_label
 
 LOOK_MS = 80                    # how often new text is shown while a thought is written
 MIN_W, STAGE_LEFT = 320, 300    # the panel's least width, and what the stage must keep beside it
@@ -55,10 +56,10 @@ class _Passage(QWidget):
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(8)
-        self.title = QLabel(title)
+        self.title = text_label(title)
         self.title.setWordWrap(True)
         self.title.setStyleSheet(f"color: {theme.TEXT}; font-size: 14px; font-weight: 500;")
-        self.when = QLabel(clock(when))
+        self.when = text_label(clock(when))
         self.when.setStyleSheet(f"color: {theme.FAINT}; font-size: 12px;")
         head.addWidget(self.title, 1)
         head.addWidget(self.when, 0, Qt.AlignmentFlag.AlignTop)
@@ -232,9 +233,9 @@ class ThoughtPanel(QWidget):
         self._following = True                  # the text stays at its end while it grows
         self._get = (lambda key, default: config.get(key, default)) if config is not None else (lambda _key, default: default)
 
-        self.title = QLabel("Chain of thought")
+        self.title = text_label("Chain of thought")
         self.title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600;")
-        self.state = QLabel("")
+        self.state = text_label("")
         self.state.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
         names = QVBoxLayout()
         names.setSpacing(1)
@@ -279,7 +280,7 @@ class ThoughtPanel(QWidget):
         self.switch.toggled.connect(self._on_deep)
         self.btn_fit = IconButton("fit", "Show everything (double click)", size=QSize(28, 28), parent=self.map)
         self.btn_fit.clicked.connect(self.view.fit)
-        self.legend = QLabel("", self.map)
+        self.legend = text_label("", self.map)
         self.legend.setStyleSheet(f"color: {theme.FAINT}; font-size: 11px; background: transparent;")
         self.legend.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.view.behind, self.view.pad = theme.CHAT, (16, 10 + self.switch.height() + 6, 16, 30)     # no bubble under the switch
@@ -705,59 +706,8 @@ class SideHost(QWidget):
         QPainter(self).fillRect(self.rect(), QColor(theme.CANVAS))
 
 
-class ThoughtTab(QAbstractButton):
+class ThoughtTab(EdgeTab):
     """The tab at the left edge of Home: opens the chain of thought, and shows a light while there is one to follow."""
 
-    SLIM, WIDE, TALL = 16, 26, 88
-
     def __init__(self, parent: QWidget) -> None:
-        super().__init__(parent)
-        self.setFixedSize(self.WIDE, self.TALL)
-        self.setCheckable(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setToolTip("Chain of thought (Ctrl+T)")
-        self.setAccessibleName("Chain of thought")
-        self.live = False
-        self.anim = Anim(self)
-        self.anim.track("hover", 0.0)
-        self.toggled.connect(lambda _on: self.update())
-
-    def set_live(self, on: bool) -> None:
-        if on != self.live:
-            self.live = on
-            self.update()
-
-    def enterEvent(self, e) -> None:  # noqa: N802
-        self.anim.go("hover", 1.0, 180, motion.RELEASE)
-        super().enterEvent(e)
-
-    def leaveEvent(self, e) -> None:  # noqa: N802
-        self.anim.go("hover", 0.0, 260, motion.RELEASE)
-        super().leaveEvent(e)
-
-    def hitButton(self, pos) -> bool:  # noqa: N802
-        return pos.x() <= self.SLIM + 4 or self.anim.value("hover") > 0.5
-
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        hover = max(self.anim.value("hover"), 1.0 if self.hasFocus() else 0.0)
-        wide = self.SLIM + (self.WIDE - self.SLIM) * hover
-        shape = QPainterPath()
-        shape.addRoundedRect(QRectF(-12.5, 0.5, wide + 12, self.TALL - 1.0), theme.R_CONTROL, theme.R_CONTROL)
-        fill = QColor("#16202A")
-        fill.setAlphaF(0.78 + 0.14 * hover)
-        p.fillPath(shape, fill)
-        edge = QColor(theme.FOCUS if self.hasFocus() else "#FFFFFF")
-        edge.setAlphaF(0.75 if self.hasFocus() else 0.13 + 0.12 * hover)
-        p.setPen(QPen(edge, 1))
-        p.drawPath(shape)
-        ink = QColor(theme.FOCUS if self.isChecked() or self.live else theme.TEXT_2)
-        ink.setAlphaF(0.72 + 0.28 * hover)
-        side, cx = 12 + 4 * hover, wide / 2 - 0.5
-        icons.paint(p, "mind", QRectF(cx - side / 2, self.TALL / 2 - side / 2, side, side), ink, 1.4)
-        if self.live:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.CONNECTED))
-            p.drawEllipse(QPointF(cx, self.TALL / 2 - 20), 2.4, 2.4)
+        super().__init__(parent, "mind", "Chain of thought", "Ctrl+T", left=True)

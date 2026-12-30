@@ -10,13 +10,13 @@ from typing import Optional
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from . import icons, theme
 from .animated import Anim
 from .chrome import IconButton
 from .kit import EASE_OUT
-from .widgets import OneLine
+from .widgets import OneLine, as_text, text_label
 
 SHOW_S = 9
 LEVEL_COLORS = {"warning": theme.WARN, "error": theme.BAD}
@@ -48,7 +48,7 @@ class ActionToast(QWidget):
         lay.addWidget(self.icon)
         words = QVBoxLayout()
         words.setSpacing(1)
-        self.text = QLabel("")
+        self.text = text_label("")
         self.text.setTextFormat(Qt.TextFormat.PlainText)
         self.text.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.BODY}px; font-weight: 500;")
         self.detail = OneLine("", None, Qt.TextElideMode.ElideRight)
@@ -77,7 +77,7 @@ class ActionToast(QWidget):
         self.icon.color = self.color
         self.icon.update()
         self.text.setText(notice.title if len(notice.title) <= 72 else notice.title[:71] + "…")
-        self.text.setToolTip(notice.title)
+        self.text.setToolTip(as_text(notice.title))
         more = " ".join(notice.detail.split()) if notice.detail != notice.title else ""
         self.detail.setText(more)
         self.detail.setVisible(bool(more))

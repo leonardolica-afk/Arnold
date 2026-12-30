@@ -194,16 +194,17 @@ class RouteWatcher(QObject):
 
     def _on_knew(self, refs: list) -> None:
         self.knew = list(refs)
-        names = list(dict.fromkeys(str(r.get("name", "")) for r in refs))
-        if names:
-            first = names[0] if len(names[0]) <= 26 else names[0][:25].rstrip() + "\u2026"
-            self._step("note", "knowledge", first + (f", +{len(names) - 1}" if len(names) > 1 else ""))
+        self._note("knowledge", list(dict.fromkeys(str(r.get("name", "")) for r in refs)))
 
     def _on_consulted(self, titles: list) -> None:
         self.read = list(titles)
-        if titles:
-            first = titles[0] if len(titles[0]) <= 26 else titles[0][:25].rstrip() + "\u2026"
-            self._step("note", "record", first + (f", +{len(titles) - 1}" if len(titles) > 1 else ""))
+        self._note("record", self.read)
+
+    def _note(self, where: str, names: list) -> None:
+        """The first of what was read, cut short, and how many more there were."""
+        if names:
+            first = names[0] if len(names[0]) <= 26 else names[0][:25].rstrip() + "\u2026"
+            self._step("note", where, first + (f", +{len(names) - 1}" if len(names) > 1 else ""))
 
     def _on_request(self, who: str) -> None:
         if self.route.done:                        # between turns (the greeting): not part of the last route

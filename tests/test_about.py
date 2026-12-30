@@ -12,11 +12,16 @@ from arnold.visual.spec import checked_proposal
 
 
 def test_the_version_and_the_changelog_agree():
-    assert re.fullmatch(r"\d+\.\d{2}", about.VERSION)
+    assert re.fullmatch(r"\d+\.(?:\d{2}|[1-9]\d{2})", about.VERSION)            # (after 0.99 comes 0.100)
     assert about.CHANGELOG[0][0] == about.VERSION and about.CHANGELOG[0][1] == about.RELEASED
     versions = [v for v, _d, _n in about.CHANGELOG]
-    assert versions == sorted(versions, reverse=True) and len(set(versions)) == len(versions)
+    assert versions == sorted(versions, key=lambda v: tuple(map(int, v.split("."))), reverse=True) and len(set(versions)) == len(versions)
     assert about.version_label() == f"v{about.VERSION}"
+
+
+def test_a_change_named_by_a_long_file_fits_its_place_in_the_diagram():
+    for note in ["New scripts/find_duplicates.py compares all functions", "Supercalifragilisticexpialidocious_and_more.py is new", *(n for _v, _d, notes in about.CHANGELOG for n in notes)]:
+        assert 1 <= len(about._short_label(note)) <= 30, note
 
 
 def test_every_system_prompt_carries_the_brief(isolated_data_dir):

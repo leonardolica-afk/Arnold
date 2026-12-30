@@ -152,14 +152,6 @@ def _chart_example_schema() -> dict:
     return schema
 
 
-def extract_json(text: str) -> str:
-    """The JSON object in a reply, as text (kept for callers that want the raw object)."""
-    try:
-        return json.dumps(lenient.loads_object(text), ensure_ascii=False)
-    except lenient.LenientError as exc:
-        raise VisualError("The model did not return a visual.") from exc
-
-
 def _read(raw: str) -> dict:
     try:
         return lenient.loads_object(raw)

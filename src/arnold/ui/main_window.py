@@ -33,6 +33,7 @@ from .dial import CornerDial
 from .chat_page import ChatPage
 from .chrome import Header, NavRail, NotificationsPanel, StatusPanel
 from .knowledge_page import KnowledgePage
+from .kit import EdgeTab
 from .layout_host import SplitHost
 from .library_page import LibraryPage
 from .logs_page import LogsPage
@@ -40,7 +41,7 @@ from .memory_page import MemoryPage
 from .floating_chat import ChatBubble, FloatingChat
 from .model_bubble import ModelSheet
 from .models_page import ModelsPage
-from .monitor_panel import EdgeTab, MonitorPanel
+from .monitor_panel import MonitorPanel
 from .overview_page import OverviewPage
 from .pages import PageStack
 from .presence import Presence
@@ -173,7 +174,7 @@ class MainWindow(QMainWindow):
         self.float_chat.go_home.connect(self._float_to_home)
         self.monitor = MonitorPanel(self.content, services)
         self.monitor.asked.connect(self._take_advice)
-        self.edge = EdgeTab(self.content)               # on every page: opens the hardware panel
+        self.edge = EdgeTab(self.content, "pulse", "Performance and hardware", "Ctrl+M")               # on every page: opens the hardware panel
         self.edge.clicked.connect(self.toggle_monitor)
         self.monitor.placed.connect(self._place_monitor)
         self.monitor.closed.connect(lambda: self.edge.setChecked(False))

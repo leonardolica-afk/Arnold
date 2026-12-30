@@ -45,7 +45,7 @@ _LEFT = re.compile(r"\b(?:deprecat\w*|retired?|abandon\w*|(?:stop|stopped|gave u
 _WHY = re.compile(r"\b(?:why (?:did|do|are|were|is|was|have|don'?t|can'?t|not)|decisions?|decided?|reasons?|reasoning behind|chose|choices?|instead of|por ?qu[eê]|decis[aãoõ]\w*|decidiu|escolh\w+|raz[aãoõ]\w*)\b", re.I)
 _SIZE = re.compile(r"\b(?:how (?:big|large) are you|lines of code|how many (?:lines|tests|versions|files)|in numbers|statistics about you|linhas de c[oó]digo|quantos testes|em n[uú]meros)\b", re.I)
 _WHO = re.compile(r"\b(?:who|what) (?:exactly )?(?:are you|is arnold)\b|\b(?:about|explain|describe|introduce|present) (?:yourself|arnold)\b|\b(?:quem|o que) (?:[eé] voc[eê]|voc[eê] [eé])\b|\bapresente-se\b|\bsobre voc[eê]\b|\bse apresente\b", re.I)
-_VERSION = re.compile(r"(?<![\d.])v?0\.(\d{1,2})(?![\d.%])", re.I)
+_VERSION = re.compile(r"(?<![\d.])v?0\.(\d{1,3})(?![\d.%])", re.I)
 _BEFORE = re.compile(r"\b0\.0\.1\b|\bpre-?history\b|\bbefore (?:the )?first version\b", re.I)
 
 # a message that only goes on about the thing before: short, and with no subject of its own that is not Arnold's
@@ -126,7 +126,7 @@ def _versions_in(text: str) -> list[str]:
     known = {v for v, _d, _n in about.CHANGELOG}
     out = []
     for m in _VERSION.finditer(text or ""):
-        ver = f"0.{int(m.group(1)):02d}" if len(m.group(1)) == 2 or m.group(1).startswith("0") else f"0.{m.group(1)}0"
+        ver = f"0.{int(m.group(1)):02d}" if len(m.group(1)) >= 2 or m.group(1).startswith("0") else f"0.{m.group(1)}0"
         if ver in known and ver not in out:
             out.append(ver)
     return out

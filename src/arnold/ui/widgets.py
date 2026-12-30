@@ -1,14 +1,36 @@
 """Small reusable widgets and helpers shared by all pages."""
 from __future__ import annotations
 
+import html
 from typing import Callable, Optional
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import Qt as GuiQt
 from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy,
                                QStyle, QStyleOptionComboBox, QStylePainter, QToolTip, QVBoxLayout, QWidget)
 
 from . import theme
+
+
+def text_label(text: str = "", parent: Optional[QWidget] = None) -> QLabel:
+    """A label that shows letters as letters. A bare ``QLabel`` takes words that look like HTML for HTML, and opens the file a picture in
+    them names: a page title could make Windows sign in to a stranger's computer (\\\\server\\share). No bare one is made anywhere
+    (``tests/test_attacks.py``)."""
+    widget = QLabel(text, parent)
+    widget.setTextFormat(Qt.TextFormat.PlainText)
+    return widget
+
+
+def as_text(text: str) -> str:
+    """Words from outside for a tooltip or a message box, which guess like a bare label: what looks like HTML is shown as it is written."""
+    text = str(text)
+    return "<qt>" + html.escape(text).replace("\n", "<br>") + "</qt>" if GuiQt.mightBeRichText(text) else text
+
+
+def harmless(markdown: str) -> str:
+    """Markdown from outside without its pictures and HTML: both name files and addresses."""
+    return markdown.replace("![", "[").replace("<", "&lt;")
 
 
 class _WrapLabel(QLabel):
@@ -75,7 +97,7 @@ class OneLine(QLabel):
     def setText(self, text: str) -> None:  # noqa: N802
         self.whole = text
         self.setAccessibleName(text)
-        self.setToolTip(f"{text}\nClick to copy." if text else "")
+        self.setToolTip(as_text(f"{text}\nClick to copy.") if text else "")
         self._fit()
         self.updateGeometry()
 
@@ -200,6 +222,7 @@ class Pill(QLabel):
 
     def __init__(self, text: str = "", state: str = "idle") -> None:
         super().__init__(text)
+        self.setTextFormat(Qt.TextFormat.PlainText)
         self.setProperty("role", "pill")
         self.set(text, state)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)

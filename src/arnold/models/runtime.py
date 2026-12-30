@@ -26,10 +26,10 @@ import time
 from pathlib import Path
 from typing import Optional, Sequence
 
-from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
-from ..core import procjob
+from ..core import net, procjob
 from ..core.childproc import sanitized_environment
 from ..core.logsetup import redact, register_secret, unregister_secret
 from ..core.paths import bundled_llama_servers
@@ -218,9 +218,6 @@ class LlamaServer(QObject):
     def is_ready(self) -> bool:
         return self._state == READY
 
-    def is_busy(self) -> bool:
-        return self._state in (STARTING, LOADING, STOPPING)
-
     def log_tail(self, n: int = 80) -> list[str]:
         return self._lines[-n:]
 
@@ -395,10 +392,7 @@ class LlamaServer(QObject):
             retire(reply)
 
     def _request(self, path: str, auth: bool, handler) -> None:
-        req = QNetworkRequest(QUrl(self.base_url + path))
-        req.setTransferTimeout(5000)
-        if auth:
-            req.setRawHeader(b"Authorization", f"Bearer {self.api_key}".encode())
+        req = net.request(self.base_url + path, {"Authorization": f"Bearer {self.api_key}"} if auth else None, 5000)
         reply = self._net.get(req)
         self._pending = reply
         gen = self._generation

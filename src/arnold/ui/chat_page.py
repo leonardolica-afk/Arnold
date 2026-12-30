@@ -37,7 +37,7 @@ from .blocks import BlockView
 from .chrome import IconButton
 from .tuning import T
 from .visual_cards import VisualStrip
-from .widgets import SHORT, Choice, OneLine, Pill, ScrollColumn, button, clear_layout, label
+from .widgets import (SHORT, Choice, OneLine, Pill, ScrollColumn, as_text, button, clear_layout, harmless, label, text_label)
 
 SENDER_NAMES = {"notice": "Notice", "task": "Browser task"}
 
@@ -173,6 +173,7 @@ class _Chip(QLabel):
 
     def __init__(self, text: str) -> None:
         super().__init__(text)
+        self.setTextFormat(Qt.TextFormat.PlainText)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet(f"QLabel {{ color: {theme.FOCUS}; border: 1px solid {theme.SELECTED_EDGE};"
                            f" border-radius: 11px; padding: 2px 10px; font-size: 12px; }}"
@@ -227,7 +228,7 @@ class MessageBubble(QFrame):
         box.setSpacing(4)
         self.header = OneLine("", "faint", Qt.TextElideMode.ElideRight)      # a model's name can be longer than the chat is wide
         # the Conversational Cortex's line on a slow turn: plain text (model output), apart from the reply
-        self.opener = QLabel("")
+        self.opener = text_label("")
         self.opener.setWordWrap(True)
         self.opener.setTextFormat(Qt.TextFormat.PlainText)
         self.opener.setStyleSheet(f"color: {theme.MUTED}; font-style: italic;")
@@ -236,7 +237,7 @@ class MessageBubble(QFrame):
             self.body = BlockView(theme.TEXT, 15, 13, T.text.unspoken_alpha)
             self.body.picture.connect(self.picture)
         else:
-            self.body = QLabel("")
+            self.body = text_label("")
             self.body.setWordWrap(True)
             self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
                                               Qt.TextInteractionFlag.LinksAccessibleByMouse)
@@ -248,7 +249,7 @@ class MessageBubble(QFrame):
         self.visuals = VisualStrip()
         self.visuals.opened.connect(lambda vid, panel: self.show_visual.emit(self.message_id, vid, panel))
         self.visuals.keep.connect(lambda vid: self.keep.emit(self.message_id, vid))
-        self.sources = QLabel("")
+        self.sources = text_label("")
         self.sources.setWordWrap(True)
         self.sources.setTextFormat(Qt.TextFormat.RichText)
         self.sources.setOpenExternalLinks(True)          # the user clicks: their own browser opens it
@@ -256,7 +257,7 @@ class MessageBubble(QFrame):
                                              Qt.TextInteractionFlag.TextSelectableByMouse)
         self.sources.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
         self.sources.hide()
-        self.notes = QLabel("")          # the owner's notes this reply was given: a click opens one
+        self.notes = text_label("")          # the owner's notes this reply was given: a click opens one
         self.notes.setWordWrap(True)
         self.notes.setTextFormat(Qt.TextFormat.RichText)
         self.notes.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
@@ -364,10 +365,10 @@ class MessageBubble(QFrame):
             self.opener.setVisible(bool(opener))
         elif role == "task":
             self.header.setText(f"{SENDER_NAMES['task']}  ·  {when}")
-            self.body.setText(f"**Goal:** {content}" + (f"\n\n{message['plan']}" if message.get("plan") else ""))
+            self.body.setText(f"**Goal:** {harmless(content)}" + (f"\n\n{message['plan']}" if message.get("plan") else ""))
         elif role == "notice":
             self.header.setText(f"{SENDER_NAMES['notice']}  ·  {when}")
-            self.body.setText(content)
+            self.body.setText(harmless(content))
             if status == "error":
                 self.surface.setStyleSheet(f"QFrame#noticeCard {{ background: {theme.ERROR_SURFACE}; "
                                            f"border: 1px solid {theme.ERROR_EDGE}; border-radius: 12px; }}")
@@ -583,7 +584,7 @@ class ChatPage(QWidget):
         self.btn_back = IconButton("back", "Back to Arnold (Esc)", size=QSize(32, 32))
         self.btn_back.hide()
         self.btn_back.clicked.connect(self.close_requested.emit)
-        self.title = QLabel("Chat")
+        self.title = text_label("Chat")
         self.title.setFont(theme.ui_font(20, QFont.Weight.Medium))
         self.title.setStyleSheet(f"color: {theme.TEXT};")
         self.btn_history = IconButton("history", "History", size=QSize(32, 32))
@@ -728,7 +729,7 @@ class ChatPage(QWidget):
     def _load_selected(self) -> None:
         ok, message = self.s.load_local_model(self.s.config.get("reasoning.local.model_key", ""))
         if not ok:
-            QMessageBox.warning(self, "Local model", message)
+            QMessageBox.warning(self, "Local model", as_text(message))
         self.refresh_backend()
 
     @staticmethod
@@ -747,7 +748,7 @@ class ChatPage(QWidget):
             entry = self.s.registry.get(self.s.config.get("reasoning.local.model_key", ""))
             whole = display_name(rt.model) if rt.model else (display_name(entry) if entry else "")
             name = short_name(whole) if whole else "no model"           # the whole one is a hover away
-            self.status_detail.setToolTip(whole)
+            self.status_detail.setToolTip(as_text(whole))
             state = rt.state
             if state == "ready":
                 self.status.set("Ready", "ok")
@@ -787,7 +788,7 @@ class ChatPage(QWidget):
         choice = self.selector.itemData(index)
         ok, message = choose(self.s, "core", choice)
         if not ok:
-            QMessageBox.warning(self, "Local model" if choice.kind == "local" else "Model", message)
+            QMessageBox.warning(self, "Local model" if choice.kind == "local" else "Model", as_text(message))
         self.refresh_backend()
 
     # -- transcript ------------------------------------------------------------------------------------
@@ -1129,7 +1130,7 @@ class ChatPage(QWidget):
         try:
             project = self.s.projects.create(name)
         except ValueError as exc:
-            QMessageBox.warning(self, "New project", str(exc))
+            QMessageBox.warning(self, "New project", as_text(str(exc)))
             return
         if self.session.conversation.messages:
             self._new_chat(project["id"])
@@ -1142,7 +1143,7 @@ class ChatPage(QWidget):
             try:
                 self.s.projects.update(project["id"], name=name)
             except ValueError as exc:
-                QMessageBox.warning(self, "Rename project", str(exc))
+                QMessageBox.warning(self, "Rename project", as_text(str(exc)))
             self._update_title()
 
     def _edit_instructions(self, project: dict) -> None:
@@ -1163,7 +1164,7 @@ class ChatPage(QWidget):
         project = self.session.project
         name = "" if project is None else project["name"]
         self.title.setText("Chat" if not name else f"Chat · {name if len(name) <= 22 else name[:21] + '…'}")
-        self.title.setToolTip("" if project is None else f"Project: {project['name']}")
+        self.title.setToolTip("" if project is None else as_text(f"Project: {project['name']}"))
 
     def _delete_current(self) -> None:
         if QMessageBox.question(self, "Delete conversation",
@@ -1182,7 +1183,7 @@ class ChatPage(QWidget):
     def _authorize_task(self, task_id: str) -> None:
         ok, message = self.s.browser.authorize(task_id)
         if not ok:
-            QMessageBox.warning(self, "Browser task", message)
+            QMessageBox.warning(self, "Browser task", as_text(message))
             return
         self.open_browser.emit(task_id)
 

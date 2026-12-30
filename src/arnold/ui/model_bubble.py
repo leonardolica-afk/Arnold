@@ -24,7 +24,7 @@ from .brands import paint_mark
 from .chrome import StatusDot, _KeyboardFocus, _mixc
 from .kit import EASE_OUT
 from .tuning import T
-from .widgets import ScrollColumn, button, flow, label
+from .widgets import ScrollColumn, as_text, button, flow, label
 
 OPEN_MS = 280
 
@@ -46,7 +46,7 @@ class Bubble(_KeyboardFocus, QAbstractButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.setToolTip(tip or text)
+        self.setToolTip(as_text(tip or text))
         self.setAccessibleName(f"{tip or text}{', in use' if current else ''}")
         self.anim = Anim(self)
         self.anim.track("hover", 0.0)
@@ -127,7 +127,7 @@ class ModelBubble(_KeyboardFocus, QAbstractButton):
         self.text_value, self.color, self.short, self.quant, self.whole = new
         self.model = model or {}
         self.setAccessibleName(f"Status: {text}")
-        self.setToolTip(text)
+        self.setToolTip(as_text(text))
         self._fit()
         self.update()
 

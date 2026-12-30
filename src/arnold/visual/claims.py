@@ -99,25 +99,23 @@ _CHANGED = re.compile(
     rf"|\b{_DID_PT}\b{_IN}{{0,60}}?\b{_NOUN}\b", re.I)
 
 
-def changed(text: str) -> str:
-    """The sentence in which a reply says the visual has been changed, or ''."""
+def _sentence(says: re.Pattern, text: str) -> str:
+    """The whole sentence in which ``says`` is found, or ''."""
     clean = mask(text or "")
-    m = _CHANGED.search(clean)
+    m = says.search(clean)
     if m is None:
         return ""
     start = max(clean.rfind(".", 0, m.start()), clean.rfind("\n", 0, m.start()),
                 clean.rfind("!", 0, m.start()), clean.rfind("?", 0, m.start())) + 1
     ends = [i for i in (clean.find(c, m.end()) for c in ".!?\n") if i >= 0]
     return clean[start:min(ends) + 1 if ends else len(clean)].strip()[:240]
+
+
+def changed(text: str) -> str:
+    """The sentence in which a reply says the visual has been changed, or ''."""
+    return _sentence(_CHANGED, text)
 
 
 def promise(text: str) -> str:
     """The sentence in which a reply says it is drawing or showing a visual, or ''."""
-    clean = mask(text or "")
-    m = _PROMISE.search(clean)
-    if m is None:
-        return ""
-    start = max(clean.rfind(".", 0, m.start()), clean.rfind("\n", 0, m.start()),
-                clean.rfind("!", 0, m.start()), clean.rfind("?", 0, m.start())) + 1
-    ends = [i for i in (clean.find(c, m.end()) for c in ".!?\n") if i >= 0]
-    return clean[start:min(ends) + 1 if ends else len(clean)].strip()[:240]
+    return _sentence(_PROMISE, text)

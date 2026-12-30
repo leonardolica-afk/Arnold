@@ -317,14 +317,15 @@ class Mind:
                 self._link("question", f"{kind}{k}", "gave")
 
     def _on_read(self, i: int, d: dict) -> None:
-        for k, title in enumerate(d["titles"][:4]):
-            self._node(f"record{k}", "record", title[:30], f"From my own record: {title}", i, words=thoughts.words(title))
-            self._link("question", f"record{k}", "gave")
+        self._sources(i, "record", d["titles"], "From my own record")
 
     def _on_notes(self, i: int, d: dict) -> None:
-        for k, name in enumerate(d["names"][:4]):
-            self._node(f"note{k}", "note", name[:30], f"From your notes: {name}", i, words=thoughts.words(name))
-            self._link("question", f"note{k}", "gave")
+        self._sources(i, "note", d["names"], "From your notes")
+
+    def _sources(self, i: int, kind: str, names: list, whence: str) -> None:
+        for k, name in enumerate(names[:4]):
+            self._node(f"{kind}{k}", kind, name[:30], f"{whence}: {name}", i, words=thoughts.words(name))
+            self._link("question", f"{kind}{k}", "gave")
 
     def _on_call(self, i: int, d: dict) -> None:
         who = d["who"]

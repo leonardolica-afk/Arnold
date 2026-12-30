@@ -23,6 +23,7 @@ from .brands import SILVER, paint_mark
 from .chrome import IconButton, _mixc
 from .kit import EASE_OUT, CategoryBadge
 from .model_detail import fits_shown
+from .widgets import as_text
 
 VIEWS = (("grid", "grid", "Cards"), ("carousel", "deck", "Carousel"), ("hero", "hero", "One large"), ("list", "rows", "List"))
 GAP, LEAST, HIGH, ROW = 14.0, 236.0, 168.0, 62.0
@@ -135,7 +136,7 @@ class _Canvas(QWidget):
             i = self.deck.hit(QPointF(e.pos()))
             if i >= 0:
                 c = self.deck.cards[i]
-                QToolTip.showText(e.globalPos(), self.deck.tip(c), self)
+                QToolTip.showText(e.globalPos(), as_text(self.deck.tip(c)), self)
             return True
         return super().event(e)
 

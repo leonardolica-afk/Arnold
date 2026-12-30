@@ -12,7 +12,7 @@ from typing import Optional
 
 from PySide6.QtCore import QModelIndex, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
 
 from ..core import about
 from ..record import entries, sections
@@ -23,7 +23,7 @@ from .chrome import _mixc
 from .kit import stagger_in
 from .model_detail import Switch
 from .visual_cards import _Miniature, _surface
-from .widgets import Choice, ScrollColumn, button, label
+from .widgets import Choice, ScrollColumn, button, label, text_label
 
 SHELVES = ("version", "chapter", "decision", "part", "next", "idea", "retired")
 LIST_W = 316
@@ -516,7 +516,7 @@ class UpdatesPage(QWidget):
         grid.setVerticalSpacing(10)
         grid.setColumnStretch(1, 1)
         for i, (name, value) in enumerate(rows):
-            line = QLabel()
+            line = text_label()
             line.setFixedHeight(1)
             line.setStyleSheet(f"background: {theme.HAIRLINE_SOFT};")
             grid.addWidget(line, 2 * i, 0, 1, 2)

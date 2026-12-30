@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
                                QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
                                QProgressBar, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
+from ..core import net
 from ..core.logsetup import redact
 from ..core.paths import data_dir, logs_dir, playwright_chromium, runtimes_dir, venv_python
 from ..core.qtlife import retire
@@ -27,7 +28,7 @@ from ..models.registry import default_hf_cache, display_name
 from ..models.runtime import resolve_server
 from .forms import Group, SwitchRow
 from .skeleton import Skeleton
-from .widgets import Choice, OneLine, Pill, ScrollColumn, button, flow, label, row
+from .widgets import Choice, OneLine, Pill, ScrollColumn, as_text, button, flow, label, row
 
 SECTIONS = ["General", "Performance", "Voice & appearance", "Reasoning", "Web search", "Decision model", "Browser",
             "Downloads & storage", "Identity & privacy", "Diagnostics"]
@@ -382,7 +383,7 @@ class SettingsPage(QWidget):
     def _start_voice(self) -> None:
         ok, message = self.s.voice.start()
         if not ok:
-            QMessageBox.information(self, "Voice", message)
+            QMessageBox.information(self, "Voice", as_text(message))
 
     def _reload_tuning(self) -> None:
         from . import tuning
@@ -714,16 +715,15 @@ class SettingsPage(QWidget):
 
     def _ask_models(self, url: str, key: str, then) -> None:
         """GET <base>/models (no inference, nothing billed): ``then(ids, status, error)``."""
-        request = QNetworkRequest(QUrl(models_endpoint(url)))
-        request.setTransferTimeout(15000)
-        if key:
-            request.setRawHeader(b"Authorization", f"Bearer {key}".encode())
+        request = net.request(models_endpoint(url), {"Authorization": f"Bearer {key}"} if key else None, 15000)
         reply = self._nam.get(request)
 
         def done() -> None:
             status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
-            ids, error = [], ""
-            if reply.error() == QNetworkReply.NetworkError.NoError:
+            ids, error = [], net.sent_on(status)
+            if error:
+                pass
+            elif reply.error() == QNetworkReply.NetworkError.NoError:
                 try:
                     listing = json.loads(bytes(reply.readAll()).decode("utf-8"))
                     ids = chat_models(listing)
@@ -778,7 +778,7 @@ class SettingsPage(QWidget):
 
     def _delete_profile(self) -> None:
         p = self._current_profile()
-        if p and QMessageBox.question(self, "Delete profile", f"Delete '{p['name']}' and its stored key?") == \
+        if p and QMessageBox.question(self, "Delete profile", as_text(f"Delete '{p['name']}' and its stored key?")) == \
                 QMessageBox.StandardButton.Yes:
             self.s.credentials.forget(p["id"], p.get("base_url", ""))
             self.cfg.remove_api_profile(p["id"])
@@ -855,14 +855,14 @@ class SettingsPage(QWidget):
     def _decision_download(self) -> None:
         ok, message = self.s.decision.download()
         if not ok:
-            QMessageBox.information(self, "Decision model", message)
+            QMessageBox.information(self, "Decision model", as_text(message))
 
     def _decision_start(self) -> None:
         if not self.cfg.get("decision.enabled"):
             self.cfg.set("decision.enabled", True)
         ok, message = self.s.decision.start()
         if not ok:
-            QMessageBox.warning(self, "Decision model", message)
+            QMessageBox.warning(self, "Decision model", as_text(message))
 
     def _decision_refresh(self) -> None:
         d = self.s.decision

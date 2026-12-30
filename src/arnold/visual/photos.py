@@ -12,15 +12,22 @@ import re
 from dataclasses import dataclass, replace
 from typing import Optional
 
+from ..core.spelling import one_off
+
 _PIC = r"(?:pictures?|photos?|photographs?|images?|pics?|portraits?|illustrations?|fotos?|fotografias?|imagem|imagens|figuras?|retratos?)"
 _PICS = re.compile(rf"\b{_PIC}\b", re.I)
 _SHOW = (r"(?:show(?:ing)?|find(?:ing)?|getting|giving|get|give|display|bring(?: up)?|pull up|put up|(?:have|take) a look at|look at|fetch|look up|search for|(?:can|could|may) (?:i|we) (?:see|have)|let (?:me|us) see"
-         r"|(?:want|need|(?:i'?d|would) (?:like|love))(?: to (?:see|have))?|mostr[ea]r?|mostra|veja|busque|busca|procure|procura|traga|d[a\u00e1]|d[e\u00ea]|me manda|mande|ache|encontre|(?:quero|queria|gostaria de|posso|deixa eu|preciso de)(?: ver)?)")
-_FILL = r"(?:\s+(?:me|us|you|a|an|the|some|any|one|another|again|real|good|nice|new|old|uma?|umas|uns|a|as|o|outra|alguma|mim|pra|para)\b){0,5}"
+         r"|(?:want|need|(?:i'?d|would) (?:like|love))(?: to (?:see|have))?|send (?:me|us)|i asked(?: you)? for|pedi|^manda|mostr[ea]r?|mostra|veja|busque|busca|procure|procura|traga|d[a\u00e1]|d[e\u00ea]|me manda|mande|ache|encontre|(?:quero|queria|gostaria de|posso|deixa eu|preciso de)(?: ver)?)")
+_FILL = r"(?:[\s-]+(?:me|us|you|a|an|the|some|any|one|another|again|real|good|nice|new|old|uma?|umas|uns|a|as|o|outra|alguma|mim|pra|para)\b){0,5}"
 # "... a picture of X"
 _ORDER = re.compile(rf"\b{_SHOW}\b{_FILL}(?:\s+\w+)?\s+{_PIC}\s+(?:(?:of|from|showing|with|d[eoa]s?)\b|del[ea]s?\b)(?P<of>.*)$", re.I)
 # "do you have a photo of X?" asks; "tem uma foto do lago no livro" tells
 _HAVE = re.compile(rf"\b(?:do you have|have you(?: got)?|is there|are there|tem|t[e\u00ea]m|h[a\u00e1]|existe)\b{_FILL}(?:\s+\w+)?\s+{_PIC}\s+(?:(?:of|from|showing|d[eoa]s?)\b|del[ea]s?\b)(?P<of>.*)$", re.I)
+_ASKED = re.compile(r"\b(?:asked(?: you)? for|pedi)\b", re.I)
+# One slip in "photo" or "picture" right before "of", in "show" right before "me" or "a": read as the word it was meant to be. A word
+# with a capital is a name ("a photo of Poto"), and one that is a word itself stays what it is.
+_MEANT_PIC = re.compile(r"\b(?!(?:photon|photons|mage|mages|pictured|imager)\b)([a-z]{4,11})(?=\s+(?:of|from|d[eoa]s?)\b)")
+_MEANT_SHOW = re.compile(r"\b(?:shwo|hsow|sohw|shoow|showw|shw|sho|dhow|shpw|shiw|swho)(?=\s+(?:me|us|an?|the|some)\b)", re.I)
 _BARE = re.compile(rf"^(?:please\s+|now\s+|and\s+|ok(?:ay)?,?\s+|agora\s+|e\s+)?(?:an?\s+|the\s+|some\s+|uma?\s+)?{_PIC}\s+(?:(?:of|d[eoa]s?)\s+|(?=del[ea]s?\b))(?P<of>.+)$", re.I)
 # "show me his picture", "show me Ada Lovelace's photo", "me mostra a foto dele"
 _OWN = re.compile(rf"\b{_SHOW}\b(?:\s+(?:me|us))?\s+(?P<of>(?:his|her|their|its|(?:[^\W\d_][\w.-]*\s+){{0,4}}[^\W\d_][\w.-]*['\u2019]s?))\s+{_PIC}\b", re.I)
@@ -50,7 +57,7 @@ _WHY = re.compile(r"\b(?:why|how come|how (?:did|could|can|does|is) (?:that|this
 _GAVE = re.compile(r"\b(?:you|voc[e\u00ea])\s+(?:gave|showed|show|give|pick|choose|chose|have shown|have given|picked|sent|put|displayed|mostrou|deu|mandou|colocou)\b", re.I)
 _TOLD = re.compile(r"\b(?:you|voc[e\u00ea])\s+(?:just\s+)?(?:gave|showed|picked|sent|mostrou|deu|mandou)\b", re.I)
 _THAT_ONE = re.compile(rf"\b(?:that|this|those|these|wrong|ess[ae]s?|est[ae]s?|aquel[ae]s?)\s+(?:\w+\s+)?{_PIC}\b", re.I)
-_MEANT = re.compile(r"\b(?:i\s+(?:meant|mean|asked for)|(?:eu\s+)?(?:quis dizer|quero dizer|pedi))\s+(?!(?:to|that|how|what|why|when|if|que|como)\b)(?P<of>.{2,80})$", re.I)
+_MEANT = re.compile(r"\b(?:i\s+(?:meant|mean|asked(?: you)? for)|(?:eu\s+)?(?:quis dizer|quero dizer|pedi))\s+(?!(?:to|that|how|what|why|when|if|que|como)\b)(?P<of>.{2,80})$", re.I)
 _NEG = re.compile(r"\b(?:don'?t|do not|didn'?t|did not|never|not|no longer|stop|n[a\u00e3]o|nunca|pare)\b", re.I)
 
 # -- the subject --
@@ -239,11 +246,19 @@ def whom(messages: list, back: int = 4) -> str:
     return ""
 
 
+def _spelled(text: str) -> str:
+    """The message with a slip in the words that ask for a picture put right ("shwo me a pciture of")."""
+    def word(m) -> str:
+        return m[0] if _PICS.fullmatch(m[0]) else next((w for w in ("photo", "picture", "image", "photograph", "portrait") if one_off(m[0], w)), m[0])
+    return _MEANT_PIC.sub(word, _MEANT_SHOW.sub("show", text))
+
+
 def read(text: str, messages: Optional[list] = None) -> Optional[Wish]:
     """What the message wants of a photograph; None when it wants none."""
-    plain = _NOTES.sub("", text or "")
+    text = _spelled(text or "")
+    plain = _NOTES.sub("", text)
     wish = _read(plain, messages)
-    return replace(wish, notes=True) if wish is not None and plain != (text or "") else wish
+    return replace(wish, notes=True) if wish is not None and plain != text else wish
 
 
 def _read(text: str, messages: Optional[list] = None) -> Optional[Wish]:
@@ -258,8 +273,8 @@ def _read(text: str, messages: Optional[list] = None) -> Optional[Wish]:
     for i, s in enumerate(said):
         meant = _MEANT.search(s.strip(" .?!")) if just is not None else None
         got = _order(s)
-        if got is None and meant is not None and not points(meant["of"]):
-            subject = clean(re.sub(rf"^(?:an?\s+)?{_PIC}\s+of\s+", "", meant["of"], flags=re.I))[0]
+        if meant is not None and (got is None or _ASKED.search(s)) and not points(meant["of"]):
+            subject = clean(re.sub(rf"^(?:(?:an?|the|uma?|a)\s+)?{_PIC}\s+(?:of|d[eoa]s?)\s+", "", meant["of"], flags=re.I))[0]
             return Wish("look", subject, again=True, wrong=True) if subject else None
         if got is None:
             continue
@@ -343,8 +358,8 @@ def words_for(wish: Wish, found, pt: bool = False) -> str:
         return out + (f" If you meant another one: {near}." if near else "")
     name = f"\u201c{wish.subject}\u201d"
     if found.state == "error":
-        return (f"N\u00e3o consegui procurar uma foto de {name}: {found.error} Nada est\u00e1 sendo mostrado." if pt else
-                f"I could not look for a picture of {name}: {found.error} Nothing is shown.")
+        return (f"N\u00e3o consegui trazer uma foto de {name}: {found.error} Nada est\u00e1 sendo mostrado." if pt else
+                f"I could not get a picture of {name}: {found.error} Nothing is shown.")
     if found.state == "bare":
         return (f"A Wikip\u00e9dia tem um artigo sobre {title}, mas sem uma imagem livre que eu possa mostrar." if pt else
                 f"Wikipedia has an article on {title}, but no free picture in it that I could show.")

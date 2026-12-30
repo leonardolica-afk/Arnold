@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.99"
+VERSION = "0.100"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,21 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.100", "2026-12-30", [
+        "A photograph arrives whole, or you are told why not. A file that was cut off or damaged on the disk is fetched again instead of shown broken",
+        "A look for a photograph ends after 45 seconds and says so; a passing fault of the network is tried once more; what was just found is not fetched twice",
+        "Fixed: some wishes such as \"please plot a timeline\" broke the choice of a visual and with it the turn. A fault in that choice now costs the visual, never the reply",
+        "More ways to ask for a photograph are understood: \"send me\", \"mande-me\", and a slip in the word photo, picture or show itself. A visual counts as ordered only when it is named, not because a word of the day was in the message",
+        "Fixed: a server could send Arnold's request on to another address, and the API key and the conversation went along. Such an answer is an error now (core/net.py)",
+        "Fixed: names and texts from outside were shown by labels that open files named in them, also on the network. All of them show plain text now",
+        "A page that gives orders to the model is recognised in other letters, spellings, languages and codes (core/untrusted.py). It is one layer: about half of the wordings it had never met still pass it, and the fence around the text and the lack of any power to act stay the real protection",
+        "Fixed: a text you paste, quote or ask to have translated could teach Arnold a standing rule or a fact about you",
+        "Fixed: one damaged file of a conversation, project, task or the model list could empty the list or stop the start. Only the damaged entry is left out now",
+        "A web address that turns to a private one between the check and the call is refused at the connection. The search service you run yourself stays reachable",
+        "Fixed: on a busy computer the review of your notes could jump to its top while you worked through it",
+        "New scripts/find_duplicates.py compares all functions as vectors of their structure: 4,856 functions, four pairs too much alike. They are one each now, repeated stretches were joined, and 13 functions nobody called are gone",
+        "New tests: tests/test_attacks.py (attacks, each beside ordinary words that must pass), tests/test_picture_safeguards.py, tests/test_duplicates.py",
+    ]),
     ("0.99", "2026-12-30", [
         "Fixed: the owner's notes were drawn as the answer about somebody else, because \"as I asked you\" counted as a question about the owner. Words that only speak to Arnold are now taken out first (knowledge/whose.py)",
         "Fixed: \"photo\" matched the word Photography at the start of a line in a note, as if it were a name",
@@ -919,7 +934,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.99 brought whole answers from online models, a sense of time, exact abilities, easy questions answered at once, a complete history, tidy pages, a living map of the notes, notes with pictures and read aloud, the right photograph or none, notes drawn only for their owner", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.100 brought whole answers from online models, a sense of time, exact abilities, easy questions answered at once, a complete history, tidy pages, a living map of the notes, notes with pictures and read aloud, the right photograph or none, notes drawn only for their owner, attacks tried against itself", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "
@@ -1059,7 +1074,7 @@ def brief() -> str:
 
 # "the updates since 0.10", "what changed in 0.20", "quais as novidades desde a 0.10"
 _VERSION_NAMED = re.compile(r"\b(?:since|from|after|in|desde|depois d[aeo]|na|no)\s+(?:the\s+|a\s+|o\s+)?"
-                            r"(?:v(?:ersion|ers[aã]o)?\s*)?(\d+)\.(\d{1,2})\b", re.I)
+                            r"(?:v(?:ersion|ers[aã]o)?\s*)?(\d+)\.(\d{1,3})\b", re.I)
 _HISTORY = re.compile(r"\b(?:updates?|changes?|changed|changelog|versions?|releases?|history|develop\w*|progress|"
                       r"new|novidades?|atualiza\w*|mudan[cç]as|vers[aã]o|vers[oõ]es|hist[oó]ri\w+|desenvolvimento)\b",
                       re.I)
@@ -1280,7 +1295,7 @@ _SELF = re.compile(
     r"|\b(?:latest|newest|recent|last)\s+(?:updates?|changes|versions?|releases?|improvements|upgrades|fixes)\b"
     r"(?!\s+(?:on|about|of|to|in|for|from|at)\s+(?!(?:you|your|yourself|arnold)\b))"
     r"|\b(?:updates?|changes|changed|new|novidades?|atualiza\w*|mudan[cç]as|mudou)\b[^.?!]{0,30}?"
-    r"\b(?:since|from|after|in|desde|depois d[aeo])\s+(?:the\s+|a\s+|o\s+)?(?:v(?:ersion|ers[aã]o)?\s*)?\d+\.\d{1,2}\b"
+    r"\b(?:since|from|after|in|desde|depois d[aeo])\s+(?:the\s+|a\s+|o\s+)?(?:v(?:ersion|ers[aã]o)?\s*)?\d+\.\d{1,3}\b"
     r"|\b(?:[uú]ltimas|novas|recentes)\s+(?:atualiza[cç][oõ]es|mudan[cç]as|vers[oõ]es|novidades)\b", re.I | re.S)
 
 
@@ -1315,7 +1330,7 @@ _SELF_MORE = re.compile(
     r"bicameral\b|\best[aá]gio\s+(?:\w+\s+){0,2}?bicameral\b|\b(?:sua|tua)\s+mente\s+bicameral\b"
     r"|\bconversational\s+cortex\b|\bc[oó]rtex\s+conversacional\b|\byour\s+(?:conversational\s+)?"
     r"cortex\b|\bvisual\s+engines?\b|\bbrainstem\s+reflex\b|\.brain\b|\barnold\.(?:db|brain)\b"
-    r"|\b(?:v|version\s+|vers[aã]o\s+)0\.\d{1,2}\b", re.I)
+    r"|\b(?:v|version\s+|vers[aã]o\s+)0\.\d{1,3}\b", re.I)
 
 
 # 0.63: how it works, why it is the way it is, what it would change ("how do you work?", "your weakest part"). "You" in a
@@ -1372,16 +1387,19 @@ _LATEST = re.compile(r"\b(more about|more on|details?|those|these|what'?s new|ne
 _STOP = {"for", "to", "the", "a", "an", "of", "and", "in", "on", "with", "o", "a", "de", "da", "do", "e"}
 
 
+LABEL_MAX = 30                                            # what a node of a diagram takes (visual/spec.py)
+
+
 def _short_label(note: str) -> str:
     """A few words that name one changelog entry ("Overview", "Benchmark model")."""
     head = re.split(r"[:;(]", note, maxsplit=1)[0].strip()
     words = head.split()
-    if len(words) <= 4:
-        return head
-    words = words[:4]
-    while len(words) > 1 and words[-1].lower() in _STOP:
-        words.pop()                                   # "One hardware-fit verdict for" -> "... verdict"
-    return " ".join(words).rstrip(",.")
+    if len(words) > 4:
+        words = words[:4]
+        while len(words) > 1 and words[-1].lower() in _STOP:
+            words.pop()                               # "One hardware-fit verdict for" -> "... verdict"
+        head = " ".join(words).rstrip(",.")
+    return head if len(head) <= LABEL_MAX else _clip(head, LABEL_MAX)
 
 
 def visual_spec(text: str, previous: str = "") -> Optional[dict]:

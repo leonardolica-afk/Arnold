@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QMenu, QSizePolicy, QToolTip, QWidget
 from ..maths.find import Found, flat, formulas
 from . import theme
 from .formula import Formula, pieces as formula_pieces
+from .widgets import as_text
 
 BOLD, ITALIC, CODE, STRIKE, SUB, SUP, LINK = 1, 2, 4, 8, 16, 32, 64
 HOLD, JOINT, BREAK = "\u00a0", "\u200b", "\u2028"             # a formula's place in the line, where a long one may break, a line break
@@ -806,7 +807,7 @@ class Prose(QWidget):
         if e.type() == QEvent.Type.ToolTip:
             url = self._link_at(e.pos())
             if url:
-                QToolTip.showText(e.globalPos(), url, self)
+                QToolTip.showText(e.globalPos(), as_text(url), self)
             else:
                 QToolTip.hideText()
             return True

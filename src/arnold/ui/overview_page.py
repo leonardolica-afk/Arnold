@@ -43,10 +43,10 @@ import math
 from dataclasses import dataclass, field
 from typing import Optional
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen,
                            QRadialGradient, QRegion)
-from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QToolTip, QVBoxLayout,
+from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QInputDialog, QMenu, QToolTip, QVBoxLayout,
                                QWidget)
 
 from ..models import choices as model_choices
@@ -60,7 +60,7 @@ from .chrome import IconButton
 from .kit import FrostedDrawer, TierPill, card, section_title, stagger_in
 from .model_detail import Switch
 from .resource_profile import Planned, ResourceProfile
-from .widgets import Choice, button, label
+from .widgets import Choice, as_text, button, label, text_label
 
 STATE_COLORS = {"ok": theme.GOOD, "warn": theme.WARN, "bad": theme.BAD, "off": "#8A949E", "planned": "#8A949E"}
 STATE_WORDS = {"ok": "Running", "warn": "Needs attention", "bad": "Failed", "off": "Off", "planned": "Planned"}
@@ -604,10 +604,6 @@ class TopologyCanvas(QWidget):
         self.pan = self.pan + dp * k
         return True
 
-    def core_rect(self) -> QRectF:
-        c = self.center()
-        return QRectF(c.x() - CORE_R, c.y() - CORE_R, 2 * CORE_R, 2 * CORE_R)
-
     def hit(self, pos: QPointF) -> Optional[str]:
         """What is under a screen point."""
         w = self.to_world(pos)
@@ -868,7 +864,7 @@ class TopologyCanvas(QWidget):
             self.update()
             node = next((x for x in self.nodes if x.id == hit), None)
             if node is not None and self.compact():    # badges carry their name in a tooltip
-                QToolTip.showText(e.globalPosition().toPoint(), f"{node.title}\n{node.engine} • {node.status}", self)
+                QToolTip.showText(e.globalPosition().toPoint(), as_text(f"{node.title}\n{node.engine} • {node.status}"), self)
             elif hit is None:
                 QToolTip.hideText()
 
@@ -1316,7 +1312,7 @@ class OverviewPage(QWidget):
         head.setSpacing(16)
         texts = QVBoxLayout()
         texts.setSpacing(4)
-        title = QLabel("Overview")
+        title = text_label("Overview")
         title.setProperty("role", "title")
         texts.addWidget(title)
         texts.addWidget(label("Arnold's subsystems around the reasoning core, live. Drag a region to arrange the "
@@ -1324,7 +1320,7 @@ class OverviewPage(QWidget):
                               "right-click a link to disconnect or connect it.", "faint"))
         head.addLayout(texts, 1)
         self.btn_zoom_out = IconButton("minimize", "Zoom out", size=QSize(34, 34))
-        self.zoom_label = QLabel("100%")
+        self.zoom_label = text_label("100%")
         self.zoom_label.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
         self.zoom_label.setFixedSize(42, 34)
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1606,7 +1602,7 @@ class OverviewPage(QWidget):
 
     def _inspect_node(self, n: Node) -> None:
         d = self.inspector
-        title = QLabel(n.title)
+        title = text_label(n.title)
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.HEADING}px; font-weight: 600;")
         pick = self._model_row(n.id, n.choices)
         d.set_title(*[w for w in (title, pick, label(n.engine, "faint"),
@@ -1675,13 +1671,13 @@ class OverviewPage(QWidget):
     def _run(self, action) -> None:
         result = action()
         if isinstance(result, tuple) and len(result) == 2 and not result[0]:
-            QToolTip.showText(self.mapToGlobal(QPoint(self.width() - 360, 80)), str(result[1]), self)
+            QToolTip.showText(self.mapToGlobal(QPoint(self.width() - 360, 80)), as_text(str(result[1])), self)
         self._refresh_timer.start()
 
     def _inspect_core(self, animate: bool) -> None:
         d = self.inspector
         core = core_info(self.s)
-        title = QLabel("Core")
+        title = text_label("Core")
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.HEADING}px; font-weight: 600;")
         entry = core.get("entry")
         sub = core["title"] + (f" • {format_params(entry.get('parameters'))} • {entry.get('quant') or ''}"
@@ -1773,7 +1769,7 @@ def _fact_row(name: str, value: str) -> QWidget:
     line.addWidget(label(name, "muted", wrap=False), 0, Qt.AlignmentFlag.AlignTop)
     val = label(str(value), None)
     val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-    val.setToolTip(str(value))
+    val.setToolTip(as_text(str(value)))
     line.addWidget(val, 1)
     return holder
 

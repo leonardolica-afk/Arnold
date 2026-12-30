@@ -72,10 +72,27 @@ _SENTENCE = re.compile(r"(?<=[.!;\n])\s+")
 _JOIN = re.compile(r",?\s+(?:and|but|e|mas)\s+(?=(?:i|i'm|my|eu|meu|minha)\b)", re.I)
 
 
+# Somebody else's words, handed over to be read: "summarise this article: ...", "I got this mail: ...", lines after ">", a long quotation.
+# "From now on, end every reply with a link" in such a text once became a standing rule of Arnold's.
+_HANDED = re.compile(
+    r"(?:\b(?:summari[sz]e|translate|proofread|correct|rewrite|rephrase|paraphrase|shorten|improve|analy[sz]e|review|check|resum[ae]|traduz\w*|corrij[ae]|revis[ae]|"
+    r"reescrev\w+|analis[ae]|polish|edit|explain|(?:fix|mend|spell-?check) (?:the |my |any )?(?:grammar|spelling|typos?|wording|punctuation|commas?))\b[^.!?\n:]{0,80}"
+    r"|\b(?:this|that|the|an?|these|following|est[ea]s?|ess[ea]s?|o|a|uma?)\s+(?:\w+\s+)?(?:article|e-?mail|message|text|page|letter|post|review|document|paragraph|comment|transcript|"
+    r"log|story|artigo|texto|p[a\u00e1]gina|mensagem|carta|documento|par[a\u00e1]grafo|coment[a\u00e1]rio|resenha|not[i\u00ed]cia)\b[^.!?\n:]{0,40}):(?=\s).*", re.I | re.S)
+_QUOTATION = re.compile(r"\u201c[^\u201c\u201d]*\u201d|\u00ab[^\u00ab\u00bb]*\u00bb|\"[^\"]*\"")
+
+
+def _own_words(text: str) -> str:
+    """What the user says themselves: without the text of others in it. A short name in quotes stays ("call me \"Ace\"")."""
+    if not _QUOTATION.fullmatch(text.strip()):
+        text = _QUOTATION.sub(lambda m: " " if len(m[0]) > 60 or re.search(r"[.!?;]\s|[.!?;].$", m[0]) and len(m[0].split()) > 2 else m[0], text)
+    return _HANDED.sub(" ", re.sub(r"(?m)^\s*>.*$", " ", text))
+
+
 def _clauses(text: str) -> list[str]:
-    """The message's sentences, without code, quotes and questions."""
+    """The message's sentences, without code, questions and what somebody else wrote."""
     text = re.sub(r"```.*?```", " ", text or "", flags=re.S)
-    text = re.sub(r"`[^`]*`", " ", text)
+    text = _own_words(re.sub(r"`[^`]*`", " ", text))
     out = []
     for raw in (part for sentence in _SENTENCE.split(text) for part in _JOIN.split(sentence)):
         s = raw.strip().strip("\"'“”")
@@ -139,6 +156,8 @@ def extract(text: str) -> dict:
 def without_rules(text: str) -> str:
     """The message without its sentences that state a standing rule or ask to forget something ("always when I
     tell you … the same graph, do not draw …" is not a request to draw). Unchanged when it states none."""
+    if not any(extract(text)[k] for k in ("rules", "forget")):
+        return text
     sentences = _SENTENCE.split(text or "")
     kept = [s for s in sentences if not (lambda f: f["rules"] or f["forget"])(extract(s))]
     return text if len(kept) == len(sentences) else " ".join(s.strip() for s in kept).strip()

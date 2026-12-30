@@ -44,7 +44,8 @@ class TaskStore(QObject):
         super().__init__(parent)
         self.path = path or (data_dir() / "tasks.json")
         raw = read_json(self.path)
-        self._tasks: list[dict[str, Any]] = [t for t in (raw or []) if isinstance(t, dict) and t.get("id")]
+        self._tasks: list[dict[str, Any]] = [t for t in (raw if isinstance(raw, list) else [])
+                                             if isinstance(t, dict) and t.get("id") and isinstance(t["id"], str) and isinstance(t.get("goal", ""), str)]
         # A task cannot still be running after a restart: mark it honestly.
         dirty = False
         for task in self._tasks:

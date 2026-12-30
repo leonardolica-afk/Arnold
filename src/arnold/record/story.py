@@ -12,7 +12,7 @@ from .model import Entry
 GROWTH = (("Dec 14", "2026-12-14", 9299, 276, 300), ("Rebuild", "2026-12-15", 10002, 234, 305), ("0.01", "2026-12-17", 23998, 448, 760), ("0.03", "2026-12-18", 29629, 616, 983),
           ("0.06", "2026-12-23", 34360, 668, 1103), ("0.22", "2026-12-23", 37481, 742, 1227), ("0.35", "2026-12-25", 39851, 934, 1641), ("0.56", "2026-12-26", 41755, 1066, 1910),
           ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237), ("0.67", "2026-12-28", 66269, 1503, 3263), ("0.68", "2026-12-28", 66482, 1519, 3285),
-          ("0.73", "2026-12-28", 71228, 1613, 3446), ("0.77", "2026-12-29", 74865, 1662, 3939), ("0.83", "2026-12-29", 78048, 1738, 4126), ("0.87", "2026-12-29", 79347, 1797, 4586), ("0.89", "2026-12-30", 79520, 1828, 4633), ("0.94", "2026-12-30", 80544, 1873, 4744))
+          ("0.73", "2026-12-28", 71228, 1613, 3446), ("0.77", "2026-12-29", 74865, 1662, 3939), ("0.83", "2026-12-29", 78048, 1738, 4126), ("0.87", "2026-12-29", 79347, 1797, 4586), ("0.89", "2026-12-30", 79520, 1828, 4633), ("0.94", "2026-12-30", 80544, 1873, 4744), ("0.100", "2026-12-30", 83584, 2031, 5589))
 
 _ASK = draw.system(
     "What happens when you ask me something", "Two minds, one memory and a stage. Everything inside the frame runs on this computer.",
@@ -385,7 +385,8 @@ CHAPTERS = (
                 "And now I can read a note to you, or only the lines you chose. "
                 "And when you ask me for a photograph, I look first and speak after, so that I show the right one or say that I have none. "
                 "After one photograph, a name is enough to get the next. "
-                "I once drew my owner's own school years when they asked about a film director. Now I ask first whose subject it is.",
+                "I once drew my owner's own school years when they asked about a film director. Now I ask first whose subject it is. "
+                "Then I let myself be attacked, to learn which of my doors were only leaned shut. Several were.",
           deep="0.90: eight chapters from 0.69 on, reports for 0.68 and 0.69 written from the checkpoints and commits of their day, a summary for every version since 0.68. record/complete.py says what an entry must have; the tests ask it, and a hook asks it before a commit. "
                "0.91: nine points of the interface, found on pictures of every page at two window sizes, each with a test that failed before; the eight colours of charts come from ui/palette.py. "
                "0.92: core/placer.py also moves when all of the model fits, and core/advice.py says what keeps the last layers off the card. "
@@ -395,7 +396,8 @@ CHAPTERS = (
                "0.96: SpeechDirector.read says any text in pieces, four sentences ahead; knowledge/aloud.py hides what a reader does not see and keeps every letter in its place, so the page can follow. "
                "0.97: visual/photos.py reads whom a message means, from its words and the conversation; visual/finder.py takes only an article whose title carries that name; the reply is written once the look is over. "
                "0.98: right after a look, photos._next takes a few words with a name as the next look; a doubtful one counts only when the article is on somebody or something with a name of its own. "
-               "0.99: knowledge/whose.py takes what is said to Arnold out of a message and decides owner, somebody else or nobody. A drawing gets the notes in a place of their own, labelled, and never as the answer.",
+               "0.99: knowledge/whose.py takes what is said to Arnold out of a message and decides owner, somebody else or nobody. A drawing gets the notes in a place of their own, labelled, and never as the answer. "
+               "0.100: core/net.py lets no request with a key be sent on, core/untrusted.py reads an order behind its spelling, labels show plain text, and one damaged file no longer takes the others with it. Every attack stays as a test.",
           why="A history that stops is worse than none: it looks as if nothing had happened since.", cost="Versions 0.01 to 0.67 keep their changes and their chapters, but no summary and no report of their own.",
           words="history updates chapters rule summary 0.90 história atualizações capítulos regra resumo", see=("part.record", "decision.own-record"), files=("src/arnold/record/complete.py", "src/arnold/record/story.py", "scripts/check_version_entry.py"),
           draw=(lambda: timeline(), lambda: anatomy.at("0.90"))),

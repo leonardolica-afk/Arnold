@@ -19,9 +19,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Iterable, Optional
 
-from . import labs, story
+from . import labs, sets, story
 from .lab_catalog import LABS
-from .spec import checked_proposal
 from .tour_texts import TEXTS
 
 MAX_BEATS = 24
@@ -123,14 +122,7 @@ def views(lab_id: str, lang: str = "en", preset: Optional[str] = None, params: O
     first = labs.spec_for(lab_id, lang, preset, params)
     beside = next_door(lab_id, seen)
     panels = [first, maths(lab_id, lang), labs.spec_for(beside, lang) if beside else None]
-    return board([p for p in panels if p])
-
-
-def board(panels: list[dict]) -> dict:
-    """Several views as one visual, named after the first; one alone stays itself."""
-    if len(panels) == 1:
-        return checked_proposal(panels[0])
-    return checked_proposal({"version": 2, "kind": "board", "title": panels[0]["title"], "summary": panels[0]["summary"], "panels": panels})
+    return sets.combine(p for p in panels if p)
 
 
 # -- the talk ----------------------------------------------------------------------------------------------------------
@@ -162,7 +154,7 @@ def _talk(panels: list[dict], said: list[tuple]) -> Tour:
             beat["params"] = dict(params)
         beats.append(beat)
         text += words
-    return Tour(board(panels), text, beats)
+    return Tour(sets.combine(panels), text, beats)
 
 
 def tour(lab_id: str, lang: str = "en", preset: Optional[str] = None, params: Optional[dict] = None, lead: str = "",

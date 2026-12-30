@@ -20,7 +20,7 @@ from . import icons, motion, theme, visual_sketch
 from .animated import Anim, driver, reduced_motion
 from .chrome import _mixc
 from .picture import Picture
-from .widgets import OneLine
+from .widgets import OneLine, as_text
 
 PAD = 8                       # inside the card, and between it and its miniature
 THUMB = QSize(78, 50)
@@ -96,7 +96,7 @@ class VisualCard(QWidget):
         self.meta = " · ".join(b for b in (self.kind, (f"{len(self.panels)} vistas" if pt else f"{len(self.panels)} views") if self.panels else "",
                                            fresh, state, away) if b)
         self.setAccessibleName(f"{self.title}. {self.meta}")
-        self.setToolTip(written_by(self.made, pt))
+        self.setToolTip(as_text(written_by(self.made, pt)))
 
     def set_new(self, new: bool) -> None:
         if bool(new) != self.new:
@@ -189,7 +189,7 @@ class VisualCard(QWidget):
         if hot != self._hot:
             self._hot = hot
             if hot >= 0:
-                QToolTip.showText(event.globalPosition().toPoint(), str(self.panels[hot].get("title", "")), self)
+                QToolTip.showText(event.globalPosition().toPoint(), as_text(str(self.panels[hot].get("title", ""))), self)
             self.update()
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802

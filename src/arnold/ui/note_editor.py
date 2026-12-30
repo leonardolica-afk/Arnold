@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import quote, unquote
 
+import shiboken6
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QGuiApplication, QImage, QKeySequence, QShortcut, QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLineEdit, QListWidget, QMenu, QPlainTextEdit, QSplitter, QTextEdit, QToolButton, QToolTip, QVBoxLayout,
@@ -30,7 +31,7 @@ from .chrome import IconButton
 from .picture import Picture
 from .prose import Prose
 from .updates_page import _Tabs
-from .widgets import OneLine, Pill, ScrollColumn, button, flow, label
+from .widgets import OneLine, Pill, ScrollColumn, as_text, button, flow, label
 
 SAVE_MS, PREVIEW_MS = 900, 160
 ALOUD = "Read aloud, or only what is chosen   Ctrl+Shift+R"
@@ -501,7 +502,7 @@ class Reader(ScrollColumn):
         chips: list[QWidget] = []
         if note.front_error:
             chips.append(Pill("Its properties cannot be read", "warn"))
-            chips[-1].setToolTip(note.front_error)
+            chips[-1].setToolTip(as_text(note.front_error))
         if note.front.get("type"):
             chips.append(Pill(str(note.front["type"])[:40]))
         if note.confidence != N.UNKNOWN:
@@ -553,7 +554,7 @@ class Reader(ScrollColumn):
             url = prose._link_at(e.pos())
             if url.startswith("note:"):
                 target = unquote(url[5:])
-                QToolTip.showText(e.globalPos(), target if self.known(target) else f"{target}: no note yet. Click to make it.", prose)
+                QToolTip.showText(e.globalPos(), as_text(target if self.known(target) else f"{target}: no note yet. Click to make it."), prose)
                 return True
         return super().eventFilter(prose, e)
 
@@ -951,8 +952,8 @@ class NoteView(QWidget):
             self._say(str(exc), choices=False)
 
     def _saved(self, job) -> None:
-        if job is not self._job:
-            return                                        # (flush() did not wait for this call)
+        if job is not self._job or not shiboken6.isValid(self.text):
+            return                                        # (flush() did not wait for this call; or the window is gone, and the note is in its file)
         self._job, got = None, job.result
         if isinstance(got, Text):
             self.base = got

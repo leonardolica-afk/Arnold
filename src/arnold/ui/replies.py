@@ -12,7 +12,7 @@ from ..core.governor import LEVELS
 from ..core.performance import Sample
 from . import theme
 from .meters import Said
-from .widgets import button, clear_layout, flow, label
+from .widgets import as_text, button, clear_layout, flow, label
 
 HERE = ("room", "slower", "thinking", "overrun", "hot", "memory")       # the other two are said beside the memory bars
 GOOD, FAIR, POOR = "#5FD39A", theme.WARN, theme.ERROR_TEXT
@@ -68,7 +68,7 @@ class Scores(QWidget):
             s = rows[i]
             said = [datetime.fromtimestamp(s.at).strftime("%d %b, %H:%M") + (" (test)" if s.source == "test" else ""), s.name, f"{s.score} of 100", f"{number(s.tok_s)} tokens a second" if s.tok_s else "",
                     f"first word after {number(s.first_word_s)} s" if s.first_word_s is not None else "", f"{s.layers_on} of {s.layers} layers on the card" if s.layers else ""]
-            QToolTip.showText(e.globalPosition().toPoint(), "\n".join(x for x in said if x), self)
+            QToolTip.showText(e.globalPosition().toPoint(), as_text("\n".join(x for x in said if x)), self)
 
 
 class Replies(QWidget):

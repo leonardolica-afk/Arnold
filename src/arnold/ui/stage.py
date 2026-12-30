@@ -292,10 +292,6 @@ class Stage(QWidget):
                 self.host.dispose_current()
                 self.host.suspend()
 
-    def fit_graphic(self) -> None:
-        if self.host is not None and self.owner is not None:
-            self.host.reset_view()
-
     def show_diagram(self, spec, message_id: str = "") -> bool:
         """An older ```diagram block ({title, root, branches}) shown as a v1 graph."""
         from ..visual.spec import VisualError, from_legacy_diagram

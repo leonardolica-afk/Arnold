@@ -14,13 +14,13 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from ..core import advice, monitor
 from ..models.registry import display_name
-from . import icons, motion, theme
+from . import motion, theme
 from .animated import Anim, driver, reduced_motion
 from .chrome import IconButton
 from .dial import KnobPair
@@ -52,56 +52,6 @@ def figures(shot: monitor.Snapshot, parts: list[monitor.Part]) -> dict:
     rows.append(("rest", names["rest"], (gb(vram.get("rest", 0.0)), gb(ram.get("rest", 0.0)), percent(busy), "–")))
     return {"names": names, "vram": vram, "ram": ram, "vram_used": used, "vram_total": shot.gpu.total_mb if shot.gpu else 0.0,
             "ram_used": shot.ram_used_mb, "ram_total": shot.ram_total_mb, "rows": rows}
-
-
-class EdgeTab(QAbstractButton):
-    """The tab at the right edge of every page: slim at rest, wider under the pointer, attached to the open panel."""
-
-    SLIM, WIDE, TALL = 16, 26, 88
-
-    def __init__(self, parent: QWidget) -> None:
-        super().__init__(parent)
-        self.setFixedSize(self.WIDE, self.TALL)
-        self.setCheckable(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setToolTip("Performance and hardware (Ctrl+M)")
-        self.setAccessibleName("Performance and hardware")
-        self.anim = Anim(self)
-        self.anim.track("hover", 0.0)
-        self.toggled.connect(lambda _on: self.update())
-
-    def enterEvent(self, e) -> None:  # noqa: N802
-        self.anim.go("hover", 1.0, 180, motion.RELEASE)
-        super().enterEvent(e)
-
-    def leaveEvent(self, e) -> None:  # noqa: N802
-        self.anim.go("hover", 0.0, 260, motion.RELEASE)
-        super().leaveEvent(e)
-
-    def hitButton(self, pos) -> bool:  # noqa: N802
-        return pos.x() >= self.WIDE - self.SLIM - 4 or self.anim.value("hover") > 0.5
-
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        hover = max(self.anim.value("hover"), 1.0 if self.hasFocus() else 0.0)
-        wide = self.SLIM + (self.WIDE - self.SLIM) * hover
-        left, w, h, r = self.WIDE - wide + 0.5, wide + 12, self.TALL - 1.0, 9.0
-        shape = QPainterPath()
-        shape.addRoundedRect(QRectF(left, 0.5, w, h), r, r)
-        fill = QColor("#16202A")
-        fill.setAlphaF(0.78 + 0.14 * hover)
-        p.fillPath(shape, fill)
-        edge = QColor(theme.FOCUS if self.hasFocus() else "#FFFFFF")
-        edge.setAlphaF(0.75 if self.hasFocus() else 0.13 + 0.12 * hover)
-        p.setPen(QPen(edge, 1))
-        p.drawPath(shape)
-        ink = QColor(theme.FOCUS if self.isChecked() else theme.TEXT_2)
-        ink.setAlphaF(0.72 + 0.28 * hover)
-        c = QPointF(left + wide / 2, self.TALL / 2)
-        side = 12 + 4 * hover
-        icons.paint(p, "pulse", QRectF(c.x() - side / 2, c.y() - side / 2, side, side), ink, 1.5)
 
 
 class _Rule(QFrame):

@@ -17,9 +17,10 @@ import logging
 import time
 from typing import Callable, Optional
 
-from PySide6.QtCore import QObject, QUrl, Signal
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
+from ..core import net
 from ..core.qtlife import retire
 from . import remote
 from .endpoints import Endpoint
@@ -47,6 +48,8 @@ def describe_http_error(status: int, body: bytes) -> tuple[str, str]:
     except ValueError:
         pass
     excerpt = excerpt[:300]
+    if net.sent_on(status):
+        return "protocol", net.sent_on(status)
     if status in (401, 403):
         return "auth", f"The server rejected the credentials (HTTP {status}). Check the API key. {excerpt}".strip()
     if status == 404:
@@ -93,12 +96,9 @@ class ChatRequest(QObject):
         self._status = 0
         self._stream_error = ""
         self._manager = manager
-        req = QNetworkRequest(QUrl(endpoint.url))
+        req = net.request(endpoint.url, endpoint.headers, LOCAL_IDLE_TIMEOUT_MS if endpoint.kind == "local" else API_IDLE_TIMEOUT_MS)
         req.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
         req.setRawHeader(b"Accept", b"text/event-stream" if self.stream else b"application/json")
-        for name, value in endpoint.headers.items():
-            req.setRawHeader(name.encode(), value.encode())
-        req.setTransferTimeout(LOCAL_IDLE_TIMEOUT_MS if endpoint.kind == "local" else API_IDLE_TIMEOUT_MS)
         req.setAttribute(QNetworkRequest.Attribute.CacheLoadControlAttribute,
                          QNetworkRequest.CacheLoadControl.AlwaysNetwork)
         self._reply = manager.post(req, json.dumps(payload).encode("utf-8"))
@@ -119,11 +119,8 @@ class ChatRequest(QObject):
         that was asked with ``reasoning_control`` does."""
         if self._done or not self._parser.id or self.endpoint.kind != "local":
             return False
-        req = QNetworkRequest(QUrl(self.endpoint.url.rstrip("/") + "/control"))
+        req = net.request(self.endpoint.url.rstrip("/") + "/control", self.endpoint.headers, CONTROL_TIMEOUT_MS)
         req.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
-        for name, value in self.endpoint.headers.items():
-            req.setRawHeader(name.encode(), value.encode())
-        req.setTransferTimeout(CONTROL_TIMEOUT_MS)
         reply = self._manager.post(req, json.dumps({"id": self._parser.id, "action": "reasoning_end"}).encode("utf-8"))
 
         def heard() -> None:

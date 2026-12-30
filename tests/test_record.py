@@ -332,6 +332,14 @@ def test_the_story_and_the_map_of_today_are_current():
     assert checked_proposal(story.timeline()) and about.VERSION in ahead.now()["title"]
 
 
+def test_a_version_with_three_digits_is_known_by_its_name():
+    """After 0.99 comes 0.100: newer than all before it, and found when somebody names it."""
+    from arnold.record import anatomy, speak
+    assert anatomy.key("0.100") > anatomy.key("0.99") > anatomy.key("0.9")
+    assert speak._versions_in("what changed in 0.100?") == ["0.100"] and speak._versions_in("v0.10 and 0.99") == ["0.10", "0.99"]
+    assert about._VERSION_NAMED.search("what changed since 0.100?").groups() == ("0", "100") and about._SELF_MORE.search("tell me about version 0.100")
+
+
 def test_the_story_reaches_the_newest_version():
     """Until 0.90 the last chapter told 0.67, and twenty-two versions stood behind it untold."""
     assert complete.told_in_story(about.VERSION)

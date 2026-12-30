@@ -27,7 +27,7 @@ from .kit import CategoryBadge, Gauge, TierPill, card, section_title, stagger_in
 from .resource_profile import Planned, ResourceProfile
 from .skeleton import Skeleton
 from .switches import SWITCH, paint_switch
-from .widgets import Pill, ScrollColumn, button, label
+from .widgets import Pill, ScrollColumn, as_text, button, label, text_label
 
 STATUS_SUFFIX = {"recommended": "Fits in GPU VRAM", "full": "100% GPU", "ram": "System RAM spillover",
                  "slow": "Heavy spillover", "beyond": "", "unknown": ""}
@@ -146,9 +146,9 @@ class ModelTile(QFrame):
         lay.addWidget(BrandBadge(view["model"], view["cat"], view["cat_color"], 44))
         col = QVBoxLayout()
         col.setSpacing(4)
-        name = QLabel(view["model"].get("id") if not view["installed"] and view["model"].get("id") else view["name"])
+        name = text_label(view["model"].get("id") if not view["installed"] and view["model"].get("id") else view["name"])
         name.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 500; background: transparent;")
-        name.setToolTip(name.text())
+        name.setToolTip(as_text(name.text()))
         name.setWordWrap(True)
         col.addWidget(name)
         pills = QHBoxLayout()
@@ -218,11 +218,11 @@ class ModelDetailPage(QWidget):
         self.btn_back.setProperty("variant", "link")
         self.btn_back.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_back.clicked.connect(self.back.emit)
-        self.crumb_repo = QLabel("")
+        self.crumb_repo = text_label("")
         self.crumb_repo.setStyleSheet(f"color: {theme.CONNECTED}; font-size: 15px;")
-        self.crumb_tail = QLabel("More info")
+        self.crumb_tail = text_label("More info")
         self.crumb_tail.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px;")
-        self.sep1, self.sep2 = QLabel("/"), QLabel("/")
+        self.sep1, self.sep2 = text_label("/"), text_label("/")
         for w in (self.sep1, self.sep2):
             w.setStyleSheet(f"color: {theme.FAINT}; font-size: 15px;")
         for w in (self.btn_back, self.sep1, self.crumb_repo, self.sep2, self.crumb_tail):
@@ -272,7 +272,7 @@ class ModelDetailPage(QWidget):
         if self.view_cat() == "voice":
             self.refresh()
             if not ok and self.isVisible():
-                QMessageBox.warning(self, "Voice Engine", message)
+                QMessageBox.warning(self, "Voice Engine", as_text(message))
 
     # -- opening ---------------------------------------------------------------------------------
     def show_model(self, model: dict, back_text: str = "Back to Models") -> None:
@@ -372,7 +372,7 @@ class ModelDetailPage(QWidget):
         lay.addWidget(BrandBadge(v["model"], v["cat"], v["cat_color"], 68), 0, Qt.AlignmentFlag.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(8)
-        title = QLabel(v["name"])
+        title = text_label(v["name"])
         title.setWordWrap(True)
         title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.TITLE}px; font-weight: 600; letter-spacing: -0.3px;")
@@ -461,7 +461,7 @@ class ModelDetailPage(QWidget):
         box = card(22, 12)
         box.setMinimumWidth(320)
         box.layout().addWidget(label("Hardware allocation & bottlenecks", "section", wrap=False))
-        host = QLabel(f"Detected system: {hw_line(self.s.hardware)}")
+        host = text_label(f"Detected system: {hw_line(self.s.hardware)}")
         host.setWordWrap(True)
         host.setStyleSheet(f"background: {theme.RAISED}; border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: {theme.R_CONTROL}px; "
                            f"padding: 10px 12px; color: {theme.TEXT_2}; font-size: 12px;")
@@ -551,7 +551,7 @@ class ModelDetailPage(QWidget):
                                       * 0.95 - 512) * 2**20 / 1.06))
         head = QHBoxLayout()
         for text, stretch in (("GGUF variant", 3), ("Size", 1), ("Status", 3), ("Speed", 1), ("", 2)):
-            h = QLabel(text)
+            h = text_label(text)
             h.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
             head.addWidget(h, stretch)
         header = QWidget()
@@ -582,10 +582,10 @@ class ModelDetailPage(QWidget):
         row.setObjectName("variantRow")
         lay = QHBoxLayout(row)
         lay.setContentsMargins(14, 10, 14, 10)
-        name = QLabel(f"{f.get('quant') or '?'}" + ("  (recommended)" if best else ""))
+        name = text_label(f"{f.get('quant') or '?'}" + ("  (recommended)" if best else ""))
         name.setStyleSheet(f"color: {theme.TEXT}; font-size: 13px;")
-        name.setToolTip(f["path"])
-        cube = QLabel()
+        name.setToolTip(as_text(f["path"]))
+        cube = text_label()
         cube.setPixmap(icons.icon("cube", verdict["color"], 16).pixmap(16, 16))
         left = QHBoxLayout()
         left.setSpacing(8)
@@ -744,13 +744,13 @@ class ModelDetailPage(QWidget):
     def _install_voice(self, repo: str, revision: str, layout: dict) -> None:
         ok, message = self.s.voice_installer.install(repo, revision, layout)
         if not ok:
-            QMessageBox.information(self, "Voice Engine", message)
+            QMessageBox.information(self, "Voice Engine", as_text(message))
         self.refresh()
 
     def _decision(self, action) -> None:
         result = action()
         if isinstance(result, tuple) and not result[0]:
-            QMessageBox.information(self, "System 1", result[1])
+            QMessageBox.information(self, "System 1", as_text(result[1]))
         self.refresh()
 
     # -- actions ----------------------------------------------------------------------------------
@@ -759,13 +759,13 @@ class ModelDetailPage(QWidget):
         job_id, message = self.s.downloads.request(d.get("id") or d.get("repo_id"), d.get("revision", ""), f["path"],
                                                    f.get("size"), f.get("sha256") or "", d.get("license", ""))
         if job_id is None:
-            QMessageBox.information(self, "Download", message)
+            QMessageBox.information(self, "Download", as_text(message))
         self.refresh()
 
     def _load(self, key: str) -> None:
         ok, message = self.s.load_local_model(key)
         if not ok:
-            QMessageBox.warning(self, "Load model", message)
+            QMessageBox.warning(self, "Load model", as_text(message))
 
     def _swap(self, pair: Optional[dict]) -> None:
         if pair is not None:
@@ -779,7 +779,7 @@ class ModelDetailPage(QWidget):
             return
         ok, message = self.s.bench.start()
         if not ok:
-            QMessageBox.information(self, "Benchmark model", message)
+            QMessageBox.information(self, "Benchmark model", as_text(message))
         elif self.bench_button is not None:
             self.bench_button.setText("Stop check")
 
@@ -792,7 +792,7 @@ class ModelDetailPage(QWidget):
 
     def _bench_done(self, record: dict) -> None:
         if not record.get("ok") and self.isVisible():
-            QMessageBox.information(self, "Benchmark model", record.get("error", "The quick check did not finish."))
+            QMessageBox.information(self, "Benchmark model", as_text(record.get("error", "The quick check did not finish.")))
         self.refresh()
 
 

@@ -126,6 +126,7 @@ def _found_summary(found, full: bool = False) -> str:
     return "\n".join(lines)[:(3600 + websearch.DATA_CHARS if tables else 3600) if full else 1500]
 
 
+LOOK_LIMIT_S = 45           # a look for a picture that has brought nothing by then ends, and the reply says so
 ANSWER_WITHIN_MS = 12_000                    # a model that was told to stop thinking and has not begun to answer by then is asked again
 
 
@@ -311,10 +312,6 @@ class ChatSession(QObject):
     def drawing_first(self) -> bool:
         """An explicit visual request is being drawn before Arnold answers."""
         return bool(self._visual_job and self._visual_job.get("first"))
-
-    @property
-    def searching_web(self) -> bool:
-        return self._search_token is not None
 
     def new_conversation(self, project_id: Optional[str] = None) -> None:
         self._set_aside()
@@ -622,11 +619,6 @@ class ChatSession(QObject):
         current["figures"] = " ".join(grounding.figures(s) for s in [current["spec"]] + [
             r["spec"] for r in older if r.get("hosts")]) if hosts else ""
         current["noted"] = " ".join(grounding.figures(s) for s in [current["spec"]] + [r["spec"] for r in older]) if record.get("noted") else ""
-
-    def latest_visual(self) -> Optional[tuple[dict, dict]]:
-        """(message, record) of the newest visual in this conversation."""
-        found = list(records.walk(self.conversation.messages))
-        return found[-1] if found else None
 
     # -- one set of views per reply -------------------------------------------------------------
     def _beside(self, text: str) -> int:
@@ -1221,18 +1213,18 @@ class ChatSession(QObject):
             self.visual_more.emit(conv_id, message_id, visual_id)
         return True
 
-    def _attach_picture(self, conv_id: str, message_id: str, spec: dict, content: Optional[str] = None) -> None:
-        """Put an image visual on a reply (validated), in whichever conversation it belongs to."""
+    def _attach_picture(self, conv_id: str, message_id: str, spec: dict, content: Optional[str] = None) -> bool:
+        """Put an image visual on a reply (validated), in whichever conversation it belongs to. False: it is not there."""
         try:
             spec = checked_proposal(spec)
         except VisualError:
             log.warning("an image visual did not validate")
-            return
+            return False
         current = conv_id == self.conversation.id
         conv = self.conversation if current else self.store.load(conv_id)
         message = conv.find(message_id) if conv is not None else None
         if message is None:
-            return
+            return False
         source = str(spec.get("source", ""))
         records.add(message, _visual_record(spec, "web pictures" if source.startswith("Wikimedia") else "your notes" if source == "Your notes" else "generated"))
         if content is not None:
@@ -1243,10 +1235,18 @@ class ChatSession(QObject):
             self.visual_ready.emit(conv_id, message_id, True)
         else:
             self.store.save(conv)
+        return True
+
+    def _show_found(self, conv_id: str, message_id: str, found, spec: Optional[dict]) -> None:
+        """What a look brought goes on the reply, before a word is said about it. ``found`` stays "shown" only when it is there."""
+        if spec is not None and not self._attach_picture(conv_id, message_id, spec):
+            found.state, found.error = "error", "the picture could not be put on the stage."
 
     def _picture_at_hand(self, text: str, wish, extra: dict) -> bool:
         """What a message about photographs gets without the web and without a model: what happened with the last one, the last
         one put on the stage again, whom it means, or a picture of the owner's notes."""
+        from .visual import images
+
         pt, last = looks_portuguese_text(text), photos.last_look(self.conversation.messages)
         words, record = "", None
         if wish.kind == "why" and last is not None:
@@ -1256,7 +1256,7 @@ class ChatSession(QObject):
         elif wish.again and not wish.wrong and last is not None and last.get("state") == "shown":
             shown = next((m for m in reversed(self.conversation.messages) if photos.record_of(m) is last or photos.record_of(m) == last), None)
             old = next((r for r in records.of(shown) if r["spec"].get("kind") == "image"), None) if shown is not None else None
-            if old is not None:
+            if old is not None and images.whole(old["spec"]):        # (gone from the disk, or damaged: it is looked for anew)
                 words = photos.again_words(last, pt)
                 record = _visual_record(old["spec"], old.get("origin", "web pictures"), old["id"], int(old["rev"]) + 1)
         elif (not wish.again or last is None) and not _FROM_WEB.search(text) and self._vault_picture(text, wish.subject, extra):
@@ -1285,17 +1285,18 @@ class ChatSession(QObject):
         return True
 
     def _find_picture(self, subject: str, avoid: tuple, then: Callable, portuguese: bool = False) -> None:
-        """Look for the picture of ``subject`` in the background; ``then(found, spec)`` with the visual, or None."""
+        """Look for the picture of ``subject`` in the background; ``then(found, spec)`` with the visual, or None. ``then`` is called once,
+        and at the latest after ``LOOK_LIMIT_S``: what comes later is dropped."""
         from .visual import finder, images
 
         own = str(self.s.config.get("search.language", "en") or "en")
-        langs, began = ("pt", own) if portuguese else (own,), time.monotonic()
+        langs, began, ended = ("pt", own) if portuguese else (own,), time.monotonic(), []
 
         def work() -> tuple:
             found = finder.look(subject, langs, avoid)
             info = images.put(found.raw) if found.state == "shown" else None
             if found.state == "shown" and info is None:
-                found.state = "bare"
+                found.state, found.error = "error", "the file that came is not a picture I can read."
             found.raw = b""
             if info is None:
                 return found, None
@@ -1303,17 +1304,23 @@ class ChatSession(QObject):
             return found, images.image_spec(found.title, f"The lead picture of the Wikipedia article \u201c{found.title}\u201d.", [dict(
                 info, caption=caption, credit=f"Wikimedia Commons, from the Wikipedia article \u201c{found.title}\u201d")], "Wikimedia Commons (via Wikipedia)")
 
+        def end(found, spec: Optional[dict]) -> None:
+            if not ended:
+                ended.append(True)
+                then(found, spec)
+
         def done(result: tuple) -> None:
             found, spec = result
             log.info("a picture was looked for: %s%s, %.1f s%s", found.state, f" by {found.step}" if found.step else "", time.monotonic() - began,
                      f" ({found.error})" if found.error else "")
-            then(found, spec)
+            end(found, spec)
 
         def failed(err) -> None:
             log.warning("looking for a picture failed: %s", err)
-            then(finder.Found("error", subject, error="the search broke off."), None)
+            end(finder.Found("error", subject, error="the search broke off."), None)
 
         run_in_background(work, done, failed)
+        QTimer.singleShot(int(LOOK_LIMIT_S * 1000), self, lambda: end(finder.Found("error", subject, error="it took too long."), None))
 
     def _look_up(self, wish, text: str) -> None:
         """The look comes first and the reply after it, so that no reply speaks of a picture that is not there."""
@@ -1340,9 +1347,8 @@ class ChatSession(QObject):
         if self._turn_ctx is not None and not photos.takes(wish, found):
             self._answer_after_visual(onstage.stage_note(self.on_stage(), text))      # no name after all: a message like any other
             return
+        self._show_found(self.conversation.id, message["id"], found, spec)
         message["picture"] = found.record()
-        if spec is not None:
-            self._attach_picture(self.conversation.id, message["id"], spec)
         missing = found.state != "shown" and (wish.looks or photos.described(wish.subject))
         if self._turn_ctx is not None and (wish.rest or missing):
             if missing:
@@ -1389,23 +1395,29 @@ class ChatSession(QObject):
             reply = conv.find(message["id"]) if conv is not None else None
             if reply is None:
                 return
+            self._show_found(conv_id, message["id"], found, spec)
+            if conv is not self.conversation:
+                conv = self.store.load(conv_id)                  # (with the picture on it)
+                reply = conv.find(message["id"])
             reply["picture"] = found.record()
             if conv is not self.conversation:
                 self.store.save(conv)
             self._add_line(conv_id, message["id"], photos.after_line(found, pt))
-            if spec is not None:
-                self._attach_picture(conv_id, message["id"], spec)
 
         self._find_picture(name, (), then, pt)
 
     def _add_line(self, conv_id: str, message_id: str, line: str) -> None:
-        """Arnold's own line under a finished reply, in whichever conversation it stands."""
+        """Arnold's own line under a finished reply."""
+        self._rewrite(conv_id, message_id, lambda said: f"{said.rstrip()}\n\n{line}")
+
+    def _rewrite(self, conv_id: str, message_id: str, words) -> None:
+        """Other words for a finished message (``words``: what it says now -> what it is to say), in whichever conversation it stands."""
         current = conv_id == self.conversation.id
         conv = self.conversation if current else self.store.load(conv_id)
         message = conv.find(message_id) if conv is not None else None
         if message is None:
             return
-        message["content"] = f"{message.get('content', '').rstrip()}\n\n{line}"
+        message["content"] = words(message.get("content", ""))
         self.store.save(conv)
         if current:
             self.message_updated.emit(message_id)
@@ -1446,10 +1458,13 @@ class ChatSession(QObject):
             info = images.put(raw) if raw else None
             return info, reason or ("" if info else "The generated file was not a readable image.")
 
+        def failed(reason) -> None:
+            self._rewrite(conv_id, message_id, lambda _said: f"The image could not be generated: {reason}")
+
         def done(result) -> None:
             info, reason = result
             if info is None:
-                self._finish_image_job(conv_id, message_id, f"The image could not be generated: {reason}")
+                failed(reason)
                 return
             spec = images.image_spec(subject[:1].upper() + subject[1:72], f"Generated on this computer with {model} "
                                      "(stable-diffusion.cpp).", [dict(info, caption=subject, credit=f"Generated "
@@ -1457,22 +1472,8 @@ class ChatSession(QObject):
             self._attach_picture(conv_id, message_id, spec, f"Here is an image of {subject}, generated on this "
                                                             f"computer with {model}.")
 
-        run_in_background(work, done, lambda err: self._finish_image_job(
-            conv_id, message_id, f"The image could not be generated: {err}"))
+        run_in_background(work, done, failed)
         return True
-
-    def _finish_image_job(self, conv_id: str, message_id: str, content: str) -> None:
-        current = conv_id == self.conversation.id
-        conv = self.conversation if current else self.store.load(conv_id)
-        message = conv.find(message_id) if conv is not None else None
-        if message is None:
-            return
-        message["content"] = content
-        if current:
-            self.message_updated.emit(message_id)
-            self._save()
-        else:
-            self.store.save(conv)
 
     def _recent_visual(self, turns: int = 6) -> Optional[dict]:
         """The last visual of the conversation (validated again), within its last few messages: what a short

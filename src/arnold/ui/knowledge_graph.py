@@ -33,6 +33,7 @@ from ..knowledge import note as N
 from . import motion, palette, theme
 from .animated import Anim, driver, reduced_motion
 from .chrome import _mixc
+from .widgets import as_text
 
 UNIT = 46.0                                               # pixels between neighbours at zoom 1
 OUT, IN = theme.FOCUS, theme.WARN                         # links it makes, links that lead to it
@@ -505,7 +506,7 @@ class GraphView(QWidget):
             if fact != self._moon:
                 self._moon = fact
                 self.update()
-            self.setToolTip(f"{self.graph.facts[fact].text}\nLearned by Arnold in a conversation" if fact >= 0 else self._words(over) if over >= 0 else "")
+            self.setToolTip(as_text(f"{self.graph.facts[fact].text}\nLearned by Arnold in a conversation" if fact >= 0 else self._words(over) if over >= 0 else ""))
             hand = over >= 0 and over != self.graph.arnold or fact >= 0 or any(r.contains(pos) for r, _g in self._names)
             self.setCursor(Qt.CursorShape.PointingHandCursor if hand else Qt.CursorShape.ArrowCursor)
             return

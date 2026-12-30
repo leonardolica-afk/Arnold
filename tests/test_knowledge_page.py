@@ -96,6 +96,23 @@ def test_words_are_saved_by_themselves(qapp, page):
     assert not page.note.bar.isVisible() and page.k.search("honey")                 # its own echo is no news
 
 
+def test_a_save_that_ends_after_the_window_is_gone_disturbs_nobody(qapp, page):
+    """Arnold is closed while a note is being saved: the words are in the file, and nothing speaks to a window that is no more."""
+    import shiboken6
+
+    page.open_note("Food.md")
+    page.note.modes.select("edit")
+    page.note.text.moveCursor(page.note.text.textCursor().MoveOperation.End)
+    QTest.keyClicks(page.note.text, "Honey")
+    page.note.save()
+    job, note = page.note._job, page.note
+    assert job is not None and job.done.wait(5)
+    shiboken6.delete(note.text)
+    note._saved(job)
+    note._job = None
+    assert "Honey" in words_of(page.root / "Food.md")
+
+
 def test_a_change_elsewhere_is_shown(qapp, page):
     page.open_note("Food.md")
     (page.root / "Food.md").write_text("# Food\nOnly soup\n", encoding="utf-8")

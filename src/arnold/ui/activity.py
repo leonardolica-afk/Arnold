@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject, QTimer
 
 from ..models.registry import display_name
 from . import at_work, mdlite, motion, theme
-from .animated import reduced_motion, set_reduced_motion, system_prefers_reduced_motion
+from .animated import set_reduced_motion, system_prefers_reduced_motion
 
 
 class ActivityAdapter(QObject):
@@ -267,7 +267,3 @@ class ActivityAdapter(QObject):
             told = activity.split(" \u00b7 ")[0] or status      # without the seconds: a reader would say each one
             if self.stage.accessibleDescription() != told:
                 self.stage.setAccessibleDescription(told)
-
-
-def describe_reduced_motion() -> str:
-    return "on" if reduced_motion() else "off"

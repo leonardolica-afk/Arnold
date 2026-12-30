@@ -9,6 +9,7 @@ opens the model card. Nothing is shown that the Hub did not return.
 """
 from __future__ import annotations
 
+import html
 from typing import Optional
 
 from PySide6.QtCore import Qt, QUrl, Signal
@@ -22,7 +23,7 @@ from .brands import BrandBadge
 from .kit import CategoryBadge, Segmented, TierPill, stagger_in
 from .model_detail import hw_line, model_view
 from .skeleton import Skeleton
-from .widgets import ScrollColumn, button, label
+from .widgets import ScrollColumn, as_text, button, label, text_label
 
 TABS = [("all", "All Picks", "star", theme.FOCUS)] + [
     (k, text, CategoryBadge.ICONS[k], color) for k, (text, color) in fit.CATEGORIES.items()]
@@ -50,7 +51,7 @@ class SpotlightCard(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(22, 20, 22, 18)
         lay.setSpacing(12)
-        head = QLabel(HEADINGS.get(v["cat"], v["cat_label"]))
+        head = text_label(HEADINGS.get(v["cat"], v["cat_label"]))
         head.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600;")
         lay.addWidget(head)
         top = QHBoxLayout()
@@ -58,7 +59,7 @@ class SpotlightCard(QFrame):
         top.addWidget(BrandBadge(item, v["cat"], v["cat_color"], 64), 0, Qt.AlignmentFlag.AlignTop)
         names = QVBoxLayout()
         names.setSpacing(4)
-        name = QLabel(item["id"])
+        name = text_label(item["id"])
         name.setWordWrap(True)
         name.setStyleSheet(f"color: {theme.TEXT}; font-size: 17px;")
         names.addWidget(name)
@@ -76,15 +77,15 @@ class SpotlightCard(QFrame):
         rec.setToolTip(verdict["why"])
         pills.addWidget(rec)
         pills.addWidget(CategoryBadge(v["cat"], v["cat_label"], v["cat_color"]))
-        speed = QLabel(showcase.speed_text(item, v["speed"]) + (" (est.)" if v["speed"] else ""))
+        speed = text_label(showcase.speed_text(item, v["speed"]) + (" (est.)" if v["speed"] else ""))
         speed.setStyleSheet(f"color: {theme.TEXT_2}; font-size: 12px;")
         speed.setToolTip(v["speed_how"])
         pills.addWidget(speed)
         pills.addStretch(1)
         lay.addLayout(pills)
         strengths = showcase.strengths(item)
-        box = QLabel(f"<b style='color:{theme.TEXT}'>Strengths:</b> " +
-                     (", ".join(strengths).capitalize() if strengths else "the model card lists no tags to go on") +
+        box = text_label(f"<b style='color:{theme.TEXT}'>Strengths:</b> " +
+                     (html.escape(", ".join(strengths).capitalize()) if strengths else "the model card lists no tags to go on") +
                      f"<br><span style='color:{theme.FAINT}; font-size:11px'>from the model card's tags</span>")
         box.setWordWrap(True)
         box.setTextFormat(Qt.TextFormat.RichText)
@@ -96,11 +97,11 @@ class SpotlightCard(QFrame):
         for title, rows, mark, color in (("Pros", pros, "✓", theme.GOOD), ("Cons", cons, "✕", theme.BAD)):
             col = QVBoxLayout()
             col.setSpacing(6)
-            t = QLabel(title)
+            t = text_label(title)
             t.setStyleSheet(f"color: {theme.MUTED}; font-size: {theme.SMALL}px;")
             col.addWidget(t)
             for r in rows or ["—"]:
-                line = QLabel(f"<span style='color:{color}'>{mark}</span>&nbsp; {r}" if r != "—" else "—")
+                line = text_label(f"<span style='color:{color}'>{mark}</span>&nbsp; {html.escape(r)}" if r != "—" else "—")
                 line.setWordWrap(True)
                 line.setTextFormat(Qt.TextFormat.RichText)
                 line.setStyleSheet(f"color: {theme.TEXT_2}; font-size: 13px;")
@@ -151,7 +152,7 @@ class RecommendedPage(QWidget):
         self.btn_back.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_back.clicked.connect(self.back.emit)
         outer.addWidget(self.btn_back, 0, Qt.AlignmentFlag.AlignLeft)
-        title = QLabel("Recommended for this PC")
+        title = text_label("Recommended for this PC")
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.TITLE}px; font-weight: 600; letter-spacing: -0.3px;")
         outer.addWidget(title)
         self.sub = label("", "muted")
@@ -265,14 +266,14 @@ class RecommendedPage(QWidget):
                 return
             ok, message = self.s.load_local_model(entry["key"])
             if not ok:
-                QMessageBox.warning(self, "Load model", message)
+                QMessageBox.warning(self, "Load model", as_text(message))
             else:
                 self.use_in_chat.emit()
             return
         job_id, message = self.s.downloads.request(item["id"], item.get("revision", ""), item["file"],
                                                    item.get("file_size"), "", item.get("license", ""))
         if job_id is None:
-            QMessageBox.information(self, "Download", message)
+            QMessageBox.information(self, "Download", as_text(message))
         else:
             QMessageBox.information(self, "Download", f"{item['file']} is downloading (Models → Downloads). "
                                                       "It joins My models when it is verified.")

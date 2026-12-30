@@ -19,7 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from typing import Callable, Optional
 
@@ -120,10 +120,11 @@ def _ask(lang: str, params: dict, open_url: Callable, pause: float) -> dict:
         status, body = 0, b""
         try:
             status, _type, body = open_url(urllib.request.Request(url, headers={"User-Agent": websearch.USER_AGENT}), websearch.TIMEOUT_S)
-        except urllib.error.HTTPError as exc:               # "too many requests" is a pause, not the end
-            if exc.code not in (429, 503):
+        except Exception as exc:                            # "too many requests" is a pause, not the end; so is a dropped connection
+            busy = isinstance(exc, urllib.error.HTTPError) and exc.code in (429, 503)
+            if not busy and (attempt or not websearch.passing(exc)):
                 raise
-            status = exc.code
+            status = 429
         data = json.loads(body.decode("utf-8", errors="replace")) if status == 200 else {}
         code = str((data.get("error") or {}).get("code", "")) if isinstance(data, dict) else ""
         if status not in (429, 503) and "busy" not in code:
@@ -142,8 +143,32 @@ def _mixed(page: dict) -> bool:
     return "disambiguation" in (page.get("pageprops") or {})
 
 
+_kept: dict[tuple, tuple[float, Found]] = {}      # what the web gave: the same wish gets the same picture, and needs no network for it
+KEPT_S, KEPT = 900.0, 16
+
+
+def forget() -> None:
+    _kept.clear()
+
+
 def find(subject: str, lang: str = "en", avoid: tuple = (), open_url: Optional[Callable] = None, resolve: Optional[Callable] = None, pause: float = 1.5) -> Found:
     """The picture of ``subject``. ``avoid``: titles that were shown and were wrong."""
+    key = (" ".join(str(subject or "").split()).casefold(), lang)
+    if open_url is not None or avoid:
+        _kept.pop(key, None)
+        return _find(subject, lang, avoid, open_url, resolve, pause)
+    at, found = _kept.get(key, (0.0, None))
+    if found is None or time.monotonic() - at > KEPT_S:
+        found = _find(subject, lang, avoid, None, resolve, pause)
+        if found.state == "shown":
+            _kept[key] = (time.monotonic(), found)
+            while len(_kept) > KEPT:
+                _kept.pop(next(iter(_kept)))
+    return replace(found, near=list(found.near))
+
+
+def _find(subject: str, lang: str, avoid: tuple, open_url: Optional[Callable], resolve: Optional[Callable], pause: float) -> Found:
+    fetch = open_url or images.fetch
     open_url, resolve = open_url or websearch._default_open, resolve or websearch.socket.getaddrinfo
     subject = " ".join(str(subject or "").replace("|", " ").split())[:120]
     if not images._names(subject) or photos.points(subject) or photos.of_somebody(subject):
@@ -202,11 +227,16 @@ def find(subject: str, lang: str = "en", avoid: tuple = (), open_url: Optional[C
     thumb = (chosen.get("thumbnail") or {}).get("source", "")
     if not images._image_url_ok(thumb) or not websearch.public_url(thumb, resolve):
         return out
-    try:
-        status, kind, raw = open_url(urllib.request.Request(thumb, headers={"User-Agent": websearch.USER_AGENT}), websearch.TIMEOUT_S)
-    except Exception as exc:  # noqa: BLE001
-        out.state, out.error = "error", f"the picture could not be loaded ({websearch._reason(exc)})."
-        return out
+    for attempt in range(2):
+        try:
+            status, kind, raw = fetch(urllib.request.Request(thumb, headers={"User-Agent": websearch.USER_AGENT}), websearch.TIMEOUT_S)
+            break
+        except Exception as exc:  # noqa: BLE001
+            if attempt == 0 and websearch.passing(exc):
+                time.sleep(pause)
+                continue
+            out.state, out.error = "error", f"the picture could not be loaded ({websearch._reason(exc)})."
+            return out
     if status == 200 and str(kind).lower().startswith("image/") and len(raw) <= images.MAX_FETCH:
         out.state, out.raw = "shown", raw
     return out

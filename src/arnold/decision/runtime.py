@@ -194,10 +194,6 @@ class DecisionRuntime(QObject):
         proc.start()
         return True, "Downloading the decision checkpoint…"
 
-    def cancel_download(self) -> None:
-        if self._download is not None:
-            self._download.kill()
-
     def _on_download_event(self, event: dict) -> None:
         kind = event.get("event")
         if kind in ("start", "progress", "verifying"):

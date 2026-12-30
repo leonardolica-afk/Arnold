@@ -62,10 +62,10 @@ class ModelRegistry(QObject):
         super().__init__(parent)
         self.path = path or (data_dir() / "models.json")
         raw = read_json(self.path)
-        items = raw.get("models", []) if isinstance(raw, dict) else []
+        items = raw.get("models") if isinstance(raw, dict) else None
         self._entries: dict[str, dict] = {}
-        for item in items:
-            if isinstance(item, dict) and item.get("key") and item.get("path"):
+        for item in items if isinstance(items, list) else []:
+            if isinstance(item, dict) and all(item.get(k) and isinstance(item[k], str) for k in ("key", "path")):
                 self._entries[item["key"]] = item
         self.refresh_presence(save=False)
 

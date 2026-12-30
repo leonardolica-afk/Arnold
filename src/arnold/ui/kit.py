@@ -11,12 +11,11 @@ all on the curve ``cubic-bezier(0.22, 1, 0.36, 1)`` and shortened under reduced 
 """
 from __future__ import annotations
 
-import math
 from typing import Optional
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QFrame, QGraphicsEffect, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsEffect, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from . import icons, motion, theme
@@ -24,7 +23,7 @@ from .animated import Anim, driver, ms, reduced_motion
 from .chrome import IconButton
 from .glass import Frost, Rest
 from .tuning import T
-from .widgets import ScrollColumn, flow
+from .widgets import ScrollColumn, as_text, flow, text_label
 
 EASE_OUT = motion.CubicBezier(0.22, 1.0, 0.36, 1.0)
 STAGGER_MS, ENTER_MS, ENTER_LIFT = 45, 320, 8
@@ -365,6 +364,68 @@ class Drawer(QFrame):
             self.title_box.addWidget(w)
 
 
+class EdgeTab(QAbstractButton):
+    """The tab at an edge of the window: slim at rest, wider under the pointer, attached to the panel it opens."""
+
+    SLIM, WIDE, TALL = 16, 26, 88
+
+    def __init__(self, parent: QWidget, icon: str, name: str, keys: str, left: bool = False) -> None:
+        super().__init__(parent)
+        self.icon, self.left, self.live = icon, left, False
+        self.setFixedSize(self.WIDE, self.TALL)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setToolTip(f"{name} ({keys})")
+        self.setAccessibleName(name)
+        self.anim = Anim(self)
+        self.anim.track("hover", 0.0)
+        self.toggled.connect(lambda _on: self.update())
+
+    def set_live(self, on: bool) -> None:
+        """A light on the tab: something is going on in the panel."""
+        if on != self.live:
+            self.live = on
+            self.update()
+
+    def enterEvent(self, e) -> None:  # noqa: N802
+        self.anim.go("hover", 1.0, 180, motion.RELEASE)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self.anim.go("hover", 0.0, 260, motion.RELEASE)
+        super().leaveEvent(e)
+
+    def hitButton(self, pos) -> bool:  # noqa: N802
+        inward = pos.x() if self.left else self.WIDE - pos.x()
+        return inward <= self.SLIM + 4 or self.anim.value("hover") > 0.5
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        hover = max(self.anim.value("hover"), 1.0 if self.hasFocus() else 0.0)
+        wide = self.SLIM + (self.WIDE - self.SLIM) * hover
+        shape = QPainterPath()                             # (its far side lies outside the window)
+        shape.addRoundedRect(QRectF(-12.5 if self.left else self.WIDE - wide + 0.5, 0.5, wide + 12, self.TALL - 1.0),
+                             theme.R_CONTROL, theme.R_CONTROL)
+        fill = QColor("#16202A")
+        fill.setAlphaF(0.78 + 0.14 * hover)
+        p.fillPath(shape, fill)
+        edge = QColor(theme.FOCUS if self.hasFocus() else "#FFFFFF")
+        edge.setAlphaF(0.75 if self.hasFocus() else 0.13 + 0.12 * hover)
+        p.setPen(QPen(edge, 1))
+        p.drawPath(shape)
+        ink = QColor(theme.FOCUS if self.isChecked() or self.live else theme.TEXT_2)
+        ink.setAlphaF(0.72 + 0.28 * hover)
+        side, middle = 12 + 4 * hover, wide / 2 - 0.5
+        cx = middle if self.left else self.WIDE - middle
+        icons.paint(p, self.icon, QRectF(cx - side / 2, self.TALL / 2 - side / 2, side, side), ink, 1.5)
+        if self.live:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.CONNECTED))
+            p.drawEllipse(QPointF(cx, self.TALL / 2 - 20), 2.4, 2.4)
+
+
 class FrostedDrawer(Drawer):
     """A Drawer of frosted glass: what lies behind it shows through, blurred and tinted (``glass.Frost``). It is made
     from the frame just painted underneath, so it moves with a dragged canvas instead of behind it, and it rests while
@@ -402,7 +463,7 @@ class FrostedDrawer(Drawer):
 
 
 def section_title(text: str) -> QLabel:
-    lab = QLabel(text)
+    lab = text_label(text)
     lab.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600;")
     return lab
 
@@ -523,7 +584,7 @@ class FilterPopover(QFrame):
         box.setContentsMargins(20, 16, 20, 16)
         box.setSpacing(6)
         head = QHBoxLayout()
-        title = QLabel("Filters")
+        title = text_label("Filters")
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600;")
         head.addWidget(title)
         head.addStretch(1)
@@ -541,7 +602,7 @@ class FilterPopover(QFrame):
             box.addSpacing(4)
             box.addWidget(line)
             box.addSpacing(6)
-            h = QLabel(heading)
+            h = text_label(heading)
             h.setStyleSheet(f"color: {theme.MUTED}; font-size: {theme.SMALL}px;")
             box.addWidget(h)
             for value, text, color in filter_options()[group]:
@@ -615,7 +676,7 @@ class FilterChips(QWidget):
                 text, color = labels[group].get(value, (value, theme.MUTED))
                 chip = QPushButton(f"  {text}   ×")
                 chip.setCursor(Qt.CursorShape.PointingHandCursor)
-                chip.setToolTip(f"Remove the filter “{text}”")
+                chip.setToolTip(as_text(f"Remove the filter “{text}”"))
                 chip.setIcon(_dot_icon(color))
                 chip.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; border: 1px solid {theme.HAIRLINE}; "
                                    f"border-radius: 13px; padding: 4px 12px; color: {theme.TEXT_2}; font-size: 12px; }} "
@@ -678,9 +739,9 @@ class RecBanner(QFrame):
         texts = QVBoxLayout()
         texts.setSpacing(3)
         texts.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        self.title = QLabel("Recommended for this PC")
+        self.title = text_label("Recommended for this PC")
         self.title.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px; font-weight: 600; background: transparent;")
-        self.sub = QLabel("")
+        self.sub = text_label("")
         self.sub.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
         texts.addWidget(self.title)
         texts.addWidget(self.sub)

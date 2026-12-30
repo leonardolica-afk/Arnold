@@ -20,7 +20,7 @@ from ..llm.endpoints import EndpointUnavailable, resolve
 from . import theme
 from .browser_live import LiveView
 from .lists import two_lines
-from .widgets import Card, Choice, Pill, ScrollColumn, button, label, row
+from .widgets import Card, Choice, Pill, ScrollColumn, as_text, button, label, row
 
 ROUTERS = [("hybrid", "Hybrid: rules → decision model → reasoning model"),
            ("reasoning", "Reasoning model only"),
@@ -296,7 +296,7 @@ class BrowserPage(QWidget):
         if self.b.session_state == "ready" and checked != self.b.session_mode:
             ok, message = self.b.start_session(headless=checked)  # restarts the session in the new mode
             if not ok:
-                QMessageBox.information(self, "Browser", message)
+                QMessageBox.information(self, "Browser", as_text(message))
                 self._load_config()  # back to the configured mode
         else:
             self.s.config.set("browser.headless", checked)
@@ -364,7 +364,7 @@ class BrowserPage(QWidget):
         else:
             ok, message = self.b.start_session(headless=self.headless.isChecked())
             if not ok:
-                QMessageBox.warning(self, "Browser", message)
+                QMessageBox.warning(self, "Browser", as_text(message))
 
     def _on_page(self, page: dict) -> None:
         self.page_title.setText(page.get("title") or "(untitled)")
@@ -374,7 +374,7 @@ class BrowserPage(QWidget):
     def _navigate(self) -> None:
         ok, message = self.b.navigate(self.nav_url.text())
         if not ok:
-            QMessageBox.information(self, "Open URL", message)
+            QMessageBox.information(self, "Open URL", as_text(message))
 
     # -- tasks ----------------------------------------------------------------------------
     def _run(self) -> None:
@@ -386,7 +386,7 @@ class BrowserPage(QWidget):
         ok, message = self.b.authorize(task["id"])
         if not ok:
             self.s.tasks.update(task["id"], status=T.FAILED, error=message)
-            QMessageBox.warning(self, "Browser task", message)
+            QMessageBox.warning(self, "Browser task", as_text(message))
         else:
             self.goal.clear()
         self.show_task(task["id"])
@@ -411,7 +411,7 @@ class BrowserPage(QWidget):
             text = f"{goal}\n{STATUS_PILL.get(task['status'], (task['status'],))[0]}"
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, task["id"])
-            item.setToolTip(task["goal"])
+            item.setToolTip(as_text(task["goal"]))
             self.history.addItem(item)
             if task["id"] == current:
                 item.setSelected(True)
@@ -465,7 +465,7 @@ class BrowserPage(QWidget):
                     tip += f"\nSystem 1: {s1.get('operation')} p={s1.get('operation_probability')} · {s1.get('why')}"
                 if step.get("system1_error"):
                     tip += f"\nSystem 1 error: {step['system1_error']}"
-                item.setToolTip(tip.strip())
+                item.setToolTip(as_text(tip.strip()))
                 self.steps.setItem(i, col, item)
         if steps:
             self.steps.scrollToBottom()

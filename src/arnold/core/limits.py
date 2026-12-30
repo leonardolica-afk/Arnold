@@ -152,19 +152,3 @@ def set_gpu_priority(pid: int, level: str) -> bool:
             return fn(p[2], _GPU[level]) == 0
         except (AttributeError, OSError):
             return False
-
-
-def gpu_priority(pid: int) -> str:
-    with _process(pid) as p:
-        if not p:
-            return ""
-        try:
-            fn = p[0].WinDLL("gdi32").D3DKMTGetProcessSchedulingPriorityClass
-            value = p[0].c_int(-1)
-            fn.argtypes = [p[0].c_void_p, p[0].POINTER(p[0].c_int)]
-            fn.restype = p[0].c_long
-            if fn(p[2], p[0].byref(value)) != 0:
-                return ""
-        except (AttributeError, OSError):
-            return ""
-    return next((k for k, v in _GPU.items() if v == value.value), "")

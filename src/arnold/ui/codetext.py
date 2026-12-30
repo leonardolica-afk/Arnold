@@ -13,10 +13,11 @@ from typing import Optional
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QSyntaxHighlighter, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget
 
 from . import theme
 from .chrome import IconButton
+from .widgets import text_label
 
 COLORS = {"word": "#8CCBF2", "type": "#7FD6D0", "text": "#A9D49A", "number": "#E8B878", "comment": "#76828E", "call": "#C9BDF5",
           "mark": "#E39AB4", "key": "#8CCBF2"}
@@ -248,7 +249,7 @@ class CodeBlock(QFrame):
         box.setSpacing(3)
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
-        self.name = QLabel(title(lang))
+        self.name = text_label(title(lang))
         self.name.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; border: none; background: transparent;")
         self.copy = IconButton("copy", "Copy this code", size=QSize(26, 26))
         self.copy.clicked.connect(self._copy)
@@ -259,7 +260,7 @@ class CodeBlock(QFrame):
         self.text = _Listing(size)
         self._high = _Highlighter(self.text.document(), language(lang))
         box.addWidget(self.text)
-        self.more = QLabel("")
+        self.more = text_label("")
         self.more.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; border: none; background: transparent;")
         self.more.hide()
         box.addWidget(self.more)

@@ -46,7 +46,7 @@ MAX_OWN = 60_000_000                  # a picture file of the owner's own
 THUMB = 960
 IMAGE_HOSTS = ("upload.wikimedia.org", "thumb.wikimedia.org")  # Wikipedia moved thumbnails to thumb.
 GENERATE_TIMEOUT_S = 900
-_REF = re.compile(r"^[0-9a-f]{16}$")
+_REF = re.compile(r"[0-9a-f]{16}")
 
 # "generate an image of …", "draw me a picture of …", "gere uma imagem de …"
 _GENERATE = re.compile(
@@ -237,38 +237,59 @@ def put(raw: bytes) -> Optional[dict]:
     ref = hashlib.sha256(data).hexdigest()[:16]
     ext = ".png" if mime == "image/png" else ".jpg"
     path = store_dir() / f"{ref}{ext}"
-    if not path.is_file():
+    if _stored(ref)[1] is None:                              # new, or damaged since
         tmp = path.with_suffix(ext + ".partial")
         tmp.write_bytes(data)
         os.replace(tmp, path)
     return {"ref": ref, "mime": mime, "width": w, "height": h}
 
 
+def _stored(ref) -> tuple[str, Optional[bytes]]:
+    """(mime, bytes) of a stored picture. A reference is the beginning of the picture's own SHA-256: a file that was damaged or exchanged
+    no longer bears it, and counts as missing."""
+    if not isinstance(ref, str) or not _REF.fullmatch(ref):
+        return "", None
+    for ext, mime in ((".jpg", "image/jpeg"), (".png", "image/png")):
+        path = store_dir() / f"{ref}{ext}"
+        try:
+            data = path.read_bytes() if path.is_file() else None
+        except OSError:
+            data = None
+        if data is not None and hashlib.sha256(data).hexdigest().startswith(ref):
+            return mime, data
+        if data is not None:
+            log.warning("a stored picture is not what it was; it is left out")
+    return "", None
+
+
 def raw_of(ref: str) -> Optional[bytes]:
     """A stored picture as it lies there."""
-    if not _REF.match(ref or ""):
-        return None
-    return next((p.read_bytes() for p in (store_dir() / f"{ref}{ext}" for ext in (".jpg", ".png")) if p.is_file()), None)
+    return _stored(ref)[1]
 
 
 def data_uri(ref: str) -> Optional[str]:
-    if not _REF.match(ref or ""):
-        return None
-    for ext, mime in ((".jpg", "image/jpeg"), (".png", "image/png")):
-        path = store_dir() / f"{ref}{ext}"
-        if path.is_file():
-            return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
-    return None
+    mime, data = _stored(ref)
+    return f"data:{mime};base64," + base64.b64encode(data).decode("ascii") if data is not None else None
+
+
+def whole(spec: Optional[dict]) -> bool:
+    """Are all the pictures a visual names there to be shown?"""
+    refs = refs_in(spec)
+    return bool(refs) and all(raw_of(r) is not None for r in refs)
+
+
+def _small(ref: str, side: int) -> Optional[str]:
+    """The same picture at most ``side`` px wide and high, for a card in a diagram. What is remembered of it counts only while the
+    picture itself is there and whole, and a miss is not remembered: it may come back."""
+    return _made_small(ref, side) if raw_of(ref) is not None else None
 
 
 @functools.lru_cache(maxsize=64)
-def _small(ref: str, side: int) -> Optional[str]:
-    """The same picture at most ``side`` px wide and high, for a card in a diagram."""
+def _made_small(ref: str, side: int) -> Optional[str]:
     from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
     from PySide6.QtGui import QImage
 
-    path = next((p for p in (store_dir() / f"{ref}{ext}" for ext in (".jpg", ".png")) if p.is_file()), None)
-    img = QImage(str(path)) if path else QImage()
+    img = QImage.fromData(QByteArray(raw_of(ref) or b""))
     if img.isNull():
         return None
     if max(img.width(), img.height()) <= side:
@@ -306,8 +327,8 @@ def payload_for(spec: dict) -> dict:
         for panel in spec.get("panels", []):
             out.update(payload_for(panel))
         return out
-    whole = isinstance(spec, dict) and spec.get("kind") == "image"
-    pairs = ((r, data_uri(r) if whole else _small(r, CARD_SIDE) if _REF.match(r) else None) for r in refs_in(spec))
+    full = isinstance(spec, dict) and spec.get("kind") == "image"
+    pairs = ((r, data_uri(r) if full else _small(r, CARD_SIDE)) for r in refs_in(spec))
     return {ref: uri for ref, uri in pairs if uri}
 
 
@@ -326,6 +347,15 @@ def image_spec(title: str, summary: str, images: list[dict], source: str) -> dic
 
 # -- from the web -------------------------------------------------------------------------------------
 Opener = websearch.Opener
+
+
+def fetch(request: urllib.request.Request, timeout: float) -> tuple[int, str, bytes]:
+    """One photograph, whole, from Wikimedia's own image hosts."""
+    return websearch.open_whole(request, timeout, MAX_FETCH, IMAGE_HOSTS)
+
+
+def _for_pictures(open_url: Opener) -> Opener:
+    return fetch if open_url is websearch._default_open else open_url
 
 
 def _image_url_ok(url: str) -> bool:
@@ -370,7 +400,7 @@ def wikimedia(subject: str, lang: str = "en", limit: int = 3, open_url: Opener =
         if not _image_url_ok(thumb) or not websearch.public_url(thumb, resolve):
             continue
         try:
-            status, ctype, raw = open_url(urllib.request.Request(thumb, headers=headers), websearch.TIMEOUT_S)
+            status, ctype, raw = _for_pictures(open_url)(urllib.request.Request(thumb, headers=headers), websearch.TIMEOUT_S)
         except Exception:  # noqa: BLE001
             continue
         if status != 200 or not str(ctype).lower().startswith("image/") or len(raw) > MAX_FETCH:
@@ -462,7 +492,7 @@ def lookup(names: list[str], lang: str = "en", open_url: Opener = websearch._def
             continue                                       # the same picture on two cards says nothing
         seen.add(thumb)
         try:
-            status, ctype, raw = open_url(urllib.request.Request(thumb, headers=headers), websearch.TIMEOUT_S)
+            status, ctype, raw = _for_pictures(open_url)(urllib.request.Request(thumb, headers=headers), websearch.TIMEOUT_S)
         except Exception:  # noqa: BLE001
             continue
         if status == 200 and str(ctype).lower().startswith("image/") and len(raw) <= MAX_FETCH:
