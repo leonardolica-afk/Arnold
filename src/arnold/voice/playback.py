@@ -40,7 +40,6 @@ class Queued:
     message_id: str
     start: int          # raw text span of this chunk in its message
     end: int
-    pcm: bytes          # post-gain int16 mono at SAMPLE_RATE
     rms: list = field(default_factory=list)
     s0: int = 0         # stream sample positions
     s1: int = 0
@@ -216,7 +215,7 @@ class AudioPlayer(QObject):
             return False                    # stale: belongs to an interrupted utterance
         gain = 0.0 if self.muted else self.gain
         pcm = L.apply_gain(pcm, gain)
-        chunk = Queued(key, message_id, start, end, pcm, L.rms_windows(pcm, SAMPLE_RATE, 30.0))
+        chunk = Queued(key, message_id, start, end, L.rms_windows(pcm, SAMPLE_RATE, 30.0))
         chunk.s0 = self._written
         chunk.s1 = self._written + len(pcm) // BYTES_PER_SAMPLE
         self._written = chunk.s1
@@ -304,6 +303,11 @@ class AudioPlayer(QObject):
                 f = (pos - chunk.s0) / max(1, chunk.s1 - chunk.s0)
                 best = max(best, chunk.start + int(f * (chunk.end - chunk.start)))
         return best
+
+    def span(self) -> Optional[tuple[int, int]]:
+        """(start, end) in the raw text of the chunk being heard; of the last one heard in a gap."""
+        pos = self.heard_samples()
+        return next(((c.start, c.end) for c in reversed(self._chunks) if pos > c.s0), None)
 
     @property
     def playing(self) -> bool:

@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-30 (co): 0.96 pre-alpha — notes read aloud
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real voice reading a real note.**
+
+| item | result |
+|---|---|
+| Asked by the owner | a button that reads the notes of the knowledge base, or only selected text |
+| Reading | `SpeechDirector.read(key, pieces)`: pieces are taken one by one, `AHEAD` = 4 sentences; `reading`, `said()`, `heard_until(key)` |
+| What is said | `knowledge/aloud.py`: properties, comments, block marks, task and callout marks become spaces, so places stay the same; code is left out and tables are shortened by the segmenter as in a reply |
+| On the page | `Reader.set_heard` finds a place of the note in the shown text (links are shorter there); `NoteText.said` lights the sentence |
+| Ends when | the button, the Stop button in the header, a new reply, another conversation, or the end. Opening another note does not end it |
+| Limits | what is chosen in the reading view is read without following on the page; after a change to the note the voice goes on and the page stands still |
+| Not proven | the real voice: how a long note sounds, and the pauses between its sentences |
+| Tests | `tests/test_note_aloud.py`, 13 checks with a stand-in voice; full suite 4812 of 4812 |
+
 ## Checkpoint 2026-12-30 (cn): 0.95 pre-alpha — notes with pictures
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a piece of the screen, a search on the real web, and a drawing kept from the stage, all in the running app.**

@@ -438,7 +438,7 @@ ABILITIES: tuple[Ability, ...] = (
     _a("pictures", "I can show pictures from notes and Wikimedia.", "say \u201cshow me a picture of \u2026\u201d; the web needs the Web search switch.",
        _pictures),
     _a("images", "I can generate images with a local image model.", "say \u201cgenerate an image of \u2026\u201d.", _images),
-    _a("voice", "I can speak aloud and listen.", "press Ctrl+Space to talk; switches: Settings, Voice & appearance.", _voice),
+    _a("voice", "I can speak, read a note aloud, and listen.", "press Ctrl+Space to talk; switches: Settings, Voice & appearance.", _voice),
     _a("performance", "I can test my own speed.", "say \u201ctest your speed\u201d, or press Test now in the Performance panel (Ctrl+M).",
        _performance),
     _a("projects", "I can group chats into projects with their own instructions.", "open History at the top of the chat, New project\u2026.",

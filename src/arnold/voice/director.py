@@ -7,6 +7,10 @@ Speaking
     full opacity in step with the voice. Stop, a new turn or an error invalidates the
     utterance at once (pending synthesis is cancelled, queued audio discarded).
 
+Reading
+    ``read`` says any other text the same way (a note, or a piece of it). Only the next few sentences are made ahead, so a
+    long text begins as soon as a short one and a stop wastes nothing.
+
 Listening
     The mic records one utterance (MicRecorder), the worker transcribes it, and exactly one
     user message is sent (a repeated final callback for the same recording is ignored). If
@@ -19,7 +23,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Iterable, Iterator, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -46,11 +50,15 @@ class Utterance:
     text_len: int = 0
     paused: bool = False                            # nothing to say yet: the rest is still being thought or written
     opener_said: int = 0                            # the Conversational Cortex's lines spoken (or skipped)
+    source: Optional[Iterator[Chunk]] = None        # a text that is read: what is still to be said
+    begun: int = 0                                  # ... its chunks that were heard (or are being heard)
+    failed: int = 0                                 # ... those in a row that could not be made
     reply_begun: bool = False                       # the reply's first words arrived: no more Cortex lines
 
 
 # Silence this long inside an unfinished utterance is a pause (shorter gaps are ordinary breaths between sentences)
 PAUSE_GRACE_MS = 350
+AHEAD = 4                       # sentences of a text that is read, made before their turn
 
 
 class SpeechDirector(QObject):
@@ -197,6 +205,7 @@ class SpeechDirector(QObject):
         u = self.utterance
         if u is None or u.finished or req not in u.pending:
             return                                  # stale: an interrupted utterance
+        u.failed = 0
         u.ready[req] = pcm
         self._flush_ready(u)
 
@@ -221,6 +230,12 @@ class SpeechDirector(QObject):
                 if idx < u.next_index:
                     u.next_index -= 1
             self._flush_ready(u)
+            u.failed += 1
+            if u.source is not None and u.failed >= AHEAD:
+                self.voice_error.emit("The voice could not say this text.")
+                self.stop_speaking()
+                return
+            self._ahead(u)
             self._maybe_finish()
         elif req and req == self._transcribe_id:
             self._transcribe_id = ""
@@ -257,6 +272,9 @@ class SpeechDirector(QObject):
         if u is not None and u.paused and not u.finished:
             u.paused = False
             self.speech_resumed.emit(u.playback_id)
+        if u is not None and not u.finished and u.source is not None:
+            u.begun += 1
+            self._ahead(u)
 
     def _maybe_finish(self) -> None:
         u = self.utterance
@@ -300,6 +318,52 @@ class SpeechDirector(QObject):
         self.utterance = Utterance(message_id, self.player.begin())
         self._on_message_updated(message_id)
         return True
+
+    # -- reading a text --------------------------------------------------------------------------
+    def read(self, key: str, pieces: Iterable[tuple[int, str]]) -> bool:
+        """Read a text aloud: ``pieces`` are (where it begins, its words), taken one by one. ``heard_until(key)`` says how far it is."""
+        self.stop_speaking()
+        if not self.voice.output_enabled:
+            self.voice_error.emit("The voice is off or not ready (Settings \u2192 Voice).")
+            return False
+        u = Utterance(key, self.player.begin())
+        u.source = self._chunks(u, pieces)
+        self.utterance = u
+        self._ahead(u)
+        if not u.order and not u.finished:
+            u.finished = True
+        return bool(u.order)
+
+    def _chunks(self, u: Utterance, pieces: Iterable[tuple[int, str]]) -> Iterator[Chunk]:
+        for start, words in pieces:
+            voice, lang = self._choose_voice(words)          # (a note can change its language halfway)
+            u.voice, u.lang = voice, lang
+            for c in SpeechSegmenter(lang).feed(words, final=True):
+                yield Chunk(c.index, start + c.start, start + c.end, c.text)
+
+    def _ahead(self, u: Utterance) -> None:
+        while u.source is not None and not u.generation_done and len(u.order) - u.begun < AHEAD:
+            chunk = next(u.source, None)
+            if chunk is None:
+                u.generation_done = True
+                break
+            req = self.voice.speak(chunk.text, u.voice, u.lang, float(self.config.get("voice.speed", 1.0)))
+            if not req:
+                self.voice_error.emit("Speech synthesis is not available right now.")
+                self.stop_speaking()
+                return
+            u.pending[req] = chunk
+            u.order.append(req)
+
+    @property
+    def reading(self) -> str:
+        """The key of the text that is being read aloud, or ""."""
+        u = self.utterance
+        return u.message_id if u is not None and not u.finished and u.source is not None else ""
+
+    def said(self) -> Optional[tuple[int, int]]:
+        """Where the sentence of a read text stands that is being heard."""
+        return self.player.span() if self.reading else None
 
     def heard_until(self, message_id: str) -> Optional[int]:
         """How much of a voiced reply has been heard (raw offset); None = show it all."""

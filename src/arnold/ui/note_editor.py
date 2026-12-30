@@ -14,12 +14,13 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import quote, unquote
 
-from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QGuiApplication, QImage, QKeySequence, QShortcut, QSyntaxHighlighter, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLineEdit, QListWidget, QMenu, QPlainTextEdit, QSplitter, QToolButton, QToolTip, QVBoxLayout,
+from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLineEdit, QListWidget, QMenu, QPlainTextEdit, QSplitter, QTextEdit, QToolButton, QToolTip, QVBoxLayout,
                                QWidget)
 
 from ..core.background import run_in_background
+from ..knowledge import aloud
 from ..knowledge import note as N
 from ..knowledge import pictures as P
 from ..knowledge.files import Conflict, Text, VaultError
@@ -32,6 +33,7 @@ from .updates_page import _Tabs
 from .widgets import OneLine, Pill, ScrollColumn, button, flow, label
 
 SAVE_MS, PREVIEW_MS = 900, 160
+ALOUD = "Read aloud, or only what is chosen   Ctrl+Shift+R"
 NARROW = 620                                              # side by side needs this much; else one above the other
 _FRONT, _FENCED = 1, 100
 _LANGS = [None, *codetext.LANGS.values()]
@@ -140,6 +142,7 @@ class NoteText(QPlainTextEdit):
         self.setAccessibleName("The note's text")
         self.setCursorWidth(2)
         self.highlighter = Highlighter(self.document())
+        self._said: Optional[tuple[int, int]] = None      # the sentence that is being read aloud
         self.offered = QListWidget(self)                  # the notes that fit what follows "[[": a part of the page, no window
         self.offered.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.offered.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -244,6 +247,31 @@ class NoteText(QPlainTextEdit):
         else:
             self.wrap("`")
 
+    def said(self, span: Optional[tuple[int, int]]) -> None:
+        """The sentence that is being read aloud has a light behind it, and stays in sight as long as the reader does not look elsewhere."""
+        if span == self._said:
+            return
+        before, self._said = self.extraSelections(), span
+        if span is None:
+            self.setExtraSelections([])
+            return
+        text, mark = self.toPlainText(), QTextEdit.ExtraSelection()
+        mark.cursor = QTextCursor(self.document())
+        mark.cursor.setPosition(_units(text[:span[0]]))
+        mark.cursor.setPosition(_units(text[:span[0]] + text[span[0]:span[1]].rstrip()), QTextCursor.MoveMode.KeepAnchor)
+        mark.format.setBackground(QColor(theme.SELECTED_EDGE))
+        followed = not before or self._in_sight(before[0].cursor)
+        self.setExtraSelections([mark])
+        if followed and not self._in_sight(mark.cursor):
+            line = self.document().findBlock(mark.cursor.selectionStart()).firstLineNumber()
+            self.verticalScrollBar().setValue(max(0, line - 2))
+
+    def _in_sight(self, c: QTextCursor) -> bool:
+        end = QTextCursor(c)
+        end.clearSelection()
+        r = self.cursorRect(end)
+        return r.top() >= 0 and r.bottom() <= self.viewport().height()
+
     def canInsertFromMimeData(self, source) -> bool:  # noqa: N802
         return bool(brought(source)) or super().canInsertFromMimeData(source)
 
@@ -340,6 +368,11 @@ class NoteText(QPlainTextEdit):
                     return
 
 
+def _index(text: str, units: int) -> int:
+    """A place in Qt's text (UTF-16) as a place in Python's."""
+    return len(text.encode("utf-16-le", "surrogatepass")[:2 * units].decode("utf-16-le", "ignore"))
+
+
 def brought(source) -> list[tuple]:
     """The pictures in what is pasted or dropped: files, or the picture itself. Words that come with one (cells of a table) go first."""
     files = [Path(u.toLocalFile()) for u in source.urls() if u.isLocalFile() and P.is_picture(u.toLocalFile())] if source.hasUrls() else []
@@ -370,11 +403,15 @@ class Reader(ScrollColumn):
         self._views: list[BlockView] = []
         self.known = lambda _target: True
         self._path = ""
+        self._places: list[list[tuple[int, int]]] = []    # for each text: (a place in it, that place in the note) at every link
+        self._heard: Optional[int] = None
+        self._left_alone, self._went = True, 0            # the view goes along with the voice until it is moved by hand
 
     def show_text(self, path: str, text: str) -> None:
         note, self._path = N.parse(path, text), path
         keep = self.verticalScrollBar().value() if self.note is not None and self.note.path == path else 0
-        parts = self._parts(note, text)
+        self._places = []
+        parts = self._parts(note, text, self._places)
         kinds = [k if k == "text" else (k, t) for k, t in parts]
         chips = (note.front, note.tags, note.front_error)
         if self.note is None or self.note.path != path or kinds != getattr(self, "_kinds", None) or chips != self._chips:
@@ -396,12 +433,51 @@ class Reader(ScrollColumn):
                 child.installEventFilter(self)
                 child.setMouseTracking(True)
         self.verticalScrollBar().setValue(keep)
+        if self._heard is not None:
+            self.set_heard(self._heard, False)
+
+    def set_heard(self, heard: Optional[int], follow: bool = True) -> None:
+        """How far the voice has come in the note; what is not said yet is pale. None: nothing is read, all of it is as always."""
+        self._heard, last = heard, None
+        for view, places in zip(self._views, self._places):
+            if heard is None:
+                view.set_heard(None)
+                continue
+            at = next((p for p in reversed(places) if p[1] <= heard), None)
+            nxt = next((p for p in places if p[1] > heard), None)
+            here = 0 if at is None else at[0] + heard - at[1]
+            view.set_heard(here if nxt is None else min(here, nxt[0]))
+            if at is not None:
+                last = (view, view.heard)
+        if follow and last is not None:
+            self._follow(*last)
+
+    def _follow(self, view: BlockView, heard: int) -> None:
+        """What is being said stays in sight, unless the reader has scrolled somewhere else."""
+        block, widget = next(((b, w) for b, w in reversed(view.shown) if b.start <= heard), (None, None))
+        if widget is None or widget.height() < 1:
+            return
+        bar, room = self.verticalScrollBar(), self.viewport().height()
+        y = widget.mapTo(self.body, QPoint(0, 0)).y() + widget.height() * min(1.0, (heard - block.start) / max(1, len(block.text)))
+        if self._left_alone and bar.value() != self._went:
+            self._left_alone = False                      # moved by hand: it is theirs now
+        if self._left_alone and not bar.value() + 0.1 * room <= y <= bar.value() + 0.8 * room:
+            bar.setValue(round(y - 0.25 * room))
+        if self._left_alone:
+            self._went = bar.value()
+
+    def follow_voice(self) -> None:
+        self._left_alone, self._went = True, self.verticalScrollBar().value()
+
+    def chosen_text(self) -> str:
+        return next((t for v in self._views for p in v.findChildren(Prose) if (t := p.chosen_text())), "")
 
     @staticmethod
-    def _parts(note: N.Note, text: str) -> list[tuple[str, str]]:
+    def _parts(note: N.Note, text: str, places: Optional[list] = None) -> list[tuple[str, str]]:
         """The words, with links a click can be followed from, cut where a picture stands on a line of its own."""
         begin, out, at = N.split_front(text)[1], [], 0
-        words, at = "", begin
+        words, at, marks = "", begin, [(0, begin)]
+        places = [] if places is None else places
         for k in note.links:
             if k.start < at:
                 continue
@@ -410,12 +486,15 @@ class Reader(ScrollColumn):
             picture = k.embed and P.is_picture(k.target)
             if picture and not before.strip() and not after.strip():
                 out += [("text", words), ("picture", text[k.start:k.end])]
-                words = ""
+                places.append(marks)
+                words, marks = "", []
             else:
                 shown = (k.label or (f"{k.target} › {k.heading}" if k.heading else k.target)).replace("[", "(").replace("]", ")")
                 words += f"[{shown}](note:{quote(k.target + ('#' + k.heading if k.heading else ''), safe='')})"
             at = k.end
+            marks.append((len(words), at))
         out.append(("text", words + text[at:]))
+        places.append(marks)
         return out
 
     def _add_chips(self, note: N.Note) -> None:
@@ -509,6 +588,14 @@ class NoteView(QWidget):
         self.modes = _Tabs([("edit", "Edit"), ("split", "Split"), ("read", "Read")], 13)
         self.modes.changed.connect(lambda _m: self._show_mode())
         head.addWidget(self.modes)
+        self.speak = IconButton("speaker", ALOUD)
+        self.speak.clicked.connect(self.read_aloud)
+        self.speak.hide()
+        head.addWidget(self.speak)
+        self.voice = None                                 # the speech director, when there is one (``use_voice``)
+        self._reading: Optional[tuple] = None             # (its key, the note's path, the state of its words, a piece of it only?)
+        self._voice_timer = QTimer(self, interval=60)
+        self._voice_timer.timeout.connect(self._voice_moved)
         self.more = IconButton("more", "More for this note")
         self.more.clicked.connect(self._open_menu)
         head.addWidget(self.more)
@@ -579,11 +666,58 @@ class NoteView(QWidget):
         self.text.textChanged.connect(self._typed)
         self.text.verticalScrollBar().valueChanged.connect(self._scrolled)
         for keys, do in (("Ctrl+S", self.save), ("Ctrl+B", lambda: t.wrap("**")), ("Ctrl+I", lambda: t.wrap("*")), ("Ctrl+K", t.link), ("Ctrl+L", t.task),
-                         ("Ctrl+E", lambda: self.modes.select("edit" if self.modes.current == "read" else "read")), ("Ctrl+F", self.open_find)):
+                         ("Ctrl+E", lambda: self.modes.select("edit" if self.modes.current == "read" else "read")), ("Ctrl+F", self.open_find), ("Ctrl+Shift+R", self.read_aloud)):
             s = QShortcut(QKeySequence(keys), self, activated=do)
             s.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.modes.select("read", tell=False)                              # a note is read more often than written
         self._show_mode()
+
+    # -- the voice ------------------------------------------------------------------------------------------------------
+    def use_voice(self, director) -> None:
+        self.voice = director
+        self.speak.setVisible(director is not None)
+
+    def read_aloud(self) -> None:
+        """The whole note, or only what is chosen. While something is read, the same button ends it."""
+        if self.voice is None or self.base is None:
+            return
+        if self.voice.reading:
+            self.voice.stop_speaking()
+            self._voice_moved()
+            return
+        text, c, key = self.text.toPlainText(), self.text.textCursor(), f"note:{self.path}"
+        chosen = "" if self.modes.current == "edit" else self.reader.chosen_text()
+        if self.modes.current != "read" and c.hasSelection():
+            a, b = _index(text, c.selectionStart()), _index(text, c.selectionEnd())
+            ok, piece = self.voice.read(key, aloud.pieces(aloud.spoken(text), a, b)), True
+        elif chosen:                                      # chosen where it is read: the words as they stand there
+            ok, piece, key = self.voice.read("words", aloud.pieces(chosen, 0, len(chosen))), True, "words"
+        else:
+            ok, piece = self.voice.read(key, aloud.pieces(aloud.spoken(text), 0, len(text))), False
+        if ok:
+            self._reading = (key, self.path, self.text.document().revision(), piece)
+            self.reader.follow_voice()
+            self._voice_timer.start()
+        elif self.voice.voice.output_enabled:
+            self._say("There is nothing here to read aloud.", choices=False)
+        self._voice_moved()
+
+    def _voice_moved(self) -> None:
+        on = bool(self.voice.reading)
+        self.speak.set_icon("stop" if on else "speaker")
+        self.speak.setToolTip("Stop reading" if on else ALOUD)
+        self.speak.setAccessibleName("Stop reading" if on else "Read aloud")
+        r = self._reading
+        if not on or r is None or self.voice.reading != r[0]:
+            self._voice_timer.stop()
+            self._reading = None
+            self.text.said(None)
+            self.reader.set_heard(None)
+            return
+        same = r[1] == self.path and r[0] != "words" and self.text.document().revision() == r[2]      # another note, or changed since: the voice goes on, the page stands still
+        heard = self.voice.heard_until(r[0]) if same else None
+        self.reader.set_heard(heard if not r[3] else None)
+        self.text.said(self.voice.said() if same else None)
 
     # -- pictures -------------------------------------------------------------------------------------------------------
     def picture_menu(self, menu: QMenu) -> None:

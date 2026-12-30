@@ -308,6 +308,7 @@ class KnowledgePage(QWidget):
         self.note.changed.connect(self._on_note)
         self.note.picture.connect(self._show_picture)
         self.note.web = self.search_picture
+        self.note.use_voice(getattr(services, "speech", None))
         blank = QWidget()
         inner = QVBoxLayout(blank)
         inner.addStretch(1)

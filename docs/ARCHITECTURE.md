@@ -226,6 +226,10 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
   the owner dictates is written at once; what was learned in the chat becomes a proposal (`proposals.json`), and a no is remembered.
   Lines go under "Noted by Arnold" with their origin and date, every write is in `written.jsonl` and the text before it in `history/`.
 * `review.py` compares notes with each other and finds the old, the open, the missing and the contradictory. It changes nothing.
+* `pictures.py` (0.95): a picture is a file of the vault, named in the note as Obsidian does (`![[Name.jpg]]`, `*Caption. Source.*` under it).
+  `visual.images.redraw` makes every one anew from its pixels before `Files.add_picture` keeps it; nothing is replaced. A reply that holds such
+  a line shows the file (`blocks.BlockView.look_in`), and can name nothing outside the vault. `find` serves "show me a picture of" before the web.
+* `aloud.py` (0.96): a note as it is said, with every letter in its place. `SpeechDirector.read` takes any text in pieces, four sentences ahead.
 * `ui/note_editor.py` never drops words: autosave off the window's thread, a bar for conflicts, `rescue()` writes beside the note when
   Arnold closes during one. Notes are shown as data: no HTML, pictures only from the vault, only http(s) and mailto links leave it.
 

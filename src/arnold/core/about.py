@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.95"
+VERSION = "0.96"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,13 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.96", "2026-12-30", [
+        "A button beside Edit, Split and Read reads the open note aloud, and ends it again (Ctrl+Shift+R). When something is chosen in the note, only that is read",
+        "The page follows the voice: while reading, what is not said yet is pale, as in the chat; while writing, the sentence being said has a light behind it. The view goes along until you move it yourself",
+        "What you do not see in a note is not said either: its properties, comments, code, and the marks of tasks, links and callouts. Of a table only the headings are said",
+        "Each part of a note gets the voice of its language, English or Portuguese",
+        "A long note begins as soon as a short one: only the next four sentences are made ahead, so a stop wastes nothing. Sound that was heard is no longer kept in memory",
+    ]),
     ("0.95", "2026-12-30", [
         "A note can hold pictures. Paste one, drop files on the note, or press Picture above the text: a file, the clipboard, a piece of the screen, or the web. In a note that is being read, a picture goes to its end",
         "Pictures from the web are looked for in a window of their own, with words you see and send yourself. They come from Wikipedia, only while Web search is on, and their source is written under them",
@@ -887,7 +894,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.95 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut, a map of the notes that lives, pictures in the notes and in the chat", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.96 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut, a map of the notes that lives, pictures in the notes and in the chat, notes read aloud", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "
@@ -903,7 +910,7 @@ MILESTONES = [
 CAN = [
     "chat with a local model (llama.cpp on this computer) or an OpenAI-compatible API, switching models "
     "without losing the conversation",
-    "listen and speak (local speech recognition and voice)",
+    "listen and speak (local speech recognition and voice), and read a note, or the part of it that is chosen, aloud",
     "draw interactive visuals beside an answer, up to four views in one set that move with the words: 114 types, 80 of "
     "them charts, with diagrams, timelines, calendars, data sheets, globes and maps, 3D scenes and molecules, scenes of "
     "formulas, animated system diagrams, maths worked step by step, animations, logic circuits, short lessons with "

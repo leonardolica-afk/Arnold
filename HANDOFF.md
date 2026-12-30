@@ -1,6 +1,6 @@
-# Arnold: handoff (2026-12-29, brought to 0.92 on 2026-12-30)
+# Arnold: handoff (2026-12-29, brought to 0.96 on 2026-12-30)
 
-This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.92, what the owner asked for,
+This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.96, what the owner asked for,
 how each thing was checked, what comes next, and which mistakes not to repeat.
 
 Earlier handoffs: `docs/history/HANDOFF-2026-12-28.md` (0.69; its sections 4 to 6 still hold and are not repeated here), and older ones beside it.
@@ -23,18 +23,18 @@ ran on 2026-12-30; since 0.89 short, easy questions are answered this way too: s
 | Repository | https://github.com/leonardolica-afk/Arnold (**public**, no licence yet) |
 | Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (95 commits on top of it) |
 | Other branches | `main` = tag `v0.01-pre-alpha`; `ui-polish` = `e7f3ab1`; `origin/claude/project-thread-4ryn1l` = the vault's password; carried over in 0.80, the branch can go |
-| Code | one commit for each version from 0.84 on; up to 0.88 pushed, 0.89 to 0.92 local |
-| Version | 0.92 pre-alpha, 2026-12-30. The source of truth is `src/arnold/core/about.py` |
+| Code | one commit for each version from 0.84 on, all pushed to the work branch |
+| Version | 0.96 pre-alpha, 2026-12-30. The source of truth is `src/arnold/core/about.py` |
 | Machine | Windows 11 Pro; Ryzen 9 5900X (24 threads); 96 GB RAM; RTX 4070 Ti 12 GB; 3840 × 2160 at 120 Hz, scale 150 % |
 | Project folder | `C:\Users\Lica\OneDrive\Área de Trabalho\Arnold`. The "Á" matters |
-| Last full suite | **4718 of 4718 passed**, 16 processes, 89 s (`scripts/run_tests.py`, 2026-12-30) |
+| Last full suite | **4812 of 4812 passed**, 16 processes, 105 s (`scripts/run_tests.py`, 2026-12-30) |
 
 **Reading order:** `docs/PRIORITIES.md` (the skill `recurring-limits` runs first); this page; `docs/ROADMAP.md` (stages A to G up to 1.0); `AGENTS.md`; `CLAUDE.md`;
-`docs/STATUS.md`, checkpoints (bo) to (ck); `docs/ARCHITECTURE.md` for the part you touch.
+`docs/STATUS.md`, checkpoints (bo) to (co); `docs/ARCHITECTURE.md` for the part you touch.
 
 **A first message for the next session:**
 
-> Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I used 0.92
+> Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I used 0.96
 > for a while: read performance.jsonl and the log, tell me whether easy questions start at once and whether the last layers came
 > back to the card, and go on with 3.1. This is what I noticed on the screen: ...
 
@@ -76,6 +76,10 @@ local, open and configurable, working with online models through a router, and l
 | The history on Updates up to today, and a RULE that every new version ends with its whole entry | done: summary, in depth, every change, pictures, the story; `record/complete.py` asked by the tests and by a hook before `git commit` | 0.90 | tests, pictures of the page; the hook tried on a real commit |
 | "Fix them all": the interface list, made from pictures of every page | done, nine points; one was no fault | 0.91 | 13 tests that failed before, pictures; not seen in the running app |
 | The missing layers | done: also moves when all of them fit; the panel says what is in the way | 0.92 | stand-in model; no real move seen yet |
+| Chat and chain of thought are cut off when made narrow | done: a panel follows its edge while it is dragged, and nothing in a page is wider than what one sees | 0.93 | 4 tests that failed before, pictures at 310 and 330 pixels |
+| The knowledge map: a boundary to drag, life while idle, names that leave a crowd | done | 0.94 | 14 tests, pictures at four zooms; its movement was not seen in the running app |
+| Pictures in the notes, the chat and on the stage, from the web or the notes | done: paste, drop, file, a piece of the screen, Wikipedia, "Keep in a note", "note this"; "show me a picture of" looks in the notes first | 0.95 | tests, pictures; the three ways through Windows, the web and the stage only with stand-ins |
+| A button that reads a note aloud, or only what is chosen | done | 0.96 | 13 tests with a stand-in voice; nobody has heard the real one read a note |
 | The same for easy questions | done; harder ones and web searches still think | 0.89 | the real model: 18 answers read side by side; the rule itself with a stand-in server |
 | Interface repairs | wait for the owner's list and pictures | - | 3.2 |
 
@@ -296,16 +300,16 @@ Git here is portable: put `%LOCALAPPDATA%\Programs\MinGit\cmd` in front of `PATH
 ## 10. Thoughts
 
 * **Speed comes before any feature.** Its second cause is now understood instead of worked around; one trial decides how far the cure goes.
-* **Most of 0.81 to 0.92 stands on tests and pictures alone** (the trial of 0.89 is the exception). That is too many versions without real use. No stage B before the owner has used this one.
+* **Most of 0.81 to 0.96 stands on tests and pictures alone** (the trial of 0.89 is the exception). That is too many versions without real use. No stage B before the owner has used this one.
 * **Ten minutes of real use changed the plan** that a day of tests had confirmed. Ask for them after every version that touches the turn.
 * **The score is a means.** If it disagrees with how a reply felt, change the score.
 * **After speed, truth:** figures with their sources. An Arnold that knows what it can do is built, not proven.
 * **`chat.py` is still the debt.** 0.85 to 0.88 added more to it. Split it before the router or recall goes in.
-* **One flaky test:** `test_the_review_on_the_page` failed once under full load (scroll position looked at after 0.3 s) and again on 2026-12-30: it scrolled before the page was laid out. It waits for the layout now (0.92).
+* **One flaky test:** `test_the_review_on_the_page` failed once under full load (scroll position looked at after 0.3 s) and again on 2026-12-30: it scrolled before the page was laid out. It waits for the layout now (0.92). The third time (0.95) showed a real fault behind it: a list drawn twice in a row lost its place. Fixed, with a check that failed on the old file.
 
 ---
 
 ## 11. How this file is made
 
-By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one was updated in the same work stream (0.84 to 0.92) and is
+By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one was updated in the same work stream (0.84 to 0.96) and is
 shorter than usual: what did not change since 2026-12-28 is linked, not copied. To change what goes in, edit the skill.

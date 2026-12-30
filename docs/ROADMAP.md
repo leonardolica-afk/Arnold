@@ -30,6 +30,8 @@ After 1.0: reviewed changes to its own personality, measuring continuity (steps 
 | The history on Updates, and the rule that keeps it complete | 0.90 |
 | Interface repairs | 0.91: the list made from pictures of every page; the owner's own eye is still missing |
 | The last layers of the big model | 0.92; not yet seen with the real model |
+| Panels that are never cut off, a living map of the notes | 0.93, 0.94 |
+| Pictures in the notes and in the chat, notes read aloud | 0.95, 0.96; the real voice, the real screen and the real web are still to be tried |
 | Checks by hand: a visible browser session, a real API, a remembered key after a restart, the real window from 0.75 on | the owner |
 
 ## Decisions already made

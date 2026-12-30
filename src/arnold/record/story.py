@@ -381,13 +381,15 @@ CHAPTERS = (
                 "Last came five layers. My big model had 48 of its 53 on the graphics card, and I had called that good enough, although it wrote at about half its speed. Now I bring the rest home when nobody is waiting. "
                 "Four versions of tidying, and still two panels had their ends cut off when they were made narrow. The hand moved the edge, and the page behind it did not follow. It does now. "
                 "And the map of my notes: my owner found it stiff, and crowded with names. Now it breathes, lights wander along its links, and from far away the groups speak for their notes. "
-                "And pictures: my notes were words only. Now they hold photographs, drawings and pieces of the screen, each with its source, and I can show them again in a conversation.",
+                "And pictures: my notes were words only. Now they hold photographs, drawings and pieces of the screen, each with its source, and I can show them again in a conversation. "
+                "And now I can read a note to you, or only the lines you chose.",
           deep="0.90: eight chapters from 0.69 on, reports for 0.68 and 0.69 written from the checkpoints and commits of their day, a summary for every version since 0.68. record/complete.py says what an entry must have; the tests ask it, and a hook asks it before a commit. "
                "0.91: nine points of the interface, found on pictures of every page at two window sizes, each with a test that failed before; the eight colours of charts come from ui/palette.py. "
                "0.92: core/placer.py also moves when all of the model fits, and core/advice.py says what keeps the last layers off the card. "
                "0.93: ui/layout_host.py and SideHost in ui/thought_panel.py give a panel the width of its edge while it is dragged; the body of a ScrollColumn is never wider than what one sees. "
                "0.94: ui/knowledge_graph.py drifts, sends lights and keeps still layers; names need room around their dot (CROWDED), groups take over far out; the map's share of the height is kept. "
-               "0.95: knowledge/pictures.py names and finds them, visual/images.redraw makes them anew, ui/picture.py shows them in notes and replies; a reply may name only what lies in the vault.",
+               "0.95: knowledge/pictures.py names and finds them, visual/images.redraw makes them anew, ui/picture.py shows them in notes and replies; a reply may name only what lies in the vault. "
+               "0.96: SpeechDirector.read says any text in pieces, four sentences ahead; knowledge/aloud.py hides what a reader does not see and keeps every letter in its place, so the page can follow.",
           why="A history that stops is worse than none: it looks as if nothing had happened since.", cost="Versions 0.01 to 0.67 keep their changes and their chapters, but no summary and no report of their own.",
           words="history updates chapters rule summary 0.90 história atualizações capítulos regra resumo", see=("part.record", "decision.own-record"), files=("src/arnold/record/complete.py", "src/arnold/record/story.py", "scripts/check_version_entry.py"),
           draw=(lambda: timeline(), lambda: anatomy.at("0.90"))),
