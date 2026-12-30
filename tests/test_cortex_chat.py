@@ -184,6 +184,26 @@ def test_the_model_waits_only_so_long_for_the_first_take(qapp, world, monkeypatc
     assert "[Your quick first take" not in str(world.model.posts()[0]["payload"]["messages"])
 
 
+def test_a_reply_that_comes_at_once_waits_for_no_first_take(qapp, world, monkeypatch):
+    """Muse Glimmer thinks, but an easy question is begun for it (0.89): a guess before that would only hold the answer back."""
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
+    world.s.config.set("reasoning.effort", "medium")
+    world.s.runtime.model = {"filename": "Muse-Glimmer-1.5-30B-IQ2_XS.gguf", "key": "k1"}
+    world.model.reply = "The wings push air down."
+    reply = turn(qapp, world, "how does a plane stay in the air?")
+    assert reply["content"] == "The wings push air down." and not reply.get("opener") and world.cortex.posts() == []
+    assert world.model.posts()[-1]["payload"]["messages"][-1] == {"role": "assistant", "content": "\n"}
+
+
+def test_a_web_search_still_thinks_and_gets_its_first_take(qapp, world, monkeypatch):
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
+    world.s.config.set("reasoning.effort", "medium")
+    world.s.runtime.model = {"filename": "Muse-Glimmer-1.5-30B-IQ2_XS.gguf", "key": "k1"}
+    world.model.script = [("delay", 1.0, "Lula.")]
+    turn(qapp, world, "who is the president of brazil?", search=True)
+    assert world.cortex.posts() and world.model.posts()[-1]["payload"]["messages"][-1]["role"] == "user"
+
+
 def test_stop_while_the_model_waits_for_the_first_take(qapp, world, monkeypatch):
     monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
     world.cortex.script = [("delay", 1.0, OPENER)]

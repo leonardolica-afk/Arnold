@@ -10,8 +10,10 @@ Nothing else may be sent for it: the server sees the trailing message by itself,
 ``add_generation_prompt`` (on unless it is switched off) is refused. ``thinking.no_thinking()`` may stay in the request.
 
 Since 0.88 the chat does this where the model shall not think at all (``ChatSession._begins``): asked again after a thought that did not
-end, a greeting, "At once" in Settings. Whether the real model answers an ordinary question well this way, and from which first letters,
-is what ``scripts/answer_now_trial.py`` finds out; until then an ordinary turn thinks as before. Pure: no Qt, no network.
+end, a greeting, "At once" in Settings. Since 0.89 also for a short question that needs no care (``thinking.at_once``). The trial with the
+real model (``scripts/answer_now_trial.py``, 2026-12-30, six questions) showed why, and where it ends: with a line break the first word
+came after 0.13 s instead of 3.3, and the five easy answers were as good; the one puzzle was answered wrong (28 and 14 for 24 and 18), after
+17 s of thought right. Begun with "Well," it answered more thinly ("I am no authority on botany, but"). Pure: no Qt, no network.
 """
 from __future__ import annotations
 

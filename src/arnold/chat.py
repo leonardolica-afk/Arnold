@@ -41,7 +41,7 @@ from .llm.endpoints import EndpointUnavailable, resolve
 from .llm import remote
 from .llm.protocol import json_schema_format
 from .llm import answer_now
-from .llm.thinking import LEAST, NONE, allowed_s, no_thinking, strength
+from .llm.thinking import LEAST, NONE, allowed_s, at_once, no_thinking, strength
 from .llm.thinking import budget as thinking_budget
 from .record import speak as self_talk
 from .record import turn as self_turn
@@ -997,8 +997,9 @@ class ChatSession(QObject):
         # The bicameral mind: small talk goes to the Conversational Cortex alone; on a slow turn it says one
         # guarded line at once while the reasoning model works (cortex/route.py).
         cortex_ep, route, slow = self._cortex_endpoint(), None, ""
+        direct = not query and not self._visual_first(plan, current) and self._answers_at_once(endpoint, text)
         if cortex_ep is not None:
-            waits = self._local_thinks() if endpoint.kind == "local" else self._remote_waits(endpoint)
+            waits = self._local_thinks() and not direct if endpoint.kind == "local" else self._remote_waits(endpoint)
             slow = "search" if query else "visual" if self._visual_first(plan, current) else "thinking" if waits else ""
             # "ok" after the model's "Want me to draw it?" is a yes the model must hear; thanks after the Cortex's
             # own "What brings you by?" is still small talk
@@ -1045,7 +1046,7 @@ class ChatSession(QObject):
         self._turn_plan = (plan, plan.question or text, current, endpoint)
         self.ahead.stop()
         self._turn_ctx = {"endpoint": endpoint, "system": system, "prompt": prompt, "max_tokens": max_tokens,
-                          "reserve": reserve, "searched": False, "query": query, "question": plan.question or text}
+                          "reserve": reserve, "searched": False, "query": query, "question": plan.question or text, "direct": direct}
         if route is not None and route.opener:
             self._start_opener(cortex_ep, text, slow, query or "", plan, assistant)     # its first take
 
@@ -2019,11 +2020,19 @@ class ChatSession(QObject):
         return isinstance(model, dict) and answer_now.applies(model.get("filename") or "")
 
     def _begins(self, endpoint, think: bool) -> bool:
-        """Is the reply begun for the model? Only where it shall not think at all: asked again after a thought that did not end,
-        a greeting, or "At once" in Settings. An ordinary turn is as before until the owner's trial has shown how it answers."""
+        """Is the reply begun for the model? Where it shall not think at all (asked again after a thought that did not end, a
+        greeting, "At once" in Settings), and for a question that needs no thought (``_answers_at_once``). What the web found is
+        thought about: the trial had no such question."""
         if endpoint.kind != "local" or endpoint.model == CORTEX_ALIAS or self._no_opening or not self._deaf():
             return False
-        return not think or self.s.config.get("reasoning.effort", "") == NONE
+        ctx = self._turn_ctx or {}
+        return not think or self.s.config.get("reasoning.effort", "") == NONE or bool(ctx.get("direct") and not ctx.get("searched"))
+
+    def _answers_at_once(self, endpoint, text: str) -> bool:
+        """An easy question for a model whose thinking cannot be ended: it answers without a thought, unless "Deep" or the
+        model's own default is chosen in Settings."""
+        return endpoint.kind == "local" and not self._no_opening and self._deaf() and at_once(text) \
+            and self.s.config.get("reasoning.effort", "") in ("low", "medium")
 
     def _runs_on(self) -> bool:
         """Does the loaded model go on thinking when it is told to stop? Seen before, or known of its family (llm/answer_now.py)."""

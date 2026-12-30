@@ -31,6 +31,19 @@ def easy(text: str) -> bool:
     return 0 < len((text or "").split()) <= 12 and not _HARD.search(text or "")
 
 
+_CARE = re.compile(r"(?i)\b(?:how (?:many|much|old)|percent|quant[oa]s?|quão|por cento|sure|certeza|wrong|errad[oa]s?|mistake|incorrect|again|de novo|"
+                   r"novamente|check|verify|confira|confirme|verifi(?:que|car)|should (?:i|we)|devo|devemos|better|best|melhor(?:es)?|worth|"
+                   r"vale a pena|decide|decid[ao]|code|código|function|função|script|regex|sql|python|think|pense|carefully|puzzle|riddle|charada|"
+                   r"enigma|logic|lógica)\b|\d.*?\D\d")
+
+
+def at_once(text: str) -> bool:
+    """Is this answered well without any thought? Narrower than ``easy``: nothing to count, to check again, to weigh up or to
+    program. In the trial of 2026-12-30 (``scripts/answer_now_trial.py``) five easy questions of five were answered as well as
+    after a thought, and the one puzzle was answered wrong. When in doubt it thinks."""
+    return easy(text) and not _CARE.search(text)
+
+
 def allowed_s(text: str, limit_s: float) -> float:
     """How long it may think about this message: the user's limit, a third of it for an easy one (0: no limit)."""
     return limit_s / 3 if easy(text) else limit_s

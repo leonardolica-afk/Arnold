@@ -150,7 +150,42 @@ LONG = "why does ice float on the ocean in the winter months?"
 BEGUN = {"role": "assistant", "content": "\n"}
 
 
-def test_an_ordinary_turn_is_not_begun(world):
+HARD = "why does the tide come twice a day, although the moon passes over us only once, and why not equally high?"
+
+
+# The trial of 2026-12-30 with the real model: begun with a line break, five easy answers of five were good after 0.1 s instead of
+# 3.3 s, and the one puzzle was answered wrong. So the short ones are begun, and everything that needs care thinks first.
+@pytest.mark.parametrize("text", [q.text for q in T.QUESTIONS if not q.hard] + [LONG, "who was Machado de Assis?", "e por que as folhas caem?"])
+def test_what_is_answered_at_once(text):
+    assert thinking.at_once(text)
+
+
+@pytest.mark.parametrize("text", ["", HARD, *(q.text for q in T.QUESTIONS if q.hard),
+                                  "what is 17 times 23?", "quanto é 15 por cento de 80?", "how many days until Easter?", "quantas horas faltam?",
+                                  "are you sure?", "tem certeza?", "that is wrong", "isso está errado", "check that again", "confira de novo",
+                                  "should I sell the car or keep it?", "devo trocar de emprego?", "which one is better?", "qual é o melhor?",
+                                  "write a python function for it", "escreva um script para isso", "compare the two", "think carefully", "pense bem"])
+def test_what_still_thinks_first(text):
+    assert not thinking.at_once(text)
+
+
+def test_an_easy_question_is_begun_and_a_hard_one_thinks(world):
+    world.server.script = ["Because it is less dense."]
+    assert world.sent(LONG)[-1]["messages"][-1] == BEGUN
+    assert world.chat.conversation.messages[-1]["content"] == "Because it is less dense."
+    world.server.script = ["Because of two bulges."]
+    assert world.sent(HARD)[-1]["messages"][-1]["role"] == "user"
+
+
+@pytest.mark.parametrize("effort, begun", [("low", True), ("medium", True), ("xhigh", False), ("", False)])
+def test_who_asked_for_deep_thought_gets_it(world, effort, begun):
+    world.config.set("reasoning.effort", effort)
+    world.server.script = ["Because it is less dense."]
+    assert (world.sent(LONG)[-1]["messages"][-1] == BEGUN) is begun
+
+
+def test_a_model_that_can_be_told_to_stop_is_not_begun(world):
+    world.runtime.model = {"filename": "Qwen3-8B-Q4_K_M.gguf", "key": "k2"}
     world.server.script = ["Because it is less dense."]
     assert world.sent(LONG)[-1]["messages"][-1]["role"] == "user"
 

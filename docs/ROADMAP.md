@@ -26,7 +26,7 @@ After 1.0: reviewed changes to its own personality, measuring continuity (steps 
 | API: answers that are not cut, the thinking knob, limits explained and waited for, a larger context | 0.85; a real provider is still to be tried by the owner |
 | A sense of time | 0.86 |
 | Arnold knows what it can and cannot do | 0.87 |
-| The big model starts its answer at once | 0.88 uses it where the model shall not think at all ("Answer now", too long a thought, "At once"); for every turn it waits for the trial (`scripts/answer_now_trial.py`), which the owner starts |
+| The big model starts its answer at once | 0.88 where the model shall not think at all ("Answer now", too long a thought, "At once"); 0.89 for short, easy questions, after the trial with the real model on 2026-12-30. Harder ones and web searches still think |
 | Interface repairs | waits for the owner's list and pictures |
 | Checks by hand: a visible browser session, a real API, a remembered key after a restart, the real window from 0.75 on | the owner |
 

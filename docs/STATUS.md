@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-30 (ch): 0.89 pre-alpha — easy questions, answered at once
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's own conversations in the running app.**
+
+| item | result |
+|---|---|
+| The trial with the real model (the owner's yes, 2026-12-30) | 18 answers by Muse Glimmer 30B, 53 of 53 layers on the card, 32 tokens/s. Medians for five easy questions: first word 3.32 s as before, 0.13 s begun with a line break, 0.13 s begun with a word |
+| Quality, read side by side | line break: five of five as good as after a thought. A word: thinner, one began "I am no authority". The one puzzle: right after 17 s of thought, **wrong** with a line break, right with a word (one run each) |
+| Built in | `thinking.at_once`: at most 12 words and nothing to count, check, weigh up or program. Then `ChatSession._begins` begins the reply with a line break. "Deep" and the model's own default always think |
+| Not begun | web searches and explicit visuals: the trial had none. They think as before |
+| The first take | is left out where the reply comes at once, as for models that never think |
+| Seen in the log | reading ahead works in real replies: 1.0 to 5.5 s saved in each of six |
+| Found, not changed | the same model wrote 32 tokens/s with 53 layers on the card and 11 to 15 with 48. `core/placer.py` asks for 15 % more layers before it loads again, so it never fetches the last five |
+| Not proven | the rule inside the running app; the trial's prompt was short, a real one holds notes, facts and history |
+| Tests | full suite 4633 of 4633 |
+
 ## Checkpoint 2026-12-29 (cg): 0.88 pre-alpha — an "Answer now" that works
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real model (`scripts/answer_now_trial.py`, started by the owner).**

@@ -17,14 +17,19 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.88"
+VERSION = "0.89"
 STAGE = "pre-alpha"
-RELEASED = "2026-12-29"
+RELEASED = "2026-12-30"
 
 TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 events
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.89", "2026-12-30", [
+        "Short, easy questions are answered at once by the big model too: in a trial with the real model the first word came after 0.13 seconds instead of 3.3, and the answers were as good",
+        "What needs care still thinks first: counting, puzzles, code, \"are you sure?\", \"which is better?\", anything longer, and what a web search found. In the trial the one puzzle was answered wrong without a thought. \"Deep\" in Settings always thinks",
+        "Where the big model answers at once, I no longer hold it back for the small one's first guess",
+    ]),
     ("0.88", "2026-12-29", [
         "\"Answer now\" works on the big model: it used to wait 12 seconds for an order this model cannot follow, and then let it think again. Now I begin the reply myself and it goes on from there",
         "The setting \"At once (no thinking)\" means what it says for this model too; ordinary questions still think first until a trial has shown how good the quick answers are",
@@ -841,7 +846,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.88: updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.89 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "

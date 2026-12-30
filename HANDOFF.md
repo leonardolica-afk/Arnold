@@ -1,6 +1,6 @@
-# Arnold: handoff (2026-12-29)
+# Arnold: handoff (2026-12-29, brought to 0.89 on 2026-12-30)
 
-This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.88, what the owner asked for,
+This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.89, what the owner asked for,
 how each thing was checked, what comes next, and which mistakes not to repeat.
 
 Earlier handoffs: `docs/history/HANDOFF-2026-12-28.md` (0.69; its sections 4 to 6 still hold and are not repeated here), and older ones beside it.
@@ -11,7 +11,8 @@ decided once, when the model loads, by what other programs hold in that second. 
 showed the second cause: **a model that goes on thinking after it was told to stop** (first words after 58 to 86 s). 0.79 asks for less thinking. The next log (0.80, read on 2026-12-29) says
 that this is not enough: 19 and 57 s of thinking in two replies. On 2026-12-29 the source of llama.cpp showed why: for this family of models **the
 thinking budget and the order to stop do nothing**, although the server answers "success". 0.88 begins the reply for the model instead, where it shall
-not think at all. Whether to do so for every question is decided by a trial that the owner starts: section 3.1.
+not think at all. The trial with the real model
+ran on 2026-12-30; since 0.89 short, easy questions are answered this way too: section 3.1.
 
 ---
 
@@ -22,8 +23,8 @@ not think at all. Whether to do so for every question is decided by a trial that
 | Repository | https://github.com/leonardolica-afk/Arnold (**public**, no licence yet) |
 | Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (95 commits on top of it) |
 | Other branches | `main` = tag `v0.01-pre-alpha`; `ui-polish` = `e7f3ab1`; `origin/claude/project-thread-4ryn1l` = the vault's password; carried over in 0.80, the branch can go |
-| Code | HEAD is the 0.88 commit, pushed; one commit for each version 0.84 to 0.88 |
-| Version | 0.88 pre-alpha, 2026-12-29. The source of truth is `src/arnold/core/about.py` |
+| Code | one commit for each version from 0.84 on; up to 0.88 pushed, 0.89 local |
+| Version | 0.89 pre-alpha, 2026-12-30. The source of truth is `src/arnold/core/about.py` |
 | Machine | Windows 11 Pro; Ryzen 9 5900X (24 threads); 96 GB RAM; RTX 4070 Ti 12 GB; 3840 × 2160 at 120 Hz, scale 150 % |
 | Project folder | `C:\Users\Lica\OneDrive\Área de Trabalho\Arnold`. The "Á" matters |
 | Last full suite | **4593 of 4593 passed**, 16 processes, 94 s (`scripts/run_tests.py`, 2026-12-29) |
@@ -33,8 +34,8 @@ not think at all. Whether to do so for every question is decided by a trial that
 
 **A first message for the next session:**
 
-> Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I ran
-> scripts/answer_now_trial.py: read the newest file in benchmarks/runs/answer-now, tell me what it shows, and build the winner in.
+> Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I used 0.89
+> for a while: read performance.jsonl, tell me whether easy questions start at once, and go on with 3.1.
 > Here is my list of interface problems, with pictures: ...
 
 ---
@@ -72,7 +73,7 @@ local, open and configurable, working with online models through a router, and l
 | A sense of time | done | 0.86 | tests with a fixed clock; no real model has spoken of it |
 | Arnold knows what it can and cannot do | done, 14 abilities and 8 limits with their state | 0.87 | over 300 tests; no real model has used the lines |
 | An "Answer now" that works on the big model | done for "Answer now", too long a thought, a greeting and "At once" | 0.88 | source of the server, stand-in server. **The real model was not asked** |
-| The same for every question | waits for the owner's trial | - | 3.1 |
+| The same for easy questions | done; harder ones and web searches still think | 0.89 | the real model: 18 answers read side by side; the rule itself with a stand-in server |
 | Interface repairs | wait for the owner's list and pictures | - | 3.2 |
 
 So phase one is finished **in code**, not yet in evidence: what is left needs the owner at the computer.
@@ -101,25 +102,24 @@ model is not run before stage F, and nothing changes the computer before the per
 
 `docs/PRIORITIES.md` holds the counts behind this order.
 
-### 3.1 The trial (only the owner starts it: it runs the model)
+### 3.1 The first word: what the trial showed, and what is left
 
-Close Arnold, then:
+The trial ran on 2026-12-30 with the owner's yes (`scripts/answer_now_trial.py`; the answers are in `benchmarks/runs/answer-now/`). Muse Glimmer 30B, all
+53 layers on the card, 32 tokens a second:
 
-```powershell
-.venv\Scripts\python.exe scripts\answer_now_trial.py            # --dry-run shows what would be sent and loads nothing
-```
+| way | first word, easy (median of 5) | easy answers | the puzzle |
+|---|---|---|---|
+| thinks first | 3.32 s | good | right, after 17.6 s |
+| begun with a line break | 0.13 s | as good | **wrong** |
+| begun with a word | 0.13 s | thinner | right (one run) |
 
-Six questions in three ways: as today, begun with a line break, begun with a word ("Well," / "Bem,"). It ends with medians and the answers side by side, and
-writes them to `benchmarks/runs/answer-now/`.
-
-| if | then |
-|---|---|
-| the begun answers are as good for easy questions | let `ChatSession._begins` (`chat.py`) also say yes when `thinking.easy(text)`; keep thinking for the hard ones |
-| they are good with a word, poor with a line break | change `LINE` in `llm/answer_now.py`; then the word must also be shown: use `joined` in `_on_delta` |
-| they are poor | leave it as it is: only where the model shall not think at all |
-| they come out empty, or the server refuses | the chat already goes back to the usual way until the next start; the log says "a begun reply brought nothing" |
-
-The same can be felt in Arnold without the trial: Settings, Reasoning, Thinking effort, "At once (no thinking)".
+So 0.89 begins the reply for what `thinking.at_once` calls easy. Left to do, in order:
+1. **Look at real replies** (`performance.jsonl`, `version` 0.89): `first_word_s` of easy questions should be the reading time alone, 1 to 5 s.
+2. **Web searches still think** (three of the ten latest long thoughts). The trial needs questions with search results in the prompt; then drop `not query` in `send` and the `searched` test in `_begins`.
+   It runs the real model: ask first.
+3. **The last five layers.** 53 of 53 on the card wrote 32 tokens a second, 48 of 53 wrote 11 to 15. `core/placer.py` needs `GAIN` 15 % more before it loads again,
+   which is impossible from 48 of 53. Let it move too when all layers would fit. With "Balanced" (2 GB kept free) they fit only while other programs hold
+   less than about 2.2 GB; "Strong" (1.5 GB) would leave room. Whether that stays smooth on the owner's screen is not measured.
 
 Also read the log: `performance.jsonl` in the data folder (reading is allowed, writing is not), rows with `version` 0.81 or later.
 
@@ -169,7 +169,7 @@ And the questions about 0.75 to 0.87:
 
 ### 3.4 Decisions that belong to the owner
 
-* May "At once" become the rule for easy questions (after the trial)?
+* May answers from a web search come without a thought, after a trial?
 * Which models may be on the router's list, and what must never leave the computer, even in Auto?
 * Merge PR #2 into `ui-polish`, then `main`. Choose a licence.
 * Any change to the page's security policy.
