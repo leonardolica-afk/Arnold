@@ -19,10 +19,11 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from . import clock
+from . import clock, meant
 
 MAX_LEN = 220
 MIN_LEN = 6
+FEW = 1800                      # letters of facts that a question about the owner is given whole
 
 _RULE_PATTERNS = [
     # (regex, polarity, Portuguese) - the captured group is the rule's body
@@ -48,7 +49,16 @@ _CONDITION = re.compile(r"^(?:whenever|every time|each time|toda vez|todas as ve
 _FACT_PATTERNS = [
     (r"^(?:please\s+)?remember\s+(?:that\s+)?(.+)$", "{0}"),
     (r"^(?:lembre(?:-se)?|lembra)\s+(?:de\s+)?(?:que\s+)?(.+)$", "{0}"),
+    (r"^(?:please\s+)?(?:don't|do not) forget\s+(?:that\s+)?((?:i|i'm|my|we|our|the)\b.+)$", "{0}"),
+    (r"^(?:please\s+)?(?:keep|bear) in mind\s+(?:that\s+)?(.+)$", "{0}"),
+    (r"^(?:n[aã]o (?:se )?esque[cç]a|n[aã]o esquece|guarda|guarde|tenha em mente)\s+(?:de\s+)?que\s+(.+)$", "{0}"),
     (r"^my name is\s+(.+)$", "The user's name is {0}"),
+    (r"^my hobb(?:y|ies) (?:is|are)\s+(.+)$", "The user's hobbies: {0}"),
+    (r"^(?:os )?meus (?:hobbies|passatempos) s[aã]o\s+(.+)$", "Passatempos do usuário: {0}"),
+    (r"^i(?:'m| am) allergic to\s+(.+)$", "The user is allergic to {0}"),
+    (r"^(?:eu )?(?:sou al[eé]rgic[oa]|tenho alergia) (?:a|ao|à)\s+(.+)$", "O usuário tem alergia a {0}"),
+    (r"^my (wife|husband|partner|son|daughter|brother|sister|mother|father|mom|mum|dad|dog|cat|boat|car|boss|girlfriend|boyfriend)(?:'s name is| is (?:called|named))\s+(.+)$", "The user's {0} is called {1}"),
+    (r"^(?:o |a )?(?:meu|minha) (esposa|marido|filho|filha|irm[aã]o|irm[aã]|m[aã]e|pai|cachorr[oa]|gat[oa]|barco|carro|chefe|namorad[oa]) (?:se )?chama(?:-se)?\s+(.+)$", "{0} do usuário: {1}"),
     (r"^call me\s+(.+)$", "The user wants to be called {0}"),
     (r"^i live in\s+(.+)$", "The user lives in {0}"),
     (r"^i work (?:at|for)\s+(.+)$", "The user works at {0}"),
@@ -98,11 +108,15 @@ def _clauses(text: str) -> list[str]:
         s = raw.strip().strip("\"'“”")
         if not s or s.endswith("?") or len(s) > MAX_LEN * 2:
             continue
-        s = re.sub(r"^(?:ok(?:ay)?|hey|arnold|and|also|btw|by the way|e|também|tambem)[,:]?\s+", "", s, flags=re.I)
+        s = re.sub(r"^(?:(?:ok(?:ay)?|hey|arnold|and|but|so|well|oh|also|actually|btw|by the way|just so you know|fyi|for the record|you know|e|mas|bem|bom|ent[aã]o|também|tambem|ali[aá]s|na verdade|"
+                   r"s[oó] pra (?:voc[eê] )?saber)[,:]?\s+)+", "", s, flags=re.I)
         s = re.sub(r"^(?:arnold)[,:]?\s+", "", s, flags=re.I)
         if not _SKIP_START.match(s):
             out.append(s.rstrip(".!; "))
     return out
+
+
+_NO_FACT = re.compile(r"^(?:how|what|the way|it|that|this|these|those|your?|yours|como|isso|isto|o jeito|voc[eê]|seu|sua)\b", re.I)      # "I like how you explained it"
 
 
 def _clean(body: str) -> str:
@@ -145,7 +159,11 @@ def extract(text: str) -> dict:
             m = re.match(pat, clause, flags=re.I)
             if m:
                 groups = [_clean(clause[m.start(i):m.end(i)]) for i in range(1, (m.lastindex or 0) + 1)]
+                if "like" in template and _NO_FACT.match(groups[0]) or "gosta" in template and _NO_FACT.match(groups[0]):
+                    break
                 if all(len(g) >= 2 for g in groups) and len(" ".join(groups)) >= 3:
+                    if "hobbies" in template or "Passatempos" in template:
+                        groups[0] = re.sub(r"(?i)\b(?:i (?:also )?(?:like|love|enjoy)|(?:eu )?(?:gosto de|adoro)) ", "", groups[0])
                     statement = template.format(*groups)
                     statement = statement[0].upper() + statement[1:]
                     found["facts"].append(statement.rstrip(".") + ".")
@@ -333,6 +351,9 @@ _BRIDGES = (
 )
 
 
+_PLAIN = frozenset("again now still today usually really ever live called name know tell remember novo ainda hoje sempre chamad nom sabe lembr".split())     # say nothing about what is asked for
+
+
 def relevant_facts(facts: list[str], asked: str) -> list[str]:
     """The facts a question needs: those sharing a word with it or bridged to its topic (``_BRIDGES``: the
     weather needs the city), or all of them when the question is about the user (or there is no question, as
@@ -343,7 +364,11 @@ def relevant_facts(facts: list[str], asked: str) -> list[str]:
         return list(facts)
     words = _stems(asked)
     bridged = [kind for topic, kind in _BRIDGES if topic.search(asked)]
-    return [f for f in facts if _stems(f) & words or any(kind.search(f) for kind in bridged)]
+    near = [f for f in facts if any(kind.search(f) for kind in bridged)]
+    found = [f for f in facts if f in near or _stems(f) & words]
+    if not near and meant.about_owner(asked) and sum(map(len, facts)) <= FEW and not words <= {w for f in found for w in _stems(f)} | _PLAIN:
+        return list(facts)                     # "do I have hobbies?" shares no word with "likes chess": the model sees what fits
+    return found
 
 
 def standing_rules(store, limit: int = 40) -> list[str]:

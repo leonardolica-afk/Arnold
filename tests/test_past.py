@@ -456,3 +456,81 @@ def test_the_memory_page_has_both_switches(qapp, services):
     assert services.config.get("memory.past") is False and services.config.get("memory.past_api") is True and not page.past_api.isEnabled()
     services.config.set("memory.recall", False)
     assert not page.past.isEnabled()
+
+
+# -- what the owner told once, asked in other words (0.104) --------------------------------------------------------------
+LIFE = [{"day": "2026-12-20", "said": [["I'm building a small wooden boat. I named it Patience.", "Nice."], ["My sister Nora stays with me every August. She can't eat shellfish.", "Noted."]]},
+        {"day": "2026-12-21", "said": [["minha filha Clara começa na escola nova em fevereiro", "Que bom."], ["note to self: the ladder is at the neighbour's", "Noted."],
+                                       ["For the planks I decided on larch, because oak was too heavy.", "Good."]]},
+        {"day": "2026-12-22", "said": [["what is a good glue for a boat?", "Epoxy."], ["cria uma nota dizendo que o seguro da casa vence em março", "Anotado."]]}]
+
+
+@pytest.fixture
+def life(tmp_path):
+    store = fill(MemoryStore(tmp_path / "arnold.db"), LIFE)
+    yield store
+    store.close()
+
+
+@pytest.mark.parametrize("text, has", [
+    ("What's my boat called?", "Patience"), ("what did I name my boat?", "Patience"), ("do you know the name of my boat?", "Patience"), ("como se chama o meu boat?", "Patience"),
+    ("como se chama a minha filha?", "Clara"), ("qual é o nome da minha filha?", "Clara"), ("quando a minha filha começa na escola?", "fevereiro"),
+    ("where's my ladder?", "neighbour"), ("where did my ladder go?", "neighbour"), ("quando vence o seguro da casa?", "março"),
+    ("Nora is coming for dinner. What should I not cook?", "shellfish"), ("a present for Nora?", "shellfish"),
+])
+def test_what_was_told_once_is_found_however_it_is_asked(life, text, has):
+    assert any(has in e.asked for e in search.told(life, text)), text
+
+
+@pytest.mark.parametrize("text", ["what's my brother's name?", "which car do I drive?", "qual é o nome do meu chefe?", "What is the capital of Portugal?", "Give me a tip for a rainy Sunday.",
+                                  "how do I boil an egg?", "who was Schumann?", "what is a boat?", "thanks!", "what's the time?"])
+def test_what_does_not_belong_is_not_brought(life, text):
+    assert search.told(life, text) == [], text
+
+
+def test_a_question_nobody_answered_is_not_something_told(life):
+    assert all("glue" not in e.asked for e in search.told(life, "which glue did my boat get?"))
+
+
+def test_did_i_tell_you_reads_over_the_little_words(life):
+    question = search.asks("did I tell you why I didn't take oak?", (), NOW)
+    assert question.terms == ("oak",) and "too heavy" in search.find(life, question)[0].asked
+
+
+def test_a_question_about_the_owner_gets_what_they_told_beside_it_and_the_small_model_is_silent(qapp, world):  # noqa: F811
+    world.s.config.set("visual.mode", "off")
+    fill(world.memory, LIFE)
+    reply = ask(qapp, world, "What's my boat called?")
+    told = sent(world.model)[-1]["content"]
+    assert "Patience" in told and "told you once" in told and reply["past"][0]["conversation_id"] == "c1" and world.cortex.posts() == []
+
+
+@pytest.mark.parametrize("text, portuguese", [("what's my brother's name?", False), ("qual é o nome do meu chefe?", True)])
+def test_what_they_never_told_is_said_in_their_language(qapp, world, text, portuguese):  # noqa: F811
+    world.s.config.set("visual.mode", "off")
+    fill(world.memory, LIFE)
+    ask(qapp, world, text)
+    told = sent(world.model)[-1]["content"]
+    assert "have not told you" in told and ("Responda em português" in told) is portuguese and "Patience" not in told
+
+
+def test_a_remark_gets_no_look_back_and_no_first_guess(qapp, world):  # noqa: F811
+    world.s.config.set("visual.mode", "off")
+    fill(world.memory, LIFE)
+    ask(qapp, world, "My boat got its second coat of paint yesterday.")
+    assert "earlier conversation" not in sent(world.model)[-1]["content"] and world.cortex.posts() == []
+
+
+def test_an_online_model_gets_nothing_of_what_was_told(qapp, api):
+    fill(api.memory, LIFE)
+    ask(qapp, api, "What's my boat called?")
+    assert "Patience" not in json.dumps(api.model.posts() and sent(api.model) or [])
+
+
+def test_facts_that_may_answer_stand_beside_the_question(qapp, world):  # noqa: F811
+    """"Nothing found" beside "What do I do for fun?" drowned out the hobbies in the system prompt (a real model, 2026-12-30)."""
+    world.s.config.set("visual.mode", "off")
+    world.memory.add_memory("The user likes chess.", status="accepted")
+    ask(qapp, world, "What do I do for fun?")
+    told = sent(world.model)[-1]["content"]
+    assert "The user likes chess." in told and "found nothing" not in told and "Never guess" in told

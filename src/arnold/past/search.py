@@ -11,8 +11,9 @@ import re
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
-from ..core import clock, learn
+from ..core import clock, learn, meant
 
+SURE = 0.8                                     # ... this much when nobody spoke of an earlier talk, and it is not about the owner
 LEAST = 0.55                                   # an exchange has at least this share of the question's weight
 NEARBY = 0.5                                   # a word said elsewhere in the same chat counts half
 LONGEST = 1500                                 # letters of a message that are read
@@ -51,10 +52,14 @@ draw drawing sketch diagram chart graph plot timeline table picture visual show 
 desenhe desenha desenho diagrama grafico tabela mostre mostra resuma resume resumo liste lista escreva leia busque procure abra
 told ask asked remember recall remind conversation conversations chats talks discussion discussions session last time times previous earlier other another past old ever once again still long many much really thing things
 stuff something anything leave left off stopped stop also even yes hey hello okay arnold thanks because been being doing done going know think thought same well good idea
+didn doesn don isn wasn weren aren couldn wouldn shouldn haven hasn won take took taken usually normally kind sort going currently
+costumo costuma normalmente sabe sei tomei peguei
 lembra lembras lembrar decidimos combinamos escolhemos falamos conversamos discutimos planejamos resolvemos definimos concluimos falou combinou decidiu escolheu conversou planejou resolveu definiu discutiu disse
 disseste recomendou sugeriu contou explicou indicou aconselhou falei contei escolhi perguntei decidi gente conversa conversas papo ultima ultimo outra outro vez vezes anterior passada passado parou paramos qual quais
 quantas quantos quanta quanto isso isto aquilo aquele aquela esse essa este esta ele ela eles elas nos ainda tambem muito muita dia ser foi era sao estar esta estava ter tem tinha fazer faz devo deve ate sem mesmo
 entao entre pela pelo pelas pelos aos num numa depois antes agora sim nao porque coisa coisas ola oi obrigado""".split()) | {clock.bare(w) for w in learn._STOP}
+# "what's my daughter's name?": whoever told it said "my daughter Clara", without the word
+_ASKS_A_NAME = frozenset("name names named chama chamam chamo chamado chamada nome nomes".split())
 _ENDINGS = (("coes", "cao"), ("oes", "ao"), ("aes", "ao"), ("ais", "al"), ("eis", "el"), ("ens", "em"), ("ies", "y"), ("ings", ""), ("ing", ""), ("ed", ""), ("es", ""), ("s", ""))
 
 
@@ -123,6 +128,44 @@ def asks(text: str, here: Iterable[dict] = (), now: Optional[_dt.datetime] = Non
     return Question(terms, span, last=not terms and span is None, ours=ours or earlier)
 
 
+def told(store, text: str, without: str = "") -> list[Exchange]:
+    """What the owner told once and a question needs now, though it does not speak of an earlier talk ("what's my boat called?").
+    Only what they said themselves counts, not what they asked. The bar is higher when the question is not about them."""
+    own = meant.about_owner(text)
+    terms = _terms(clock.bare(learn._own_words(str(text or "")[:LONGEST])).replace("\u2019", "'"), None)
+    terms = tuple(t for t in terms if t not in _ASKS_A_NAME)
+    if not terms:
+        return []
+    known = _named(store, text, terms, without)
+    if known or not own and len(terms) < 2:
+        return known
+    stems, out = {stem(t) for t in terms}, []
+    for e in find(store, Question(terms, ours=False), without, 12, LEAST if own else SURE):
+        said = " ".join(p for p in meant.parts(e.asked) if not meant.asks(p)) or meant.dictated(e.asked)
+        if {stem(w) for w in _words(clock.bare(said))} & stems:
+            out.append(e)
+    return out[:3]
+
+
+_NAME = r"[A-Z\u00c0-\u00dc][\w'-]+"
+_CALLED = re.compile(rf"\b(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er|[Mm]eus?|[Mm]inhas?|[Nn]oss[oa]s?) (?:[a-z\u00e0-\u00ff-]+ ){{1,2}}({_NAME})|\b(?:called|named|name is|names are|named (?:it|him|her)|call (?:it|him|her)|chama(?:-se|da|do|dos|das|mos|m)?|nome [\u00e9e]) ({_NAME})(?:(?: and| e|,) ({_NAME}))?"
+                     rf"|\b[a-z]+, ({_NAME}) (?:and|e) ({_NAME})\b")
+
+
+def _named(store, text: str, terms: tuple, without: str) -> list[Exchange]:
+    """What the owner told about somebody or something they gave a name ("My sister Nora can't eat shellfish"), when a message has that
+    name: "Nora is coming for dinner" says enough, though nothing else in it was ever said."""
+    out = []
+    for word in dict.fromkeys(re.findall(_NAME, text)):
+        if clock.bare(word) not in terms or not store.places([clock.bare(word)], without=without):
+            continue
+        for e in find(store, Question((clock.bare(word),), ours=False), without, 12):
+            names = {n for m in _CALLED.finditer(e.asked) for n in m.groups() if n}
+            if word in names or any(word in x.asked and word in names for x in out):
+                out.append(e)
+    return list({e.event_id: e for e in out}.values())[:3]
+
+
 def _terms(plain: str, span: Optional[clock.Span]) -> tuple[str, ...]:
     if span is not None:
         plain = plain.replace(span.words, " ")
@@ -133,7 +176,7 @@ def _stamp(moment: Optional[_dt.datetime]) -> str:
     return moment.astimezone(_dt.timezone.utc).replace(microsecond=0).isoformat() if moment else ""
 
 
-def find(store, question: Question, without: str = "", most: int = 4) -> list[Exchange]:
+def find(store, question: Question, without: str = "", most: int = 4, least: float = LEAST) -> list[Exchange]:
     """The exchanges that answer it, the best first; for a time without a subject the questions of its chats, in order."""
     since, until = (_stamp(question.span.start), _stamp(question.span.end)) if question.span else ("", "")
     if not question.terms:
@@ -152,7 +195,7 @@ def find(store, question: Question, without: str = "", most: int = 4) -> list[Ex
     chats_of = {term: {chat for _i, chat in found} for term, found in places.items()}
     for ident, chat in chat_of.items():
         share[ident] = sum(w * (1.0 if (ident, chat) in places[t] else NEARBY if chat in chats_of[t] else 0.0) for t, w in weights.items()) / whole
-    best = sorted((i for i, s in share.items() if s >= LEAST), key=lambda i: (-round(share[i], 3), -i))[:most * 5]
+    best = sorted((i for i, s in share.items() if s >= least), key=lambda i: (-round(share[i], 3), -i))[:most * 5]
     # "what did we decide about the kite?", asked before, holds the same words: the place itself comes first
     places_first = sorted(_read(store, {i: share[i] for i in best}), key=lambda e: asks(e.asked) is not None)[:most]
     found: dict[int, Exchange] = {}

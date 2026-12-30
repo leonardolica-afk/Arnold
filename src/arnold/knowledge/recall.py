@@ -155,7 +155,9 @@ def find(index: Index, asked: str, room: int = CORE_ROOM, own_name: str = "Arnol
             tagged = bool(tags & set(note.tags))
             asked_for = [t for t in hit if t in said and t not in _GENERIC]
             share = len({t for t in hit if t in said} | ({"~"} if any(t not in said for t in hit) else set())) / max(1, len(said - _GENERIC))
-            if not (names or tagged or personal and (strong or len(asked_for) >= 2 and share >= 0.5)):
+            # ("when is the house insurance due?" says no "my", and all its words stand together in one note)
+            whole = len(asked_for) >= 2 and share >= 0.99
+            if not (names or tagged or whole or personal and (strong or len(asked_for) >= 2 and share >= 0.5)):
                 continue
             score = sum(weigh.get(t, 0.0) * (2.0 if t in strong else 1.0) * (0.35 if t in _GENERIC else 1.0) for t in hit) + (1.5 if tagged else 0.0) + 0.8 * len(names)
             itself = names & (learn._stems(note.name) - _GENERIC)

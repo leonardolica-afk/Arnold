@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator, Optional
 
+from ..core.config import patient
+
 TRASH = ".trash"
 PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
 MAX_NOTE = 4 * 1024 * 1024
@@ -70,15 +72,11 @@ def clean(rel: str) -> str:
     return rel
 
 
-def _patient(do: Callable, tries: int = 6):
-    """Another program (a sync service, an editor) may hold a file for a moment."""
-    for n in range(tries):
-        try:
-            return do()
-        except PermissionError:
-            if n == tries - 1:
-                raise VaultError("Another program is holding this file. Nothing was changed; try again in a moment.") from None
-            time.sleep(0.03 * 2 ** n)
+def _patient(do: Callable):
+    try:
+        return patient(do)
+    except PermissionError:
+        raise VaultError("Another program is holding this file. Nothing was changed; try again in a moment.") from None
 
 
 class Files:

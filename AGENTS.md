@@ -107,6 +107,8 @@ Each step must end with:
 - Since 0.103: `core/evidence.py` (how each local reply came about, kept in `<data>/evidence` for finding faults; read it with `scripts/read_evidence.py`).
   No page and no model may read it. A new kind of request says what it is for (`client.send(..., what=)`); a new rule that answers a message emits `chat.decided`.
   What stands in it is private: never into code, tests, documents or commits.
+- Since 0.104: `core/meant.py` (told, asked or ordered?). A new rule that acts on words of a message reads `meant.asked_for(text)`, not the whole message, or a remark sets it off.
+  `scripts/memory_trial.py` asks the real models about an invented person (user-triggered, own folder); add a scenario there for every fault of this kind.
 - Since 0.88: `llm/answer_now.py` (begins the reply for a model whose thinking llama.cpp cannot end; used by `ChatSession._begins`, trial in
   `scripts/answer_now_trial.py`; since 0.89 also for what `thinking.at_once` calls easy). `/v1/...control` answers "success" for such a model and does nothing.
 - Since 0.87: `core/abilities.py` (what Arnold can and cannot do, one line each with its state now; a new ability or switch needs its line here

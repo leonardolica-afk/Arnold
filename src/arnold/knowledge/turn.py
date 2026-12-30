@@ -17,6 +17,9 @@ _ADD = [re.compile(p, _T) for p in (
     r"^(?:please |arnold,? )*(?:add|write|put|save|note)(?: (?:this|that|it))? (?:down )?(?:to|in|into) (?:my |the )?(?:notes|knowledge(?: vault| base)?)\s*(?:that\s+|[:,]\s*)(?P<text>.{4,})$",
     rf"^(?:please |arnold,? )*(?:add|write|put|save)(?: this| that)? (?:to|in|into) {_NOTE} [\"“]?(?P<note>[^\"”:\n]{{2,80}}?)[\"”]?\s*:\s*(?P<text>.{{4,}})$",
     r"^(?:please |arnold,? )*(?:note down(?: that|\s*:)|note\s*:)\s*(?P<text>.{4,})$",
+    r"^(?:please |arnold,? |(?:can|could|would) you )*(?:(?:make|take|write|create|leave|keep|add|save)(?: me| down)? (?:an? )?(?:quick |short |new )?note(?: (?:for me|to (?:self|myself)))?\s*(?:that\s+|saying\s+(?:that\s+)?|:\s*)"
+    r"|notes? to (?:self|myself)\s*[:,\u2013-]?\s*(?:that\s+)?)(?P<text>.{4,}?)\s*\??$",
+    r"^(?:por favor,? |arnold,? |(?:voc[eê] )?(?:pode|poderia|consegue) )*(?:cri[ae]r?|faz(?:er)?|fa[cç]a|escrev[ae]r?|deix[ae]r?|salv[ae]r?)(?: (?:pra|para) mim)? uma (?:nova )?nota\s*(?:dizendo |falando |avisando |lembrando )?(?:de )?(?:que\s+|:\s*)(?P<text>.{4,}?)\s*\??$",
     rf"^(?:por favor,? |arnold,? )*(?:anota|anote|escreva|adicione|adiciona|coloque|coloca|salve|salva)(?: isso| a[ií])? (?:na|em) (?:{_NOTE}) [\"“]?(?P<note>[^\"”:\n]{{2,80}}?)[\"”]?\s*:\s*(?P<text>.{{4,}})$",
     r"^(?:por favor,? |arnold,? )*(?:(?:anota|anote)(?: isso| a[ií])?(?: (?:nas|em|às?) (?:minhas )?notas)?|(?:escreva|adicione|adiciona|coloque|coloca|salve|salva)(?: isso)? (?:nas|em|às?) (?:minhas )?notas)\s*(?:que\s+|[:,]\s*)(?P<text>.{4,})$")]
 _MAKE = [re.compile(p, _T) for p in (

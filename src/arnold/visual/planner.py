@@ -39,7 +39,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Optional
 
-from ..core import about, learn
+from ..core import about, learn, meant
 from . import asks, best, builders, catalog, charts, choose, claims, data, fit, gallery, geo, grounding, ideas, images, intent, kinds, labs, normalize, sets, tours
 from .spec import VisualError, checked_proposal, describe, format_number, item_label, items
 
@@ -756,7 +756,11 @@ def decide(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: 
         p = plan(rest, mode, current, endpoint_kind, previous, recent, shown, said, showed) if rest else Plan()
         return p if p.explicit or p.action == "edit" else Plan()
     text = intent.fix_typos(text)                   # "a bar chat" is a bar chart (analysis only)
-    it = intent.read(text)
+    it, wanted = intent.read(text), meant.asked_for(text)
+    if wanted != text:
+        it.explicit = bool(wanted) and intent.read(wanted).explicit      # "I like to draw" tells of a hobby, it orders nothing
+        if not wanted and current is None and showed is None and data.series(text) is None and builders.sheet(text, data.looks_portuguese(text)) is None:
+            return Plan()                               # a remark: talk, and nothing to look at
     pt = data.looks_portuguese(text)
     if images.wants_illustrated(text) and fit.named_type(text):
         it.explicit = True                          # "a timeline of the space race with photos"
@@ -834,7 +838,7 @@ def decide(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: 
             text = f"{text} ({subject[:200]})"
     question = text if text != asked else ""
     p = _plan(text, mode, current, endpoint_kind, it, pt, series)
-    p = _with_lab(p, text, mode, it, pt, shown)
+    p = _with_lab(p, wanted if text == asked else text, mode, it, pt, shown)
     p.question = p.question or question
     p.pictures = p.action in ("show", "pass", "maybe") and images.wants_illustrated(text)
     if p.heavy and not p.note:

@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from arnold.core.config import ConfigStore
-from arnold.llm import thinking
+from arnold.llm import answer_now, thinking
 from arnold.llm.answer_now import applies, begin, joined
 from arnold.models import runtime as rt
 from arnold.models.registry import ModelRegistry
@@ -210,14 +210,30 @@ def test_answer_now_does_not_wait_for_an_order_the_model_cannot_hear(world, monk
     assert "less dense" in world.chat.conversation.messages[-1]["content"]
 
 
-def test_a_begun_reply_that_brings_nothing_is_asked_the_usual_way_once(world):
+def test_a_begun_reply_that_brings_nothing_is_begun_once_more_and_then_thought_about(world):
+    """Until 0.103 one empty reply ended the way until the next start; with the real model it happens by chance in 2 of 57."""
     world.config.set("reasoning.effort", thinking.NONE)
+    ends = lambda payloads: [p["messages"][-1]["role"] for p in payloads]  # noqa: E731
     world.server.script = ["", "Because it is less dense."]
-    first, second = world.sent(LONG)
-    assert first["messages"][-1] == BEGUN and second["messages"][-1]["role"] == "user"
-    assert "less dense" in world.chat.conversation.messages[-1]["content"]
+    assert ends(world.sent(LONG)) == ["assistant", "assistant"] and "less dense" in world.chat.conversation.messages[-1]["content"]
+    for _ in range(2):
+        world.server.script = ["", "", "Because it is less dense."]
+        assert ends(world.sent("and why is that good for the fish below it?")) == ["assistant", "assistant", "user"]
+    world.server.script = ["Fine."]                                       # one that works: nothing was lost
+    assert ends(world.sent("and why is that good for the fish below it?")) == ["assistant"]
+    for _ in range(3):                                                    # turn after turn: this server cannot do it
+        world.server.script = ["", "", "Because it is less dense."]
+        assert ends(world.sent("and why is that good for the fish below it?")) == ["assistant", "assistant", "user"]
     world.server.script = ["Fine."]
-    assert [p["messages"][-1]["role"] for p in world.sent("and why is that good for the fish below it?")] == ["user"]      # not tried again
+    assert ends(world.sent("and why is that good for the fish below it?")) == ["user"]
+
+
+def test_a_server_that_refuses_a_begun_reply_is_not_asked_for_one_again(world):
+    world.config.set("reasoning.effort", thinking.NONE)
+    world.server.script = [400, "Because it is less dense."]
+    assert [p["messages"][-1]["role"] for p in world.sent(LONG)] == ["assistant", "user"]
+    world.server.script = ["Fine."]
+    assert [p["messages"][-1]["role"] for p in world.sent(LONG)] == ["user"]
 
 
 # -- the measuring ---------------------------------------------------------------------------------------------------------------------
@@ -410,3 +426,60 @@ def test_a_model_that_does_not_load_is_told_and_stopped(home, monkeypatch, capsy
     monkeypatch.setattr(Server, "start", start)
     assert T.main([]) == 1 and Server.made[0].stops == 1 and not T.OUT.exists()
     assert "Not enough memory." in capsys.readouterr().out
+
+
+# -- a thought written where the answer belongs (seen twice in 57 messages, 2026-12-30) -------------------------------------------------
+@pytest.mark.parametrize("text", ["We need to answer: which glue holds?", "We need to respond. Probably no context.", "The user asks about a boat", "User asks which colour", "Need to respond briefly.",
+                                  "We should answer in one sentence", "Okay, the user wants a name", "\nWe need to reply short"])
+def test_a_thought_is_known_by_its_beginning(text):
+    assert answer_now.aloud(text) is True
+
+
+@pytest.mark.parametrize("text", ["Patience", "Because it is less dense.", "We need eggs, flour and a little salt.", "I looked through our earlier talks.", "The usual way is to boil them.", "Users of old phones know this.",
+                                  "Okay, that makes sense to me.", "So a boat floats because it is light.", "A lua, porque puxa a água."])
+def test_an_answer_is_no_thought(text):
+    assert answer_now.aloud(text) is False
+
+
+@pytest.mark.parametrize("text", ["", "W", "We need", "The user", "I ", "Yes."])
+def test_a_few_letters_say_nothing_yet(text):
+    assert answer_now.aloud(text) is not False or not text.strip()
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_a_begun_reply_that_is_a_thought_is_asked_again_and_never_shown(world, stream):
+    world.config.set("reasoning.stream", stream)
+    shown = []
+    world.chat.message_updated.connect(lambda _id: shown.append(world.chat.conversation.messages[-1]["content"]))
+    world.server.script = ["We need to answer: why does ice float? Keep short.", "Because it is less dense."]
+    payloads = world.sent(LONG)
+    assert payloads[0]["messages"][-1] == BEGUN and payloads[-1]["messages"][-1]["role"] == "user" and len(payloads) == 2
+    assert world.chat.conversation.messages[-1]["content"] == "Because it is less dense." and not any("We need" in s for s in shown)
+    world.server.script = ["Yes."]                                       # only that turn: the next easy one is begun again, and a short reply is shown whole
+    assert world.sent("why does wood float on the ocean in the winter months?")[-1]["messages"][-1] == BEGUN
+    assert world.chat.conversation.messages[-1]["content"] == "Yes."
+
+
+def test_a_begun_reply_is_kept_from_copying_the_last_one(world):
+    world.server.script = ["Because it is less dense."]
+    payload = world.sent(LONG)[-1]
+    assert payload["dry_multiplier"] > 0 and payload["dry_allowed_length"] >= 8
+
+
+def test_a_reply_that_reads_out_its_instructions_is_known():
+    told = answer_now.told([{"role": "system", "content": "You are Arnold.\nDry, deadpan humor when it fits, never at the expense of accuracy."},
+                            {"role": "user", "content": "say it again please\n\n(What you remember: the user likes to play chess on Sundays.)"}], "say it again please")
+    assert answer_now.recites("\nDry, deadpan humor when it fits, never at", told) is True and answer_now.recites("the user likes to play chess on Sundays.", told) is True
+    assert answer_now.recites("Dry, dead", told) is None and answer_now.recites("Dry wood burns best.", told) is False
+    assert "say it again please" not in told                       # the message itself may be repeated
+
+
+def test_a_recital_is_asked_again_and_never_shown(world):
+    shown = []
+    world.chat.message_updated.connect(lambda _id: shown.append(world.chat.conversation.messages[-1]["content"]))
+    world.server.script = ["Because it is less dense."]
+    system = world.sent(LONG)[-1]["messages"][0]["content"]
+    line = max(system.split("\n"), key=len)[:200]
+    world.server.script = [line, "Because of the air in it."]
+    assert [p["messages"][-1]["role"] for p in world.sent("why does wood float on the ocean in the winter months?")] == ["assistant", "user"]
+    assert world.chat.conversation.messages[-1]["content"] == "Because of the air in it." and not any(line[:40] in s for s in shown)

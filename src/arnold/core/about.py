@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.103"
+VERSION = "0.104"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,17 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.104", "2026-12-30", [
+        "A message is taken apart before a rule acts on it: what is told, what is asked, what is ordered (core/meant.py). \"I like to draw\" draws nothing any more, and an order behind a remark is seen",
+        "A note is ordered in a sentence of its own: \"The paint is blue. Please write that down\" makes a note with the paint in it. New wordings: \"keep a note of that\", \"note to self: ...\", \"cria uma nota dizendo que ...\"",
+        "Asked about yourself, Arnold looks up what you told it in earlier chats, also when you do not mention them: \"what's my boat called?\". A name you gave somebody is enough. If you never told it, it says so and does not guess",
+        "More ways to tell a fact are learned: \"don't forget that ...\", \"my hobbies are ...\", \"my cat is called ...\", and their Portuguese forms",
+        "Fixed: one empty reply switched the fast way of answering off until the next start, and every message after it was thought about for seconds. Now it is tried once more, then thought about for that turn only",
+        "Fixed: a reply that is the model's own thinking, or Arnold's instructions read out, is not shown any more but asked for again",
+        "Fixed: a file held by another program for a moment made saving the settings fail; it is tried again for a second",
+        "A remark gets its reply at once, without a guess of the small model before it",
+        "scripts/memory_trial.py asks the real models 57 messages about an invented person, in different words and two languages, across a restart: 29 were right before, 47 after",
+    ]),
     ("0.103", "2026-12-30", [
         "How each local reply came about is kept on this computer, for finding faults: what the models were sent and what came back, one file per conversation (core/evidence.py). No page shows it, no model is given it, nothing sends it",
         "The whole chain of thought is in it, also a thought that was cut short and thrown away because its time was up",

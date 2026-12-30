@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -252,6 +253,17 @@ def _merge(defaults: Any, value: Any) -> Any:
     return value
 
 
+def patient(do: Callable, tries: int = 6):
+    """Another program (a sync service, a virus scanner, an editor) may hold a file for a moment: tried again for a second."""
+    for n in range(tries):
+        try:
+            return do()
+        except PermissionError:
+            if n == tries - 1:
+                raise
+            time.sleep(0.03 * 2 ** n)
+
+
 def atomic_write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=path.name, suffix=".tmp", dir=str(path.parent))
@@ -260,7 +272,7 @@ def atomic_write_json(path: Path, payload: Any) -> None:
             json.dump(payload, handle, indent=2, ensure_ascii=False)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        patient(lambda: os.replace(tmp, path))
     except BaseException:
         try:
             os.unlink(tmp)

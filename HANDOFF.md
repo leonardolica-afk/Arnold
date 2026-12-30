@@ -1,6 +1,6 @@
-# Arnold: handoff (2026-12-29, brought to 0.103 on 2026-12-30)
+# Arnold: handoff (2026-12-29, brought to 0.104 on 2026-12-30)
 
-This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.103, what the owner asked for,
+This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.104, what the owner asked for,
 how each thing was checked, what comes next, and which mistakes not to repeat.
 
 Earlier handoffs: `docs/history/HANDOFF-2026-12-28.md` (0.69; its sections 4 to 6 still hold and are not repeated here), and older ones beside it.
@@ -24,7 +24,7 @@ ran on 2026-12-30; since 0.89 short, easy questions are answered this way too: s
 | Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (110 commits on top of it) |
 | Other branches | `main` = tag `v0.01-pre-alpha`; `ui-polish` = `e7f3ab1`; `origin/claude/project-thread-4ryn1l` = the vault's password; carried over in 0.80, the branch can go |
 | Code | one commit for each version from 0.84 on, pushed to the work branch up to 0.96; for later ones ask `git status -sb` |
-| Version | 0.103 pre-alpha, 2026-12-30. The source of truth is `src/arnold/core/about.py` |
+| Version | 0.104 pre-alpha, 2026-12-30. The source of truth is `src/arnold/core/about.py` |
 | Machine | Windows 11 Pro; Ryzen 9 5900X (24 threads); 96 GB RAM; RTX 4070 Ti 12 GB; 3840 × 2160 at 120 Hz, scale 150 % |
 | Project folder | `C:\Users\Lica\OneDrive\Área de Trabalho\Arnold`. The "Á" matters |
 | Last full suite | **5782 of 5782 passed**, 16 processes, 97 s (`scripts/run_tests.py`, 2026-12-30) |
@@ -34,7 +34,7 @@ ran on 2026-12-30; since 0.89 short, easy questions are answered this way too: s
 
 **A first message for the next session:**
 
-> Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I used 0.103
+> Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I used 0.104
 > for a while: read performance.jsonl and the log, tell me whether easy questions start at once and whether the last layers came
 > back to the card, and go on with 3.1. This is what I noticed on the screen: ...
 
@@ -313,7 +313,7 @@ Git here is portable: put `%LOCALAPPDATA%\Programs\MinGit\cmd` in front of `PATH
 ## 10. Thoughts
 
 * **Speed comes before any feature.** Its second cause is now understood instead of worked around; one trial decides how far the cure goes.
-* **Most of 0.81 to 0.103 stands on tests and pictures alone** (the trial of 0.89 is the exception). That is too many versions without real use. No stage B before the owner has used this one.
+* **Most of 0.81 to 0.104 stands on tests and pictures alone** (the trial of 0.89 is the exception). That is too many versions without real use. No stage B before the owner has used this one.
 * **Ten minutes of real use changed the plan** that a day of tests had confirmed. Ask for them after every version that touches the turn.
 * **The score is a means.** If it disagrees with how a reply felt, change the score.
 * **After speed, truth:** figures with their sources. An Arnold that knows what it can do is built, not proven.
@@ -324,5 +324,5 @@ Git here is portable: put `%LOCALAPPDATA%\Programs\MinGit\cmd` in front of `PATH
 
 ## 11. How this file is made
 
-By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one was updated in the same work stream (0.84 to 0.103) and is
+By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one was updated in the same work stream (0.84 to 0.104) and is
 shorter than usual: what did not change since 2026-12-28 is linked, not copied. To change what goes in, edit the skill.

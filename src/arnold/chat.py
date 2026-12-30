@@ -17,7 +17,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .core import tasks as task_states
 from . import turn_prompt
-from .core import about, clock, learn, websearch
+from .core import about, clock, learn, meant, websearch
 from .core.about import FOLLOW_UP as _FOLLOW_UP
 from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
@@ -126,6 +126,7 @@ def _found_summary(found, full: bool = False) -> str:
     return "\n".join(lines)[:(3600 + websearch.DATA_CHARS if tables else 3600) if full else 1500]
 
 
+EMPTY_TURNS = 3             # after so many turns in a row without a begun reply the way is given up until the next start
 LOOK_LIMIT_S = 45           # a look for a picture that has brought nothing by then ends, and the reply says so
 ANSWER_WITHIN_MS = 12_000                    # a model that was told to stop thinking and has not begun to answer by then is asked again
 
@@ -185,6 +186,8 @@ class ChatSession(QObject):
         self._again_timer = self._timer(self._let_go)     # an API said "later": the same question once more
         self._waits = False                               # ... and this turn waits for it
         self._begun = self._no_opening = False            # this request's reply is begun for the model; that brought nothing before
+        self._told = ""                                   # what the model was told beside the message: a begun reply may not read it out
+        self._empties = 0                                 # turns in a row in which a begun reply brought nothing, twice each
         self._no_effort: set[str] = set()                 # API models that refused the word about thinking, until the next start
         self._think_timer = self._timer(self.answer_now)   # reasoning.think_limit_s after the thinking began
         self._stall_timer = self._timer(self._look_into)   # no word yet: is the graphics card overfull?
@@ -667,7 +670,9 @@ class ChatSession(QObject):
     def _note_turn(self, text: str, about: str, extra: dict) -> bool:
         """A note is ordered: the model reads the conversation and gives its parts, the vault gets the note (``knowledge.scribe``).
         False when nothing was said yet that could be noted."""
-        history = scribe.material(self.conversation.messages)
+        history, told = scribe.material(self.conversation.messages), scribe.told_with(text)
+        if told:                                     # "The paint is Harbour Blue. Please write that down": the message brings its matter
+            history = [*history[-4:], {"role": "user", "content": told, "status": "ok"}]
         if not history:
             if about:
                 return False                         # "create a note about X" as the first words: an empty one with that name
@@ -997,7 +1002,8 @@ class ChatSession(QObject):
             return False
         kind = "local" if endpoint.kind == "local" else "api"
         if not (picture or person):                  # "what did we decide about ...?": looked up here, never on the web
-            self._past = past_turn.look(self, text, kind, turn_prompt.tight(self, kind == "local", endpoint.context_tokens))
+            self._past = past_turn.look(self, text, kind, turn_prompt.tight(self, kind == "local", endpoint.context_tokens),
+                                        plan.action in ("none", "maybe"))
         ours = self._past is not None and self._past.ours and not self.search_next
         if self._past is not None and plan.action == "pass" and plan.explicit and not plan.edit_of:
             plan = dataclasses.replace(plan, explicit=False)       # drawn after the answer, which knows what was said
@@ -1065,7 +1071,7 @@ class ChatSession(QObject):
         # The bicameral mind: small talk goes to the Conversational Cortex alone; on a slow turn it says one
         # guarded line at once while the reasoning model works (cortex/route.py).
         # (a first take beside a photograph guessed about the photograph: "I don't have any", "it is right there")
-        cortex_ep, route, slow = None if picture or person or self._past is not None else self._cortex_endpoint(), None, ""
+        cortex_ep, route, slow = None if picture or person or self._past is not None or meant.only_tells(text) and not cortex_route.is_small_talk(text) else self._cortex_endpoint(), None, ""
         direct = not query and not self._visual_first(plan, current) and self._answers_at_once(endpoint, text)
         if cortex_ep is not None:
             waits = self._local_thinks() and not direct if endpoint.kind == "local" else self._remote_waits(endpoint)
@@ -2157,7 +2163,9 @@ class ChatSession(QObject):
         small = endpoint.model == CORTEX_ALIAS
         self._begun = self._begins(endpoint, think)
         if self._begun:
+            self._told = answer_now.told(messages, str((self.conversation.find(self._user_id) or {}).get("content") or ""))
             extra, budget, messages = no_thinking(), max_tokens, answer_now.begin(messages, answer_now.LINE)
+            extra.update(answer_now.OWN_WORDS)
         if endpoint.kind == "local" and stream and not small:
             extra["return_progress"] = True
             woken = getattr(self.s.runtime, "woken", None)
@@ -2243,12 +2251,14 @@ class ChatSession(QObject):
         if endpoint.kind != "local" or endpoint.model == CORTEX_ALIAS or self._no_opening or not self._deaf():
             return False
         ctx = self._turn_ctx or {}
+        if ctx.get("thinks"):
+            return False
         return not think or self.s.config.get("reasoning.effort", "") == NONE or bool(ctx.get("direct") and not ctx.get("searched"))
 
     def _answers_at_once(self, endpoint, text: str) -> bool:
         """An easy question for a model whose thinking cannot be ended: it answers without a thought, unless "Deep" or the
         model's own default is chosen in Settings."""
-        return endpoint.kind == "local" and not self._no_opening and self._deaf() and at_once(text) \
+        return endpoint.kind == "local" and not self._no_opening and self._deaf() and (at_once(text) or meant.only_tells(text) and len(text) <= 400) \
             and self.s.config.get("reasoning.effort", "") in ("low", "medium")
 
     def _runs_on(self) -> bool:
@@ -2441,12 +2451,33 @@ class ChatSession(QObject):
             self._stall_timer.stop()
             self._think_timer.stop()
             message["content"] += chunk
+            no_answer = self._no_answer(message["content"]) if self._begun else False
+            if no_answer is not False:
+                if no_answer:
+                    self._think_after_all(message)
+                return                     # too short to tell, or no answer at all: not shown or spoken
             if message.get("by") == "cortex":           # small talk streams unguarded: same-length fixes only
                 message["content"] = cortex_guard.greetings(message["content"])
             if self._may_request_search() and message["content"].lstrip().startswith("[") and \
                     "[search".startswith(message["content"].lstrip()[:7].lower()):
                 return                     # possibly "[search: …]": not shown or spoken
             self.message_updated.emit(message["id"])
+
+    def _no_answer(self, text: str) -> Optional[bool]:
+        """Is what a begun reply starts with the model's thinking, or its instructions read out? None: too short to tell."""
+        found = answer_now.aloud(text), answer_now.recites(text, self._told)
+        return True if True in found else None if None in found else False
+
+    def _think_after_all(self, message: dict) -> None:
+        """A begun reply turned out to be the model's thinking, or its instructions read out: asked again, and now it may think."""
+        log.info("a begun reply was a thought or a recital; asking the usual way this once")
+        request, self._request = self._request, None         # (its end finds nobody waiting)
+        request.cancel()
+        request.release()
+        message["content"] = ""
+        if self._turn_ctx is not None:
+            self._turn_ctx["thinks"] = True
+        self._start_request(*self._last_send[:3])
 
     def _ask_api_again(self, request: ChatRequest, last: tuple, result: dict) -> bool:
         """An API refused: the word about thinking (asked once more without it), or the moment (waited for, twice at most, in
@@ -2512,13 +2543,28 @@ class ChatSession(QObject):
         last = self._last_send
         if last is not None and last[0].kind == "api" and message is not None and self._ask_api_again(request, last, result):
             return
+        if self._begun and last is not None and message is not None and result.get("ok") and not result.get("cancelled") and self._no_answer(result.get("text") or ""):
+            self._turn_ctx = {**(self._turn_ctx or {}), "thinks": True}        # (a reply that was not streamed)
+            message["content"] = ""
+            self._start_request(*last[:3])
+            return
         if self._begun and last is not None and message is not None and (
                 result.get("kind") == "bad_request" or result.get("ok") and not (result.get("text") or "").strip()):
-            log.info("a begun reply brought nothing; asking the usual way until the next start")
-            self._no_opening = True
+            # By chance the model now and then ends a begun reply before its first word (2 of 57, 2026-12-30). Until 0.103 one such
+            # moment ended the way until the next start, and every message after it was thought about for seconds.
+            ctx = self._turn_ctx if self._turn_ctx is not None else {}
+            if result.get("kind") == "bad_request":
+                self._no_opening = True
+            elif ctx.get("empty"):
+                ctx["thinks"], self._empties = True, self._empties + 1
+                self._no_opening = self._empties >= EMPTY_TURNS
+            ctx["empty"] = True
+            log.info("a begun reply brought nothing; %s", "asking the usual way until the next start" if self._no_opening else "it may think this once" if ctx.get("thinks") else "once more")
             message["content"] = ""
             self._start_request(*last)
             return
+        if self._begun and result.get("ok"):
+            self._empties = 0
         if (result.get("ok") and not (result.get("text") or "").strip() and last is not None and last[3] and message is not None
                 and ((result.get("reasoning") or "").strip() or last[0].kind == "api")):
             # A reasoning model thought and never wrote the answer: it ran out of tokens ("length"), or it

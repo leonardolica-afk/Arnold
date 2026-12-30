@@ -254,6 +254,14 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * On such a turn the small model gives no first take and the web is not searched. The reply keeps the places (`message["past"]`) for the source line.
 * Other words for the same thing, and the other language, are not found. That is step 3 of `docs/superpowers/specs/2026-12-30-persistent-memory-design.md`.
 
+## What a message means (`core/meant.py`, 0.104)
+
+* `parts` cuts a message into sentences (a request behind a comma is one of its own); `tells`, `asks` and `about_owner` say what each is. Pure, English and Portuguese.
+* `visual/planner.decide` reads `asked_for` (the message without its remarks); `knowledge/scribe.wish` and `told_with` find a note order in one sentence and its matter in the others;
+  `past/turn._told` looks up what the owner told once when a question is about them, and counts only what they told, never what they asked.
+* A begun reply (`llm/answer_now.py`) is held back while it may be a thought (`aloud`) or a recital of its instructions (`recites`), and asked for again when it is one. An empty one is begun once more;
+  `EMPTY_TURNS` such turns in a row end the way until the next start.
+
 ## The evidence (`core/evidence.py`, 0.103)
 
 * `Evidence` listens to `ChatClient.sent` (every request of the chat, the composer, the studio and reading ahead, each with `what` it is for),

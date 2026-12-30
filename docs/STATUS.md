@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-30 (cw): 0.104 pre-alpha — what did you mean?
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**
+
+The owner asked for the whole memory design, tested with the same thing said in many ways, and for the chain of thought to find the faults.
+
+| item | result |
+|---|---|
+| The trial | `scripts/memory_trial.py` with `memory_scenarios.py`: the real models, an invented person, 57 messages in two languages, a restart in between; judged by code, the reasons read in the evidence |
+| Right before / after | 29 / 47 of 57 (notes 5 / 10 of 11; asked in English 2 / 8 of 13; in Portuguese 0 / 3 of 6), all judged by the same, tightened checks. Two repetitions gave 45 and 48 with earlier states of the change. What is left needs other words or the other language |
+| What a message is | `core/meant.py`: told, asked or ordered, sentence by sentence; read by the planner, the notes and the look back |
+| Told once | `past/turn._told`: a question about the owner is looked up without being asked to; `KNOWN` (facts beside the question), `UNKNOWN` (they have not told you) |
+| Faults only the real model showed | one empty begun reply ended the fast way until the next start; a thought, or the instructions, shown as the reply (the cure of the second one came after the last trial: tests only); Portuguese questions answered in English |
+| Speed | first word of a remark 0.5 s, of a question about the owner 0.7 to 0.9 s (medians of the last trial, 51 of 53 layers on the card) |
+| Tests | full suite 5955 of 5955, 110 s; 0.103 had 5782. New: `test_meant.py` (110) |
+
 ## Checkpoint 2026-12-30 (cv): 0.103 pre-alpha — evidence, not guesses
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the first real conversations with it.**

@@ -18,10 +18,22 @@ came after 0.13 s instead of 3.3, and the five easy answers were as good; the on
 from __future__ import annotations
 
 import re
+from typing import Optional
 
 _FAMILIES = re.compile(r"(?i)muse[-_. ]?glimmer")         # Muse Spark has a template of its own: not tried
 LINE = "\n"                                               # the opening the chat uses: it puts no word in the model's mouth
+# Without a thought before it this model copied its last reply word for word, twice in a row (scripts/memory_trial.py, 2026-12-30). llama.cpp's
+# DRY sampler makes a run of words that stands in the prompt already less likely the longer it gets; up to ten tokens stay free: names, titles.
+OWN_WORDS = {"dry_multiplier": 0.8, "dry_base": 1.75, "dry_allowed_length": 10, "dry_penalty_last_n": -1}
 _BLANK_LINES = re.compile(r"\A(?:[^\S\n]*\n)+")           # whole empty lines only: the indentation of a first line stays
+
+
+# Now and then (2 of 57) it wrote its thought into the reply it had been given to go on with: "We need to answer: ... Keep short."
+_ALOUD = re.compile(r"(?i)\A\W*(?:(?:we|i) (?:need|should|must|have) (?:to )?(?:respond|answer|reply|say|output|produce|write|give|be|not|check|decide|determine|figure)\b|(?:we|i) need (?:short|natural|a (?:short|brief|natural))\b"
+                    r"|(?:the )?user (?:is |just |now )?(?:ask|say|want|said|told|tell|mention|share|write|wrote|greet|request)\w*\b|need (?:to )?(?:respond|answer|reply|short|say)\b|(?:okay|ok|so|hmm),? (?:the user|we need|user)\b)")
+_MAY_BE = re.compile(r"(?i)\A\W*(?:we|i|the|user|need|ok|okay|so|hmm)\b")
+RECITES = 32                                              # letters in a row out of its instructions are no answer
+SURE_AFTER = 24                                           # letters: "We need to respond." is known by then
 
 
 def applies(model_name: str) -> bool:
@@ -36,6 +48,28 @@ def begin(messages: list[dict], opening: str) -> list[dict]:
     if messages and messages[-1].get("role") == "assistant":
         raise ValueError("The messages already end with one of the assistant; the server refuses two.")
     return [*(dict(m) for m in messages), {"role": "assistant", "content": opening}]
+
+
+def aloud(text: str) -> Optional[bool]:
+    """Is what a begun reply starts with the model's own thinking? None: too few letters to tell, so nothing is shown yet. Only a
+    reply that begins like one of those thoughts waits, for about six tokens."""
+    if _ALOUD.match(text or ""):
+        return True
+    return None if len(text.strip()) < SURE_AFTER and (len(text.strip()) < 5 or _MAY_BE.match(text)) else False
+
+
+def told(messages: list[dict], asked: str) -> str:
+    """What the model was told besides the message itself: its instructions, the facts, what was looked up."""
+    parts = [str(m.get("content") or "") for m in messages if m.get("role") == "system"]
+    last = next((str(m.get("content") or "") for m in reversed(messages) if m.get("role") == "user"), "")
+    return " ".join(" ".join([*parts, last.replace(asked, " ") if asked else last]).split())
+
+
+def recites(text: str, told_it: str) -> Optional[bool]:
+    """Does a begun reply read out what the model was told ("Dry, deadpan humor when it fits ...", for a question about a chisel)?
+    None while all of it so far stands there word for word but is too short to tell."""
+    said = " ".join((text or "").split())
+    return False if said not in told_it else True if len(said) >= RECITES else None
 
 
 def joined(opening: str, text: str) -> str:
