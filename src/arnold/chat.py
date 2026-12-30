@@ -29,7 +29,7 @@ from .cortex import prompts as cortex_prompts
 from .cortex import route as cortex_route
 from .cortex import triage
 from .cortex.runtime import ALIAS as CORTEX_ALIAS
-from .knowledge import scribe
+from .knowledge import recall, scribe
 from .knowledge import turn as knowledge_turn
 from .knowledge.files import VaultError
 from .llm.ahead import ReadAhead
@@ -621,6 +621,7 @@ class ChatSession(QObject):
         current["earlier"] = planner.earlier_note(current["spec"], [r["spec"] for r in older]) if older else ""
         current["figures"] = " ".join(grounding.figures(s) for s in [current["spec"]] + [
             r["spec"] for r in older if r.get("hosts")]) if hosts else ""
+        current["noted"] = " ".join(grounding.figures(s) for s in [current["spec"]] + [r["spec"] for r in older]) if record.get("noted") else ""
 
     def latest_visual(self) -> Optional[tuple[dict, dict]]:
         """(message, record) of the newest visual in this conversation."""
@@ -934,6 +935,8 @@ class ChatSession(QObject):
             if getattr(self.s, "web_search", None) is False and not self._skip_web_check:
                 return self._ask_for_web(text, extra)  # a photo comes from the web
             if not self._may_fetch_pictures():
+                if picture and plan.action == "pass" and not plan.panels:
+                    plan = planner.Plan(note=photos.NO_WEB_NOTE)       # a drawing is no photograph of anybody
                 picture = person = None
             elif picture and (endpoint is None or not (wish.rest or wish.guess or wish.looks or photos.described(picture))):
                 return self._look_turn(text, wish, extra)       # a picture and no more: looked for, then said what it is
@@ -982,6 +985,14 @@ class ChatSession(QObject):
                 plan.web_query or websearch.needs_web(text)):
             return self._ask_for_web(text, extra)      # live facts with Web search off: ask, never guess
         self._skip_web_check = False
+        kind = "local" if endpoint.kind == "local" else "api"
+        # whose is it? Decided once, before the web, the drawing and the answer: what is the owner's own is in their notes
+        drawn = plan.question or text
+        own, found = "", []
+        if plan.explicit and not plan.edit_of and self.visual_mode != "off":
+            own, found = knowledge_turn.for_drawing(self.s, kind, drawn, self.conversation.messages if drawn == text else [])
+        yours = any(p.of == "owner" for p in found)
+        plan = planner.from_notes(plan, drawn, own) if yours else plan
         mode = self._turn_search_mode()
         query = text if mode != "off" and (self.search_next or (mode == "auto" and not self._subject and websearch.wants_search(text))) \
             else None
@@ -989,7 +1000,7 @@ class ChatSession(QObject):
             query = plan.web_query                   # "improve the chart with web data": its subject
         elif self._subject:
             pass                                     # about Arnold itself: its record knows, the web does not
-        elif mode == "auto" and query is None and self._data_visual(plan):
+        elif mode == "auto" and query is None and self._data_visual(plan) and not yours:
             query = plan.question or text            # web search on: charts are drawn from real figures
         elif mode == "auto" and query is None and self._globe_now and plan.action in ("none", "maybe", "pass") \
                 and not (easy and triage.simple(text)) and websearch.worth_searching(text):
@@ -1123,7 +1134,11 @@ class ChatSession(QObject):
             # then told what is really on screen (or that nothing could be drawn), so it can neither claim
             # a picture that does not exist nor end before the picture appears.
             self._turn_plan = None
-            self._draw_first(plan, plan.question or text, current, endpoint, assistant, "\n".join(p.text for p in self._knew))
+            if any(p not in self._knew for p in found):      # (they are named under the reply too)
+                self._knew = self._knew + [p for p in found if p not in self._knew]
+                assistant["knowledge"] = [p.ref for p in self._knew]
+                self.knew.emit(assistant["knowledge"])
+            self._draw_first(plan, drawn, current, endpoint, assistant, notes=own, yours=yours)
         elif query:
             self._run_search(query)
             self._read_ahead(endpoint, messages, max_tokens)      # what the search finds comes after these words
@@ -1535,11 +1550,12 @@ class ChatSession(QObject):
         web = (self._turn_ctx or {}).get("web") if found and plan.action in ("pass", "maybe") else None
         self._visual_job = {"conversation_id": self.conversation.id, "message_id": message["id"], "plan": plan,
                             "current": current, "busy": busy, "promised": bool(promised), "question": question,
-                            "retry": self._visual_retry, "web": web}
+                            "retry": self._visual_retry, "web": web,
+                            "notes": recall.for_drawing(self._knew) if not web else ""}      # (the reply was given them)
         self._visual_retry = False
         if busy:
             self.visual_busy.emit(True)
-        self.composer.run(message["id"], endpoint, self.desk.equip(job, endpoint))
+        self.composer.run(message["id"], endpoint, self.desk.equip(job, endpoint, private=self.desk.told_from_notes(self.conversation, message["id"])))
 
     def _show_code(self, message: dict) -> bool:
         """Long code in the answer goes to the view, as text (built here: no request, never run); the bubble
@@ -1610,7 +1626,7 @@ class ChatSession(QObject):
         return plan.action == "pass" and plan.explicit and not plan.edit_of and plan.revise is None and not (plan.heavy or plan.later)
 
     def _draw_first(self, plan, text: str, current: Optional[dict], endpoint, assistant: dict,
-                    material: str = "", sources: Optional[list] = None) -> None:
+                    material: str = "", sources: Optional[list] = None, notes: str = "", yours: bool = False) -> None:
         # "show me more about those updates": the subject is the previous answer, so it is the material
         # (the visual pass used to get only the question and found nothing to draw)
         material = material or plan.material     # (a reply that described a visual which never came)
@@ -1619,14 +1635,15 @@ class ChatSession(QObject):
                              if m.get("role") == "assistant" and m.get("id") != assistant["id"]
                              and m.get("status") == "ok" and m.get("content")), "")[:2500]
         job = self._job_for(plan, text, material, current)
+        job.notes = notes                    # beside the material, and called what they are
         if sources and material:            # figures read from these sites: the chart says so, not "model's knowledge"
             job.source = normalize_source(sources, looks_portuguese_text(text))
         self._visual_job = {"conversation_id": self.conversation.id, "message_id": assistant["id"], "plan": plan,
-                            "current": current, "first": True, "question": text, "endpoint": endpoint,
+                            "current": current, "first": True, "question": text, "endpoint": endpoint, "notes": notes, "yours": yours,
                             "web": (page_figures(material), list(sources)) if sources and material else None}
         self.visual_busy.emit(True)
         self.busy_changed.emit(True)
-        self.composer.run(assistant["id"], endpoint, self.desk.equip(job, endpoint))     # may finish at once (templates): see the handlers
+        self.composer.run(assistant["id"], endpoint, self.desk.equip(job, endpoint, private=self.desk.told_from_notes(self.conversation, assistant["id"])))     # may finish at once (templates): see the handlers
 
     def _answer_after_visual(self, note: str) -> None:
         """The visual of an explicit request is on screen (or could not be drawn): now the answer."""
@@ -1726,6 +1743,12 @@ class ChatSession(QObject):
                 log.info("chart from the web: %d of %d values stated in the pages", found, total)
                 estimates = (f"\n[Only {found} of the {total} values on screen are stated in the web pages; the "
                              "others are estimates. If you give figures, say which are estimates.]")
+        noted = job.get("notes") or (current.get("noted") if plan.edit_of and current is not None else "")
+        if noted:
+            grounding.label_notes(spec, noted, looks_portuguese_text(job["question"]))
+        if job.get("yours"):
+            estimates += ("\n[What is on screen about the user comes from the user's own notes. It is about the user, not about anybody else: "
+                          "say so, and never pass it off as an answer about another person.]")
         origin = "illustrative" if plan.illustrative else "model"
         main = next(iter(records.of(message)), None)      # the reply shows something already (the simulation of its subject)
         alone: list = []
@@ -1740,6 +1763,8 @@ class ChatSession(QObject):
             record = _visual_record(whole, origin)
         if hosts and grounding.figures(spec):
             record["hosts"] = hosts                       # where its figures came from, for later edits
+        if noted:
+            record["noted"] = True
         others = [_visual_record(extra, origin) for extra in alone]
         for r in (record, *others):
             made = self.composer.made(r["spec"])

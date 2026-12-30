@@ -110,6 +110,20 @@ def label(found: int, total: int, hosts: list, pt: bool = False) -> str:
     return text[:96]
 
 
+def label_notes(spec: dict, notes: str, pt: bool = False) -> bool:
+    """The source line of each plot drawn from the owner's own notes, in place: how many of its values stand there. True when some do."""
+    some = False
+    for plot in _plots(spec):
+        found, total = count(plot, notes)
+        some = some or found > 0
+        if found >= total:
+            plot["source"] = "Das suas notas" if pt else "From your notes"
+        elif found:
+            plot["source"] = (f"{found} de {total} valores das suas notas; o resto estimado pelo modelo" if pt else
+                              f"{found} of {total} values from your notes; the rest estimated by the model")
+    return some
+
+
 def apply(spec: dict, material: str, hosts: list, pt: bool = False) -> tuple[int, int]:
     """Rewrite the source line of each plot in place when some of its values are not in the pages."""
     numbers_found, numbers_total = 0, 0

@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.98"
+VERSION = "0.99"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,15 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.99", "2026-12-30", [
+        "Fixed: the owner's notes were drawn as the answer about somebody else, because \"as I asked you\" counted as a question about the owner. Words that only speak to Arnold are now taken out first (knowledge/whose.py)",
+        "Fixed: \"photo\" matched the word Photography at the start of a line in a note, as if it were a name",
+        "A drawing is told what comes from the notes and what is an answer. Notes that only mention a name are never drawn, and they no longer take the place of the last reply",
+        "Fixed: a demanding visual could be sent to the online model named for such visuals together with words from the notes, although notes were not shared. It now stays on this computer unless both sharing switches are on",
+        "Fixed: a chart made from the notes said \"from the model's knowledge\". It now says \"From your notes\", or how many of its values stand there, and keeps saying so after a change",
+        "Fixed: \"show me my skills as a chart\" asked for figures that stand in the notes, and with web search on a drawing about the owner was looked up on the web. A complaint that names its subject draws that one; a photograph that may not be fetched is no longer replaced by a drawing",
+        "New tests/test_whose_notes.py: 41 checks with an invented person's notes",
+    ]),
     ("0.98", "2026-12-30", [
         "Fixed: after a photograph, a few words such as \"now\" and a name, or \"yes\" and a name, were not understood as the next wish. No picture came, and the reply spoke of one. Right after a picture a name asks for that picture; when names were offered, \"yes\" takes the first",
         "A word that may be a name (\"now calm\") is looked up quietly. When it is no name of a person or a thing with a name of its own, the message is an ordinary one",
@@ -910,7 +919,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.98 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut, a map of the notes that lives, pictures in the notes and in the chat, notes read aloud, photographs that are the right ones or none, one picture after the other by name alone", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.99 brought whole answers from online models, a sense of time, exact abilities, easy questions answered at once, a complete history, tidy pages, a living map of the notes, notes with pictures and read aloud, the right photograph or none, notes drawn only for their owner", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "

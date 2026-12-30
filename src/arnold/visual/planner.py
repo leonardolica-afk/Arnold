@@ -38,7 +38,7 @@ from datetime import date
 from typing import Optional
 
 from ..core import about, learn
-from . import asks, best, builders, catalog, charts, choose, claims, data, fit, gallery, geo, ideas, images, intent, kinds, labs, normalize, sets, tours
+from . import asks, best, builders, catalog, charts, choose, claims, data, fit, gallery, geo, grounding, ideas, images, intent, kinds, labs, normalize, sets, tours
 from .spec import VisualError, checked_proposal, describe, format_number, item_label, items
 
 MODES = ("off", "request", "auto")
@@ -895,6 +895,11 @@ def _missing(ask: "asks.Ask", text: str, mode: str, on_screen: Optional[dict], s
         return _tour_plan(named[:1], ask.text, pt, seen, lead)
     if showed is not None:
         return Plan("reopen", showed.get("kind"), reply=_BACK[1 if pt else 0].format(showed.get("title", "")), explicit=True)
+    own = asks.names_its_own(text)
+    if own and not set(subject_words(own)) <= set(subject_words(previous)):       # it names what it misses: that, not the message before
+        p = plan(f"{'desenhe' if pt else 'draw'} {own}", mode, None, endpoint_kind, shown=seen)
+        if p.action in ("show", "pass", "maybe") and not p.says:
+            return replace(p, action="show" if p.action == "show" else "pass", explicit=True, question=own, material=said[:2500])
     if asks.speaks_of_a_visual(said):
         described = [i for i in labs.named(said) if i not in seen] or labs.named(said)
         if described:
@@ -906,6 +911,8 @@ def _missing(ask: "asks.Ask", text: str, mode: str, on_screen: Optional[dict], s
             if p.says:
                 p.says, p.beats = f"{lead} {p.says}", [dict(b, at=b["at"] + (len(lead) + 1 if i else 0)) for i, b in enumerate(p.beats)]
             return replace(p, action="show" if p.action == "show" else "pass", explicit=True, question=p.question or previous, material=said[:2500])
+        if p.action == "none" and p.kind == "chart" and p.explicit:                # their own figures: the notes may hold them (``from_notes``)
+            return replace(p, question=previous)
     return Plan("none", note=note("Nothing is on screen, and nothing was drawn for this conversation's last answer. Say so in one short "
                                   "sentence and ask what the user would like to see. Do not describe or promise a picture."))
 
@@ -1155,6 +1162,16 @@ diagrama diagramas exemplo exemplos visualização visualizacao motor de do da e
 consegue quero ver and or but e ou mas timeline timelines table tables tree cycle network hierarchy
 sankey heatmap histogram radar gauge funnel treemap mindmap chronology waterfall boxplot bubble
 """.split())
+
+
+def from_notes(p: Plan, text: str, notes: str) -> Plan:
+    """A chart that was refused because the message holds none of the user's own figures, when their notes hold them."""
+    if not (p.action == "none" and p.kind == "chart" and p.explicit and not p.edit_of and MY_DATA.search(text) and not LIVE.search(text)) \
+            or len(grounding.stated_numbers(notes)) < 2:
+        return p
+    sig = fit.signals(text, notes)
+    form = sig.named or next(iter(p.types or ()), "") or fit.best(sig, True)
+    return Plan("pass", "chart", explicit=True, types=p.types, panels=[(form, "")] if form else None, question=p.question)
 
 
 def subject_words(text: str) -> list[str]:

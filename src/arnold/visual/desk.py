@@ -90,14 +90,28 @@ class VisualDesk(QObject):
         small = self.chat._cortex_endpoint() if self._cfg("visual.small_model", True) else None
         if small is not None and small.url == endpoint.url:
             small = None
+        private = private or bool(job.notes) and not self._shares_notes()
         frontier = self._frontier(endpoint, job.question, job.answer or "", job.screen or "") \
             if not private and (asked or self._cfg("visual.studio_api", False)) else None
         job.hands = router.Hands(endpoint, small, frontier)
         if frontier is not None and frontier.is_remote:      # (the answering model needs the name no more than the API does)
             names = [str((self.s.brain.get("user") or {}).get("name") or "")]
             job.question, job.answer = router.without_names(job.question, names), router.without_names(job.answer or "", names)
-            job.screen = router.without_names(job.screen or "", names)
+            job.screen, job.notes = router.without_names(job.screen or "", names), router.without_names(job.notes, names)
         return job
+
+    def _shares_notes(self) -> bool:
+        """May an online model be given what stands in the owner's notes? The same two switches as for a reply (``knowledge.turn``)."""
+        return bool(self._cfg("privacy.share_profile_with_api", False)) and bool(self._cfg("knowledge.share_with_api", False))
+
+    def told_from_notes(self, conv, message_id: str) -> bool:
+        """Does a visual of this reply hold what an online model must not see? The reply was given the owner's notes, or the one
+        before it was, which it may go on with. (Until 0.98 only the vault and the memories were kept back.)"""
+        if self._shares_notes() or conv is None:
+            return False
+        replies = [m for m in conv.messages if m.get("role") == "assistant"]
+        at = next((i for i, m in enumerate(replies) if m.get("id") == message_id), len(replies) - 1)
+        return any(m.get("knowledge") for m in replies[max(0, at - 1):at + 1])
 
     def frontier_profile(self) -> Optional[dict]:
         """The API profile named for demanding visuals, None when there is none."""
@@ -177,7 +191,7 @@ class VisualDesk(QObject):
 
         for idea in ideas.ideas(question, answer, shown, limit):
             self.studio.add([Piece(conversation_id, message_id, idea.type_id, question, answer, idea.focus, looks_portuguese(question),
-                                   local=here, private=self._private(question, answer))])
+                                   local=here, private=self._private(question, answer) or self.told_from_notes(self.chat.conversation, message_id))])
 
     # -- work the user asked for ---------------------------------------------------------------------------------------
     def ask(self, conversation_id: str, message_id: str, question: str, answer: str, panels: Optional[list], endpoint,
@@ -189,7 +203,12 @@ class VisualDesk(QObject):
         type_id, focus = panels[0] if panels else ("", "")
         return bool(self.studio.add([Piece(
             conversation_id, message_id, type_id, question, answer, str(focus), looks_portuguese(question), asked=True, pictures=pictures,
-            panels=panels if len(panels) > 1 else None, local=not getattr(endpoint, "is_remote", False), private=self._private(question, answer))]))
+            panels=panels if len(panels) > 1 else None, local=not getattr(endpoint, "is_remote", False),
+            private=self._private(question, answer) or self.told_from_notes(self._conversation(conversation_id), message_id))]))
+
+    def _conversation(self, conversation_id: str):
+        chat = self.chat
+        return chat.conversation if conversation_id == chat.conversation.id else chat.store.load(conversation_id)
 
     def keep(self, work: Optional[dict], job: Optional[Job]) -> bool:
         """A visual being drawn after its reply is in the way of a new message: it is finished in the background

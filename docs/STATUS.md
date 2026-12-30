@@ -1,5 +1,25 @@
 # Status
 
+## Checkpoint 2026-12-30 (cr): 0.99 pre-alpha — whose notes a drawing is made of
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**
+
+| item | result |
+|---|---|
+| Seen by the owner | a complaint about a missing photograph of somebody else ended in a board about the owner's own studies, presented as that person's |
+| Cause 1 | `recall.find` took any "me" or "I" for "about the owner", also in "as I asked you" |
+| Cause 2 | "photo" was a *name* to it, because a line of a note begins with "Photography" |
+| Cause 3 | `chat.py` gave the bare words of the notes to the drawing, in place of the last reply (since 0.73) |
+| Cause 4, the deepest | the drawing engine knew only "Question" and "Answer"; the notes went in as the answer, so its own check ("is everything in the answer?") passed |
+| Not a cause | the misspelled name, a note about that person, figures made up by the small model |
+| Now | `knowledge/whose.py`; `Passage.of` (owner, itself, mention); `Job.notes` beside `Job.answer`; `turn.for_drawing` finds the notes of what is *drawn* |
+| Found on the way | notes could reach the online model named for demanding visuals (`desk.told_from_notes` keeps them here); no such model was named on the owner's computer |
+| Also | "From your notes" as the source; own charts filled from the notes; the owner's own is not searched on the web; a complaint draws what it names |
+| Compared | 29 messages, notes given or withheld as they should be: 0.98 12, whose alone 23, with names 27, the gate alone 16, all three 29. 24 fresh messages, run once: 0.98 10, all three 22, no notes given wrongly; the two causes were then mended |
+| Real sentence | against a temporary copy of the owner's notes: five passages before, none now; the owner's own requests keep theirs |
+| Not tried | a real model with the new wording |
+| Tests | 41 new in `tests/test_whose_notes.py`; the first twelve all failed before; full suite 5062 of 5062, 117 s |
+
 ## Checkpoint 2026-12-30 (cq): 0.98 pre-alpha — the next photograph by name alone
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**

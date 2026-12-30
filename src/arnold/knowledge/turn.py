@@ -77,6 +77,20 @@ def for_prompt(services, kind: str, asked: str, messages: list[dict], tight: boo
         return "", "", []
 
 
+def for_drawing(services, kind: str, drawn: str, messages: list[dict]) -> tuple[str, list[Passage]]:
+    """(the words, the passages) a drawing may be made of. ``drawn``: what is drawn, which is not always the message ("you didn't
+    draw it" draws what was asked before): its own notes belong to it, not those the message brought."""
+    if not may_read(services, "core", kind):
+        return "", []
+    try:
+        found = passages(services, drawn, messages)
+    except Exception:  # noqa: BLE001 - as above: it is drawn without them
+        log.exception("the notes could not be read for a drawing")
+        found = []
+    found = [p for p in found if p.of != "mention"]
+    return recall.for_drawing(found), found
+
+
 def for_take(services, asked: str, messages: list[dict], given: list[Passage]) -> str:
     """A few lines for the small model's first take, when it may read the notes (it always runs on this computer)."""
     if not may_read(services, "cortex", "local"):

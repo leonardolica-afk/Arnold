@@ -33,6 +33,7 @@ After 1.0: reviewed changes to its own personality, measuring continuity (steps 
 | Panels that are never cut off, a living map of the notes | 0.93, 0.94 |
 | Pictures in the notes and in the chat, notes read aloud | 0.95, 0.96; the real voice, the real screen and the real web are still to be tried |
 | Photographs that were asked for: the right one, or none | 0.97, seen in the running app; the next one by name alone 0.98, to be tried |
+| The owner's notes in a drawing only when it is about the owner | 0.99; to be tried in the running app |
 | Checks by hand: a visible browser session, a real API, a remembered key after a restart, the real window from 0.75 on | the owner |
 
 ## Decisions already made

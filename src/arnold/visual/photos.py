@@ -384,6 +384,8 @@ def note_for(wish: Wish, found) -> str:
             "picture is there or coming, and answer the rest of the message.]")
 
 
+NO_WEB_NOTE = ("[Screen note: The user asked for a photograph. None was looked for: photographs come from the web, and Web search or \u201cWeb images\u201d (Settings) "
+               "is off. Say so in one short sentence and answer the rest in words. Nothing is drawn in its place; do not describe a picture.]")
 PERSON_NOTE = ("[When this reply is written, Arnold looks for a photo of the person it names. Start with the person's full name. Do not say that a picture "
                "is shown or coming, and do not say that you cannot show pictures.]")
 

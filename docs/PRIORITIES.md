@@ -17,6 +17,7 @@ conversation showed it.
 | The owner stops a reply | 15 | 2026-12-28 | 2 | 30 | open | cause unknown for each; most stand beside a slow first word |
 | Something was wrong or missing, said the owner | 7 | 2026-12-28 | 2 | 14 | open | visuals announced but not seen, mostly before 0.71; watch whether it comes back |
 | A photograph that was asked for is missing or wrong, and the reply says it is there | 7 | 2026-12-30 | 3 | 21 | done 0.97 for a wish in full words (two seen in a real conversation); built 0.98 for the next one by name alone | it promised first and looked after, and looked up words such as "his". Now it looks first; what it says is made from what it found. Watch the log line "a picture was looked for". `visual/photos.py`, `visual/finder.py` |
+| The owner's notes are drawn as if they were about somebody else | 1 | 2026-12-30 | 3 | 3 | built 0.99 | a "me" said to Arnold counted as "about me", and the drawing got the notes as the answer. `knowledge/whose.py`, `composer.context_text` |
 | The web search fails | 5 | 2026-12-24 | 2 | 10 | open | the search page refuses or answers late. `core/websearch.py` |
 | The small model's first take adds nothing or is wrong | 4 | 2026-12-29 | 2 | 8 | open | it writes about itself instead of the subject; the guard drops some of these lines. `cortex/prompts.py` |
 | A browser task fails | 3 | 2026-12-23 | 3 | 9 | open | no newer attempt to judge by. `browser/` |

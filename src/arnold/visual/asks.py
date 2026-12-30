@@ -129,6 +129,19 @@ def missing(text: str) -> bool:
     return _MISSING.search(t) is not None
 
 
+_ORDER = re.compile(r"^.*?(?:\byou\s+(?:did\s?n['\u2019]?t|did not|never|forgot to)\s+(?:\w+\s+)??(?:draw|show|make|create|open|plot)\w*\b|\bwhere(?:['\u2019]s| is| are)?\b|\bcad[e\u00ea]\b|\bonde (?:est[a\u00e1]|ficou|foi parar)\b|"
+                    r"\bvoc[e\u00ea]\s+n[a\u00e3]o\s+(?:me\s+)?(?:desenhou|mostrou|fez|abriu)\b|\bi (?:can['\u2019]?t|cannot|don['\u2019]?t|didn['\u2019]?t) (?:see|find)\b)\s*(?:me\s+)?", re.I | re.S)
+_AS_ASKED = re.compile(r"[\s,]*\b(?:(?:like|as|that|which)\s+)?(?:i\s+(?:had\s+)?(?:asked|told|wanted|said)|(?:como |que )?eu\s+(?:te\s+)?(?:pedi|falei|disse))\b.*$", re.I | re.S)
+_OF_WHAT = re.compile(r"\b(?:of|about|sobre|d[eao]s?)\s+(?!(?:it|that|this|them|which|the (?:right|left|screen|stage|answer|reply))\b)\w|\w['\u2019]s\s+\w|\b(?:my|meus?|minhas?)\s+\w", re.I)
+
+
+def names_its_own(text: str) -> str:
+    """"You didn't draw the timeline of the Moon landing as I asked": what it names ("" when it only says that something is missing)."""
+    order = _ORDER.search(text or "")
+    left = _AS_ASKED.sub("", (text or "")[order.end():]).strip(" .,!?") if order else ""
+    return left if left and len(left) <= 200 and _OF_WHAT.search(left) else ""
+
+
 def read(text: str, after_visual: bool = False) -> Ask:
     """What the message asks about visuals. ``after_visual``: the last reply showed one, so "another one" on its own
     means one more of those; otherwise it needs a word that asks to see something ("draw me another one"), since it may

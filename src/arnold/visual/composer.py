@@ -114,13 +114,19 @@ def so_far(text: str) -> tuple[int, str]:
     return len(longest) - 1, ""
 
 
-def context_text(job_question: str, answer: str, limit: int, screen: str = "") -> str:
+def context_text(job_question: str, answer: str, limit: int, screen: str = "", notes: str = "") -> str:
     """The question and, when it exists, the answer, for a structured request. Before the answer (an
     explicit request draws first, so the answer can talk about what is really on screen) the model fills
     the visual from well-established knowledge, approximate figures rounded. ``screen``: the visual on
-    screen when the user asked, which "this" and "it" refer to ("split this into a timeline")."""
+    screen when the user asked, which "this" and "it" refer to ("split this into a timeline"). ``notes``: from the owner's own
+    notes. They are never called the answer: until 0.98 they were, and "a photo of a director" was answered with the owner's studies."""
     shown = (f"\n\nOn screen when the user asked (\"this\" or \"it\" in the question means this visual): "
              f"{screen[:700]}") if screen.strip() else ""
+    if notes.strip():
+        own = ("\n\nFrom the user's own notes (what is headed \"About the user\" holds for the user alone, never for anybody else the "
+               f"question names; add nothing to it):\n{notes[:limit]}")
+        told = f"\n\nAnswer: {answer[:limit]}" if answer.strip() else "\n\n(No answer has been written yet. What is not about the user comes from well-established knowledge.)"
+        return f"Question: {job_question}{shown}{own}{told}"
     if answer.strip():
         return f"Question: {job_question}{shown}\n\nAnswer: {answer[:limit]}"
     return (f"Question: {job_question}{shown}\n\n(No answer has been written yet: use well-established knowledge "
@@ -308,6 +314,7 @@ class Job:
     illustrative: bool = False             # legacy example chart
     screen: str = ""                       # the visual on screen the request refers to ("split this into...")
     source: str = ""                       # the source label when the figures come from web results
+    notes: str = ""                        # what the owner's own notes say about it: beside the answer, never as the answer
     settled: bool = False                  # the forms were chosen for this very subject: not second-guessed from the wording
     signals: Optional[fit.Signals] = None  # what the question and answer offer a picture (``fit``)
     hands: Optional[router.Hands] = None   # who may write it (None: the endpoint of the job, for everything)
@@ -322,6 +329,11 @@ class Job:
     repaired: bool = False
     plain: bool = False
     requests: int = 0
+
+    @property
+    def told(self) -> str:
+        """Everything a drawing may take its facts from."""
+        return "\n".join(t for t in (self.answer, self.notes) if t and t.strip())
 
 
 class VisualComposer(QObject):
@@ -394,8 +406,8 @@ class VisualComposer(QObject):
         if job.illustrative or job.base is not None or job.revise is not None:      # a change to one visual: the answering model
             job.choice, job.since = router.Choice("big", "a change to a visual~uma mudança num visual"), time.monotonic()
         job.answer = claims.strip(job.answer or "")      # never draw from an imaginary "[Screen shows …]"
-        job.signals = fit.signals(intent.fix_typos(job.question), job.answer)
-        job.signals.ahead = not job.answer.strip()        # drawn before the answer: the question decides
+        job.signals = fit.signals(intent.fix_typos(job.question), job.told)
+        job.signals.ahead = not job.told.strip()        # drawn before the answer: the question decides
         if job.illustrative:
             self._ask(CHART_RULES, f"{context_text(job.question, job.answer, 2000, job.screen)}\n\n"
                                    "Return the JSON object now.", _chart_example_schema(), "example")
@@ -423,7 +435,7 @@ class VisualComposer(QObject):
             hint = fit.best(job.signals, job.force)
             note = f"Arnold's own reading suggests: {hint}.\n\n" if hint else ""
             self._ask(catalog.decide_prompt(types),
-                      f"{context_text(job.question, job.answer, 1500, job.screen)}\n\n{note}Return the JSON "
+                      f"{context_text(job.question, job.answer, 1500, job.screen, job.notes)}\n\n{note}Return the JSON "
                       "object now.", catalog.decide_schema(types), "decide")
         else:
             job.panels = job.panels if job.settled else fit.check_panels(job.panels, job.signals, job.force) or job.panels
@@ -563,7 +575,7 @@ class VisualComposer(QObject):
             self._skip()
             return
         # the same reading as the fit veto (a measured flow such as energy counts; "seventy percent" is a figure)
-        measurable = job.signals.quantities if job.signals is not None else choose.quantitative(job.question, job.answer)
+        measurable = job.signals.quantities if job.signals is not None else choose.quantitative(job.question, job.told)
         if not job.force and not measurable:
             # nothing measurable was asked or answered: a data chart could only hold invented numbers
             dropped = [t for t, _ in panels if t in catalog.DATA_TYPES and catalog.CATALOG[t]["kind"] != "map"]
@@ -592,7 +604,7 @@ class VisualComposer(QObject):
             type_id, focus = job.panels[job.index]
             spec = None
             try:
-                spec = local_panel(type_id, job.question, job.answer, job.pt)
+                spec = local_panel(type_id, job.question, job.told, job.pt)
                 if spec is not None:
                     spec = checked_proposal(spec)
             except VisualError as exc:
@@ -608,7 +620,7 @@ class VisualComposer(QObject):
                 job.index += 1
                 continue
             job.repaired = False
-            work = router.estimate(type_id, job.question, job.answer, len(job.panels))
+            work = router.estimate(type_id, job.question, job.told, len(job.panels))
             job.choice = router.choose(work, holds_it=router.holds(type_id, job.signals), small=job.hands.small is not None,
                                        frontier=job.hands.frontier is not None)
             if job.choice.who == "none":                  # a type that is usually ready-made, but not this time
@@ -617,7 +629,7 @@ class VisualComposer(QObject):
             log.info("panel %s: %s; written by the %s model", type_id, job.choice.why.split("~")[0], job.choice.who)
             focus_line = f"\nThis panel shows: {focus}" if focus else ""
             self._ask(catalog.compose_prompt(type_id),
-                      f"{context_text(job.question, job.answer, 3000, job.screen)}{focus_line}{_today_line(type_id)}\n\n"
+                      f"{context_text(job.question, job.answer, 3000, job.screen, job.notes)}{focus_line}{_today_line(type_id)}\n\n"
                       "Return the JSON object now.", entry["schema"], "panel", entry.get("tokens", MAX_TOKENS))
             return
         self._finish()
@@ -627,10 +639,10 @@ class VisualComposer(QObject):
         type_id, focus = job.panels[job.index]
         try:
             named = job.signals is not None and job.signals.named == type_id
-            spec = finish_panel(type_id, raw, question=job.question, answer=job.answer, pt=job.pt,
+            spec = finish_panel(type_id, raw, question=job.question, answer=job.told, pt=job.pt,
                                 title=job.title if len(job.panels) == 1 else "", focus=focus, last=job.repaired,
                                 keep=named, source=job.source)
-            if self._small and not router.grounded(spec, f"{job.question}\n{job.answer}"):
+            if self._small and not router.grounded(spec, f"{job.question}\n{job.told}"):
                 raise VisualError("It holds something the answer does not say.")
         except VisualError as exc:
             if self._repair(raw, exc) or self._hand_over():
@@ -650,7 +662,7 @@ class VisualComposer(QObject):
         """Who wrote the current panel, for the line on its card."""
         job, who = self._job, self._job.choice.who if self._job.choice is not None else "big"
         return {"by": who, "model": str(getattr(self._endpoint, "label", "") or ""), "why": job.choice.why if job.choice else "",
-                "level": router.estimate(type_id, job.question, job.answer, len(job.panels or ())).level,
+                "level": router.estimate(type_id, job.question, job.told, len(job.panels or ())).level,
                 "remote": bool(getattr(self._endpoint, "is_remote", False)),
                 "seconds": round(time.monotonic() - (job.since or time.monotonic()), 1)}
 
@@ -658,7 +670,7 @@ class VisualComposer(QObject):
         """The model's panel failed: the same type read straight from the answer, when the answer holds it."""
         job = self._job
         try:
-            spec = extract.for_type(type_id, job.question, job.answer, job.pt)
+            spec = extract.for_type(type_id, job.question, job.told, job.pt)
             if spec is None:
                 return False
             spec = checked_proposal(spec)

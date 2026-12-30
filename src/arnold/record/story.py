@@ -384,7 +384,8 @@ CHAPTERS = (
                 "And pictures: my notes were words only. Now they hold photographs, drawings and pieces of the screen, each with its source, and I can show them again in a conversation. "
                 "And now I can read a note to you, or only the lines you chose. "
                 "And when you ask me for a photograph, I look first and speak after, so that I show the right one or say that I have none. "
-                "After one photograph, a name is enough to get the next.",
+                "After one photograph, a name is enough to get the next. "
+                "I once drew my owner's own school years when they asked about a film director. Now I ask first whose subject it is.",
           deep="0.90: eight chapters from 0.69 on, reports for 0.68 and 0.69 written from the checkpoints and commits of their day, a summary for every version since 0.68. record/complete.py says what an entry must have; the tests ask it, and a hook asks it before a commit. "
                "0.91: nine points of the interface, found on pictures of every page at two window sizes, each with a test that failed before; the eight colours of charts come from ui/palette.py. "
                "0.92: core/placer.py also moves when all of the model fits, and core/advice.py says what keeps the last layers off the card. "
@@ -393,7 +394,8 @@ CHAPTERS = (
                "0.95: knowledge/pictures.py names and finds them, visual/images.redraw makes them anew, ui/picture.py shows them in notes and replies; a reply may name only what lies in the vault. "
                "0.96: SpeechDirector.read says any text in pieces, four sentences ahead; knowledge/aloud.py hides what a reader does not see and keeps every letter in its place, so the page can follow. "
                "0.97: visual/photos.py reads whom a message means, from its words and the conversation; visual/finder.py takes only an article whose title carries that name; the reply is written once the look is over. "
-               "0.98: right after a look, photos._next takes a few words with a name as the next look; a doubtful one counts only when the article is on somebody or something with a name of its own.",
+               "0.98: right after a look, photos._next takes a few words with a name as the next look; a doubtful one counts only when the article is on somebody or something with a name of its own. "
+               "0.99: knowledge/whose.py takes what is said to Arnold out of a message and decides owner, somebody else or nobody. A drawing gets the notes in a place of their own, labelled, and never as the answer.",
           why="A history that stops is worse than none: it looks as if nothing had happened since.", cost="Versions 0.01 to 0.67 keep their changes and their chapters, but no summary and no report of their own.",
           words="history updates chapters rule summary 0.90 história atualizações capítulos regra resumo", see=("part.record", "decision.own-record"), files=("src/arnold/record/complete.py", "src/arnold/record/story.py", "scripts/check_version_entry.py"),
           draw=(lambda: timeline(), lambda: anatomy.at("0.90"))),
