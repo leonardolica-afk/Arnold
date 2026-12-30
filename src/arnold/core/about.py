@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.92"
+VERSION = "0.93"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.93", "2026-12-30", [
+        "The chat and the chain of thought keep all of their content while you drag them narrow. They used to keep their old width behind the edge, so text and map were cut, and the chain of thought stayed cut until it was closed and opened again",
+        "One long model name under a reply no longer pushes every message past the right edge of the chat: the name ends in \"…\", and the whole of it is a hover away",
+        "In every page that scrolls: one thing that is too wide can no longer cut everything around it",
+        "Four new checks drag both panels to their smallest width, with a long model name, a table, code, a formula, a small picture and a thought map in them",
+    ]),
     ("0.92", "2026-12-30", [
         "The last few layers of the big model go back to the graphics card too, as soon as all of them fit and nobody is waiting. A model with 48 of its 53 layers there used to stay like that, at about half its speed",
         "No circles: a move that would not bring all of them is left alone, and one that brought less than it promised is tried again only when more room is free",
@@ -863,7 +869,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.92 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.93 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "

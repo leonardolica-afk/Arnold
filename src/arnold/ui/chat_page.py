@@ -36,7 +36,7 @@ from .blocks import BlockView
 from .chrome import IconButton
 from .tuning import T
 from .visual_cards import VisualStrip
-from .widgets import SHORT, Choice, Pill, ScrollColumn, button, clear_layout, label
+from .widgets import SHORT, Choice, OneLine, Pill, ScrollColumn, button, clear_layout, label
 
 SENDER_NAMES = {"notice": "Notice", "task": "Browser task"}
 
@@ -222,7 +222,7 @@ class MessageBubble(QFrame):
         self.surface = QFrame()
         box = QVBoxLayout(self.surface)
         box.setSpacing(4)
-        self.header = label("", "faint", wrap=False)
+        self.header = OneLine("", "faint", Qt.TextElideMode.ElideRight)      # a model's name can be longer than the chat is wide
         # the Conversational Cortex's line on a slow turn: plain text (model output), apart from the reply
         self.opener = QLabel("")
         self.opener.setWordWrap(True)

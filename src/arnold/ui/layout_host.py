@@ -307,7 +307,8 @@ class SplitHost(QWidget):
             pane_w = A
         else:
             self.stage.setGeometry(stage)
-            pane_w = max(chat.width(), self.open_width())
+            # while it slides the pane keeps the width it is going to have; under the hand it has the width of its edge
+            pane_w = max(chat.width(), T.layout.chat_min + 1 if self.dragging else self.open_width())
         # the viewport is the visible part [A - w, A); the 1 px divider is its first column
         inset = 0 if self.compact else 1
         self.viewport.setGeometry(chat.x() + inset, 0, max(0, chat.width() - inset), H)

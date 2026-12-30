@@ -672,6 +672,7 @@ class SideHost(QWidget):
         self.user_width = round(self.spring.x)
         if self.config is not None:
             self.config.set("ui.thoughts_width", self.user_width)
+        self._apply()
 
     # -- layout -------------------------------------------------------------------------------------------------------------------
     def resizeEvent(self, e) -> None:  # noqa: N802
@@ -682,7 +683,10 @@ class SideHost(QWidget):
 
     def _apply(self) -> None:
         w, h, shown = self.width(), self.height(), round(self.spring.x)
-        full = max(shown, self.open_width()) if self.is_open else max(shown, self.panel.width() if self.panel.width() <= w else w)
+        if self._dragging:                      # under the hand the panel is as wide as its edge says
+            full = max(shown, MIN_W)
+        else:                                   # while it slides it keeps the width it is going to have, or had
+            full = max(shown, self.open_width()) if self.is_open else max(shown, self.panel.width() if self.panel.width() <= w else w)
         self.shade.setGeometry(QRect(0, 0, shown, h))
         self.panel.setGeometry(shown - full, 0, full, h)
         if (shown > 0) != self.shade.isVisibleTo(self):

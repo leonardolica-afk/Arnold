@@ -224,14 +224,16 @@ class Card(QFrame):
 class _ColumnBody(QWidget):
     """The scrolled body. Its height is what its children need at the width it has now: word-wrapped
     text reports a minimum height measured at a narrower width, and once the pane widened that stale
-    minimum left blank space under the last message, so "scroll to the end" showed nothing."""
+    minimum left blank space under the last message, so "scroll to the end" showed nothing.
+    Its width is the column's, whatever is in it: one name that cannot be broken used to widen the body, and since a column has
+    no way to scroll sideways, the right end of everything in it was cut."""
 
     def _fitted(self, hint: QSize) -> QSize:
         h = self.heightForWidth(self.width()) if self.width() > 0 else -1
         return QSize(hint.width(), h) if h >= 0 else hint
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return self._fitted(super().minimumSizeHint())
+        return QSize(0, self._fitted(super().minimumSizeHint()).height())
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return self._fitted(super().sizeHint())

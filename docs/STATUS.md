@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2026-12-30 (cl): 0.93 pre-alpha — nothing cut off
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's hand on both edges in the running app.**
+
+| item | result |
+|---|---|
+| Asked by the owner | the chat "sometimes randomly" cuts its content; chat and chain of thought are chopped when made narrow, and whole again after closing and opening (seen in 0.89) |
+| Cause 1 | `SplitHost._apply` and `SideHost._apply` kept the panel at the last stored width while the edge was dragged; `SideHost._dropped` never laid it out again |
+| Cause 2, the "random" one | the line under a reply holds the model's name and could not shrink; `ScrollColumn` grew to it (425 wide in a view of 262), and it cannot scroll sideways |
+| Now | under the hand the panel is as wide as its edge (chat at least 301, chain of thought 320); the name ends in "…"; a column is never wider than its view |
+| By design | the chat still slides away below 301: that is how it is closed by hand |
+| Not proven | the running app |
+| Tests | `tests/test_narrow_panels.py`, 4 checks, all failed on 0.92; full suite 4726 of 4726 |
+
 ## Checkpoint 2026-12-30 (ck): 0.92 pre-alpha — the last five layers
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a real move of the real model.**

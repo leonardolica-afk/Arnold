@@ -378,10 +378,12 @@ CHAPTERS = (
           plain="My owner opened my story and found that it ended twenty-two versions ago. They were right: I had written a report for almost every version and never told the story on. So I went back to my books and wrote the missing chapters, the one you are reading among them. "
                 "And there is a rule now, so that it cannot happen quietly again: a version is not finished before it is told. "
                 "Then they asked me to find what was wrong with my pages myself. I took a picture of each of them, made a list, and worked through it: the chat button that lay over everything now waits in the margin, and my charts wear my own colours. "
-                "Last came five layers. My big model had 48 of its 53 on the graphics card, and I had called that good enough, although it wrote at about half its speed. Now I bring the rest home when nobody is waiting.",
+                "Last came five layers. My big model had 48 of its 53 on the graphics card, and I had called that good enough, although it wrote at about half its speed. Now I bring the rest home when nobody is waiting. "
+                "Four versions of tidying, and still two panels had their ends cut off when they were made narrow. The hand moved the edge, and the page behind it did not follow. It does now.",
           deep="0.90: eight chapters from 0.69 on, reports for 0.68 and 0.69 written from the checkpoints and commits of their day, a summary for every version since 0.68. record/complete.py says what an entry must have; the tests ask it, and a hook asks it before a commit. "
                "0.91: nine points of the interface, found on pictures of every page at two window sizes, each with a test that failed before; the eight colours of charts come from ui/palette.py. "
-               "0.92: core/placer.py also moves when all of the model fits, and core/advice.py says what keeps the last layers off the card.",
+               "0.92: core/placer.py also moves when all of the model fits, and core/advice.py says what keeps the last layers off the card. "
+               "0.93: ui/layout_host.py and SideHost in ui/thought_panel.py give a panel the width of its edge while it is dragged; the body of a ScrollColumn is never wider than what one sees.",
           why="A history that stops is worse than none: it looks as if nothing had happened since.", cost="Versions 0.01 to 0.67 keep their changes and their chapters, but no summary and no report of their own.",
           words="history updates chapters rule summary 0.90 história atualizações capítulos regra resumo", see=("part.record", "decision.own-record"), files=("src/arnold/record/complete.py", "src/arnold/record/story.py", "scripts/check_version_entry.py"),
           draw=(lambda: timeline(), lambda: anatomy.at("0.90"))),
