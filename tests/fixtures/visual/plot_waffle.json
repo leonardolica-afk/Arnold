@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Where the electricity comes from",
+ "summary": "A waffle chart.",
+ "chart": "waffle",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "Hydro",
+   "value": 58
+  },
+  {
+   "label": "Wind",
+   "value": 14
+  },
+  {
+   "label": "Solar",
+   "value": 12
+  },
+  {
+   "label": "Gas",
+   "value": 10
+  },
+  {
+   "label": "Other",
+   "value": 6
+  }
+ ],
+ "unit": "%"
+}

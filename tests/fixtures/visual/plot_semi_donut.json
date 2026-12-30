@@ -1,0 +1,27 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Seats in the council",
+ "summary": "A semi donut chart.",
+ "chart": "semi_donut",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "Reds",
+   "value": 24
+  },
+  {
+   "label": "Blues",
+   "value": 19
+  },
+  {
+   "label": "Greens",
+   "value": 11
+  },
+  {
+   "label": "Others",
+   "value": 6
+  }
+ ],
+ "unit": "seats"
+}

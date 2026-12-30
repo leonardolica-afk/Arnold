@@ -23,8 +23,10 @@ from PySide6.QtCore import QObject, Signal
 from ..core import tasks as T
 from ..core.childproc import JsonLineProcess
 from ..core.paths import browser_data_dir, playwright_chromium, venv_python
+from ..core.qtlife import retire
+from ..llm import remote
 from ..llm.endpoints import EndpointUnavailable, resolve
-from .policy import is_private_network, validate_navigation_target
+from .policy import is_private_network, normalize_url, validate_navigation_target
 from .worker.rules import goal_urls
 
 log = logging.getLogger(__name__)
@@ -41,7 +43,7 @@ ROUTERS_NEEDING_REASONING = ("hybrid", "reasoning")
 def task_allowed_domains(goal: str, start_url: str, configured: list[str]) -> list[str]:
     """The configured allowlist plus the public hosts the user named in this task."""
     hosts = {d.strip().lower() for d in configured if d.strip()}
-    for url in [start_url] + goal_urls(goal):
+    for url in [normalize_url(start_url)] + goal_urls(goal):
         try:
             host = (urlsplit(url).hostname or "").lower()
         except ValueError:
@@ -59,6 +61,7 @@ class BrowserController(QObject):
     task_started = Signal(str)
     task_finished = Signal(str, dict)
     log_line = Signal(str)
+    frame = Signal(dict)                # live view: {"jpeg" (base64), "width", "height", "boxes", "focus"}
 
     def __init__(self, services, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -75,6 +78,13 @@ class BrowserController(QObject):
         self.approval: Optional[dict] = None
         self._log: list[str] = []
         self._shutting_down = False
+        self.live = False                   # the live view is open: the worker streams frames
+
+    def set_live(self, on: bool) -> None:
+        """Frames for the live view while it is open (about one a second); nothing otherwise."""
+        self.live = bool(on)
+        if self._proc is not None:
+            self._send({"cmd": "live", "on": self.live, "interval": 0.9})
 
     @property
     def headless(self) -> bool:
@@ -186,7 +196,7 @@ class BrowserController(QObject):
         goal = (goal or "").strip()
         if not goal:
             return None
-        return self.s.tasks.create(goal, origin="browser", start_url=start_url)
+        return self.s.tasks.create(goal, origin="browser", start_url=normalize_url(start_url))
 
     def build_payload(self, task: dict) -> dict:
         """Everything the worker needs for one task. Raises EndpointUnavailable."""
@@ -199,7 +209,8 @@ class BrowserController(QObject):
                 raise EndpointUnavailable(
                     f"Browser tasks send page content to the reasoning model, and {endpoint.label} is a remote "
                     "API. Allow that in Settings → Browser, or load a local model.", "remote_page_content")
-            reasoning = {"url": endpoint.url, "model": endpoint.model, "headers": dict(endpoint.headers),
+            extra, room = ({}, 0) if endpoint.kind == "local" else remote.fields(endpoint.url, endpoint.model, "low", "", endpoint.context_tokens)
+            reasoning = {"extra": extra, "room": room, "url": endpoint.url, "model": endpoint.model, "headers": dict(endpoint.headers),
                          "kind": endpoint.kind, "timeout_s": 120 if endpoint.kind == "local" else 90,
                          "label": endpoint.label}
         decision = self.s.decision.endpoint() if router in ("hybrid", "decision") else None
@@ -343,14 +354,19 @@ class BrowserController(QObject):
             self._append_log(f"[{event.get('level', 'info')}] {event.get('message', '')}")
         elif kind == "ready":
             self._append_log(f"browser worker started (pid {event.get('pid')})")
+            if self.live:
+                self._send({"cmd": "live", "on": True, "interval": 0.9})
+        elif kind == "frame":
+            if self.live:
+                self.frame.emit({k: event.get(k) for k in ("jpeg", "width", "height", "boxes", "focus", "task_id")})
 
     def _finish_task(self, task_id: str, event: dict) -> None:
         status = {"succeeded": T.SUCCEEDED, "cancelled": T.CANCELLED}.get(event.get("status"), T.FAILED)
+        if self.running_task == task_id:      # first: whoever hears of the new status sees no task running
+            self.running_task = ""
         self.s.tasks.update(task_id, status=status, result=event.get("answer", "") or "",
                             error=event.get("error", "") or "", metrics=event.get("metrics") or {},
                             finished=time.time())
-        if self.running_task == task_id:
-            self.running_task = ""
         if self.approval and self.approval.get("task_id") == task_id:
             self.approval = None
             self.approval_changed.emit()
@@ -359,7 +375,7 @@ class BrowserController(QObject):
     def _on_exit(self, code: int, tail: str) -> None:
         proc, self._proc = self._proc, None
         if proc is not None:
-            proc.deleteLater()
+            retire(proc)
         for task_id in (self.running_task, self._queued_task):
             if task_id:
                 self.s.tasks.update(task_id, status=T.FAILED,

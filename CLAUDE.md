@@ -12,12 +12,23 @@ notes specific to working on this machine.
 - `ripgrep`-based search skips `runtimes/`, `_references/` and `benchmarks/runs/` (Git-ignored);
   use `Select-String` for those folders.
 
+## At the start of a session
+- Run the skill `recurring-limits` first (a hook in `.claude/settings.json` prints its counts). It keeps `docs/PRIORITIES.md`, the
+  order of what is worked on. Then `HANDOFF.md`. Skills of this project: `recurring-limits`, `version-report`, `handoff`.
+
 ## Working rules that bit before
+- Never a bare `python`: it is not the application's. In Git Bash give it `</dev/null` and a `timeout`.
+- `sed -i` in Git Bash turns CRLF files (`AGENTS.md`, `docs/STATUS.md`, `ui/theme.py` and others) into LF. Edit bytes, then read
+  `git diff --stat` before a commit.
+- One test run at a time (`scripts\run_tests.py`, 16 processes, about a minute and a half); change no source while it runs, and
+  measure no speed beside it.
 - `python -I` ignores `PYTHONIOENCODING`: child JSON output must be ASCII (`ensure_ascii=True`).
 - Offscreen Qt renders boxes instead of text unless `QT_QPA_FONTDIR=C:\Windows\Fonts` is set.
 - `QSettings('Arnold','Arnold')` is the real registry; tests must fake it, never write to it.
 - Real model runs (benchmark, GUI acceptance) are user-triggered; keep new downloads within the
   budget the user approved and say what you downloaded.
 - Commit locally on a branch; never push without approval.
+- Every change you make bumps the version yourself, without being asked: `src/arnold/core/about.py`
+  (`VERSION` +0.01, `RELEASED`, a `CHANGELOG` entry; milestones/`CAN`/`CANNOT` when they change).
 - Claude Code is a development tool only: Arnold must never depend on Claude Code
   authentication or subscriptions at run time.

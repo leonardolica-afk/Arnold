@@ -1,0 +1,48 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Pay by role and region",
+ "summary": "A dot plot chart.",
+ "chart": "dot_plot",
+ "source": "Test fixture",
+ "categories": [
+  "Engineer",
+  "Designer",
+  "Analyst",
+  "Support",
+  "Sales"
+ ],
+ "series": [
+  {
+   "name": "North",
+   "values": [
+    92,
+    78,
+    70,
+    48,
+    66
+   ]
+  },
+  {
+   "name": "South",
+   "values": [
+    80,
+    70,
+    61,
+    43,
+    72
+   ]
+  },
+  {
+   "name": "West",
+   "values": [
+    101,
+    84,
+    66,
+    50,
+    58
+   ]
+  }
+ ],
+ "unit": "k$"
+}

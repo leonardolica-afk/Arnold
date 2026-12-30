@@ -95,7 +95,10 @@ class JsonLineProcess(QObject):
     def write(self, payload: dict) -> bool:
         if not self.is_running():
             return False
-        data = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+        # ASCII only: children run as ``python -I``, which ignores PYTHONIOENCODING, so on Windows they read
+        # stdin as cp1252 and a raw UTF-8 path such as "Área de Trabalho" arrived garbled (no voice models
+        # found). JSON escapes decode to the same text under any encoding.
+        data = (json.dumps(payload, ensure_ascii=True) + "\n").encode("ascii")
         return self._proc.write(data) == len(data)
 
     def close_stdin(self) -> None:

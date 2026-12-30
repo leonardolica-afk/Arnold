@@ -29,6 +29,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, Signal
 
 from ..core.childproc import JsonLineProcess
+from ..core.qtlife import retire
 from .hub import KIND_CANCELLED, KIND_INTERNAL
 from .hub_client import HUB_ENV, helper_argv
 from .registry import ModelRegistry, default_hf_cache
@@ -256,7 +257,7 @@ class DownloadManager(QObject):
             if job.state in (RUNNING, VERIFYING):
                 self._finish(job, FAILED, KIND_INTERNAL, f"The download helper stopped unexpectedly (code {code}).",
                              tail[-800:])
-        proc.deleteLater()
+        retire(proc)
         self._pump()
 
     def _finish(self, job: DownloadJob, state: str, kind: str = "", message: str = "", detail: str = "") -> None:

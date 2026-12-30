@@ -229,7 +229,7 @@ MOLECULES: dict[str, tuple] = {
     "aspirin": ("Aspirin", "Aspirina", "C9H8O4", "CC(=O)Oc1ccccc1C(=O)O", "Acetylsalicylic acid: a benzene ring with "
                 "an acid and an ester group.", "Ácido acetilsalicílico: um anel de benzeno com um ácido e um éster."),
     "paracetamol": ("Paracetamol", "Paracetamol", "C8H9NO2", "CC(=O)Nc1ccc(O)cc1", "Acetaminophen: an amide and an "
-                    "OH on opposite sides of a benzene ring.", "Um amida e um OH em lados opostos de um anel de "
+                    "OH on opposite sides of a benzene ring.", "Uma amida e um OH em lados opostos de um anel de "
                     "benzeno."),
     "ibuprofen": ("Ibuprofen", "Ibuprofeno", "C13H18O2", "CC(C)Cc1ccc(cc1)C(C)C(=O)O", "A benzene ring between an "
                   "isobutyl group and a propionic acid.", "Um anel de benzeno entre um grupo isobutila e um ácido "

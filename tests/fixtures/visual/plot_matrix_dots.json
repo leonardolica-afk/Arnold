@@ -1,0 +1,53 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "What each plan includes",
+ "summary": "A matrix dots chart.",
+ "chart": "matrix_dots",
+ "source": "Test fixture",
+ "matrix": {
+  "x": [
+   "Backup",
+   "Sharing",
+   "Support",
+   "Reports",
+   "Offline"
+  ],
+  "y": [
+   "Free",
+   "Home",
+   "Team",
+   "Business"
+  ],
+  "values": [
+   [
+    1,
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    1,
+    1,
+    0,
+    0,
+    1
+   ],
+   [
+    1,
+    1,
+    1,
+    0,
+    1
+   ],
+   [
+    1,
+    1,
+    1,
+    1,
+    1
+   ]
+  ]
+ }
+}

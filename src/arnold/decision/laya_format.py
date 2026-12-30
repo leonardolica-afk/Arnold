@@ -7,7 +7,16 @@ requests in exactly this format (operation/target questions, their
 instructions, compact option strings, the form-field summary, 1200 characters
 of page text and coarse-to-fine splitting of wide choices), so the logic is
 kept as close to the reviewed original as possible. Changes: typing, no
-network/serve code, and outputs that expose the probabilities Laya produced.
+network/serve code, outputs that expose the probabilities Laya produced, and a
+shortlist of the links offered (below).
+
+The shortlist: a page with many links (a documentation index has hundreds) cost one pass per 60 links plus
+a final one (4.9 s for 300 links on a Ryzen 9 5900X) and left the chosen link at a few per cent, under the
+routing threshold, so System 1 abstained after spending the time. Links, and dropdown options, are offered
+``SHORTLIST`` at a time: those whose words match the goal, then the rest in page order. Fields and controls are
+always offered. Laya's README recommends this coarse-to-fine pattern (``laya.shortlist``, 20 by default); a word
+match needs no embedding model. The fewer the options, the surer Laya is of the right one: on the real
+docs.python.org page (85 links) "Tutorial" got 0.59 with 60 offered (under the 0.60 threshold), 0.74 with 30.
 
 Pure Python: no torch import; ``predict_chunked`` receives the loaded agent.
 """
@@ -15,9 +24,10 @@ from __future__ import annotations
 
 import re
 import time
-from typing import Any
+from typing import Any, Optional
 
 MAXOPT = 60
+SHORTLIST = 30            # links (and dropdown options) offered to Laya per decision: one pass, a sure pick
 PAGE_TEXT_CHARS = 1200
 LABEL_CHARS = 50
 
@@ -124,6 +134,36 @@ def fields_summary(elements: list[dict]) -> str:
     return "; ".join(out)
 
 
+_STOP = set("the and for from with that this what which open show tell find page into about your have "
+            "does com www http https html".split())
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if len(w) >= 3 and w not in _STOP}
+
+
+def shortlist(actions: list[dict], goal: str, limit: Optional[int] = None) -> list[dict]:
+    """``actions`` with at most ``limit`` (``SHORTLIST``) links and as many dropdown options: those whose label,
+    address or value shares words with the goal, then the rest in page order. Everything else is kept, and the
+    page order."""
+    limit = SHORTLIST if limit is None else limit
+    wanted = _words(goal)
+    drop: set[int] = set()
+    for kind, fields in (("click", ("label", "href")), ("select", ("label", "value"))):
+        group = [i for i, a in enumerate(actions) if a.get("kind") == kind]
+        if len(group) <= limit:
+            continue
+        words = {i: _words(" ".join(str(actions[i].get(f, "")) for f in fields)) for i in group}
+        scores = dict.fromkeys(group, 0.0)
+        for w in wanted:
+            hits = [i for i in group if w in words[i] or (len(w) >= 5 and any(x.startswith(w[:5]) for x in words[i]))]
+            if hits and len(hits) <= len(group) // 2:  # a word on most links ("library" in every address) says little
+                for i in hits:
+                    scores[i] += 1.0 / len(hits)
+        drop |= set(group) - set(sorted(group, key=lambda i: (-scores[i], i))[:limit])
+    return [a for i, a in enumerate(actions) if i not in drop] if drop else actions
+
+
 def build_request(page: dict, goal: str, history=()):
     elements, targets, controls = action_space(page["actions"])
     operations = {key: LABELS[key] for key in targets}
@@ -185,6 +225,8 @@ def predict_chunked(agent, state: dict, questions: dict, maxopt: int = MAXOPT) -
 def decide(agent, page: dict, goal: str, history=()) -> dict:
     """One decision. Returns Laya's choice plus the probabilities it produced."""
     t0 = time.perf_counter()
+    links = sum(1 for a in page["actions"] if a.get("kind") == "click")
+    page = dict(page, actions=shortlist(page["actions"], goal))
     state, questions, targets, controls = build_request(page, goal, history)
     answers = predict_chunked(agent, state, questions)
     op_answer = answers["operation"]
@@ -204,5 +246,6 @@ def decide(agent, page: dict, goal: str, history=()) -> dict:
         "operation_probabilities": {k: float(v) for k, v in op_answer["probabilities"].items()},
         "target_probability": target_probability,
         "confidence": op_answer.get("confidence"),
+        "offered": {"clicks": sum(1 for a in page["actions"] if a.get("kind") == "click"), "of": links},
         "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
     }

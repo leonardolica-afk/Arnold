@@ -84,6 +84,18 @@ def test_candidate_kinds():
     assert pages.candidate_kind("div", "", "", contenteditable=True) == "fill"
 
 
+def test_system2_sees_the_elements_near_the_view_first():
+    # the observation reaches far beyond the view (System 1 finds a far link by its words); System 2's
+    # list is capped, so what is on screen must come first or a scrolled page would show only its top
+    far = [dict(LINKS[0], id=i, label=f"Top {i}", near=False) for i in range(5)]
+    near = [dict(LINKS[0], id=10 + i, label=f"Here {i}", near=True) for i in range(3)]
+    text = pages.describe_candidates(far + near, limit=4)
+    assert "Here 0" in text and "Here 2" in text and "Top 0" in text and "Top 1" not in text
+    assert text.index("Here 0") < text.index("Top 0")
+    old_style = [dict(LINKS[0], id=i, label=f"L{i}") for i in range(3)]     # no "near": page order as before
+    assert pages.describe_candidates(old_style).index("L0") < pages.describe_candidates(old_style).index("L2")
+
+
 def test_descriptions_are_compact_and_safe():
     text = pages.describe_candidates(LINKS, page_url="http://h/index.html")
     assert '[4] link "API reference" -> /api.html' in text
@@ -118,6 +130,15 @@ def test_laya_page_format():
     assert "e4" in ids and "e7o0" in ids and "e7o1" in ids and "e9" not in ids
     assert ids[-2:] == ["scroll_down", "wait"]
     assert len(page["text"]) == pages.SYSTEM1_TEXT_CHARS
+
+
+def test_system1_is_offered_only_what_the_mode_allows():
+    # read-only: on the json task Laya wanted to type "json" into Quick search at every step (p 0.86-0.90);
+    # the policy refused each time, so System 1 never took a step
+    read_only = [a["id"] for a in pages.to_laya_page(obs(), mode="read_only")["actions"]]
+    assert read_only == ["e3", "e4", "scroll_down", "wait"]           # links only: no field, form button, dropdown
+    interactive = [a["id"] for a in pages.to_laya_page(obs(), mode="interactive")["actions"]]
+    assert {"e5", "e6", "e7o0"} <= set(interactive) and "e8" not in interactive   # never the password field
 
 
 # -- System 2 -------------------------------------------------------------------------------
@@ -179,7 +200,7 @@ def test_decide_normalises_the_models_answer():
     body = r._client.bodies[0]
     assert body["temperature"] == 0 and body["response_format"]["json_schema"]["schema"] == LOCAL_DECISION_SCHEMA
     assert body["response_format"]["json_schema"]["strict"] is False
-    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert body["chat_template_kwargs"] == {"enable_thinking": False, "reasoning_effort": "low"}
 
 
 def test_api_kind_uses_the_strict_schema():
@@ -192,6 +213,15 @@ def test_api_kind_uses_the_strict_schema():
     assert "chat_template_kwargs" not in r._client.bodies[0]
 
 
+def test_an_api_that_refuses_the_word_about_thinking_keeps_the_schema():
+    r = reasoner("api", [FakeResponse(400, {"error": {"message": "unknown field"}}), chat_reply('{"action": "done", "answer": "1"}'), chat_reply('{"action": "done", "answer": "2"}')])
+    r.extra, r.room = {"reasoning_effort": "low"}, 2048
+    assert asyncio.run(r.decide("g", obs(), [], "read_only", []))["_format"] == "json_schema"
+    asyncio.run(r.decide("g", obs(), [], "read_only", []))
+    assert ["reasoning_effort" in b for b in r._client.bodies] == [True, False, False]
+    assert all(b["max_tokens"] > 2048 and "response_format" in b for b in r._client.bodies)
+
+
 @pytest.mark.parametrize("content, message", [('{"action": "hack_the_planet"}', "unknown action"),
                                               ("I cannot decide", "did not return valid JSON")])
 def test_bad_model_output_is_rejected(content, message):
@@ -200,8 +230,25 @@ def test_bad_model_output_is_rejected(content, message):
 
 
 def test_truncated_reply_says_so():
+    # asked once more for a shorter reply (0.29); cut off again, the step fails and says so
     with pytest.raises(RuntimeError, match="cut off"):
-        asyncio.run(reasoner("local", [chat_reply('{"action": "cl', "length")]).decide("g", obs(), [], "x", []))
+        asyncio.run(reasoner("local", [chat_reply('{"action": "cl', "length"),
+                                       chat_reply('{"action": "cl', "length")]).decide("g", obs(), [], "x", []))
+
+
+def test_a_cut_off_decision_is_asked_again_shorter():
+    # the owner's task "find me a usb sd card reader on a budget of 300 dolars" ended on a Google results page:
+    # "The reasoning model's reply was cut off at 300 tokens."
+    r = reasoner("local", [chat_reply('{"action": "click", "thought": "The page lists many', "length"),
+                           chat_reply('{"action": "wait"}')])
+    assert asyncio.run(r.decide("g", obs(), [], "read_only", []))["type"] == "wait"
+    retry = r._client.bodies[1]["messages"]
+    assert retry[-1]["role"] == "user" and "cut off" in retry[-1]["content"]
+
+
+def test_the_local_decision_schema_bounds_every_text_field():
+    from arnold.browser.worker.reasoner import LOCAL_DECISION_SCHEMA as S
+    assert all(S["properties"][k].get("maxLength") for k in ("thought", "text", "url", "answer"))
 
 
 def test_structured_output_degrades_when_unsupported():
@@ -273,3 +320,35 @@ def test_scroll_wait_select_and_type():
 def test_laya_history_format():
     h = laya_history([{"summary": "type 'x'", "action": {"type": "type", "text": "x"}, "page_changed": False}])
     assert h == [{"action": "type 'x'", "kind": "fill", "text": "x", "page_changed": False}]
+
+
+def test_system1_does_not_scroll_a_page_that_is_already_at_the_bottom():
+    # seen on the owner's PC: Laya chose "scroll down" (p=0.97) on about:blank as the first step
+    at_bottom = dict(obs(), scroll_y=0, scroll_max=0)
+    action, why = decider().to_action(decision("SCROLL_DOWN"), at_bottom, "g", [])
+    assert action is None and "already at the bottom" in why
+    assert decider().to_action(decision("SCROLL_DOWN"), dict(obs(), scroll_y=0, scroll_max=900), "g", [])[0] == \
+        {"type": "scroll_down"}
+
+
+def test_a_blank_page_goes_to_system_2_and_the_device_leaves_the_gpu_to_the_reasoning_model():
+    from arnold.browser.worker.agent import needs_navigation
+    from arnold.decision.runtime import pick_device
+
+    assert needs_navigation(obs(url="about:blank")) and needs_navigation(obs(candidates=[]))
+    assert not needs_navigation(obs())
+    assert pick_device("auto", 2400)[0] == "cpu"            # 27B model loaded: 2.4 GB free on a 12 GB card
+    assert pick_device("auto", 9000)[0] == "auto"
+    assert pick_device("auto", None)[0] == "cpu"
+    assert pick_device("cuda", 100)[0] == "cuda"            # an explicit choice is kept
+    assert "smaller reasoning model" in pick_device("auto", 900)[1]   # says what would make it fast
+
+
+def test_the_overview_says_where_system1_runs_and_what_that_costs():
+    from types import SimpleNamespace
+
+    from arnold.ui.overview_page import _system1_placement
+
+    assert _system1_placement(SimpleNamespace(state="stopped", info={})) == "not running"
+    assert _system1_placement(SimpleNamespace(state="ready", info={"device": "cuda"})).startswith("GPU")
+    assert "little faster than System 2" in _system1_placement(SimpleNamespace(state="ready", info={"device": "cpu"}))

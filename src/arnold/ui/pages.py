@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QStackedWidget, QWidget
 
 from . import motion, theme
 from .animated import Anim, reduced_motion
+from .blit import blit, plain
 from .tuning import T
 
 
@@ -25,6 +26,7 @@ class _Overlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.old: Optional[QPixmap] = None
         self.new: Optional[QPixmap] = None
+        self.ratio = 1.0
         self.anim = Anim(self, on_frame=self._frame)
         self.anim.track("out", 1.0)
         self.anim.track("in", 1.0)
@@ -32,7 +34,8 @@ class _Overlay(QWidget):
 
     def start(self, old: QPixmap, new: QPixmap) -> None:
         now = motion.clock()
-        self.old, self.new = old, new
+        self.ratio = new.devicePixelRatio()
+        self.old, self.new = plain(old), plain(new)
         self.anim.track("out").set(1.0)
         self.anim.track("out").go(now, 0.0, T.motion.page_out_ms / 1000.0, motion.LIGHT)
         self.anim.track("in").set(0.0)
@@ -56,9 +59,9 @@ class _Overlay(QWidget):
         in_a = self.anim.value("in")
         if self.old is not None and out_a > 0.001:
             p.setOpacity(out_a)
-            p.drawPixmap(QPointF(0, 0), self.old)
+            blit(p, QPointF(0, 0), self.old, self.ratio)
         p.setOpacity(in_a)
-        p.drawPixmap(QPointF(0, T.motion.page_travel * (1.0 - in_a)), self.new)
+        blit(p, QPointF(0, T.motion.page_travel * (1.0 - in_a)), self.new, self.ratio)
 
 
 class PageStack(QStackedWidget):

@@ -28,7 +28,7 @@
     Object.keys(DEFAULTS).forEach(function (k) { p[k] = (spec.params && typeof spec.params[k] === "number") ? spec.params[k] : DEFAULTS[k]; });
     var bar = AV.controls(body), sim = {p: p, playing: !AV.quiet(), sel: null, t: 0, changed: true};
     var play = AV.playButton(bar, function (on) { sim.playing = on; });
-    if (!sim.playing) { play.playing = false; play.textContent = "Play"; }
+    if (!sim.playing) { play.set(false); }
     sliders.forEach(function (s) {
       AV.slider(bar, {label: s[1], min: s[2], max: s[3], step: s[4], value: p[s[0]], fmt: s[5],
                       onInput: function (v) { p[s[0]] = v; sim.changed = true; if (s[6]) s[6](v); }});
@@ -55,7 +55,7 @@
     return inst;
   }
   function text(g, s, x, y, color, align, size) {
-    g.font = (size || 12) + "px Segoe UI, sans-serif"; g.textAlign = align || "left";
+    g.font = (size || 12) + "px " + AV.FONT; g.textAlign = align || "left";
     g.fillStyle = color || "#a9bccc"; g.fillText(s, x, y);
   }
   function f2(v) { return AV.fmt(v, 2); }

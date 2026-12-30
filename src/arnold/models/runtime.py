@@ -24,7 +24,7 @@ import secrets
 import socket
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
@@ -33,6 +33,7 @@ from ..core import procjob
 from ..core.childproc import sanitized_environment
 from ..core.logsetup import redact, register_secret, unregister_secret
 from ..core.paths import bundled_llama_servers
+from ..core.qtlife import retire
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ LOOPBACK_HOST = "127.0.0.1"
 POLL_MS = 250
 STARTUP_TIMEOUT_S = 240
 MAX_LOG_LINES = 400
+SLEEP_WATCH_MS = 10_000
 
 _FAILURE_PATTERNS = [
     (re.compile(r"unknown model architecture: '([^']+)'"),
@@ -80,7 +82,10 @@ def resolve_server(configured: str = "") -> Optional[Path]:
 
 
 def build_server_args(model_path: str, port: int, alias: str, ctx_size: int, gpu_layers: int = -1,
-                      threads: int = 0) -> list[str]:
+                      threads: int = 0, cpu_only: bool = False, extra: Sequence[str] = ()) -> list[str]:
+    """``cpu_only``: no GPU at all, not even for reading a prompt (llama.cpp sends a CPU model's prompt batches to
+    the GPU by default, where they wait behind another model's work; the Conversational Cortex must not).
+    ``extra``: the limits of the performance dial (core/governor.py)."""
     args = [
         "--model", model_path,
         "--host", LOOPBACK_HOST,
@@ -100,9 +105,11 @@ def build_server_args(model_path: str, port: int, alias: str, ctx_size: int, gpu
         args += ["--n-gpu-layers", "auto"]     # llama.cpp fits layers to free VRAM (--fit on)
     else:
         args += ["--n-gpu-layers", str(gpu_layers)]
-    if threads and threads > 0:
+    if threads and threads > 0 and "--threads" not in extra:
         args += ["--threads", str(threads)]
-    return args
+    if cpu_only:
+        args += ["--device", "none"]
+    return args + list(extra)
 
 
 def diagnose(lines: list[str]) -> str:
@@ -158,6 +165,7 @@ class LlamaServer(QObject):
     failed = Signal(str)
     stopped = Signal()
     log_line = Signal(str)
+    sleep_changed = Signal(bool)     # it left the memory after a while without work, or came back
 
     def __init__(self, parent: Optional[QObject] = None, startup_timeout_s: int = STARTUP_TIMEOUT_S) -> None:
         super().__init__(parent)
@@ -185,6 +193,10 @@ class LlamaServer(QObject):
         self.args: list[str] = []
         self._started_at = 0.0
         self._generation = 0
+        self.asleep = False
+        self._sleep_watch = QTimer(self)
+        self._sleep_watch.setInterval(SLEEP_WATCH_MS)
+        self._sleep_watch.timeout.connect(self._look_asleep)
 
     # -- state ---------------------------------------------------------------
     @property
@@ -198,6 +210,10 @@ class LlamaServer(QObject):
     @property
     def model_key(self) -> str:
         return self.model.get("key", "")
+
+    @property
+    def pid(self) -> int:
+        return int(self._proc.processId() or 0) if self._proc is not None else 0
 
     def is_ready(self) -> bool:
         return self._state == READY
@@ -215,7 +231,8 @@ class LlamaServer(QObject):
 
     # -- commands ------------------------------------------------------------
     def start(self, model: dict, exe: Optional[Path], ctx_size: int = 8192, gpu_layers: int = -1,
-              threads: int = 0) -> bool:
+              threads: int = 0, alias: str = "arnold-local", cpu_only: bool = False,
+              extra: Sequence[str] = ()) -> bool:
         """Load ``model`` (a registry entry). Returns False if refused immediately."""
         if self._proc is not None:
             # Refuse without touching the running server (it used to be killed by _fail here).
@@ -239,13 +256,13 @@ class LlamaServer(QObject):
         self._lines = []
         self._buf = bytearray()
         self.port = find_free_port()
-        self.alias = "arnold-local"
+        self.alias = alias
         if self.api_key:
             unregister_secret(self.api_key)
         self.api_key = secrets.token_urlsafe(24)
         register_secret(self.api_key)
         self.exe = str(exe)
-        self.args = build_server_args(str(path), self.port, self.alias, ctx_size, gpu_layers, threads)
+        self.args = build_server_args(str(path), self.port, self.alias, ctx_size, gpu_layers, threads, cpu_only, extra)
         proc = QProcess(self)
         proc.setProcessEnvironment(sanitized_environment({"LLAMA_API_KEY": self.api_key}))
         program, arguments = launch_command(self.exe, self.args)
@@ -270,6 +287,7 @@ class LlamaServer(QObject):
     def stop(self) -> None:
         """Unload: kill the server (llama-server keeps no state worth a graceful exit)."""
         self._poll.stop()
+        self._set_asleep(False)
         self._abort_pending()
         if self._proc is None:
             if self._state != STOPPED:
@@ -307,7 +325,7 @@ class LlamaServer(QObject):
             return
         if err == QProcess.ProcessError.FailedToStart:
             self._proc = None
-            proc.deleteLater()
+            retire(proc)
             self._fail(f"Could not start llama-server: {proc.errorString()}")
 
     def _on_finished(self, proc: QProcess, gen: int, code: int, status) -> None:
@@ -317,11 +335,12 @@ class LlamaServer(QObject):
             return
         self._drain(proc)
         if proc is not self._proc:
-            proc.deleteLater()
+            retire(proc)
             return
         self._proc = None
-        proc.deleteLater()
+        retire(proc)
         self._poll.stop()
+        self._set_asleep(False)
         self._abort_pending()
         if self._state == STOPPING:
             self._set_state(STOPPED)
@@ -342,13 +361,38 @@ class LlamaServer(QObject):
         self._set_state(FAILED)
         self.failed.emit(message)
 
+    # -- sleep ---------------------------------------------------------------
+    def _set_asleep(self, on: bool) -> None:
+        if not on and self._state != READY:
+            self._sleep_watch.stop()
+        if on != self.asleep:
+            self.asleep = on
+            log.info("local model %s", "left the memory after a while without work" if on else "is back in memory")
+            self.sleep_changed.emit(on)
+
+    def woken(self) -> None:
+        """A request is on its way: the server loads its model again by itself."""
+        self._set_asleep(False)
+
+    def _look_asleep(self) -> None:
+        if self._state == READY and self._pending is None:
+            self._request("/props", True, self._on_sleep_props)      # does not wake it
+
+    def _on_sleep_props(self, status: int, body: bytes, error) -> None:
+        try:
+            props = json.loads(body.decode("utf-8")) if status == 200 else {}
+        except ValueError:
+            return
+        if isinstance(props, dict) and "is_sleeping" in props and self._state == READY:
+            self._set_asleep(bool(props["is_sleeping"]))
+
     # -- readiness -----------------------------------------------------------
     def _abort_pending(self) -> None:
         reply = self._pending
         self._pending = None
         if reply is not None:
             reply.abort()
-            reply.deleteLater()
+            retire(reply)
 
     def _request(self, path: str, auth: bool, handler) -> None:
         req = QNetworkRequest(QUrl(self.base_url + path))
@@ -365,7 +409,7 @@ class LlamaServer(QObject):
             status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
             body = bytes(reply.readAll())
             error = reply.error()
-            reply.deleteLater()
+            retire(reply)
             if gen != self._generation or self._proc is None:
                 return
             handler(int(status) if status is not None else 0, body, error)
@@ -410,5 +454,7 @@ class LlamaServer(QObject):
         self.load_seconds = round(time.monotonic() - self._started_at, 2)
         self.load_info = parse_load_info(self._lines)
         self._set_state(READY)
+        if "--sleep-idle-seconds" in self.args:
+            self._sleep_watch.start()
         log.info("llama-server ready in %.2fs (n_ctx=%s, %s)", self.load_seconds, self.n_ctx, self.load_info)
         self.ready.emit()

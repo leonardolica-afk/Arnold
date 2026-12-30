@@ -9,16 +9,18 @@ genuinely invalid byte sequence is replaced instead of stalling the stream
 ``parse()`` yields ``(event, text)`` tuples:
     ("delta", text)      assistant content
     ("reasoning", text)  thinking content (``reasoning_content``), kept separate
+    ("progress", share)  how much of the prompt was read ("0.42"; llama-server, when ``return_progress`` was asked for)
     ("error", message)   malformed data or a server-side error object
     ("done", "")         the ``[DONE]`` marker; nothing is parsed afterwards
-``finish_reason``, ``usage`` and ``timings`` are recorded as attributes.
+``finish_reason``, ``usage``, ``timings`` and ``id`` (the completion's, needed to end its thinking) are recorded as
+attributes.
 """
 from __future__ import annotations
 
 import json
 from typing import Iterator, Literal, Optional
 
-EventType = Literal["delta", "reasoning", "done", "error"]
+EventType = Literal["delta", "reasoning", "progress", "done", "error"]
 
 
 class SSEParser:
@@ -28,6 +30,7 @@ class SSEParser:
         self.finish_reason: Optional[str] = None
         self.usage: Optional[dict] = None
         self.timings: Optional[dict] = None
+        self.id = ""
 
     def parse(self, chunk: bytes) -> Iterator[tuple[EventType, str]]:
         if self.done:
@@ -74,6 +77,16 @@ class SSEParser:
             self.usage = obj["usage"]
         if isinstance(obj.get("timings"), dict):
             self.timings = obj["timings"]
+        if isinstance(obj.get("id"), str):
+            self.id = obj["id"]
+        read = obj.get("prompt_progress")
+        if isinstance(read, dict):
+            try:
+                total, cached = float(read.get("total") or 0), float(read.get("cache") or 0)
+                if total > cached:                       # what the cache held was not read again
+                    yield "progress", f"{min(1.0, max(0.0, (float(read.get('processed') or 0) - cached) / (total - cached))):.3f}"
+            except (TypeError, ValueError):
+                pass
         choices = obj.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             return

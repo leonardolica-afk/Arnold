@@ -1,0 +1,66 @@
+{
+ "version": 2,
+ "kind": "space",
+ "title": "Two sources in one tank",
+ "summary": "Rings from two points overlap: they add in some places and cancel in others.",
+ "box": true,
+ "parameters": [
+  {
+   "id": "f",
+   "label": "Frequency",
+   "value": 1.1,
+   "min": 0.3,
+   "max": 3,
+   "unit": "Hz"
+  },
+  {
+   "id": "w",
+   "label": "Distance",
+   "value": 2.4,
+   "min": 0,
+   "max": 5
+  },
+  {
+   "id": "A",
+   "label": "Height",
+   "value": 0.35,
+   "min": 0.05,
+   "max": 0.8
+  },
+  {
+   "id": "c",
+   "label": "Fading",
+   "value": 0.16,
+   "min": 0,
+   "max": 0.6
+  }
+ ],
+ "objects": [
+  {
+   "id": "water",
+   "type": "surface",
+   "label": "Water",
+   "color": "indigo",
+   "color2": "cyan",
+   "wire": false,
+   "x": "u",
+   "y": "v",
+   "z": "A*(sin(5*hypot(u - w/2, v) - tau*f*t)*exp(-c*hypot(u - w/2, v)) + sin(5*hypot(u + w/2, v) - tau*f*t)*exp(-c*hypot(u + w/2, v)))",
+   "from": "-4",
+   "to": "4",
+   "from2": "-3",
+   "to2": "3"
+  },
+  {
+   "id": "sources",
+   "type": "ball",
+   "label": "Sources",
+   "color": "amber",
+   "count": "2",
+   "x": "(i - 0.5)*w",
+   "y": "0",
+   "z": "A*1.9",
+   "size": "0.12"
+  }
+ ]
+}

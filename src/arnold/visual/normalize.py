@@ -18,7 +18,7 @@ import math
 import re
 from typing import Any, Optional
 
-from . import chem, geo, templates
+from . import charts, chem, geo, templates
 from .spec import CATEGORICAL, PARTS_OF_WHOLE, POINTS, PLANETS, SIM_PARTS
 
 MODEL_SOURCE = ("Approximate figures from the model's knowledge; not verified",
@@ -41,6 +41,10 @@ def clean(value: Any, limit: int) -> str:
     text = re.sub(r"\*\*|__|`|^#+\s*", "", text)
     text = re.sub(r"\b[a-z][a-z0-9+.-]{1,15}://\S*|\bjavascript:\S*|\bdata:[a-z]+/\S*", "", text, flags=re.I)
     text = re.sub(r"\s+", " ", text).strip()
+    if text.count("(") > text.count(")") and text.rfind("(") > 0:
+        # a parenthesis left open: the model's output stopped at a schema's length (measured: the unit
+        # "index points (19", from "index points (1948 = 100)" under maxLength 16)
+        text = text[:text.rfind("(")].rstrip(" ,;:-")
     if len(text) <= limit:
         return text
     cut = text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
@@ -129,37 +133,38 @@ CHART_ALIASES = {
     "bar": ["bar", "bars", "bar chart", "bar graph", "column", "columns", "column chart", "vertical bar", "barras",
             "grafico de barras", "colunas", "histogram of categories", "ranking"],
     "bar_horizontal": ["horizontal bar", "hbar", "bar h", "barh", "horizontal bars", "row chart", "barras horizontais",
-                       "lollipop", "ranked bar"],
+                       "ranked bar"],
     "bar_grouped": ["grouped bar", "grouped bars", "clustered bar", "clustered column", "double bar", "side by side",
                     "multi bar", "multiple bar", "comparison bar", "paired bar", "barras agrupadas", "double bar chart"],
     "bar_stacked": ["stacked bar", "stacked bars", "stacked column", "stacked columns", "barras empilhadas",
-                    "100 stacked bar", "percent stacked bar", "stacked bar chart"],
+                    "stacked bar chart"],
     "line": ["line", "lines", "line chart", "line graph", "multi line", "multiline", "multiple line", "trend",
-             "time series", "timeseries", "linha", "grafico de linha", "linhas", "spline", "sparkline"],
+             "time series", "timeseries", "linha", "grafico de linha", "linhas", "sparkline"],
     "area": ["area", "area chart", "filled line", "mountain", "grafico de area"],
-    "area_stacked": ["stacked area", "area stacked", "stacked areas", "stream", "streamgraph", "area empilhada"],
+    "area_stacked": ["stacked area", "area stacked", "stacked areas", "area empilhada"],
     "combo": ["combo", "combination", "bar line", "bar and line", "mixed", "dual axis", "dual axes", "combined"],
     "pie": ["pie", "pie chart", "pizza", "grafico de pizza", "setores", "share"],
     "donut": ["donut", "doughnut", "ring", "ring chart", "rosca", "donut chart"],
     "rose": ["rose", "nightingale", "coxcomb", "polar area"],
     "funnel": ["funnel", "conversion funnel", "pipeline funnel", "funil"],
-    "treemap": ["treemap", "tree map", "mosaic", "marimekko", "mekko"],
+    "treemap": ["treemap", "tree map"],
     "sunburst": ["sunburst", "sun burst", "multi level pie", "radial tree"],
-    "scatter": ["scatter", "scatter plot", "scatterplot", "dot plot", "xy scatter", "dispersao", "correlation",
+    "scatter": ["scatter", "scatter plot", "scatterplot", "xy scatter", "dispersao", "correlation",
                 "point chart"],
     "bubble": ["bubble", "bubble chart", "bubbles", "bolhas"],
     "xy": ["xy", "function", "function plot", "curve", "cartesian", "plot", "equation", "graph of function"],
     "histogram": ["histogram", "hist", "distribution", "frequency", "histograma", "frequency distribution"],
-    "boxplot": ["boxplot", "box plot", "box and whisker", "box whisker", "whisker", "candlestick"],
+    "boxplot": ["boxplot", "box plot", "box and whisker", "box whisker", "whisker"],
     "heatmap": ["heatmap", "heat map", "matrix", "calendar heatmap", "mapa de calor", "correlation matrix"],
     "radar": ["radar", "spider", "spider chart", "web chart", "star chart", "radar chart", "teia"],
     "gauge": ["gauge", "speedometer", "meter", "dial", "progress", "kpi gauge", "velocimetro"],
     "waterfall": ["waterfall", "bridge", "cascade", "cascata", "variance"],
     "pareto": ["pareto", "pareto chart", "80 20"],
     "sankey": ["sankey", "flow diagram", "alluvial", "energy flow", "flows", "fluxo"],
-    "polar_bar": ["polar bar", "radial bar", "polar", "circular bar", "radial column"],
-    "dumbbell": ["dumbbell", "barbell", "before after", "slope", "slope chart", "dot range", "connected dot"],
+    "polar_bar": ["polar bar", "polar", "radial column"],
+    "dumbbell": ["dumbbell", "barbell", "before after", "dot range", "connected dot"],
     "bar_race": ["bar race", "race", "racing bar", "racing bars", "animated bar", "bar chart race", "corrida"],
+    **{chart: entry["alias"] for chart, entry in charts.CHARTS.items()},
 }
 
 
@@ -185,7 +190,9 @@ def fuzzy(value: Any, aliases: dict[str, list[str]], default: Optional[str] = No
     for target, names in aliases.items():
         if stripped and (stripped in names or stripped == target.replace("_", " ")):
             return target
-    table = {n: t for t, names in aliases.items() for n in names + [t.replace("_", " ")]}
+    # (a slip of the finger keeps the first letter, and the short names of the newer charts count only when written
+    # exactly: "make it orange" is neither a range chart nor a dot range)
+    table = {n: t for t, names in aliases.items() for n in names + [t.replace("_", " ")] if (len(n) >= 7 or t not in charts.CHARTS) and n[:1] in (key[:1], stripped[:1])}
     close = difflib.get_close_matches(key, table, n=1, cutoff=0.78) or \
         (difflib.get_close_matches(stripped, table, n=1, cutoff=0.78) if stripped else [])
     return table[close[0]] if close else default
@@ -369,6 +376,10 @@ def _cap_points(cats: list[str], series: list[tuple[str, list[float]]], limit: i
     return [cats[i] for i in idx], [(n, [v[i] for i in idx]) for n, v in series]
 
 
+# A long series keeps up to 240 points in the forms that are read as one shape.
+LONG = ("line", "area", "spline", "step", "stripes", "horizon", "candlestick", "ohlc", "stream")
+
+
 # -- per-kind normalizers ------------------------------------------------------------------------
 def _head(obj: dict, title: str, summary: str) -> tuple[str, str]:
     t = clean(_first(obj, "title", "name", "titulo", "heading") or title, 72) or clean(title, 72) or "Visual"
@@ -380,6 +391,8 @@ def normalize_plot(obj: dict, chart: str, *, pt: bool = False, source: Optional[
                    illustrative: bool = False, title: str = "", summary: str = "") -> dict:
     """A plot of the given chart type (``chart`` from the catalog; the model's own "chart" field may
     refine it within the same data family)."""
+    from . import chart_normalize
+
     asked = fuzzy(_first(obj, "chart", "chart_type", "type", "style"), CHART_ALIASES)
     if asked and _family(asked) == _family(chart):
         chart = asked
@@ -416,21 +429,27 @@ def normalize_plot(obj: dict, chart: str, *, pt: bool = False, source: Optional[
                 order = sorted(range(len(cats)), key=lambda i: _year_key(cats[i]))
                 cats = [cats[i] for i in order]
                 series = [(n, [v[i] for i in order]) for n, v in series]
-            cats, series = _cap_points(cats, series, 60)
+            cats, series = _cap_points(cats, series, 240 if chart in LONG else 60)
             spec["categories"] = _dedupe(cats, 32)
             names = _dedupe([n for n, _ in series[:8]], 32)
             spec["series"] = [{"name": nm, "values": v} for nm, (_, v) in zip(names, series[:8])]
+            if chart == "slope":
+                spec = charts.turned(spec)
+            if chart in charts.TABLE:
+                spec["series"] = chart_normalize.order_series(chart, spec["series"])
         return spec
     if chart in PARTS_OF_WHOLE:
-        items = _parts(obj, nested=chart in ("sunburst", "treemap"))
+        items = _parts(obj, nested=chart in ("sunburst", "treemap", *charts.NESTING))
         if items:
             spec["items"] = items
-        return spec
+        return chart_normalize.fill(spec, obj, chart) if chart in charts.AMOUNTS else spec
     if chart in POINTS:
         groups = _groups(obj, chart)
         if groups:
             spec["groups"] = groups
-        return spec
+        return chart_normalize.fill(spec, obj, chart) if chart in charts.POINTS else spec
+    if chart in charts.CHARTS:
+        return chart_normalize.fill(spec, obj, chart)
     if chart == "boxplot":
         boxes = _boxes(obj)
         if boxes:
@@ -451,6 +470,9 @@ def normalize_plot(obj: dict, chart: str, *, pt: bool = False, source: Optional[
         if value is not None:
             spec["value"] = min(hi, max(lo, value))
             spec["min"], spec["max"] = lo, hi
+            bands = _bands(obj, lo, hi)
+            if bands:
+                spec["bands"] = bands
         label = clean(_first(obj, "label", "name"), 40)
         if label and "y_label" not in spec:
             spec["y_label"] = label
@@ -461,6 +483,20 @@ def normalize_plot(obj: dict, chart: str, *, pt: bool = False, source: Optional[
             spec["links"] = links
         return spec
     return spec
+
+
+def _bands(obj: dict, lo: float, hi: float) -> list[dict]:
+    """The named stretches of a dial ("good up to 50, fair up to 100"), or none when they do not grow."""
+    raw, out = _first(obj, "bands", "zones", "ranges", "faixas"), []
+    for b in raw[:6] if isinstance(raw, list) else []:
+        to = num(_first(b, "to", "max", "end", "until", "ate")) if isinstance(b, dict) else num(b)
+        if to is None or not (out[-1]["to"] if out else lo) < to:
+            return []
+        name = clean(_first(b, "label", "name", "nome"), 24) if isinstance(b, dict) else ""
+        out.append({"to": min(to, hi), **({"label": name} if name else {})})
+        if to >= hi:
+            break
+    return out if len(out) >= 2 else []
 
 
 _PCT = re.compile(r"^\s*[-+]?\d[\d.,]*\s*%\s*$")
@@ -500,7 +536,7 @@ def _family(chart: str) -> str:
         return "parts"
     if chart in POINTS:
         return "points"
-    return chart
+    return "matrix" if chart == "heatmap" or chart in charts.MATRICES else charts.CHARTS[chart]["shape"] if chart in charts.CHARTS else chart
 
 
 def _parts(obj: dict, nested: bool) -> list[dict]:
@@ -572,13 +608,13 @@ def _groups(obj: dict, chart: str) -> list[dict]:
     if isinstance(seq, list) and seq and all(isinstance(g, dict) for g in seq) and \
             any(isinstance(_first(g, "points", "data", "values"), list) for g in seq):
         for i, g in enumerate(seq[:6]):
-            pts = [q for q in (_point(p) for p in (_first(g, "points", "data", "values") or [])[:200]) if q]
+            pts = [q for q in (_point(p) for p in (_first(g, "points", "data", "values") or [])[:600]) if q]
             if pts:
                 groups.append({"name": clean(_first(g, "name", "label", "title") or f"Group {i + 1}", 32), "points": pts})
     if not groups:
         pts_raw = _first(obj, "points", "data", "values", "pontos", "dados")
         if isinstance(pts_raw, list):
-            pts = [q for q in (_point(p) for p in pts_raw[:200]) if q]
+            pts = [q for q in (_point(p) for p in pts_raw[:600]) if q]
             if pts:
                 groups = [{"name": clean(_first(obj, "series_name", "title") or "Data", 32), "points": pts}]
         xs, ys = _first(obj, "x", "x_values"), _first(obj, "y", "y_values")
@@ -889,7 +925,7 @@ def normalize_geo(obj: dict, kind: str = "globe", *, pt: bool = False, title: st
     if countries_:
         spec["countries"] = countries_
     markers = []
-    for raw in (_first(obj, "markers", "places", "cities", "points", "locations", "locais", "cidades") or [])[:30]:
+    for raw in (_first(obj, "markers", "places", "cities", "points", "locations", "locais", "cidades") or [])[:80 if kind == "map" else 30]:
         if isinstance(raw, str):
             raw = {"label": raw}
         if not isinstance(raw, dict):
@@ -907,6 +943,9 @@ def normalize_geo(obj: dict, kind: str = "globe", *, pt: bool = False, title: st
             detail = clean(_first(raw, "detail", "description", "info"), 200)
             if detail:
                 mk["detail"] = detail
+            weight = num(_first(raw, "value", "amount", "count", "magnitude", "valor")) if kind == "map" else None
+            if weight is not None:
+                mk["value"] = weight
             markers.append(mk)
     shown = {c["id"] for c in spec.get("countries", [])}
     markers = [m for m in markers if geo.resolve(m["label"]) not in shown or geo._fold(m["label"]) in _CAPITAL_BY_NAME]
@@ -1302,6 +1341,9 @@ def normalize_function(obj: dict, *, pt: bool = False, question: str = "") -> Op
     return spec
 
 
+_OWN_KINDS = ("dynamics", "math", "motion", "lesson", "logic", "sheet", "calendar", "space", "system")
+
+
 def normalize(type_id: str, obj: Any, *, pt: bool = False, question: str = "", title: str = "",
               summary: str = "", source: Optional[str] = None, illustrative: bool = False) -> Optional[dict]:
     """Dispatch on the catalog type. Returns a candidate spec (to be validated) or None."""
@@ -1313,6 +1355,9 @@ def normalize(type_id: str, obj: Any, *, pt: bool = False, question: str = "", t
     if entry is None:
         return None
     kind = entry["kind"]
+    if kind in _OWN_KINDS:
+        from . import kind_normalize
+        return kind_normalize.normalize(kind, obj, pt=pt, question=question, title=title, summary=summary, source=source, illustrative=illustrative)
     if kind == "graph":
         return normalize_graph(obj, type_id, question=question, pt=pt, title=title, summary=summary)
     if kind == "plot":

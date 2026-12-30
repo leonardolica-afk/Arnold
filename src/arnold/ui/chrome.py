@@ -10,11 +10,12 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QKeyEvent, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QKeyEvent, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QFrame, QHBoxLayout, QLabel, QSizePolicy,
                                QVBoxLayout, QWidget)
 
 from . import icons, motion, theme
+from .switches import paint_switch
 from .animated import Anim, ms
 from .tuning import T
 
@@ -56,6 +57,7 @@ class IconButton(_KeyboardFocus, QAbstractButton):
         self.label = label
         self.danger_hover = danger_hover
         self.draw_checked_bg = True
+        self.lit_icon = False                        # its icon takes the accent while it is the chosen one
         self.active_tint: Optional[str] = None       # e.g. the mic while recording
         self.setFixedSize(size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -116,30 +118,31 @@ class IconButton(_KeyboardFocus, QAbstractButton):
         if bg.alphaF() > 0.01:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(bg)
-            p.drawRoundedRect(r, 10, 10)
+            p.drawRoundedRect(r, theme.R_CONTROL, theme.R_CONTROL)
         if self._kb_focus and self.hasFocus():
             pen = QPen(QColor(theme.FOCUS))
             pen.setWidthF(1.0)
             p.setPen(pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(r, 10, 10)
+            p.drawRoundedRect(r, theme.R_CONTROL, theme.R_CONTROL)
         base = QColor(theme.TEXT_2) if self.isEnabled() else QColor(theme.FAINT)
         color = _mixc(base, QColor(theme.TEXT), max(hover, checked))
         if self.active_tint:
             color = QColor(self.active_tint)
+        ink = _mixc(color, QColor(theme.FOCUS), self.anim.value("checked")) if self.lit_icon else color
         scale = 1.0 - (1.0 - T.motion.press_scale) * press
         if self.label:
-            icon_box = QRectF(0, 7, self.width(), 22)
+            icon_box = QRectF(0, 5, self.width(), 22)
             p.save()
             p.translate(icon_box.center())
             p.scale(scale, scale)
             p.translate(-icon_box.center())
-            icons.paint(p, self.icon_name, QRectF(icon_box.center().x() - 11, icon_box.y(), 22, 22), color, 1.4)
+            icons.paint(p, self.icon_name, QRectF(icon_box.center().x() - 11, icon_box.y(), 22, 22), ink, 1.4)
             p.restore()
             font = theme.ui_font(11, QFont.Weight.Medium if checked > 0.5 else QFont.Weight.Normal)
             p.setFont(font)
             p.setPen(color)
-            p.drawText(QRectF(0, 32, self.width(), 18), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+            p.drawText(QRectF(0, 35, self.width(), 16), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
                        self.label)
         else:
             side = min(self.width(), self.height()) * 0.56
@@ -148,13 +151,15 @@ class IconButton(_KeyboardFocus, QAbstractButton):
             p.translate(box.center())
             p.scale(scale, scale)
             p.translate(-box.center())
-            icons.paint(p, self.icon_name, box, color, 1.5)
+            icons.paint(p, self.icon_name, box, ink, 1.5)
 
 
 class NavRail(QWidget):
-    """Slim icon rail. Selection = one spring-driven highlight with a narrow cyan edge."""
+    """Slim icon rail. The page you are on has a quiet lozenge behind its icon, one spring that slides
+    from item to item; the words below only get a little stronger."""
 
     selected = Signal(str)
+    PILL = QSize(48, 32)
 
     def __init__(self, items: list[tuple[str, str, str]], bottom: list[tuple[str, str, str]],
                  parent: Optional[QWidget] = None) -> None:
@@ -165,14 +170,19 @@ class NavRail(QWidget):
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self._box = QVBoxLayout(self)
-        self._box.setContentsMargins(8, 14, 8, 12)
-        self._box.setSpacing(6)
+        self._box.setContentsMargins(8, 12, 8, 12)
+        self._box.setSpacing(8)
         for key, icon, label in items:
             self._box.addWidget(self._make(key, icon, label), 0, Qt.AlignmentFlag.AlignHCenter)
         self._box.addStretch(1)
         self._rule_y = 0
-        for key, icon, label in bottom:
-            b = self._make(key, icon, label, show_label=False)
+        for key, icon, label, *caption in bottom:
+            if caption:                  # a small caption under the icon (the version on the Logs button)
+                b = self._make(key, icon, caption[0])
+                b.setToolTip(f"{label} · Arnold {caption[0]}")
+                b.setAccessibleName(f"{label}, Arnold {caption[0]}")
+            else:
+                b = self._make(key, icon, label, show_label=False)
             self._box.addWidget(b, 0, Qt.AlignmentFlag.AlignHCenter)
         self.current = ""
         self.compact = False
@@ -183,9 +193,10 @@ class NavRail(QWidget):
 
     def _make(self, key: str, icon: str, label: str, show_label: bool = True) -> IconButton:
         b = IconButton(icon, label, label if show_label else "",
-                       QSize(68, 62) if show_label else QSize(44, 40), self)
+                       QSize(68, 54) if show_label else QSize(48, 40), self)
         b.setCheckable(True)
         b.draw_checked_bg = False       # the rail draws the moving selection
+        b.lit_icon = True
         b.clicked.connect(lambda _c=False, k=key: self.select(k, emit=True))
         self.group.addButton(b)
         self.buttons[key] = b
@@ -200,10 +211,10 @@ class NavRail(QWidget):
                 if compact:
                     b.setProperty("full_label", b.label)
                     b.label = ""
-                    b.setFixedSize(QSize(44, 42))
+                    b.setFixedSize(QSize(48, 40))
                 else:
                     b.label = b.property("full_label") or b.label
-                    b.setFixedSize(QSize(68, 62))
+                    b.setFixedSize(QSize(68, 54))
         self.updateGeometry()
         self._retarget(animated=False)
 
@@ -222,6 +233,8 @@ class NavRail(QWidget):
             return
         now = motion.clock()
         geo = b.geometry()
+        if b.label:                      # behind the icon, not around the words
+            geo.setHeight(self.PILL.height())
         y, h = self.anim.springs["y"], self.anim.springs["h"]
         if not animated or self.anim.value("alpha") < 0.01 or geo.height() <= 0:
             y.jump(geo.y(), now)
@@ -252,17 +265,10 @@ class NavRail(QWidget):
         y, h = self.anim.springs["y"].x, self.anim.springs["h"].x
         if h <= 0:
             return
-        rect = QRectF(6, y, self.width() - 13, h)
-        grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        grad.setColorAt(0.0, QColor("#1D2C38"))
-        grad.setColorAt(1.0, QColor("#141D25"))
-        p.setPen(QPen(QColor(theme.SELECTED_EDGE), 1.0))
-        p.setBrush(grad)
-        p.drawRoundedRect(rect, 11, 11)
-        edge = QRectF(rect.x() + 0.5, rect.y() + 12, 2.0, max(0.0, rect.height() - 24))
+        rect = QRectF((self.width() - 1 - self.PILL.width()) / 2, y, self.PILL.width(), h)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.FOCUS))
-        p.drawRoundedRect(edge, 1, 1)
+        p.setBrush(QColor(theme.SELECTED))
+        p.drawRoundedRect(rect, theme.R_CONTROL, theme.R_CONTROL)
 
 
 class StatusDot(QWidget):
@@ -284,6 +290,62 @@ class StatusDot(QWidget):
         p.drawEllipse(QPointF(5, 5), 3, 3)
 
 
+class WebSearchSwitch(_KeyboardFocus, QAbstractButton):
+    """The header's "Web search" switch: may the models look things up on the web this session?
+    Off at every start (never saved); the composer, Settings and the chat follow it."""
+
+    ON = theme.GLOW
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setFixedSize(158, 34)
+        self.setAccessibleName("Web search")
+        self.anim = Anim(self)
+        self.anim.track("hover")
+        self.anim.track("on")
+        self.toggled.connect(self._on_toggled)
+        self._on_toggled(False)
+
+    def _on_toggled(self, on: bool) -> None:
+        self.anim.go("on", 1.0 if on else 0.0, 240, motion.RELEASE)
+        self.setToolTip("Web search is on: questions about live facts are looked up (Settings → Web search "
+                        "chooses where). Click to turn it off." if on else
+                        "Web search is off: models answer from what they know, and Arnold asks before a question "
+                        "that needs live facts. Click to turn it on for this session.")
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self.anim.go("hover", 1.0, T.motion.hover_ms, motion.RELEASE)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self.anim.go("hover", 0.0, T.motion.hover_ms, motion.RELEASE)
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        on, hover = self.anim.value("on"), self.anim.value("hover")
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        fill = QColor(theme.RAISED)
+        fill.setAlphaF(0.9 * hover)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(fill)
+        p.drawRoundedRect(r, theme.R_CONTROL, theme.R_CONTROL)
+        color = theme.TEXT if on > 0.5 else theme.TEXT_2
+        icons.icon("globe", self.ON if on > 0.5 else theme.MUTED, 16).paint(p, 12, 9, 16, 16)
+        p.setPen(QColor(color))
+        p.setFont(theme.ui_font(13))
+        p.drawText(QRectF(34, 0, 84, r.height()), Qt.AlignmentFlag.AlignVCenter, "Web search")
+        paint_switch(p, QRectF(self.width() - 42, 9, 30, 16), on)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(theme.FOCUS), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), theme.R_CONTROL, theme.R_CONTROL)
+
+
 class Header(QWidget):
     """Mark, wordmark, truthful status; mic/stop, chat toggle; window controls when frameless."""
 
@@ -296,14 +358,16 @@ class Header(QWidget):
         box = QHBoxLayout(self)
         box.setContentsMargins(20, 0, 12, 0)
         box.setSpacing(10)
-        self.mark = _Mark(self)
+        from .eye_mini import MiniEye
+        from .model_bubble import ModelBubble
+
+        self.mark = MiniEye(32, self)          # the home eye, small (its source is set by the main window)
         box.addWidget(self.mark)
         self.wordmark = QLabel(name)
-        self.wordmark.setFont(theme.ui_font(20, QFont.Weight.Normal))
-        self.wordmark.setStyleSheet(f"color: {theme.TEXT};")
+        self.wordmark.setStyleSheet(f"color: {theme.TITLE_INK}; font-size: 16px; font-weight: 600; letter-spacing: -0.2px;")
         box.addWidget(self.wordmark)
         box.addSpacing(14)
-        self.status_button = _StatusButton(self)
+        self.status_button = ModelBubble(self)       # the model in use; its sheet is the main window's
         self.status_button.clicked.connect(self.status_clicked.emit)
         box.addWidget(self.status_button)
         box.addStretch(1)
@@ -317,6 +381,9 @@ class Header(QWidget):
         self.chat = IconButton("chat", "Chat (Ctrl+J)", size=QSize(38, 38))
         self.chat.setCheckable(True)
         self.bell = BellButton()
+        self.web = WebSearchSwitch()
+        box.addWidget(self.web)
+        box.addSpacing(6)
         for b in (self.bell, self.mic, self.stop, self.chat):
             box.addWidget(b)
         self.window_buttons: list[IconButton] = []
@@ -340,71 +407,6 @@ class Header(QWidget):
         p.fillRect(self.rect(), QColor(theme.HEADER))
         p.setPen(QColor(theme.HAIRLINE_SOFT))
         p.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
-
-
-class _Mark(QWidget):
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.setFixedSize(30, 30)
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        p = QPainter(self)
-        icons.paint_mark(p, QRectF(2, 3, 26, 24), QColor(theme.TEXT))
-
-
-class _StatusButton(_KeyboardFocus, QAbstractButton):
-    """'● Ready · model' — opens the status details (every subsystem, real states)."""
-
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.text_value = ""
-        self.color = QColor(theme.FAINT)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(30)
-        self.anim = Anim(self)
-        self.anim.track("hover")
-
-    def set_status(self, text: str, color: str) -> None:
-        if text != self.text_value or QColor(color) != self.color:
-            self.text_value, self.color = text, QColor(color)
-            self.setAccessibleName(f"Status: {text}")
-            self.updateGeometry()
-            self.update()
-
-    def sizeHint(self) -> QSize:  # noqa: N802
-        fm = QFontMetricsF(theme.ui_font(13))
-        return QSize(int(fm.horizontalAdvance(self.text_value)) + 34, 30)
-
-    def enterEvent(self, e) -> None:  # noqa: N802
-        self.anim.go("hover", 1.0, T.motion.hover_ms, motion.RELEASE)
-        super().enterEvent(e)
-
-    def leaveEvent(self, e) -> None:  # noqa: N802
-        self.anim.go("hover", 0.0, T.motion.hover_ms, motion.RELEASE)
-        super().leaveEvent(e)
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        hover = self.anim.value("hover")
-        if hover > 0.01:
-            bg = QColor(theme.RAISED)
-            bg.setAlphaF(0.8 * hover)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(bg)
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(0, 2, 0, -2), 8, 8)
-        if self._kb_focus and self.hasFocus():
-            p.setPen(QPen(QColor(theme.FOCUS), 1))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 2.5, -0.5, -2.5), 8, 8)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(self.color)
-        p.drawEllipse(QPointF(12, self.height() / 2), 3, 3)
-        p.setFont(theme.ui_font(13))
-        p.setPen(_mixc(theme.TEXT_2, theme.TEXT, hover))
-        p.drawText(QRectF(22, 0, self.width() - 22, self.height()), Qt.AlignmentFlag.AlignVCenter, self.text_value)
 
 
 class StatusPanel(QFrame):
@@ -470,7 +472,10 @@ def _ago(ts: float, now: float) -> str:
 
 
 class NotificationsPanel(QFrame):
-    """Popup list behind the bell: newest first, one row per notice."""
+    """Popup list behind the bell: newest first, one row per notice. A notice with a target shows
+    its action ("Configure →", "Fix in Settings →"): ``act`` carries the target to the window."""
+
+    act = Signal(dict)
 
     def __init__(self, center, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
@@ -478,14 +483,14 @@ class NotificationsPanel(QFrame):
         self.center = center
         self.setObjectName("noticePanel")
         self.setStyleSheet(f"QFrame#noticePanel {{ background: #11161C; border: 1px solid {theme.HAIRLINE}; "
-                           f"border-radius: 16px; }}")
+                           f"border-radius: {theme.R_CARD}px; }}")
         box = QVBoxLayout(self)
         box.setContentsMargins(16, 14, 10, 14)
         box.setSpacing(10)
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 6, 0)
         title = QLabel("Notifications")
-        title.setFont(theme.ui_font(15, QFont.Weight.Medium))
+        title.setFont(theme.ui_font(15, QFont.Weight.DemiBold))
         title.setStyleSheet(f"color: {theme.TEXT};")
         self.btn_clear = QPushButton("Clear")
         self.btn_clear.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -511,12 +516,18 @@ class NotificationsPanel(QFrame):
         self.center.mark_all_read()          # seen once the list was open
         super().hideEvent(event)
 
+    def _act(self, target: dict) -> None:
+        self.hide()
+        self.act.emit(target)
+
     def _clear(self) -> None:
         self.center.clear()
         self.rebuild()
 
     def rebuild(self) -> None:
         import time as _time
+
+        from PySide6.QtWidgets import QPushButton
         while self.rows.count():
             item = self.rows.takeAt(0)
             if item.widget() is not None:
@@ -532,7 +543,7 @@ class NotificationsPanel(QFrame):
             row = QFrame()
             row.setObjectName("noticeRow")
             unread = "" if n.read else f"background: {theme.RAISED};"
-            row.setStyleSheet(f"QFrame#noticeRow {{ border-radius: 10px; {unread} }}")
+            row.setStyleSheet(f"QFrame#noticeRow {{ border-radius: {theme.R_CONTROL}px; {unread} }}")
             grid = QHBoxLayout(row)
             grid.setContentsMargins(10, 8, 10, 8)
             grid.setSpacing(10)
@@ -554,6 +565,12 @@ class NotificationsPanel(QFrame):
             when = QLabel(f"{n.source} · {_ago(n.ts, now)}")
             when.setStyleSheet(f"color: {theme.FAINT}; font-size: 11px;")
             text.addWidget(when)
+            if n.target:
+                go = QPushButton(f"{n.target.get('action') or 'Open'} →")
+                go.setProperty("variant", "link")
+                go.setCursor(Qt.CursorShape.PointingHandCursor)
+                go.clicked.connect(lambda _c=False, t=dict(n.target): self._act(t))
+                text.addWidget(go, 0, Qt.AlignmentFlag.AlignLeft)
             grid.addLayout(text, 1)
             self.rows.addWidget(row)
         self.rows.addStretch(1)

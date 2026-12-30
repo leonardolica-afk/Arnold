@@ -1,0 +1,135 @@
+{
+ "version": 2,
+ "kind": "space",
+ "title": "A charge in two fields",
+ "summary": "A magnetic field bends the path into a coil, an electric field stretches it.",
+ "pace": 1.6,
+ "parameters": [
+  {
+   "id": "B",
+   "label": "Magnetic field",
+   "value": 1.6,
+   "min": 0,
+   "max": 4,
+   "unit": "T"
+  },
+  {
+   "id": "E",
+   "label": "Electric field",
+   "value": 0.12,
+   "min": -1,
+   "max": 1,
+   "unit": "V/m"
+  },
+  {
+   "id": "q",
+   "label": "Charge",
+   "value": 1,
+   "min": -2,
+   "max": 2,
+   "unit": "C"
+  },
+  {
+   "id": "m",
+   "label": "Mass",
+   "value": 1,
+   "min": 0.2,
+   "max": 4,
+   "unit": "kg"
+  },
+  {
+   "id": "v0",
+   "label": "Speed",
+   "value": 2.4,
+   "min": 0.2,
+   "max": 5,
+   "unit": "m/s"
+  }
+ ],
+ "state": [
+  {
+   "id": "x",
+   "start": "0",
+   "rate": "vx"
+  },
+  {
+   "id": "y",
+   "start": "0",
+   "rate": "vy"
+  },
+  {
+   "id": "z",
+   "start": "0",
+   "rate": "vz"
+  },
+  {
+   "id": "vx",
+   "start": "v0",
+   "rate": "q/m*vy*B"
+  },
+  {
+   "id": "vy",
+   "start": "0",
+   "rate": "-q/m*vx*B"
+  },
+  {
+   "id": "vz",
+   "start": "0.2",
+   "rate": "q/m*E"
+  }
+ ],
+ "objects": [
+  {
+   "id": "charge",
+   "type": "ball",
+   "label": "Charge",
+   "color": "red",
+   "color2": "amber",
+   "x": "x",
+   "y": "y",
+   "z": "mod(z, 6)",
+   "trail": 900,
+   "size": "0.14",
+   "name": true
+  },
+  {
+   "id": "velocity",
+   "type": "arrow",
+   "label": "Velocity",
+   "color": "green",
+   "x": "x",
+   "y": "y",
+   "z": "mod(z, 6)",
+   "x2": "x + vx/3",
+   "y2": "y + vy/3",
+   "z2": "mod(z, 6) + vz/3"
+  },
+  {
+   "id": "magnetic",
+   "type": "arrow",
+   "label": "Magnetic field",
+   "color": "blue",
+   "count": "9",
+   "x": "(mod(i, 3) - 1)*2.4",
+   "y": "(floor(i/3) - 1)*2.4 - 1",
+   "z": "0.4",
+   "x2": "(mod(i, 3) - 1)*2.4",
+   "y2": "(floor(i/3) - 1)*2.4 - 1",
+   "z2": "0.4 + B"
+  }
+ ],
+ "figures": [
+  {
+   "label": "Speed",
+   "formula": "sqrt(vx^2 + vy^2 + vz^2)",
+   "unit": "m/s",
+   "digits": 2
+  },
+  {
+   "label": "Radius of the coil",
+   "formula": "abs(m*v0/(q*B))",
+   "unit": "m",
+   "digits": 2
+  }
+ ]
+}

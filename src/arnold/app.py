@@ -35,20 +35,33 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(args)
     app.setApplicationName("Arnold")
     app.setOrganizationName("Arnold")
-    from .services import Services
+    from .core.config import read_json
+    from .core.paths import data_dir
     from .ui import theme, tuning
-    from .ui.main_window import MainWindow
+    from .ui.boot import BootWindow
 
     theme.apply(app)
     for problem in tuning.reload():
         log.warning("ui tuning: %s", problem)
+    outline = BootWindow.open(read_json(data_dir() / "config.json") or {})     # seen while the rest is being built
+    step = outline.step if outline is not None else (lambda: None)
+    from .services import Services
+
+    step()
+    from .ui.main_window import MainWindow
+
+    step()
     services = Services()
+    step()
     notes = services.start()
+    step()
     services.start_network_watch()      # OS reachability for the notifications (no probing)
     for note in notes:
         log.info("start-up: %s", note)
-    window = MainWindow(services)
+    window = MainWindow(services, step)
     window.show()
+    if outline is not None:
+        outline.leave()
     window.request_greeting()          # Arnold speaks first, once it is usable
     if demo:
         window.show_demo_visual(demo)

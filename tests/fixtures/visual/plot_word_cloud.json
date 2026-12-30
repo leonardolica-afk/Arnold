@@ -1,0 +1,90 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Words in the reviews",
+ "summary": "A word cloud chart.",
+ "chart": "word_cloud",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "quiet",
+   "value": 60
+  },
+  {
+   "label": "warm",
+   "value": 52
+  },
+  {
+   "label": "slow",
+   "value": 14
+  },
+  {
+   "label": "friendly",
+   "value": 48
+  },
+  {
+   "label": "light",
+   "value": 30
+  },
+  {
+   "label": "coffee",
+   "value": 75
+  },
+  {
+   "label": "garden",
+   "value": 34
+  },
+  {
+   "label": "late",
+   "value": 12
+  },
+  {
+   "label": "bright",
+   "value": 22
+  },
+  {
+   "label": "cheap",
+   "value": 18
+  },
+  {
+   "label": "music",
+   "value": 26
+  },
+  {
+   "label": "window",
+   "value": 20
+  },
+  {
+   "label": "crowded",
+   "value": 16
+  },
+  {
+   "label": "tasty",
+   "value": 44
+  },
+  {
+   "label": "simple",
+   "value": 24
+  },
+  {
+   "label": "honest",
+   "value": 15
+  },
+  {
+   "label": "small",
+   "value": 28
+  },
+  {
+   "label": "fresh",
+   "value": 38
+  },
+  {
+   "label": "loud",
+   "value": 11
+  },
+  {
+   "label": "cosy",
+   "value": 41
+  }
+ ]
+}

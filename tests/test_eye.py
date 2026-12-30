@@ -248,6 +248,41 @@ def test_idle_stage_has_no_repaint_loop(qapp):
     stage.close()
 
 
+def test_the_stage_ticks_once_a_frame_however_often_it_was_hidden_and_shown(qapp):
+    # every hide/show (each visit to another page) and every rest left one more copy of the stage's frame
+    # work registered with the frame driver: after 10 page round trips it ran 11 times a frame
+    from helpers import pump
+
+    from arnold.ui import motion
+    from arnold.ui.animated import driver
+    from arnold.ui.stage import Stage
+
+    def registered():
+        return [t for t in driver()._owners.values() if getattr(t, "__self__", None) is stage]
+
+    stage = Stage(seed=1)
+    stage.resize(800, 600)
+    stage.show()
+    stage.eye.on_usable(motion.clock())
+    counts = []
+    for _ in range(5):
+        stage.kick()
+        counts.append(len(registered()))    # moving: registered once
+        pump(qapp, 0.05)
+        stage.hide()
+        pump(qapp, 0.05)                # a frame sees the stage hidden and goes idle
+        stage.show()
+        pump(qapp, 0.05)
+        counts.append(len(registered()))    # shown again: once while it moves, not at all at rest
+    stage.kick()
+    stage.kick()
+    assert counts[0::2] == [1] * 5 and max(counts) == 1 and len(registered()) == 1
+    stage.hide()
+    pump(qapp, 0.1)
+    assert registered() == []           # hidden: nothing of it is left with the driver (nor kept alive by it)
+    stage.close()
+
+
 def test_stage_handoff_channels_never_show_two_lights(qapp):
     from arnold.ui.stage import Stage
 
@@ -376,15 +411,16 @@ def _track(eye: EyeController, start: float, until: float, hz: float = 60.0) -> 
 
 
 @pytest.mark.organic
-def test_at_rest_the_eye_is_alive_but_quiet():
+def test_at_rest_the_eye_looks_around_and_breathes():
     eye = _idle()
     poses = _track(eye, 0.0, 12.0)
     xs = [p.gx for _, p in poses]
     ys = [p.gy for _, p in poses]
     focus = [p.focus for _, p in poses]
-    assert max(math.hypot(x, y) for x, y in zip(xs, ys)) < 0.07          # near the centre ...
-    assert max(xs) - min(xs) > 0.01 and max(ys) - min(ys) > 0.005         # ... but never frozen
-    assert 0.005 < max(focus) - min(focus) < 0.05                          # the iris breathes (hippus)
+    # 0.04: the idle eye is expressive (the owner asked for it), but still calmer than thinking (0.21)
+    assert max(math.hypot(x, y) for x, y in zip(xs, ys)) < 0.17          # around the centre ...
+    assert max(xs) - min(xs) > 0.06 and max(ys) - min(ys) > 0.03          # ... with glances you can see
+    assert 0.02 < max(focus) - min(focus) < 0.1                            # the iris breathes visibly (hippus)
     assert eye.animating(12.0)
 
 
@@ -441,7 +477,7 @@ def test_a_press_is_followed_after_a_human_latency_and_contracts_the_iris():
     assert eye.on_pointer(1.0, 0.8, -0.2, "press")
     for i in range(1, 9):
         eye.on_pointer(1.0 + i * 0.05, 0.8, -0.2, "move")
-    assert abs(eye.sample(1.15).gx) < 0.08                                 # not yet: ~200 ms latency
+    assert abs(eye.sample(1.06).gx) < 0.08                                 # not yet: a glance has a short latency
     held = eye.sample(1.6)
     assert held.gx > 0.15 and held.gy < 0 and held.focus < 0.9            # looks there, contracted
     assert eye.on_pointer(1.7, 0.8, -0.2, "release")
@@ -450,6 +486,21 @@ def test_a_press_is_followed_after_a_human_latency_and_contracts_the_iris():
     thinking = _turn()
     thinking.sample(0.5)
     assert not thinking.on_pointer(0.5, 0.5, 0.0, "press")                 # red: no touch feedback
+
+
+@pytest.mark.organic
+@pytest.mark.parametrize("fps", [30, 60, 120])
+def test_the_eye_is_on_a_press_almost_at_once_but_does_not_teleport(fps):
+    """The owner: "the iris lags a little much behind". A quick human glance: about 0.08 s to start, there by 0.2 s."""
+    eye = _idle()
+    eye.sample(0.99)
+    eye.on_pointer(1.0, 0.2, 0.0, "press")                                 # a place inside the eye's reach
+    seen = [(i / fps, eye.sample(1.0 + i / fps)) for i in range(1, fps + 1)]
+    there = seen[-1][1].gx
+    assert there > 0.15
+    arrived = next(t for t, p in seen if p.gx >= 0.9 * there)
+    assert 0.09 < arrived <= 0.2                                           # neither glued to the pointer nor late
+    assert next(p for t, p in seen if t >= 0.25).focus < 0.86              # the iris closes with the glance, not after it
 
 
 def test_rays_keep_their_spacing_at_every_size():
@@ -523,3 +574,171 @@ def test_spiralled_rays_stay_straight_strokes(qapp):
     for (x0, y0, x1, y1), (m0, n0, m1, n1) in zip(twisted, moved):
         assert (m0 - x0, n0 - y0) == pytest.approx((0.1 * dims.R * w_in, -0.05 * dims.R * w_in), abs=1e-6)
         assert (m1, n1) == pytest.approx((x1, y1), abs=0.5)
+
+
+# -- at work: the ring ---------------------------------------------------------------------------
+
+def test_the_ring_runs_for_as_long_as_a_model_works_in_silence():
+    eye = _turn()
+    assert eye.sample(0.0).work == 0.0
+    eye.sample(1.0)
+    assert eye.sample(1.0).work == pytest.approx(1.0)
+    for t in (30.0, 300.0, 644.0):                                          # ten minutes of thinking: still at work
+        pose = eye.sample(t)
+        assert pose.work == pytest.approx(1.0) and pose.activity == THINKING
+        assert eye.animating(t) and not eye.calm(t)
+    assert abs(eye.sample(300.4).orbit - eye.sample(300.0).orbit) > 0.2     # and it moves
+    eye.on_generation_done(645.0)
+    assert eye.sample(646.0).work == 0.0
+
+
+def test_the_ring_gives_way_to_the_voice_and_comes_back_when_it_pauses():
+    eye = _turn()
+    eye.sample(1.0)
+    eye.on_speech_start(1.0)                                                # the small model's first take is heard
+    said = eye.sample(1.6)
+    assert said.work == 0.0 and said.red == 0.0                             # the usual white of a voice, no blue
+    eye.on_speech_end(4.0)                                                  # heard; the big model still thinks
+    back = eye.sample(5.0)
+    assert back.work == pytest.approx(1.0) and back.red == pytest.approx(1.0)
+    assert back.intensity == pytest.approx(T.light.thinking, abs=1e-6)
+
+
+def test_the_ring_is_the_same_at_any_frame_rate_and_still_with_reduced_motion():
+    a, b = _turn(), _turn()
+    for k in range(120):
+        a.sample(k / 60)
+    assert a.sample(2.0).orbit == b.sample(2.0).orbit
+    still = EyeController(seed=3, reduced_motion=True)
+    still.on_usable(-5.0)
+    still.on_turn(0.0, "t")
+    still.sample(0.5)
+    assert still.sample(1.0).work == pytest.approx(1.0)                     # it shows, it does not move
+    assert still.sample(1.0).orbit == still.sample(1.7).orbit
+
+
+def test_the_ring_is_painted_inside_the_opening(qapp):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QImage, QPainter
+
+    from arnold.ui.eye.renderer import EyeRenderer
+
+    eye = _turn()
+    eye.sample(1.0)
+    pose = eye.sample(2.0)
+
+    def paint(work: float) -> QImage:
+        img = QImage(400, 400, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(0xFF06080B)
+        p = QPainter(img)
+        pose.work = work
+        EyeRenderer().paint_eye(p, QPointF(200, 200), DIMS, pose, 1.0)
+        p.end()
+        return img
+
+    from arnold.ui.eye import geometry as EG
+
+    DIMS = EG.dimensions(400, 400, T.eye)
+    without, with_ring = paint(0.0), paint(1.0)
+    limit = DIMS.opening(pose.focus) + 3
+    changed = [(x, y) for y in range(400) for x in range(400) if without.pixel(x, y) != with_ring.pixel(x, y)]
+    assert len(changed) > 100
+    cx, cy = 200 + pose.hx * DIMS.R, 200 + pose.hy * DIMS.R
+    assert max(math.hypot(x - cx, y - cy) for x, y in changed) <= limit
+
+
+# -- kept pictures (0.68) ---------------------------------------------------------------------------------
+def _eye_picture(renderer, pose, ratio=1.5, kept=True):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    img = QImage(450, 450, QImage.Format.Format_ARGB32_Premultiplied)
+    img.setDevicePixelRatio(ratio)
+    img.fill(QColor("#06080B"))
+    p = QPainter(img)
+    dims = G.dimensions(1000, 1000, T.eye)
+    if kept:
+        renderer.paint_eye(p, QPointF(150, 150), dims, pose, ratio)
+    else:
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        renderer._paint_shell(p, QPointF(150, 150), dims, pose, pose.shell)
+    p.end()
+    return img
+
+
+def _pose(**changes):
+    from arnold.ui.eye.choreography import EyePose
+
+    values = dict(focus=1.0, gx=0.0, gy=0.0, hx=0.0, hy=0.0, intensity=0.0, red=0.0, point_alpha=0.0, activity=IDLE)
+    return EyePose(**{**values, **changes})
+
+
+def test_the_rays_are_drawn_again_only_when_they_moved(qapp, monkeypatch):
+    from arnold.ui.eye.renderer import EyeRenderer
+
+    renderer, drawn = EyeRenderer(), []
+    real = EyeRenderer._paint_rays
+    monkeypatch.setattr(EyeRenderer, "_paint_rays", lambda self, *a, **k: (drawn.append(1), real(self, *a, **k))[1])
+    for i in range(20):                                     # a drift of a hundredth of a pixel in all
+        _eye_picture(renderer, _pose(hx=i * 1e-6, focus=1.0 + i * 1e-6))
+    assert len(drawn) == 1
+    for change in (dict(hx=0.02), dict(focus=0.9), dict(spin=0.1), dict(red=0.5), dict(shell=0.5)):
+        before = len(drawn)
+        _eye_picture(renderer, _pose(**change))
+        assert len(drawn) == before + 1, change
+    renderer.invalidate()                                   # the tuning changed
+    _eye_picture(renderer, _pose(shell=0.5))
+    assert len(drawn) == 7
+
+
+@pytest.mark.parametrize("change", [{}, dict(hx=0.05, hy=-0.03), dict(focus=0.8), dict(spin=0.3, red=0.4)])
+def test_the_kept_rays_look_like_freshly_drawn_ones(qapp, monkeypatch, change):
+    from arnold.ui.eye.renderer import EyeRenderer
+
+    monkeypatch.setattr(T.eye, "guide_min_d", 10_000.0)      # no guide lines: only the shell
+    kept, fresh = _eye_picture(EyeRenderer(), _pose(**change)), _eye_picture(EyeRenderer(), _pose(**change), kept=False)
+    worst = max(abs(kept.pixelColor(x, y).lightness() - fresh.pixelColor(x, y).lightness()) for x in range(0, 450, 3) for y in range(0, 450, 3))
+    assert worst <= 3 and max(fresh.pixelColor(x, y).lightness() for x in range(0, 450, 3) for y in range(0, 450, 3)) > 60
+
+
+def test_the_ground_behind_the_eye_is_painted_once(qapp, monkeypatch):
+    from helpers import pump
+
+    from arnold.ui import motion
+    from arnold.ui.eye.renderer import EyeRenderer
+    from arnold.ui.stage import Stage
+
+    made = []
+    real = EyeRenderer.paint_atmosphere
+    monkeypatch.setattr(EyeRenderer, "paint_atmosphere", lambda self, *a, **k: (made.append(1), real(self, *a, **k))[1])
+    stage = Stage(seed=1)
+    stage.resize(800, 600)
+    stage.show()
+    stage.eye.on_usable(motion.clock())
+    stage.kick()
+    pump(qapp, 0.6)
+    assert len(stage.paint_times) > 3 and len(made) == 1
+    stage.resize(820, 600)
+    pump(qapp, 0.1)
+    assert len(made) == 2
+    stage.close()
+
+
+def test_the_eye_drifts_slower_while_another_program_is_in_front(qapp, monkeypatch):
+    from arnold.ui import stage as S
+
+    stage = S.Stage(seed=1)
+    stage.resize(400, 300)
+    stage.show()
+    monkeypatch.setattr(stage.eye, "animating", lambda now: True)
+    monkeypatch.setattr(stage.eye, "calm", lambda now: True)
+    painted = []
+    monkeypatch.setattr(stage, "update", lambda *a: painted.append(1))
+    for front, least, most in ((True, 28, 31), (False, 10, 13)):
+        monkeypatch.setattr(stage, "isActiveWindow", lambda front=front: front)
+        painted.clear()
+        stage._last_paint = 99.0
+        for i in range(120):
+            stage._tick(100.0 + i / 120)
+        assert least <= len(painted) <= most, (front, len(painted))
+    stage.close()

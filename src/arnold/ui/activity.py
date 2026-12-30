@@ -15,7 +15,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, QTimer
 
 from ..models.registry import display_name
-from . import mdlite, motion, theme
+from . import at_work, mdlite, motion, theme
 from .animated import reduced_motion, set_reduced_motion, system_prefers_reduced_motion
 
 
@@ -49,6 +49,8 @@ class ActivityAdapter(QObject):
         d = self.director
         d.speech_started.connect(self._on_speech_started)
         d.speech_finished.connect(self._on_speech_finished)
+        d.speech_paused.connect(self._on_speech_finished)       # nothing more to say yet: back to work
+        d.speech_resumed.connect(lambda pid: self._on_speech_started(pid, True))
         d.listening_changed.connect(self._on_listening)
         d.transcribing_changed.connect(self._on_transcribing)
         d.voice_error.connect(self._on_voice_error)
@@ -59,6 +61,9 @@ class ActivityAdapter(QObject):
         header.stop.clicked.connect(self.stop_all)
         chat_pane.mic_requested.connect(self.toggle_listening)
         chat_pane.repeat_requested.connect(self.director.replay)
+        self._seconds = QTimer(self)            # "Thinking · 14 s": only while a turn runs
+        self._seconds.setInterval(1000)
+        self._seconds.timeout.connect(self._update_status)
         self._usable_timer = QTimer(self)
         self._usable_timer.setSingleShot(True)
         self._usable_timer.timeout.connect(self._refresh)
@@ -124,9 +129,11 @@ class ActivityAdapter(QObject):
     def _on_busy(self, busy: bool) -> None:
         now = motion.clock()
         if busy:
+            self._seconds.start()
             self._error = ""
             self.eye.on_turn(now, self._turn_message or str(now))
         else:
+            self._seconds.stop()
             message = self.s.chat.conversation.find(self._turn_message) if self._turn_message else None
             status = (message or {}).get("status", "ok")
             if status in ("stopped", "error"):
@@ -169,7 +176,7 @@ class ActivityAdapter(QObject):
     def _on_voice_error(self, message: str) -> None:
         self._error = message
         self._update_status()
-        QTimer.singleShot(6000, self._clear_error_if(message))
+        QTimer.singleShot(6000, self.header, self._clear_error_if(message))   # dies with the header
 
     def _clear_error_if(self, message: str):
         def clear() -> None:
@@ -228,27 +235,38 @@ class ActivityAdapter(QObject):
             activity = "Transcribing"
         elif self.director.speaking:
             activity = "Speaking"
-        elif getattr(s.chat, "searching_web", False):
-            activity = "Searching the web"
         elif s.chat.busy:
-            activity = "Writing"
+            activity = at_work.line(*s.chat.doing())
         elif self.drawing:
-            activity = "Drawing"
+            activity = at_work.line("drawing", 0.0, s.chat.visual_work()[1])
         else:
             activity = self._error
         return status, color, activity
 
+    def model_shown(self) -> tuple[Optional[dict], str]:
+        """(the library entry the bubble shows, the words it shows without one)."""
+        mode = self.s.config.get("reasoning.mode", "disabled")
+        if mode == "local":
+            rt = self.s.runtime
+            return rt.model or self.s.registry.get(self.s.config.get("reasoning.local.model_key", "")), "No model"
+        profile = self.s.config.active_api_profile() if mode == "api" else None
+        return None, str(profile["name"]) if profile else ""
+
     def _update_status(self) -> None:
         status, color, activity = self.status_text()
-        self.header.status_button.set_status(status, color)
+        model, name = self.model_shown()
+        self.header.status_button.set_status(status, color, model, name)
         self.header.activity.setText(activity)
-        self.header.activity.setStyleSheet(
-            f"color: {theme.ERROR_TEXT if activity and activity == self._error else theme.MUTED}; font-size: 12px;")
+        style = f"color: {theme.ERROR_TEXT if activity and activity == self._error else theme.MUTED}; font-size: 12px;"
+        if self.header.activity.styleSheet() != style:
+            self.header.activity.setStyleSheet(style)
         stoppable = self.stoppable
         self.header.stop.setVisible(stoppable)
         self.header.mic.setVisible(not stoppable or self.director.listening)
         if not self.stage.graphic_visible:            # a visual describes itself (Stage)
-            self.stage.setAccessibleDescription(activity or status)
+            told = activity.split(" \u00b7 ")[0] or status      # without the seconds: a reader would say each one
+            if self.stage.accessibleDescription() != told:
+                self.stage.setAccessibleDescription(told)
 
 
 def describe_reduced_motion() -> str:

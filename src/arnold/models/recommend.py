@@ -80,8 +80,9 @@ def family(item: dict) -> str:
 
 
 def rank(items: Iterable[dict], vram_mb: int, ram_mb: int, ctx: int = CONTEXT,
-         now: Optional[_dt.datetime] = None) -> list[dict]:
-    """Every usable candidate, best first (each with ``score``, ``estimate_mb``, ``place``, ``why``)."""
+         now: Optional[_dt.datetime] = None, levels: tuple = (compat.OK,)) -> list[dict]:
+    """Every usable candidate, best first (each with ``score``, ``estimate_mb``, ``place``, ``why``).
+    ``levels``: the compatibility levels accepted (the showcase also takes "check notes")."""
     limit, place = budget_mb(vram_mb, ram_mb)
     now = now or _dt.datetime.now(_dt.timezone.utc)
     seen: dict[str, dict] = {}
@@ -92,7 +93,7 @@ def rank(items: Iterable[dict], vram_mb: int, ram_mb: int, ctx: int = CONTEXT,
             continue
         level, _why = compat.assess(item.get("architecture", ""), item.get("has_chat_template"),
                                     item.get("pipeline_tag", ""))
-        if level not in (compat.OK,):
+        if level not in levels:
             continue
         need = estimate_mb(params, ctx)
         if need > limit:

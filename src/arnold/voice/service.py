@@ -25,6 +25,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from ..core.childproc import JsonLineProcess
 from ..core.paths import venv_python
+from ..core.qtlife import retire
 from . import models as M
 from .capture import MicRecorder
 from .playback import AudioPlayer, FakeOutput
@@ -61,6 +62,8 @@ class VoiceService(QObject):
             output = FakeOutput()          # silent, clock-driven (test-suite and headless captures)
         self.player = AudioPlayer(output, self, latency_ms=60.0)
         self.recorder = recorder if recorder is not None else MicRecorder(self)
+        self._restart = False
+        self._loaded: Optional[tuple[bool, bool]] = None   # (hearing, speech) asked of the running worker
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._on_timeout)
@@ -73,8 +76,23 @@ class VoiceService(QObject):
         program, _ = worker_argv()
         return Path(program).is_file()
 
+    def stt_dir(self) -> Path:
+        """The speech-recognition model folder: one chosen in Models (Voice Engine) or the pinned one."""
+        chosen = str(self.config.get("voice.stt_dir", "") or "")
+        if chosen and Path(chosen, "model.bin").is_file():
+            return Path(chosen)
+        return M.model_dir(M.WHISPER)
+
+    def tts_dir(self) -> Path:
+        chosen = str(self.config.get("voice.tts_dir", "") or "")
+        if chosen and Path(chosen, "onnx", "model.onnx").is_file():
+            return Path(chosen)
+        return M.model_dir(M.KOKORO)
+
     def models_present(self) -> bool:
-        return M.installed(M.WHISPER) or M.installed(M.KOKORO)
+        chosen = (Path(str(self.config.get("voice.stt_dir", "") or "."), "model.bin").is_file() or
+                  Path(str(self.config.get("voice.tts_dir", "") or "."), "onnx", "model.onnx").is_file())
+        return chosen or M.installed(M.WHISPER) or M.installed(M.KOKORO)
 
     def enabled(self) -> bool:
         return bool(self.config.get("voice.output")) or bool(self.config.get("voice.input"))
@@ -85,7 +103,7 @@ class VoiceService(QObject):
 
     def describe(self) -> str:
         return {"not_installed": "Voice runtime not installed (scripts/setup_runtimes.py --voice)",
-                "no_models": "Voice models not downloaded (scripts/setup_runtimes.py --voice)",
+                "no_models": "Voice models not downloaded (Models → Discover → Voice Engine)",
                 "off": "Voice off", "starting": "Voice starting…",
                 "ready": "Voice ready" + ("" if self.tts and self.stt else
                                           " (speech only)" if self.tts else " (listening only)"),
@@ -115,17 +133,34 @@ class VoiceService(QObject):
     def _on_config(self, key: str) -> None:
         if key.startswith("voice."):
             self._apply_audio_settings()
-            if key in ("voice.output", "voice.input"):
+            if key in ("voice.stt_dir", "voice.tts_dir"):
+                self.restart()
+            elif key in ("voice.output", "voice.input"):
                 if self.enabled() and self._proc is None:
                     self.start()
                 elif not self.enabled():
                     self.stop()
+                elif self._loaded is not None and self._loaded != self._wanted():
+                    # measured (0.21): with speech running, ticking "Listen with the microphone" left the
+                    # worker without Whisper ("Voice ready (speech only)") until Arnold was restarted
+                    self.restart()
 
     def _apply_audio_settings(self) -> None:
         self.player.gain = max(0.0, min(1.5, float(self.config.get("voice.volume", 1.0))))
         self.player.muted = bool(self.config.get("voice.muted", False))
 
     # -- lifecycle ---------------------------------------------------------------------------
+    def restart(self) -> None:
+        """New model folders: stop the worker and start it again once it has exited (voice on)."""
+        if self._proc is not None:
+            self._restart = True
+            self.stop()
+            return
+        self.state = ""
+        self.refresh()
+        if self.enabled():
+            self.start()
+
     def start(self) -> tuple[bool, str]:
         if self._proc is not None:
             return True, "Already running."
@@ -148,12 +183,16 @@ class VoiceService(QObject):
         proc.start()
         return True, "Starting voice…"
 
+    def _wanted(self) -> tuple[bool, bool]:
+        return bool(self.config.get("voice.input")), bool(self.config.get("voice.output"))
+
     def _send_load(self) -> None:
         if self._proc is None:
             return
+        self._loaded = self._wanted()
         self._proc.write({"cmd": "load",
-                          "whisper_dir": str(M.model_dir(M.WHISPER)) if self.config.get("voice.input") else "",
-                          "kokoro_dir": str(M.model_dir(M.KOKORO)) if self.config.get("voice.output") else "",
+                          "whisper_dir": str(self.stt_dir()) if self.config.get("voice.input") else "",
+                          "kokoro_dir": str(self.tts_dir()) if self.config.get("voice.output") else "",
                           "threads": int(self.config.get("voice.threads", 0))})
 
     def _append_log(self, line: str) -> None:
@@ -197,12 +236,16 @@ class VoiceService(QObject):
     def _on_exit(self, code: int, tail: str) -> None:
         self._timer.stop()
         proc, self._proc = self._proc, None
+        self._loaded = None
         if proc is not None:
-            proc.deleteLater()
+            retire(proc)
         self.tts = self.stt = False
         if self.state == "stopping" or not self.enabled():
             self.state = ""
             self.refresh()
+            if self._restart and self.enabled():
+                self._restart = False
+                self.start()
             return
         detail = self.error or (tail.strip().splitlines()[-1] if tail.strip() else f"exit code {code}")
         self._set_state("failed", detail)
@@ -242,6 +285,11 @@ class VoiceService(QObject):
     def cancel_speech(self) -> None:
         if self._proc is not None:
             self._proc.write({"cmd": "cancel_speech"})
+
+    def drop(self, ids: list[str]) -> None:
+        """Drop these synthesis requests if not begun (a Cortex line not to be said once the reply began)."""
+        if self._proc is not None and ids:
+            self._proc.write({"cmd": "drop", "ids": list(ids)})
 
     def transcribe(self, pcm: bytes, language: str = "") -> str:
         if self._proc is None or not self.stt or self.state != "ready":

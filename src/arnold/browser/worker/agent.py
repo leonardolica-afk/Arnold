@@ -29,10 +29,11 @@ from __future__ import annotations
 
 import asyncio
 import time
+from urllib.parse import urlparse
 from statistics import median
 from typing import Awaitable, Callable, Optional
 
-from ..policy import ALLOW, APPROVE, DENY, action_permission, validate_navigation_target
+from ..policy import ALLOW, APPROVE, DENY, action_permission, normalize_url, validate_navigation_target
 from .decider import Decider
 from .pages import summarize_action
 from .reasoner import Reasoner
@@ -43,7 +44,17 @@ Approve = Callable[[dict, str], Awaitable[bool]]
 
 LOOP_LIMIT = 3
 MAX_CONSECUTIVE_FAILURES = 3
+# "done" claims the check rejected in a row with no action in between (a task once said "done"
+# fifteen times on the same page until its step budget ran out)
+DONE_REJECTED_LIMIT = 3
 OBSERVE_TIMEOUT_S = 30.0
+REASONING_STEP_TIMEOUT_S = 150.0   # one System 2 step; normally 2-8 s with a local model
+
+
+def needs_navigation(obs: dict) -> bool:
+    """A blank page offers System 1 nothing to choose from (Laya cannot type a URL): go to System 2."""
+    url = str(obs.get("url") or "")
+    return url in ("", "about:blank") or url.startswith(("about:", "chrome://newtab")) or not obs.get("candidates")
 NAVIGATING_ACTIONS = ("click", "navigate", "press_enter", "go_back")
 
 
@@ -76,6 +87,7 @@ class TaskRunner:
         self.history: list[dict] = []
         self._failed: set[tuple] = set()      # actions that failed or were blocked on a given page
         self._no_effect: set[tuple] = set()   # actions that took effect; repeating them changes nothing
+        self._not_answered: set = set()       # page signatures System 2 already found do not answer the goal
         self._answer_checks = (self.router == "hybrid" and self.reasoner is not None
                                and is_information_goal(self.goal))
         self.metrics = {"steps": 0, "routes": {"deterministic": 0, "decision": 0, "reasoning": 0},
@@ -138,8 +150,8 @@ class TaskRunner:
         return (signature or obs.get("signature"), action.get("type"), target, action.get("text"), action.get("url"))
 
     def _done_rejected_here(self, obs: dict) -> bool:
-        return any(h.get("summary") == "claimed done" and h.get("signature") == obs.get("signature")
-                   for h in self.history)
+        return obs.get("signature") in self._not_answered or any(
+            h.get("summary") == "claimed done" and h.get("signature") == obs.get("signature") for h in self.history)
 
     async def _route(self, obs: dict) -> tuple[Optional[dict], str, dict]:
         info: dict = {}
@@ -153,14 +165,22 @@ class TaskRunner:
             elif action is not None:
                 return action, "deterministic", info
         note = ""
-        if self._uses("decision") and self.decider is not None:
+        if self._uses("decision") and self.decider is not None and needs_navigation(obs):
+            info["system1"] = {"why": "skipped: a blank page needs navigation, which only System 2 can choose"}
+        elif self._uses("decision") and self.decider is not None:
             try:
-                decision = await self.decider.decide(self.goal, obs, self.history)
+                decision = await self.decider.decide(self.goal, obs, self.history, mode=self.mode)
                 self.metrics["decision_ms"].append(decision.get("rtt_ms") or 0.0)
                 info["system1"] = {k: decision.get(k) for k in ("operation", "operation_probability",
                                                                   "target_probability", "confidence",
                                                                   "latency_ms", "rtt_ms", "checkpoint")}
                 action, why = self.decider.to_action(decision, obs, self.goal, self.history)
+                verdict, why_not = self._validate(action, obs) if action is not None else (ALLOW, "")
+                if verdict == DENY:
+                    # checked before anything else: a step the mode forbids (typing in read-only) used to cost
+                    # a System 2 call for its text and then a policy block, on every page with a search box
+                    why += f"; not allowed here: {why_not}"
+                    action = None
                 if action is not None and action.get("type") == "type" and action.get("text") is None:
                     if self.reasoner is not None and self._uses("reasoning"):
                         candidate = next((c for c in obs["candidates"] if c["id"] == action["element"]), {})
@@ -192,7 +212,7 @@ class TaskRunner:
             if self.router == "hybrid" and ("system1" in info or "system1_error" in info):
                 self.metrics["escalations"] += 1
             t0 = time.perf_counter()
-            action = await self.reasoner.decide(self.goal, obs, self.history, self.mode, self.allowed, note)
+            action = await self._reason(self.goal, obs, self.history, self.mode, self.allowed, note)
             self.metrics["reasoning_ms"].append(round((time.perf_counter() - t0) * 1000, 1))
             if action.get("type") not in ("done", "fail") and self._key(obs, action) in self._no_effect:
                 # Re-ask once instead of executing a step that already took effect on this page state.
@@ -202,11 +222,22 @@ class TaskRunner:
                                "and would change nothing. Do not repeat it: choose the next step, or reply done "
                                "if PAGE_TEXT shows that the goal is complete.")
                 t0 = time.perf_counter()
-                action = await self.reasoner.decide(self.goal, obs, self.history, self.mode, self.allowed,
+                action = await self._reason(self.goal, obs, self.history, self.mode, self.allowed,
                                                     f"{note} {repeat_note}".strip())
                 self.metrics["reasoning_ms"].append(round((time.perf_counter() - t0) * 1000, 1))
             return action, "reasoning", info
         return None, "stop", info
+
+    async def _reason(self, *args):
+        """One System 2 step with a deadline: a reasoning model slowed to a crawl (a full GPU paging
+        into system RAM) used to leave the task looking frozen with no explanation."""
+        try:
+            return await asyncio.wait_for(self.reasoner.decide(*args), timeout=REASONING_STEP_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            raise RuntimeError(f"The reasoning model took more than {REASONING_STEP_TIMEOUT_S:.0f} s for one step. "
+                               "If the GPU memory is full (for example the decision model on the GPU next to a "
+                               "large reasoning model), Windows pages it into system RAM and everything slows "
+                               "down; set Settings → Decision device to CPU or load a smaller model.") from None
 
     def _validate(self, action: dict, obs: dict) -> tuple[str, str]:
         kind = action.get("type")
@@ -225,6 +256,13 @@ class TaskRunner:
                 wanted = (action.get("text") or "").strip().lower()
                 if wanted not in {o.strip().lower() for o in candidate["options"]}:
                     return DENY, f"'{action.get('text') or ''}' is not an option; options: {candidate['options'][:15]}"
+            # a link's own address is checked before the click, like a typed address (the browser's watchdog
+            # stopped it only afterwards, on about:blank or on Chrome's error page, whichever came first)
+            href = str((candidate or {}).get("href") or "")
+            if kind == "click" and href.lower().startswith(("http://", "https://")):
+                ok, reason = validate_navigation_target(href, self.allowed, self.allow_loopback)
+                if not ok:
+                    return DENY, f"the link goes to {urlparse(href).hostname or href[:80]}: {reason}"
             return action_permission(action, candidate, self.mode)
         return action_permission(action, None, self.mode)
 
@@ -274,8 +312,9 @@ class TaskRunner:
         repeat: dict[tuple, int] = {}
         failures = 0
         note_missing = ""
+        rejected_done = 0
         named = goal_urls(self.goal)
-        start_url = self.task.get("start_url") or (named[0] if named else "")
+        start_url = normalize_url(self.task.get("start_url") or "") or (named[0] if named else "")
         if start_url:
             # Opening the page the user named (start page, else the first URL in the goal) is task
             # setup, identical for every router.
@@ -312,6 +351,8 @@ class TaskRunner:
                 self._step_event(n=step, route="stop", action={"type": "stop"}, ok=False, error=error, info=info)
                 return "failed", "", error
             self.metrics["routes"][route] = self.metrics["routes"].get(route, 0) + 1
+            if action["type"] == "navigate":
+                action["url"] = normalize_url(action.get("url") or "")
             by_id = {c["id"]: c for c in obs["candidates"]}
             summary = summarize_action(action, by_id)
             public_action = {k: v for k, v in action.items() if not k.startswith("_")}
@@ -328,6 +369,10 @@ class TaskRunner:
                 if finished:
                     return "succeeded", final, ""
                 note_missing = missing
+                rejected_done += 1
+                if rejected_done >= DONE_REJECTED_LIMIT:
+                    return "failed", "", (f"Stopped: the model said the task was done {rejected_done} times in a row, "
+                                          f"but the check found it was not. Still missing: {missing or 'unknown'}")
                 self.history.append({"n": step, "route": route, "action": public_action, "summary": "claimed done",
                                      "ok": False, "error": f"not done yet: {missing}", "page_changed": False,
                                      "signature": obs.get("signature")})
@@ -360,14 +405,21 @@ class TaskRunner:
             after = await self._observe()
             check = await self.session.verify(action, obs, after)
             ok = result["ok"] and check["ok"]
+            if ok:
+                rejected_done = 0
             after_url = after.get("url", "") or ""
             before_url = obs.get("url", "") or ""
-            if after_url.startswith("about:blank") and not before_url.startswith("about:"):
-                # browser-use's domain watchdog replaced a disallowed page with about:blank
+            stopped = after_url.startswith(("about:blank", "chrome-error:")) and \
+                not before_url.startswith(("about:", "chrome-error:"))
+            if stopped:
+                # browser-use's domain watchdog replaced a disallowed page with about:blank, or stopped its
+                # request so Chrome shows its error page (which also follows a page that could not load)
                 self.metrics["policy_blocks"] += 1
                 self._failed.add(key)
                 failures += 1
-                error = "The action led outside the allowed domains; the browser blocked it."
+                error = ("The action led outside the allowed domains; the browser blocked it."
+                         if after_url.startswith("about:") else
+                         "The page the action opened was blocked or could not be loaded; the browser went back.")
                 self.history.append({"n": step, "route": route, "action": public_action, "summary": summary,
                                      "ok": False, "error": error, "page_changed": False})
                 self._step_event(n=step, route=route, action=public_action, summary=summary, ok=False, error=error,
@@ -377,7 +429,7 @@ class TaskRunner:
                 await self.session.execute({"type": "navigate", "url": before_url}, self.action_timeout)
                 obs = await self._observe()
                 continue
-            nav_ok, nav_why = (True, "") if after_url.startswith("about:blank") else \
+            nav_ok, nav_why = (True, "") if after_url.startswith(("about:blank", "chrome-error:")) else \
                 validate_navigation_target(after_url, self.allowed, self.allow_loopback)
             if not nav_ok:
                 self.metrics["policy_blocks"] += 1
@@ -420,6 +472,7 @@ class TaskRunner:
                                  latency_ms=round((time.perf_counter() - t_check) * 1000, 1))
                 if finished:
                     return "succeeded", final, ""
+                self._not_answered.add(obs.get("signature"))   # a System 1 DONE here needs no second check
                 note_missing = missing
             if failures >= MAX_CONSECUTIVE_FAILURES:
                 return "failed", "", f"Stopped after {failures} consecutive failed actions (last: {entry['error']})."

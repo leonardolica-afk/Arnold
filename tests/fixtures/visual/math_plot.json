@@ -1,0 +1,26 @@
+{
+ "version": 2,
+ "title": "A área sob a parábola",
+ "summary": "A integral de x² entre 0 e 3, passo a passo.",
+ "kind": "math",
+ "lang": "pt",
+ "steps": [
+  {
+   "tex": "\\int_0^3 x^2\\,dx",
+   "note": "A área sob a curva entre 0 e 3."
+  },
+  {
+   "tex": "\\int_0^3 x^2\\,dx = \\left[\\frac{x^3}{3}\\right]_0^3",
+   "note": "Uma primitiva de $x^2$ é $x^3/3$."
+  },
+  {
+   "tex": "\\int_0^3 x^2\\,dx = \\frac{27}{3} - 0 = 9",
+   "note": "Calcule nos dois extremos e subtraia."
+  }
+ ],
+ "plot": {
+  "formula": "x^2",
+  "from": -1,
+  "to": 3.4
+ }
+}

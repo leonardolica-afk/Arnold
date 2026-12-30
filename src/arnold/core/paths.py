@@ -4,7 +4,7 @@ Everything Arnold writes lives under one data directory so it is easy to back
 up, inspect or delete:
 
 ``ARNOLD_DATA_DIR`` (default ``%LOCALAPPDATA%\\Arnold``)
-    config.json, identity.json, models.json, tasks.json, logs/, browser/
+    config.json, identity.json, models.json, tasks.json, data_sources.json, logs/, browser/
 
 ``ARNOLD_RUNTIMES_DIR`` (default ``<repo>/runtimes``)
     isolated runtime environments created by ``scripts/setup_runtimes.py``:

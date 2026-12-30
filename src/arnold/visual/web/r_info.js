@@ -1,6 +1,6 @@
-/* Infographics in plain HTML/CSS: stat tiles (count-up), a timeline (horizontal when wide,
- * vertical when narrow), a comparison table and proportion waffles. All text is set with
- * textContent; nothing from a spec is parsed as markup. */
+/* Infographics in plain HTML/CSS: stat tiles (count-up), pictures, a comparison table, proportion waffles
+ * and code listings (the timeline is in r_time.js). All text is set with textContent; nothing from a spec is
+ * parsed as markup. */
 (function () {
   "use strict";
   var AV = window.AV;
@@ -41,65 +41,41 @@
             focus: function (id) { markSel(nodes, id); }, reset: function () { markSel(nodes, null); }};
   };
 
-  AV.renderers.timeline = function (body, spec, ctx) {
-    var holder = AV.el("div", "av-fill"), nodes = [], sel = null;
-    body.appendChild(holder);
-    var items = spec.events.map(function (e, i) { return {id: "event-" + i, label: e.date + " · " + e.label, detail: e.detail}; });
-    function draw() {
-      holder.textContent = "";
-      nodes = [];
-      var W = body.clientWidth, H = body.clientHeight, n = spec.events.length;
-      var horizontal = W / Math.max(1, n) >= 92 && H >= 200;
-      var line = AV.el("div");
-      holder.style.overflow = horizontal ? "hidden" : "auto";
-      line.style.cssText = horizontal ? "position:absolute;left:6%;right:6%;top:50%;height:2px;background:linear-gradient(90deg,#7cc4ff,#b39dff)"
-                                      : "position:absolute;top:8px;bottom:8px;left:22px;width:2px;background:linear-gradient(#7cc4ff,#b39dff)";
-      line.style.transformOrigin = horizontal ? "left" : "top";
-      if (!AV.quiet()) line.animate([{transform: horizontal ? "scaleX(0)" : "scaleY(0)"}, {transform: "none"}], {duration: 700, easing: "ease-out"});
-      holder.appendChild(line);
-      spec.events.forEach(function (e, i) {
-        var box = AV.el("div"), dot = AV.el("div"), date = AV.el("div", null, e.date), lab = AV.el("div", null, e.label);
-        dot.style.cssText = "position:absolute;width:12px;height:12px;border-radius:50%;background:#0b0f13;border:2px solid " + AV.color(i % 2 ? 1 : 0);
-        date.style.cssText = "font-size:12px;color:#8fd6ff;font-weight:600;white-space:nowrap";
-        lab.style.cssText = "font-size:13px;color:#dce8f3;line-height:1.3";
-        if (horizontal) {
-          var x = 6 + 88 * (n === 1 ? 0.5 : i / (n - 1)), up = i % 2 === 0, edge = i === 0 ? "translateX(-12%)" : i === n - 1 ? "translateX(-88%)" : "translateX(-50%)";
-          dot.style.left = "calc(" + x + "% - 6px)"; dot.style.top = "calc(50% - 6px)";
-          box.style.cssText = "position:absolute;width:" + Math.min(170, W / n * 1.7) + "px;transform:" + edge + ";text-align:" + (i === 0 ? "left" : i === n - 1 ? "right" : "center") + ";cursor:pointer;" +
-                              "left:" + x + "%;" + (up ? "bottom:calc(50% + 14px)" : "top:calc(50% + 14px)");
-        } else {
-          dot.style.left = "17px"; dot.style.top = (14 + i * 58) + "px";
-          box.style.cssText = "position:absolute;left:44px;right:6px;cursor:pointer;top:" + (8 + i * 58) + "px";
-        }
-        box.appendChild(date); box.appendChild(lab);
-        holder.appendChild(dot); holder.appendChild(box);
-        if (!AV.quiet()) {
-          [dot, box].forEach(function (el) { el.animate([{opacity: 0}, {opacity: 1}], {duration: 400, delay: 120 + i * 90, fill: "backwards"}); });
-        }
-        clickable(box, ctx, "event-" + i);
-        nodes.push({id: "event-" + i, el: box, dot: dot});
-      });
-      focus(sel);
-    }
-    function focus(id) {
-      sel = id;
-      nodes.forEach(function (nd) {
-        var on = nd.id === id;
-        nd.dot.style.background = on ? "#8fd6ff" : "#0b0f13";
-        nd.el.style.filter = id && !on ? "opacity(.55)" : "none";
-      });
-    }
-    draw();
-    var lastW = body.clientWidth;
-    return {items: items, hint: "Select an event for details.", ready: Promise.resolve(), focus: focus,
-            reset: function () { focus(null); },
-            resize: function () { if (Math.abs(body.clientWidth - lastW) > 40) { lastW = body.clientWidth; draw(); } }};
+  /* Pictures (Wikimedia Commons or generated on this computer). The pixels come from the host as data:
+   * URIs keyed by digest (ArnoldViz.setImages); the spec only names digests, captions and credits. */
+  AV.renderers.image = function (body, spec, ctx) {
+    var wrap = AV.el("div", "av-images n" + spec.images.length), nodes = [], loads = [];
+    body.appendChild(wrap);
+    var items = spec.images.map(function (im, i) {
+      var fig = AV.el("figure", "av-image"), id = "image-" + i, uri = (AV.images || {})[im.ref];
+      fig.style.animationDelay = (i * 90) + "ms";
+      if (uri) {
+        var img = new Image();
+        img.alt = im.caption;
+        img.decoding = "async";
+        loads.push(new Promise(function (res) { img.onload = res; img.onerror = res; }));
+        img.src = uri;
+        fig.appendChild(img);
+      } else {
+        fig.appendChild(AV.el("div", "av-image-missing", "This picture is no longer stored on this computer."));
+      }
+      var cap = AV.el("figcaption");
+      cap.appendChild(AV.el("span", "c", im.caption));
+      if (im.credit) cap.appendChild(AV.el("span", "cr", im.credit));
+      fig.appendChild(cap);
+      wrap.appendChild(fig);
+      clickable(fig, ctx, id);
+      nodes.push({id: id, el: fig});
+      return {id: id, label: im.caption.slice(0, 40), detail: im.caption + (im.credit ? " (" + im.credit + ")" : "")};
+    });
+    return {items: items, hint: "Select a picture for its caption and credit.", ready: Promise.all(loads),
+            focus: function (id) { markSel(nodes, id); }, reset: function () { markSel(nodes, null); }};
   };
 
   AV.renderers.compare = function (body, spec, ctx) {
     var holder = AV.el("div", "av-table"), table = AV.el("table"), thead = AV.el("thead"), tbody = AV.el("tbody"), hr = AV.el("tr"), nodes = [];
     hr.appendChild(AV.el("th", null, ""));
-    spec.columns.forEach(function (c, i) { var th = AV.el("th", null, c); th.style.color = AV.color(i); hr.appendChild(th); });
+    spec.columns.forEach(function (c) { hr.appendChild(AV.el("th", null, c)); });
     thead.appendChild(hr); table.appendChild(thead); table.appendChild(tbody); holder.appendChild(table); body.appendChild(holder);
     var items = spec.rows.map(function (r, i) {
       var tr = AV.el("tr");
@@ -111,7 +87,19 @@
       nodes.push({id: "row-" + i, el: tr});
       return {id: "row-" + i, label: r.label, detail: spec.columns.map(function (c, j) { return c + ": " + (r.values[j] || "–"); }).join(" · ")};
     });
-    return {items: items, hint: "Select a row to compare.", ready: Promise.resolve(),
+    /* A few rows are set larger and further apart, so a short comparison fills its stage as a long one does. */
+    function fit() {
+      var room = holder.clientHeight * 0.96, k;
+      if (room < 60) return;
+      for (k = 1; k >= 0; k = Math.round((k - 0.1) * 10) / 10) {
+        holder.style.setProperty("--fs", (13.5 + 4 * k * Math.min(1, holder.clientWidth / 820)).toFixed(2) + "px");
+        holder.style.setProperty("--py", (8 + 17 * k).toFixed(1) + "px");
+        if (table.offsetHeight <= room) break;
+      }
+      holder.style.paddingTop = Math.max(0, (holder.clientHeight - table.offsetHeight) * 0.3 - 6) + "px";
+    }
+    fit();
+    return {items: items, hint: "Select a row to compare.", ready: Promise.resolve(), resize: fit,
             focus: function (id) { markSel(nodes, id); }, reset: function () { markSel(nodes, null); }};
   };
 
@@ -137,5 +125,13 @@
     });
     return {items: items, hint: "Each square is one percent. Select one for details.", ready: Promise.resolve(),
             focus: function (id) { markSel(nodes, id); }, reset: function () { markSel(nodes, null); }};
+  };
+
+  /* A code listing: the lines as written, numbered and lightly coloured (AV.listing). Shown as text only;
+     nothing in it is run, parsed as markup or opened as a link. */
+  AV.renderers.code = function (body, spec) {
+    body.appendChild(AV.listing(spec.lines, spec.language, spec.language));
+    return {items: [], hint: spec.lines.length + " lines" + (spec.language ? " of " + spec.language : "") +
+            ". Shown as text: select to copy.", ready: Promise.resolve()};
   };
 })();

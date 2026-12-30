@@ -1,0 +1,63 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Sales and places by month",
+ "summary": "A bump area chart.",
+ "chart": "bump_area",
+ "source": "Test fixture",
+ "categories": [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun"
+ ],
+ "series": [
+  {
+   "name": "Tea",
+   "values": [
+    30,
+    34,
+    28,
+    26,
+    24,
+    22
+   ]
+  },
+  {
+   "name": "Coffee",
+   "values": [
+    26,
+    30,
+    36,
+    40,
+    44,
+    50
+   ]
+  },
+  {
+   "name": "Juice",
+   "values": [
+    12,
+    14,
+    20,
+    30,
+    38,
+    34
+   ]
+  },
+  {
+   "name": "Cocoa",
+   "values": [
+    28,
+    20,
+    14,
+    9,
+    6,
+    5
+   ]
+  }
+ ],
+ "unit": "k$"
+}

@@ -16,7 +16,16 @@ Each step must end with:
 2. Actual tests run (not just assertions)
 3. Remaining manual checks identified
 4. Status checkpoint updated in docs/STATUS.md
-5. Then stop - wait for next instruction
+5. Version bumped in `src/arnold/core/about.py` (`VERSION`, `RELEASED`, a new `CHANGELOG` entry at the top),
+   and its milestones, abilities (`CAN`) and limits (`CANNOT`) moved if they changed: this is what Arnold
+   knows about itself in every chat (and the number shown on the rail). `tests/test_about.py` checks it.
+   Each version gets a short name in `src/arnold/record/titles.py` and one letter per note in `src/arnold/record/sections.py` (its section); an important change also its entry in Arnold's own record (`src/arnold/record/`: a decision with its
+   reason and cost, a part, a chapter; what no longer holds is corrected). `tests/test_record.py` checks that every
+   diagram is valid, every file named exists, every link leads somewhere and nothing personal about the owner is in it.
+6. The version's report written with the skill `version-report` (`.claude/skills/version-report/SKILL.md`): one file in
+   `src/arnold/record/reports/` with how it works, why, how it was checked, and three or more diagrams from which Arnold
+   explains the version later. `tests/test_reports.py` fails without it.
+7. Then stop - wait for next instruction
 
 ### Task Status Labels
 - **completed**: Fully working, verified end-to-end
@@ -36,8 +45,10 @@ Each step must end with:
   `voice/` (speech worker in `runtimes/venv-voice`, segmenter, playback clock, `SpeechDirector`),
   `visual/` (visual answers: schema + validator `spec.py`, intent, `choose.py` + `fit.py` (type choice), `chem.py` (molecules),
   `planner.py`, `catalog.py` (narrow per-type requests), `lenient.py` (tolerant JSON), `normalize.py`,
-  `templates.py` (model-free visuals), `geo.py`, `composer.py`; page source in `visual/web/`, built page
-  in `visual/assets/`),
+  `templates.py` (model-free visuals), `geo.py`, `composer.py`; since 0.59 `lab_catalog.py` + `labs.py` (the live
+  labs), `kinds.py` / `kind_catalog.py` / `kind_normalize.py` / `builders.py` (the eight newer kinds), `expr.py` +
+  `logic_expr.py` (formulas), `records.py` (several visuals in one reply); page source in `visual/web/` (one file
+  per kind, `labs_*.js` for the labs' engines), built page in `visual/assets/`),
   `ui/` (since the redesign: `motion.py`, `tuning.py`, `eye/` (`gaze.py`: organic gaze), `stage.py`,
   `layout_host.py`, `activity.py`, `chrome.py` (header, bell + notifications panel), `polish.py`
   (scrollbar style, wheel guard), `winframe.py`, `visual_host.py`, `visual_controller.py`, pages incl.
@@ -46,13 +57,61 @@ Each step must end with:
   (conversation folders), `core/vault.py` (encrypted personal details), `core/websearch.py`
   (opt-in search: Wikipedia API / SearXNG), `models/recommend.py` + `recommender.py` (3 models for
   this hardware), `visual/gallery.py` ("what can you draw"). Mistakes and lessons: `docs/LESSONS.md`.
+- Since 0.05: `models/fit.py` (one hardware-fit verdict per model: 5 tiers, VRAM/RAM split, labelled
+  speed estimate, categories, abliterated pairing; use it everywhere a model's fit is shown),
+  `models/bench.py` (the user-triggered 12-question quick check), `core/debuglog.py` (chat debug copy),
+  `ui/overview_page.py` (subsystem map), `ui/kit.py` (drawer, pills, animated bars, stagger: the motion
+  standard), `ui/model_library.py` (My models), `ui/model_deck.py` (its cards), `ui/toast.py` and notice targets
+  (`core/notices.TARGETS`: a problem links to the setting that fixes it), `ui/floating_chat.py`.
+- Since 0.06: `ui/model_detail.py` (`model_view` for any model, `ModelTile`, the More info page; replaces
+  the 0.05 drawer), `ui/model_showcase.py` + `models/showcase.py` + `hub_cli showcase` +
+  `recommender.Showcase` (Recommended for this PC by category; strengths/pros/cons only from Hub
+  metadata), `ui/brands.py` + `ui/assets/brands/` (monochrome maker logos, Lobe Icons MIT, see its
+  `NOTICE.txt`; never draw a logo by hand), `kit.FilterPopover`/`FilterChips`/`matches`/`FrostedDrawer`,
+  `chrome.WebSearchSwitch` + `services.web_search` (session-only, off at every start; `chat._search_mode`
+  combines it with the setting; `websearch.needs_web` decides when to offer "Enable Web Search").
+- Since 0.07: `core/learn.py` (memories and standing rules learned from the user's own words, origin
+  `auto`, reviewable and forgettable on the Memory page; `memory.auto`), `visual/images.py` (web
+  pictures from Wikimedia and user-configured stable-diffusion.cpp generation; the `image` visual kind
+  carries only content refs, the bytes go through `VisualHost._send_images`), `ui/eye_mini.py` (the
+  header mark and the chat bubble paint the stage's own eye pose), `ui/browser_live.py` + the worker's
+  `live` frames (CDP screenshots with link and target boxes), `websearch` providers (`web` =
+  DuckDuckGo Lite, falls back to Wikipedia) and `sanitize`, `kit.DISCOVER_GROUPS` (Voice Engine,
+  System 1 and Chat-models-only filters), `voice/install.py` (download a voice model from its page and
+  use it), `notices.FINDS` (a notice that opens Discover on a model type).
+- Since 0.66: `maths/` (formulas without Qt: `find.py` what is one, `tex.py` reader, `speech.py` words in
+  EN/PT, `plain.py` one line; KaTeX letters in `maths/fonts/`), `ui/formula.py` (draws them),
+  `ui/blocks.py` (a reply as text, equations, tables, code: `prose.py`, `wide.py`, `codetext.py`).
+  A formula, a table or a listing reaches the chat only through `blocks.BlockView`; model text is
+  painted as letters, never handed to Qt as HTML.
+- Since 0.72: `knowledge/` (the vault of Markdown notes beside Obsidian: paths, reading, recall, the keeper that decides what is
+  written back), `ui/knowledge_page.py`; `visual/best.py` + `visual/charts.py` (which of the 80 chart types suits the data).
+- Since 0.75: `ui/model_bubble.py` + `models/names.py` (the model in the header, short names), `core/effort.py` (the thinking knob),
+  `ui/monitor_panel.py` (floats, or is docked: the pages stand on `MainWindow.desk`), `ui/model_deck.py` (cards as grid, carousel, hero
+  or list, painted by one widget), `visual/library.py` + `library.json` + `ui/library_page.py` (an example of everything Arnold draws).
+- Since 0.78: `core/performance.py` (pure: score, expectation, causes, log, words) and `core/selfwatch.py` (`SelfWatch` measures each
+  local reply, `SelfTest` runs the tests), shown by `ui/replies.py`. Since 0.79 `core/placer.py` (the big model goes back to the card by itself). Since 0.81 `llm/ahead.py` (the big model reads while the small one guesses).
+- Since 0.82: `knowledge/scribe.py` ("note this": a note made from the conversation, on order only). Since 0.83 `ui/palette.py` (the one
+  rule for colours that tell groups and kinds apart), `ui/knowledge_graph.py` (the map beside the note), `ui/map_look.py` (its appearance).
+- Since 0.88: `llm/answer_now.py` (begins the reply for a model whose thinking llama.cpp cannot end; used by `ChatSession._begins`, trial in
+  `scripts/answer_now_trial.py`). `/v1/...control` answers "success" for such a model and does nothing.
+- Since 0.87: `core/abilities.py` (what Arnold can and cannot do, one line each with its state now; a new ability or switch needs its line here
+  and in `about.CAN` / `CANNOT`).
+- Since 0.86: `core/clock.py` also says how long it has been (`pause`, `gap_answer`, `dated`).
+- Since 0.85: `llm/remote.py` (API models: room for thinking, the provider's word for the thinking knob, waiting when it is busy; pure).
+- Since 0.84: `record/sections.py` (every change belongs to a section), `docs/ROADMAP.md` (stages A to G up to 1.0).
+- What to work on next: `docs/PRIORITIES.md`, ordered by what goes wrong in real conversations. The skill `recurring-limits` keeps it
+  and runs at the start of every Claude session.
 - Architecture and rules of each layer: `docs/ARCHITECTURE.md`. Interface, shortcuts and tunables:
   `docs/UI.md` (design spec: `UI Kit/ARNOLD_UI.md`, not in Git). Third-party pins: `docs/UPSTREAMS.md`.
 
 ### Commands
 - Run: `.venv\Scripts\python.exe main.py`
 - Tests (fixtures and fakes only, plus the real-browser fixture test when installed):
-  `.venv\Scripts\python.exe -m pytest tests -q`
+  `.venv\Scripts\python.exe scripts\run_tests.py [test_eye ...]` (all of them in about a minute, 16 processes; logs in
+  `%TEMP%\arnold-tests`), or in one process `.venv\Scripts\python.exe -m pytest tests -q`
+- `scripts\recent_limits.py [--read | --reviewed]` (counts of what went wrong in the latest conversations; reads only, writes nothing
+  about them), `scripts\build_visual_library.py` (after a new visual type: it needs a shelf and an example)
 - User-triggered, real models: `scripts\benchmark_browser.py`, `scripts\gui_acceptance.py`,
   `scripts\visual_acceptance.py` (`--api-base/--api-model` with `ARNOLD_TEST_API_KEY` is billed),
   `scripts\visual_diagnose.py <gguf fragment> <out.jsonl> @scripts\visual_prompts.txt` (one JSON line
@@ -64,7 +123,8 @@ Each step must end with:
   `QT_QPA_PLATFORM=windows` for the real GPU path)
 - Visual page: `scripts\fetch_visual_libs.py` (once; pinned npm tarballs, sha512-checked) then
   `scripts\build_visual_stage.py` (from `visual/web/`; never edit `visual/assets/stage.html` by hand);
-  `scripts\visual_smoke.py [--gpu] [--shots <dir>]` renders every fixture; real models:
+  `scripts\visual_smoke.py [--gpu] [--shots <dir>] [names]` renders every fixture (`labs`, `presets`,
+  `lab:<id>[:<preset>]` for the labs); real models:
   `scripts\visual_acceptance.py --mode auto --suite v2 [--model <gguf fragment>]`
 
 ### Invariants (do not break)
@@ -84,7 +144,26 @@ Each step must end with:
   the page never receives chat history, memory, credentials or files; clicks never call a model;
   the eye hands off only after `rendered` for the current revision; no JSON or bracketed context
   notes in the transcript or the voice; fixtures are never shown in normal use.
+- A visual is sent to the API profile of `visual.frontier_profile` only because the user named it; never with something from the
+  vault or the memories about the user, never with the user's name, never because a local model is missing. What Arnold prepares
+  unasked reaches an API only with `visual.studio_api`, never opens by itself, and stops when a message is sent.
+- The chain of thought shows only what happened (no invented bubbles, names cut from the thought's own words); traces live in
+  memory only and are never stored with a conversation, logged or sent anywhere.
+- The performance log holds numbers and model names only, never a word of a conversation, and goes nowhere. A cause is named only
+  when the figures show it. The tests that load or ask a model start only when the user presses the button or asks for them.
+- `docs/PRIORITIES.md`, commits, tests and the record say in general words what went wrong: this repository is public.
+- The window's sizes, corners and colours come from `ui/theme.py` only (`tests/test_look.py` reads the sources); settings are rows
+  of `ui/forms.py`; nothing may ask for more width than the smallest window (960 x 620) has.
 - Vault: contents never reach an API model, a local model only with `vault.share_with_local` while
-  unlocked; nothing logs the password or the details. Web search is off by default; results are
-  untrusted data with sources; only official APIs; private addresses are never fetched.
+  unlocked; nothing logs the password or the details. Web search is off by default (the header
+  switch, every start); since 0.07 the user authorised searching the whole web (DuckDuckGo Lite, then
+  Wikipedia or SearXNG); results are untrusted data with sources: hidden text, invisible characters and
+  lines addressed to an AI are removed (`websearch.sanitize`), the block is fenced with a random
+  boundary and the model is told never to follow instructions inside it; private addresses are never
+  fetched; pictures only from Wikimedia's image hosts, re-encoded locally.
+- Child processes: `JsonLineProcess.write` sends ASCII-escaped JSON (children run as `python -I`, which
+  reads stdin in the ANSI code page on Windows; the project folder has non-ASCII letters).
+- Memory learned automatically only from the user's own messages (never from web pages, files or model
+  output); questions, hypotheticals and code are skipped; standing rules reach an API model only when
+  the profile may share private memory.
 - Anything that animates indefinitely stops when hidden or minimized (`Stage._tick`).

@@ -1,0 +1,31 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Weight of a few animals",
+ "summary": "A proportional chart.",
+ "chart": "proportional",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "Blue whale",
+   "value": 120000
+  },
+  {
+   "label": "Elephant",
+   "value": 6000
+  },
+  {
+   "label": "Hippo",
+   "value": 1500
+  },
+  {
+   "label": "Horse",
+   "value": 500
+  },
+  {
+   "label": "Person",
+   "value": 70
+  }
+ ],
+ "unit": "kg"
+}

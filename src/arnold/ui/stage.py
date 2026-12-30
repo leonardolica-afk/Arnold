@@ -36,7 +36,11 @@ from .tuning import T
 from .visual_host import VisualHost
 
 
-CALM_FRAME_S = 1.0 / 30.0
+CALM_FRAME_S = 1.0 / 30.0 - 0.002      # (a little less, or rounding makes every fourth frame of 120 the fifth)
+AWAY_FRAME_S = 1.0 / 12.0 - 0.002      # the same drift while another program is in front
+WORK_FRAME_S = 1.0 / 75.0              # at work: every frame of a 60 Hz screen, every second one at 120 Hz
+COVERED_CALM_S = 1.0 / 12.0
+COVERED_BUSY_S = 1.0 / 30.0
 
 
 class Stage(QWidget):
@@ -66,6 +70,18 @@ class Stage(QWidget):
         self._wake.timeout.connect(self.kick)
         self.on_activity: Optional[Callable[[str], None]] = None
         self._last_paint = -1.0
+        self._pose: Optional[tuple] = None   # (time, pose) of the last frame: what the mini eyes draw
+
+    def pose(self, now: float):
+        """The eye's pose for a small copy of it (chat bubble, header): the frame just painted when
+        there is a recent one, else a fresh sample (the home page is hidden: nobody else samples)."""
+        if self._pose is not None and 0.0 <= now - self._pose[0] < 0.045:
+            return self._pose[1]
+        if self._pose is not None and now < self._pose[0]:
+            return self._pose[1]
+        pose = self.eye.sample(now)
+        self._pose = (now, pose)
+        return pose
 
     # -- geometry ---------------------------------------------------------------------------
     def dims(self) -> EG.Dimensions:
@@ -90,18 +106,34 @@ class Stage(QWidget):
             self._token = driver().register(self._tick)
         driver().wake()
 
+    def _release(self) -> None:
+        # The driver keeps a tick until it is unregistered (returning False only means "not busy this
+        # frame"); forgetting the token alone left the old registration running beside the next kick's.
+        if self._token is not None:
+            driver().unregister(self._token)
+            self._token = None
+
     def _tick(self, now: float) -> bool:
         if not self.isVisible() or self.window().isMinimized():
             # Hidden (another page, minimized, closed): no frames at all. Every value is a function
             # of time, so showing the stage again (showEvent -> kick) resumes exactly where it is.
-            self._token = None
+            self._release()
             self._wake.stop()
             return False
         busy = self.eye.animating(now) or self.p.active(now)
         if self.host is not None and self.owner is not None:
             self.host.set_opacity(self.channels(now)["graphic"])
-        if busy and self.eye.calm(now) and not self.p.active(now) and now - self._last_paint < CALM_FRAME_S:
-            return True                             # only the idle drift moves: 30 frames a second is plenty
+        calm = self.eye.calm(now)
+        covered = self.owner is not None and not self.p.active(now) and self.p.value(now) >= 0.999
+        if covered:
+            # A visual covers the stage: only the corner light shows, under the web page. Repainting under the
+            # page recomposites it, so the light gets 12 (drifting) to 30 (thinking, speaking) frames a second
+            # and the visual keeps the rest (it stuttered while both ran at 60).
+            if busy and now - self._last_paint < (COVERED_CALM_S if calm else COVERED_BUSY_S):
+                return True
+        elif busy and not self.p.active(now) and now - self._last_paint < (
+                (CALM_FRAME_S if self.isActiveWindow() else AWAY_FRAME_S) if calm else WORK_FRAME_S if self.eye.activity == "thinking" else 0.0):
+            return True                             # the idle drift: 30 frames a second is plenty; at work: 60
         if self.isVisible():
             self._last_paint = now
             self.update(self._dirty_rect(now))
@@ -109,7 +141,7 @@ class Stage(QWidget):
             self._retire()                          # fully closed: free the page's view
         if not busy:
             self.p.settle(now)
-            self._token = None
+            self._release()
             nxt = self.eye.next_wakeup()
             if nxt is not None:      # a scheduled decision while nothing moves: a cancellable one-shot
                 self._wake.start(max(1, int((nxt - now) * 1000)))
@@ -135,6 +167,7 @@ class Stage(QWidget):
 
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)
+        self._release()                             # at once: a closed window may be deleted before a frame
         if self.host is not None:
             self.host.suspend()                     # no work while another page is shown
 
@@ -243,8 +276,9 @@ class Stage(QWidget):
         self.owner = None
         if self.host is not None:
             self.host.set_opacity(0.0)
-            self.host.dispose_current()
-            self.host.suspend()
+            if self._pending is None:                 # a visual asked for meanwhile keeps the page awake
+                self.host.dispose_current()
+                self.host.suspend()
 
     def fit_graphic(self) -> None:
         if self.host is not None and self.owner is not None:
@@ -307,19 +341,22 @@ class Stage(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setClipRegion(event.region())
-        painter.fillRect(event.rect(), QColor(theme.CANVAS))
         dpr = self.devicePixelRatioF()
         dims = self.dims()
         center = self.center()
         ch = self.channels(now)
         self.eye.eye_visible = ch["p"] < 0.5
         pose = self.eye.sample(now)
-        self.renderer.paint_atmosphere(painter, center, dims, dpr, QRectF(event.rect()))
+        self._pose = (now, pose)
+        self.renderer.paint_ground(painter, self.size(), center, dims, dpr, QColor(theme.CANVAS))
         if ch["shell"] > 0.002 or ch["eye_point"] > 0.002:
             self.renderer.paint_eye(painter, center, dims, pose, dpr, shell_alpha=ch["shell"],
                                     point_alpha=ch["eye_point"])
         if ch["corner"] > 0.002:
             g = T.graphic
+            if pose.work > 0.002:
+                self.renderer.paint_orbit(painter, self.corner(), g.corner_core * 1.9, pose,
+                                          ch["corner"] * max(pose.point_alpha, 0.0))
             self.renderer.paint_light(painter, self.corner(), None, pose.intensity, pose.red,
                                       ch["corner"] * max(pose.point_alpha, 0.0), g.corner_halo, g.corner_halo * 1.2,
                                       g.corner_core, spill=0.35)

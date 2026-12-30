@@ -4,13 +4,17 @@ The reply arrives token by token. ``SpeechSegmenter.feed(text, final)`` is calle
 whole text so far and returns the new chunks whose end is certain: a sentence ending, a line
 break, or a long clause. Every chunk keeps its *raw* span ``[start, end)`` in the reply, so
 the chat can highlight exactly what has been spoken. Fenced blocks (code, ``diagram``) are
-never spoken. ``speakable()`` removes markdown so the voice does not read symbols.
+never spoken. ``speakable()`` removes markdown so the voice does not read symbols. A formula is never cut
+in two and is read as a person would read it (``maths.speech``); of a table only its headings are said,
+because nobody follows forty cells by ear and the table is on the screen.
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 
+from ..maths.find import formulas
+from ..maths.speech import say
 from ..visual import claims
 
 _ABBREV = {"e.g", "i.e", "etc", "vs", "mr", "mrs", "ms", "dr", "sr", "jr", "st", "no", "fig", "approx", "ex",
@@ -134,6 +138,9 @@ def speakable(raw: str, lang: str = "en") -> str:
     """The words to say for a piece of the reply (markdown, symbols and units spelled out, never read)."""
     L = _lang(lang)
     w = _WORDS[L]
+    found = formulas(raw)
+    for f in reversed(found):
+        raw = f"{raw[:f.start]} {say(f.of(raw), L)} {raw[f.end:]}"
     text = _LINK.sub(r"\1", raw)
     text = _URL.sub("link", text)
     text = _TAG.sub(" ", text)
@@ -230,6 +237,29 @@ def speakable(raw: str, lang: str = "en") -> str:
     return text
 
 
+def _solid(text: str, more: bool) -> tuple[str, int]:
+    """(the same text with every formula as one long word, so that nothing cuts it, where a formula that is still being
+    written begins)"""
+    until = len(text)
+    for f in formulas(text, more):
+        text = text[:f.start] + "x" * (f.end - f.start) + text[f.end:]
+        if not f.closed:
+            until = f.start
+    return text, until
+
+
+_TABLE_ROW = re.compile(r"[ \t]*\|")
+_TABLE_SAID = {"en": "There is a table on the screen", "pt": "Há uma tabela na tela"}
+
+
+def _headings(line: str, lang: str) -> str:
+    """What is said of a table: that it is there, and what its columns are."""
+    cells = [speakable(c, lang).rstrip(".") for c in line.strip().strip("|").split("|")]
+    named = ", ".join(c for c in cells if c)
+    lead = _TABLE_SAID[_lang(lang)]
+    return f"{lead}: {named}." if named else f"{lead}."
+
+
 def _is_abbreviation(text: str, dot: int) -> bool:
     j = dot
     while j > 0 and (text[j - 1].isalpha() or text[j - 1] == "."):
@@ -238,8 +268,12 @@ def _is_abbreviation(text: str, dot: int) -> bool:
     return (len(word) == 1 and word.isalpha()) or word in _ABBREV
 
 
+_CLAUSE = re.compile(r"[,;:]+(?=\s)|\s[\u2014\u2013-](?=\s)")
+
+
 class SpeechSegmenter:
     FIRST_MIN = 2          # speak the very first sentence as soon as it ends (latency)
+    FIRST_WORDS = 7        # ... or its first clause, or its first seven words: synthesis time grows with length
     MERGE_BELOW = 10       # later tiny sentences ride along with the next one
     LONG = 220             # no boundary this long: cut at a comma or a space
 
@@ -247,11 +281,15 @@ class SpeechSegmenter:
         self.pos = 0
         self.count = 0
         self.in_fence = False
+        self.in_table = False
         self.lang = lang                # "en" or "pt..." (the voice's language): how symbols are said
 
     def feed(self, text: str, final: bool = False) -> list[Chunk]:
         text = claims.mask(text)        # imaginary "[Screen shows …]" blocks are never spoken (same offsets)
         chunks: list[Chunk] = []
+        solid, until = _solid(text, not final)
+        if final:
+            until = len(text)
         while self.pos < len(text):
             if self.in_fence:
                 close = _FENCE.search(text, self.pos)
@@ -265,6 +303,12 @@ class SpeechSegmenter:
                 self.pos = len(text) if line_end < 0 else line_end + 1
                 self.in_fence = False
                 continue
+            if self.in_table or _TABLE_ROW.match(text, self.pos) and text[self.pos - 1:self.pos] in ("", "\n"):
+                step = self._table(text, final, chunks)
+                if step is None:
+                    break                                       # the line that decides is still being written
+                if step:
+                    continue
             fence = _FENCE.search(text, self.pos)
             if fence is not None and fence.start() <= self.pos:
                 # a fence opens right here: skip its opening line, then its body (never spoken)
@@ -277,8 +321,10 @@ class SpeechSegmenter:
                 self.pos = line_end + 1
                 self.in_fence = True
                 continue
-            limit = fence.start() if fence else len(text)
-            cut = self._boundary(text, self.pos, limit, final or fence is not None)
+            limit = min(fence.start() if fence else len(text), until)
+            if limit <= self.pos:
+                break
+            cut = self._boundary(solid, self.pos, limit, final or fence is not None)
             if cut is None:
                 break
             raw = text[self.pos:cut]
@@ -289,9 +335,34 @@ class SpeechSegmenter:
             self.pos = cut          # a fence starting here is skipped by the branch above
         return chunks
 
+    def _table(self, text: str, final: bool, chunks: list):
+        """A table's lines: True when one was passed over, False when this is no table, None when that is not certain yet."""
+        end = text.find("\n", self.pos)
+        if end < 0 and not final:
+            return None
+        stop = len(text) if end < 0 else end + 1
+        line = text[self.pos:stop]
+        if self.in_table:
+            self.in_table = "|" in line
+            if self.in_table:
+                self.pos = stop
+            return self.in_table
+        after = text.find("\n", stop)
+        under = text[stop:] if after < 0 else text[stop:after]
+        if after < 0 and not final and not under.strip(" \t|:-"):
+            return None
+        if "-" not in under or not _TABLE_RULE.fullmatch(under):
+            return False
+        cut = len(text) if after < 0 else after + 1
+        chunks.append(Chunk(self.count, self.pos, cut, _headings(line, self.lang)))
+        self.count += 1
+        self.pos, self.in_table = cut, True
+        return True
+
     def _boundary(self, text: str, start: int, limit: int, closed: bool):
         """End offset of the next chunk in text[start:limit], or None if not certain yet."""
         segment_min = self.FIRST_MIN if self.count == 0 else self.MERGE_BELOW
+        sentence = None
         for m in _END.finditer(text, start, limit):
             end = m.end()
             if m.group(0) != "\n" and m.group(0).startswith(".") and _is_abbreviation(text, m.start()):
@@ -299,9 +370,18 @@ class SpeechSegmenter:
             body = text[start:end].strip()
             if len(body) < segment_min and m.group(0) != "\n":
                 continue
-            if not body:
-                return end      # blank line: consume it
-            return end
+            sentence = end      # (a blank line: consume it)
+            break
+        if self.count == 0 and text[start:limit].strip():
+            # The reply's first words: Kokoro needs 0.4 s for one word and 2.5 s for 25 (this PC), so a long
+            # first sentence spoken whole kept Arnold silent for seconds after the reply appeared.
+            # A first sentence already complete and short (up to 12 words) stays whole: no one-word tail.
+            known = sentence if sentence is not None else (limit if closed and limit > start else None)
+            early = self._early(text, start, limit)
+            if early is not None and (known is None or (early < known and len(text[start:known].split()) > 12)):
+                return early
+        if sentence is not None:
+            return sentence
         if closed and limit > start:
             return limit
         if limit - start > self.LONG:
@@ -312,14 +392,34 @@ class SpeechSegmenter:
                     return start + k + len(sep)
         return None
 
+    def _early(self, text: str, start: int, limit: int):
+        """End of the first clause (two words at least), or of the seventh word once an eighth has begun."""
+        clause = next((c.end() for c in _CLAUSE.finditer(text, start, limit)
+                       if len(text[start:c.start()].split()) >= 2), None)
+        words = list(re.finditer(r"\S+", text[start:limit]))
+        seventh = start + words[self.FIRST_WORDS - 1].end() if len(words) > self.FIRST_WORDS else None
+        found = [x for x in (clause, seventh) if x is not None]
+        return min(found) if found else None
 
+
+# Short requests count too ("mostre o Brasil no mapa", "onde fica a Hungria?" were read as English): common verbs,
+# question words and contractions that English does not use.
 _PT_HINTS = re.compile(r"\b(você|não|está|são|também|então|porque|obrigad[oa]|olá|bom dia|boa noite|eu|isso|"
-                       r"para|com|uma|mas|tudo|aqui|agora|ainda)\b", re.I)
+                       r"para|com|uma|mas|tudo|aqui|agora|ainda|mostre|mostra|desenhe|fa[cç]a|coloque|onde|fica|"
+                       r"qual|quais|quando|quem|nesse|neste|nessa|nesta|esse|essa|meu|minha|seu|sua|dos|das|nos|"
+                       r"nas|pelo|pela|sobre|muito|mais|menos|globo|mapa(?! mundi)|gr[aá]fico|"
+                       # the Conversational Cortex's short replies ("De nada!", "Valeu!", "Pode deixar!"); no word
+                       # that is English too ("legal", "to")
+                       r"de nada|precis\w*|fique|fico|vontade|tchau|valeu|beleza|pode|deixa\w*|durma|igualmente|"
+                       r"disponha|feliz|ajud\w*|que|bem|estou|sempre|prazer|abra[cç]o|demais|noite|oi|como|vai|certo|"
+                       # short answers with a date ("366 dias. Tem um dia extra, o 29 de fevereiro.")
+                       r"tem|t[eê]m|dias?|anos?|hoje|ontem|amanh[aã]|faz|janeiro|fevereiro|mar[cç]o|abril|maio|"
+                       r"junho|julho|agosto|setembro|outubro|novembro|dezembro)\b", re.I)
 _EN_HINTS = re.compile(r"\b(the|you|and|is|are|it|that|this|with|for|what|have|not|of)\b", re.I)
 
 
 def looks_portuguese(text: str) -> bool:
     sample = text[:400]
-    pt = len(_PT_HINTS.findall(sample)) + 2 * len(re.findall(r"[ãõçáéíóúâêô]", sample))
+    pt = len(_PT_HINTS.findall(sample)) + 2 * len(re.findall(r"[ãõçáéíóúâêôà]", sample, re.I))
     en = len(_EN_HINTS.findall(sample))
     return pt > en

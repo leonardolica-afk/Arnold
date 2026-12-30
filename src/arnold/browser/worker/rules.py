@@ -10,8 +10,16 @@ from __future__ import annotations
 import re
 from typing import Optional
 
+from ..policy import normalize_url
+
 QUOTED = re.compile(r"(?:(?<=[\s(:])|^)[\"'“‘«]([^\"'“”‘’«»]{1,120})[\"'”’»](?=[\s.,;:!?)]|$)")
 URL_RE = re.compile(r"https?://[^\s'\"<>)]+")
+# A site named without https:// ("find a potato image in google.com"): common top-level domains only,
+# so file names (README.md, setup.py) and abbreviations (e.g.) are not taken for sites.
+_TLDS = ("com|org|net|edu|gov|io|ai|dev|app|co|info|biz|me|tv|xyz|site|online|store|shop|news|wiki|"
+         "uk|us|br|de|fr|es|it|pt|nl|be|ch|at|se|no|dk|fi|ie|ru|ua|jp|cn|kr|in|au|nz|ca|mx|ar|cl|za|eu")
+BARE_SITE_RE = re.compile(rf"(?<![\w@/.:-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:{_TLDS})(?![\w-])"
+                          r"(?:/[^\s'\"<>)]*)?", re.I)
 SEARCH_HINT = re.compile(r"(?i)\b(search|look up|find|query|type|enter|fill)\b")
 SELECT_HINT = re.compile(r"(?i)\b(select|choose|pick|set)\b")
 
@@ -30,7 +38,14 @@ def quoted_terms(goal: str) -> list[str]:
 
 
 def goal_urls(goal: str) -> list[str]:
-    return [u.rstrip(".,;") for u in URL_RE.findall(goal or "")]
+    """The URLs the goal names, in order; a bare site ("google.com") with https:// added."""
+    goal = goal or ""
+    full = list(URL_RE.finditer(goal))
+    found = [(m.start(), m.group(0).rstrip(".,;")) for m in full]
+    for m in BARE_SITE_RE.finditer(goal):
+        if not any(u.start() <= m.start() < u.end() for u in full):
+            found.append((m.start(), normalize_url(m.group(0).rstrip(".,;"))))
+    return [u for _, u in sorted(found)]
 
 
 def _norm(text: str) -> str:

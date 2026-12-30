@@ -24,6 +24,19 @@ def pump(app, seconds: float) -> None:
         time.sleep(0.005)
 
 
+def flush_deletes() -> None:
+    """Run what deleteLater() queued, the way the app's event loop does.
+
+    Qt runs a deleteLater() only when control returns to an event loop; processEvents() (``pump``) does
+    not, so a test that stops something from its own code leaves the delete queued for whoever runs a
+    loop next. Call this while the objects' owners are still referenced."""
+    from PySide6.QtCore import QEventLoop, QTimer
+
+    loop = QEventLoop()
+    QTimer.singleShot(0, loop.quit)
+    loop.exec()
+
+
 def wait_until(app, predicate, timeout: float = 10.0) -> bool:
     from PySide6.QtCore import QEventLoop
 
@@ -34,6 +47,24 @@ def wait_until(app, predicate, timeout: float = 10.0) -> bool:
             return True
         time.sleep(0.005)
     return bool(predicate())
+
+
+def instructions(system: str) -> str:
+    """A system prompt without Arnold's own record (``about.brief()``, in every prompt since 0.41, and the longer record
+    beside a question about Arnold). The record quotes the newest changes, which may hold any word: a check that a word is
+    absent is a check on the instructions."""
+    import re
+
+    from arnold.core import about
+
+    return re.sub(r"Your development record \(Arnold .*?(?=\n\n|\Z)", "", system.replace(about.brief(), ""), flags=re.S)
+
+
+def front(message: dict) -> dict:
+    """The view a reply is about: the first of its set (since 0.60 the views worked out from it stand beside it)."""
+    from arnold.visual import sets
+
+    return sets.views(message["visual"]["spec"])[0]
 
 
 # ---------------------------------------------------------------- credentials
@@ -92,6 +123,9 @@ def make_gguf(path: Path, arch: str = "llama", ctx: int = 4096, layers: int = 2,
 class FakeOpenAI:
     """In-process OpenAI-compatible server on 127.0.0.1 recording every request.
 
+    ``logprob`` is given to every word when a request asks for them. ``/control`` ends a "think_slow" reply's thinking
+    when ``control`` is set, as llama-server does.
+
     ``behaviour`` (settable per test): "ok" | "stream" | "http401" | "http404" | "http500" |
     "malformed" | "empty_stream" | "slow_stream" | "server_error_event".
     """
@@ -101,6 +135,9 @@ class FakeOpenAI:
         self.behaviour = "ok"
         self.reply = "Hello from the fake model."
         self.script: list = []        # optional per-request replies (see do_POST)
+        self.logprob = -0.01
+        self.control = True
+        self.over = threading.Event()  # "end the thinking" was asked for
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -125,6 +162,11 @@ class FakeOpenAI:
                 payload = json.loads(self.rfile.read(length) or b"{}")
                 outer.requests.append({"method": "POST", "path": self.path, "headers": dict(self.headers),
                                        "payload": payload})
+                if self.path.endswith("/control"):
+                    if outer.control:
+                        outer.over.set()
+                    return self._send(200, json.dumps({"success": outer.control}).encode())
+                outer.over.clear()
                 mode = outer.behaviour
                 reply = outer.reply
                 if outer.script:                     # per-request replies: text, or an HTTP status code
@@ -136,6 +178,8 @@ class FakeOpenAI:
                         step = step[2]
                     if isinstance(step, tuple) and step[0] == "think":   # ("think", reasoning, reply, finish)
                         return self._think(step[1], step[2], step[3])
+                    if isinstance(step, tuple) and step[0] == "think_slow":   # ("think_slow", parts, gap, reply)
+                        return self._think_slow(step[1], step[2], step[3])
                     if isinstance(step, tuple) and step[0] == "needs_plain":   # 400 only for response_format
                         if "response_format" in payload:
                             outer.script.insert(0, step)
@@ -153,8 +197,10 @@ class FakeOpenAI:
                         return self._send(200, b'{"choices": []}')
                     if payload.get("stream"):
                         return self._stream(mode, reply)
+                    held = {"logprobs": {"content": [{"token": w, "logprob": outer.logprob} for w in reply.split()]}} \
+                        if payload.get("logprobs") else {}
                     body = {"choices": [{"message": {"role": "assistant", "content": reply},
-                                         "finish_reason": "stop"}],
+                                         "finish_reason": "stop", **held}],
                             "usage": {"completion_tokens": 7, "total_tokens": 20}}
                     self._send(200, json.dumps(body).encode())
                 except (ConnectionError, OSError):
@@ -173,6 +219,28 @@ class FakeOpenAI:
                 self.wfile.write(f"data: {json.dumps(final)}\n\ndata: [DONE]\n\n".encode())
                 self.wfile.flush()
 
+            def _think_slow(self, parts: list, gap: float, reply: str) -> None:
+                """A reasoning model thinking aloud for a while: each part of its thinking ``gap`` seconds after
+                the last, then the answer."""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                try:
+                    for part in parts:
+                        delta = {"id": "chatcmpl-1", "choices": [{"delta": {"reasoning_content": part}}]}
+                        self.wfile.write(f"data: {json.dumps(delta)}\n\n".encode())
+                        self.wfile.flush()
+                        if outer.over.wait(gap):
+                            break
+                    delta = {"choices": [{"delta": {"content": reply}}]}
+                    final = {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+                    self.wfile.write(f"data: {json.dumps(delta)}\n\ndata: {json.dumps(final)}\n\n"
+                                     "data: [DONE]\n\n".encode())
+                    self.wfile.flush()
+                except (ConnectionError, OSError):
+                    pass
+
             def _stream(self, mode: str, reply: str) -> None:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
@@ -183,6 +251,13 @@ class FakeOpenAI:
                     self.wfile.flush()
                     return
                 if mode == "server_error_event":
+                    self.wfile.write(b'data: {"error": {"message": "model crashed"}}\n\n')
+                    self.wfile.flush()
+                    return
+                if mode == "broken_stream":           # some words, then the server fails mid-reply
+                    for i, word in enumerate(reply.split(" ")):
+                        chunk = {"choices": [{"delta": {"content": (" " if i else "") + word}}]}
+                        self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
                     self.wfile.write(b'data: {"error": {"message": "model crashed"}}\n\n')
                     self.wfile.flush()
                     return
@@ -209,7 +284,7 @@ class FakeOpenAI:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def posts(self) -> list[dict]:
-        return [r for r in self.requests if r["method"] == "POST"]
+        return [r for r in self.requests if r["method"] == "POST" and not r["path"].endswith("/control")]
 
     def close(self) -> None:
         self.server.shutdown()

@@ -19,6 +19,13 @@ API_KEY = "sk-remote-abcdefghijklmnop"
     ("https://api.example.com/v1", "https://api.example.com/v1/chat/completions"),
     ("https://api.example.com/v1/", "https://api.example.com/v1/chat/completions"),
     ("https://api.example.com/v1/chat/completions", "https://api.example.com/v1/chat/completions"),
+    ("https://api.example.com/api/paas/v4", "https://api.example.com/api/paas/v4/chat/completions"),
+    ("https://api.example.com/openai", "https://api.example.com/openai/v1/chat/completions"),
+    # Google's OpenAI-compatible address, as its documentation gives it (404 up to 0.59: "/v1" was added again)
+    ("https://generativelanguage.googleapis.com/v1beta/openai/",
+     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
+    ("https://generativelanguage.googleapis.com", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
+    ("https://generativelanguage.googleapis.com/v1beta/", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
 ])
 def test_chat_endpoint_shapes(base, expected):
     assert chat_endpoint(base) == expected
@@ -28,6 +35,7 @@ def test_chat_endpoint_shapes(base, expected):
     ("https://api.example.com", "https://api.example.com/v1/models"),
     ("https://api.example.com/v1", "https://api.example.com/v1/models"),
     ("https://api.example.com/v1/chat/completions", "https://api.example.com/v1/models"),
+    ("https://generativelanguage.googleapis.com/v1beta/openai/", "https://generativelanguage.googleapis.com/v1beta/openai/models"),
 ])
 def test_models_endpoint_shapes(base, expected):
     assert models_endpoint(base) == expected
@@ -99,6 +107,29 @@ def test_api_on_this_computer_is_not_remote(keyring_backend):
     cfg, creds, _ = make("api", keyring_backend, profile_url="http://localhost:20128/v1", key="")
     endpoint = resolve(cfg, creds, None)
     assert endpoint.is_remote is False and endpoint.headers == {}
+
+
+def test_the_filled_in_providers_lead_to_their_endpoints():
+    from arnold.llm.endpoints import PROVIDERS
+
+    assert [name for name, _ in PROVIDERS][0].startswith("Google")
+    for name, base in PROVIDERS:
+        assert validate_api_base_url(base, True) is None, name
+        assert chat_endpoint(base) == base + "/chat/completions" and models_endpoint(base) == base + "/models", name
+
+
+def test_a_named_profile_is_reached_whatever_answers_the_chat(keyring_backend):
+    """The API profile chosen for demanding visuals, while a local model answers: its own key, its own address."""
+    from arnold.llm.endpoints import of_profile
+
+    cfg, creds, profile = make("local", keyring_backend, profile_url="https://generativelanguage.googleapis.com/v1beta/openai")
+    endpoint = of_profile(cfg.api_profile(profile["id"]), creds)
+    assert endpoint.kind == "api" and endpoint.is_remote and endpoint.headers == {"Authorization": f"Bearer {API_KEY}"}
+    with pytest.raises(EndpointUnavailable):
+        of_profile({"id": "x", "name": "Half", "base_url": "https://api.example.com/v1", "model": ""}, creds)
+    with pytest.raises(EndpointUnavailable):
+        of_profile({"id": profile["id"], "name": "Plain", "base_url": "http://api.example.com/v1", "model": "m"},
+                   type("C", (), {"get": staticmethod(lambda *_: "key")}))
 
 
 def test_api_mode_requires_configuration(keyring_backend):

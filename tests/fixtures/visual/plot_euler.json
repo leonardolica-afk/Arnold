@@ -1,0 +1,28 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Who speaks what in the office",
+ "summary": "A euler chart.",
+ "chart": "euler",
+ "source": "Test fixture",
+ "unit": "people",
+ "sets": [
+  {
+   "name": "English",
+   "size": 80
+  },
+  {
+   "name": "Spanish",
+   "size": 36
+  }
+ ],
+ "overlaps": [
+  {
+   "of": [
+    0,
+    1
+   ],
+   "size": 22
+  }
+ ]
+}

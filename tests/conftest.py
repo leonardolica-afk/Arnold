@@ -45,10 +45,54 @@ def pytest_configure(config) -> None:
 
 
 @pytest.fixture(autouse=True)
+def destroy_new_windows():
+    """Destroy the top-level widgets a test created, after its own fixtures closed them.
+
+    A closed window is never freed by Python: lambdas connected to Qt signals are held from C++, so
+    the window <-> services cycle cannot be collected. Half-way through the suite 750 hidden top-level
+    widgets (34 main windows) were left, and every later ``theme.apply`` restyled all of them; the
+    suite's rare native abort happened in exactly that event processing."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    before = {id(w) for w in app.topLevelWidgets()} if app is not None else set()
+    yield
+    app = QApplication.instance()
+    if app is None:
+        return
+    import shiboken6
+
+    from helpers import flush_deletes
+
+    # Windows only: a popup with a parent (a filter popover) is listed as top-level too, but goes with
+    # its parent; touching it after the parent was deleted would use freed memory.
+    new = [w for w in app.topLevelWidgets() if id(w) not in before and w.parentWidget() is None]
+    for w in new:
+        if shiboken6.isValid(w):
+            w.close()
+            w.deleteLater()
+    # Always, windows or not: Qt runs a deleteLater() only when control returns to an event loop, and a
+    # test that calls e.g. chat.stop() from its own code and then only pumps processEvents() leaves the
+    # delete queued. It then ran in whichever later test flushed deferred deletes, on objects of a test
+    # long gone (a stopped chat request: the next window's deletion aborted the process). A short run of
+    # a real event loop deletes them the way the app does (forcing them with sendPostedEvents outside a
+    # loop aborted on a finished QProcess).
+    flush_deletes()
+
+
+@pytest.fixture(autouse=True)
 def isolated_data_dir(tmp_path, monkeypatch) -> Path:
     path = tmp_path / "data"
     monkeypatch.setenv("ARNOLD_DATA_DIR", str(path))
     return path
+
+
+@pytest.fixture(autouse=True)
+def fresh_web_search(monkeypatch):
+    """A DuckDuckGo refusal pauses it for the process (``websearch._refused_until``): never across tests."""
+    from arnold.core import websearch
+
+    monkeypatch.setattr(websearch, "_refused_until", 0.0)
 
 
 @pytest.fixture(autouse=True)
@@ -69,6 +113,58 @@ def fail_on_slot_exceptions(request):
     sys.excepthook = previous
     if caught:
         pytest.fail("exception raised inside a Qt callback during the test:\n" + caught[0], pytrace=False)
+
+
+_STRAY: list = []
+
+
+def _watch_stray_windows() -> None:
+    """Note every plain window that Arnold's own code opens (the main window and popups aside)."""
+    import traceback
+
+    from PySide6.QtCore import QEvent, QObject, Qt
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    class Watch(QObject):
+        def eventFilter(self, obj, event) -> bool:  # noqa: N802
+            if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.windowType() == \
+                    Qt.WindowType.Window and obj.parentWidget() is None and type(obj).__name__ != "MainWindow":
+                caller = traceback.extract_stack()[-2]
+                if "arnold" in Path(caller.filename).parts and "src" in Path(caller.filename).parts:
+                    _STRAY.append(f"{type(obj).__name__} {obj.width()}x{obj.height()} shown by "
+                                  f"{Path(caller.filename).name}:{caller.lineno}")
+            return False
+
+    started = QApplication.__init__
+
+    def init(self, *args) -> None:
+        started(self, *args)
+        self._stray_watch = Watch()
+        self.installEventFilter(self._stray_watch)
+
+    QApplication.__init__ = init
+
+
+_watch_stray_windows()
+
+
+@pytest.fixture(autouse=True)
+def no_stray_windows():
+    """``setVisible(True)`` on a widget that is in no window yet opens one: the owner saw small white windows flash
+    over Arnold whenever a list was rebuilt while something loaded (the fit badge of each model row, until 0.60)."""
+    _STRAY.clear()
+    yield
+    found, _STRAY[:] = list(dict.fromkeys(_STRAY)), []
+    if found:
+        pytest.fail("Arnold opened a stray window: " + "; ".join(found), pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def no_graphics_card(monkeypatch):
+    """What is free on this computer's graphics card must not decide a test: the ones about it bring their own."""
+    from arnold.core import monitor
+
+    monkeypatch.setattr(monitor, "graphics", lambda: None)
 
 
 @pytest.fixture(autouse=True)

@@ -12,12 +12,15 @@ from typing import Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QHeaderView, QLineEdit, QListWidget,
-                               QListWidgetItem, QMessageBox, QPlainTextEdit, QSplitter, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
+                               QListWidgetItem, QMessageBox, QPlainTextEdit, QSizePolicy, QSplitter, QStackedWidget,
+                               QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..core import tasks as T
 from ..llm.endpoints import EndpointUnavailable, resolve
-from .widgets import Card, Pill, button, label, row
+from . import theme
+from .browser_live import LiveView
+from .lists import two_lines
+from .widgets import Card, Choice, Pill, ScrollColumn, button, label, row
 
 ROUTERS = [("hybrid", "Hybrid: rules → decision model → reasoning model"),
            ("reasoning", "Reasoning model only"),
@@ -32,6 +35,14 @@ ROUTE_NAMES = {"deterministic": "rules", "decision": "System 1", "reasoning": "S
                "user": "you"}
 
 
+def _column(right: int, left: int) -> tuple[ScrollColumn, QVBoxLayout]:
+    """A column that fills the page and scrolls when the window is too low for what stands in it."""
+    column = ScrollColumn(spacing=theme.GAP_M)
+    column.box.takeAt(0)                       # the lists take the spare room, not an empty end
+    column.box.setContentsMargins(left, 0, right, 0)
+    return column, column.box
+
+
 class BrowserPage(QWidget):
     def __init__(self, services) -> None:
         super().__init__()
@@ -41,29 +52,33 @@ class BrowserPage(QWidget):
         self.task_id = ""
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 16, 20, 14)
+        outer.setContentsMargins(*theme.PAGE)
         outer.setSpacing(10)
 
         # header: session control
         self.session_pill = Pill("Off", "idle")
         self.headless = QCheckBox("Headless (no window)")
         self.btn_session = button("Start browser", "primary", self._toggle_session)
+        self.btn_live = button("Live view", None, self._toggle_live)
+        self.btn_live.setCheckable(True)
+        self.btn_live.setToolTip("Watch the automation browser inside Arnold: the links it sees and the element "
+                                 "each step acts on are highlighted. It runs on its own; nothing you do here "
+                                 "reaches the page.")
         outer.addLayout(row(label("Browser", "title", wrap=False), self.session_pill, None, self.headless,
-                            self.btn_session))
+                            self.btn_live, self.btn_session))
         self.session_detail = label("", "faint")
         outer.addWidget(self.session_detail)
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
+        split.setObjectName("gapSplit")
+        split.setHandleWidth(8)
         outer.addWidget(split, 1)
 
         # left column: task form + history
-        left = QWidget()
-        lbox = QVBoxLayout(left)
-        lbox.setContentsMargins(0, 0, 8, 0)
-        lbox.setSpacing(10)
+        left, lbox = _column(4, 0)
         form = Card()
-        form.box.addWidget(label("New task", "subtitle"))
+        form.box.addWidget(label("New task", "heading"))
         self.goal = QPlainTextEdit()
         self.goal.setPlaceholderText("What should Arnold do in the browser? e.g. \"Open the 'Library reference' "
                                      "on docs.python.org and tell me what the json module is for.\"")
@@ -73,36 +88,44 @@ class BrowserPage(QWidget):
         self.start_url = QLineEdit()
         self.start_url.setPlaceholderText("Start page (optional), e.g. https://docs.python.org/3/")
         form.box.addWidget(self.start_url)
-        self.mode = QComboBox()
+        self.mode = Choice()
         for key, text in MODES:
             self.mode.addItem(text, key)
-        self.router = QComboBox()
+        self.router = Choice()
         for key, text in ROUTERS:
             self.router.addItem(text, key)
-        form.box.addLayout(row(label("Mode", "muted", wrap=False), self.mode, None))
-        form.box.addLayout(row(label("Routing", "muted", wrap=False), self.router, None))
+        choices = QVBoxLayout()                              # the name above: the choices are long, the column is not
+        choices.setSpacing(theme.GAP_XS)
+        for name, combo in (("Mode", self.mode), ("Routing", self.router)):
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(16)
+            combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            combo.setAccessibleName(name)
+            if choices.count():
+                choices.addSpacing(theme.GAP_XS)
+            choices.addWidget(label(name, "muted", wrap=False))
+            choices.addWidget(combo)
+        form.box.addLayout(choices)
         self.models_line = label("", "faint")
         form.box.addWidget(self.models_line)
         self.btn_run = button("Authorize and run", "accent", self._run)
         self.btn_stop = button("Stop task", "danger", self.b.cancel_task)
         form.box.addLayout(row(self.btn_run, self.btn_stop, None))
         lbox.addWidget(form)
-        lbox.addWidget(label("Recent tasks", "subtitle"))
-        self.history = QListWidget()
-        self.history.setWordWrap(True)   # long goals wrap (full text in the tooltip) instead of scrolling sideways
-        self.history.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.history.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.history.itemClicked.connect(lambda item: self.show_task(item.data(Qt.ItemDataRole.UserRole)))
+        lbox.addWidget(label("Recent tasks", "heading"))
+        self.history = two_lines(QListWidget())   # long goals wrap (full text in the tooltip)
+        self.history.itemClicked.connect(lambda item: item.data(Qt.ItemDataRole.UserRole)
+                                         and self.show_task(item.data(Qt.ItemDataRole.UserRole)))
+        self.history.setMinimumHeight(132)
         lbox.addWidget(self.history, 1)
+        left.setMinimumWidth(300)
         split.addWidget(left)
 
-        # right column: page, task, steps, result, log
-        right = QWidget()
-        rbox = QVBoxLayout(right)
-        rbox.setContentsMargins(8, 0, 0, 0)
-        rbox.setSpacing(10)
+        # right column: page, task, steps, result, log (or the live view)
+        self.right_stack = QStackedWidget()
+        right, rbox = _column(0, 4)
         page = Card()
-        self.page_title = label("No page", "subtitle")
+        self.page_title = label("No page", "heading")
         self.page_url = label("", "faint", selectable=True)
         self.nav_url = QLineEdit()
         self.nav_url.setPlaceholderText("Open a URL in the automation browser (allowed domains only)")
@@ -116,7 +139,7 @@ class BrowserPage(QWidget):
         self.task_pill = Pill("No task", "idle")
         self.task_goal = label("", selectable=True)
         self.task_meta = label("", "faint")
-        task.box.addLayout(row(label("Task", "subtitle", wrap=False), self.task_pill, None))
+        task.box.addLayout(row(label("Task", "heading", wrap=False), self.task_pill, None))
         task.box.addWidget(self.task_goal)
         task.box.addWidget(self.task_meta)
         self.approval_box = Card()
@@ -141,10 +164,11 @@ class BrowserPage(QWidget):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        self.steps.setMinimumHeight(120)
         rbox.addWidget(self.steps, 2)
 
         result = Card()
-        self.result_title = label("Result", "subtitle")
+        self.result_title = label("Result", "heading")
         self.result_text = label("", selectable=True)
         self.result_metrics = label("", "faint", selectable=True)
         result.box.addWidget(self.result_title)
@@ -161,7 +185,20 @@ class BrowserPage(QWidget):
         self.log_toggle.toggled.connect(self.log.setVisible)
         rbox.addWidget(self.log_toggle)
         rbox.addWidget(self.log, 1)
-        split.addWidget(right)
+        self.right_stack.addWidget(right)
+        live = QWidget()
+        lv = QVBoxLayout(live)
+        lv.setContentsMargins(4, 0, 0, 0)
+        lv.setSpacing(8)
+        self.live_head = label("", "faint", wrap=False)
+        self.live_view = LiveView()
+        self.live_step = label("", "muted")
+        lv.addLayout(row(label("Live view", "heading", wrap=False), self.live_head, None,
+                         button("Details", None, lambda: self._show_live(False))))
+        lv.addWidget(self.live_view, 1)
+        lv.addWidget(self.live_step)
+        self.right_stack.addWidget(live)
+        split.addWidget(self.right_stack)
         split.setStretchFactor(0, 2)
         split.setStretchFactor(1, 3)
         split.setSizes([380, 620])
@@ -171,6 +208,9 @@ class BrowserPage(QWidget):
         self.b.page_changed.connect(self._on_page)
         self.b.approval_changed.connect(self._refresh_approval)
         self.b.log_line.connect(self.log.appendPlainText)
+        self.b.frame.connect(self._on_frame)
+        self.b.step.connect(self._on_live_step)
+        self.b.task_started.connect(lambda _t: self._show_live(True) if self.isVisible() else None)
         self.s.tasks.changed.connect(self._on_task_changed)
         self.s.runtime.state_changed.connect(lambda _s: self._refresh_models())
         self.s.decision.state_changed.connect(lambda _s: self._refresh_models())
@@ -200,6 +240,50 @@ class BrowserPage(QWidget):
         self.headless.blockSignals(True)
         self.headless.setChecked(self.b.headless)
         self.headless.blockSignals(False)
+
+    # -- live view ------------------------------------------------------------------------------
+    def _toggle_live(self) -> None:
+        self._show_live(self.right_stack.currentIndex() != 1)
+
+    def _show_live(self, on: bool) -> None:
+        self.right_stack.setCurrentIndex(1 if on else 0)
+        self.btn_live.setChecked(on)
+        if on and self.b.session_state not in ("ready", "starting"):
+            ok, why = self.b.availability()
+            if ok:
+                self.b.start_session(headless=True)    # inside Arnold: no separate window
+            else:
+                self.live_view.set_message(why)
+        self.b.set_live(on and self.isVisible())
+        self._refresh_live_head()
+
+    def _refresh_live_head(self) -> None:
+        page = self.b.page or {}
+        state = self.b.session_state
+        if state == "starting":
+            self.live_view.set_message("Starting the browser…")
+        elif state != "ready":
+            self.live_view.clear()
+            self.live_view.set_message("The browser is off. Start a task, or press Start browser.")
+        self.live_head.setText(" · ".join(x for x in [page.get("title") or "", page.get("url") or ""] if x)[:140])
+
+    def _on_frame(self, event: dict) -> None:
+        if self.right_stack.currentIndex() == 1:
+            self.live_view.set_frame(event)
+
+    def _on_live_step(self, task_id: str, step: dict) -> None:
+        route = ROUTE_NAMES.get(step.get("route", ""), step.get("route", ""))
+        ok = "" if step.get("ok", True) else " (failed)"
+        self.live_step.setText(f"Step {step.get('n', '?')} · {route}: {step.get('summary', '')}{ok}"[:220])
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        if self.right_stack.currentIndex() == 1:
+            self.b.set_live(True)
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self.b.set_live(False)                         # no frames while nobody looks
+        super().hideEvent(e)
 
     def _on_config(self, key: str) -> None:
         if key.startswith("browser."):
@@ -240,6 +324,8 @@ class BrowserPage(QWidget):
 
     def _refresh_session(self) -> None:
         state = self.b.session_state
+        if hasattr(self, "live_view"):
+            self._refresh_live_head()
         ok, why = self.b.availability()
         labels = {"off": ("Off", "idle"), "starting": ("Starting…", "busy"), "stopping": ("Stopping…", "busy"),
                   "failed": ("Failed", "bad"),
@@ -283,6 +369,7 @@ class BrowserPage(QWidget):
     def _on_page(self, page: dict) -> None:
         self.page_title.setText(page.get("title") or "(untitled)")
         self.page_url.setText(page.get("url") or "")
+        self._refresh_live_head()
 
     def _navigate(self) -> None:
         ok, message = self.b.navigate(self.nav_url.text())
@@ -321,13 +408,17 @@ class BrowserPage(QWidget):
         self.history.clear()
         for task in self.s.tasks.recent(40):
             goal = task["goal"] if len(task["goal"]) <= 120 else task["goal"][:117] + "…"
-            text = f"{STATUS_PILL.get(task['status'], (task['status'],))[0]} · {goal}"
+            text = f"{goal}\n{STATUS_PILL.get(task['status'], (task['status'],))[0]}"
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, task["id"])
             item.setToolTip(task["goal"])
             self.history.addItem(item)
             if task["id"] == current:
                 item.setSelected(True)
+        if not self.history.count():
+            empty = QListWidgetItem("No tasks yet: the tasks you run here, or authorize in Chat, are listed here.")
+            empty.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.history.addItem(empty)
 
     def _render_task(self, task: Optional[dict]) -> None:
         if task is None:

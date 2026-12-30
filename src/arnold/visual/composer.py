@@ -1,7 +1,8 @@
-"""The structured visual pass: a few bounded requests to the current reasoning model.
+"""The structured visual pass: a few bounded requests to the model that suits each visual.
 
-Runs only after the normal answer has finished (the answer's latency is untouched), on the same
-endpoint the answer used (no other model, no other conversation). A job has up to three steps:
+By default that is the endpoint the answer used. A job that brings ``hands`` (``router.Hands``) lets each
+panel go to the smallest model that can write it, and to the next one up when what came back is no good.
+A job has up to three steps:
 
 1. **decide** (only when the cue words did not settle it): a tiny request with a constrained
    schema returns ``{visual, title, panels: [{type, focus}]}``, ``type`` from the catalog;
@@ -12,7 +13,9 @@ endpoint the answer used (no other model, no other conversation). A job has up t
    (``spec.checked_proposal``); a failed panel gets one repair request quoting the error;
 3. **assemble**: one panel is shown as is, two or three become a ``board``.
 
-Requests per job are capped (``MAX_REQUESTS``). Local llama-server and OpenAI-compatible APIs get
+Panels are streamed: ``written`` says how far a visual has come (what has been written so far, read as
+data), so a long one shows signs of life. Requests per job are capped (``MAX_REQUESTS``; the small model's
+own tries do not count, they are short and local). Local llama-server and OpenAI-compatible APIs get
 ``response_format`` json_schema; a provider that rejects it (HTTP 400/422...) gets the same
 request once more without it, and keeps getting plain requests for the rest of the job.
 
@@ -25,19 +28,26 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Optional
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
+from ..llm import remote
 from ..llm.protocol import json_schema_format
-from . import catalog, chem, choose, claims, extract, fit, geo, intent, lenient, normalize, templates
+from ..llm.thinking import no_thinking
+from . import best, builders, catalog, chem, choose, claims, extract, fit, geo, intent, kind_normalize, kinds, labs, lenient, normalize, router, templates
 from .spec import VisualError, checked_proposal, model_schema
 
 log = logging.getLogger(__name__)
 
 MAX_TOKENS = 3000            # room for reasoning models, which think before they write the JSON
+API_ROOM = 9000              # on top of that for an API: its thinking counts against the same limit
+SMALL_TOKENS = 1200          # the small model only copies out short lists, in a context of 4096 tokens
 MAX_REQUESTS = 6             # per job: decide + panels + repairs
+WRITTEN_MS = 280             # how often what is being written is looked at
 # Errors that may mean "this provider/model does not take response_format json_schema" (400, 422,
 # a grammar the local server could not build...): the same request once more without it.
 PLAIN_RETRY_KINDS = ("bad_request", "protocol", "server")
@@ -70,20 +80,61 @@ def structured_extra(endpoint) -> Optional[dict]:
     Measured with a 27B reasoning model (Qwen3.8, thinking effort "xhigh" by default): a decide request
     took 6-20 s and a flowchart 55 s with thinking, 3 s and 19 s without, with the same or better content.
     ``chat_template_kwargs`` reaches the chat template of the local llama-server only (templates that have
-    no thinking switch ignore it); API providers never get it (unknown fields can be rejected there)."""
+    no thinking switch ignore it); an API whose word for it is known is asked for a light thought (``llm/remote.py``)."""
     if getattr(endpoint, "kind", "") == "local":
-        return {"chat_template_kwargs": {"enable_thinking": False}}
-    return None
+        return no_thinking()
+    return remote.fields(getattr(endpoint, "url", ""), getattr(endpoint, "model", ""), "low")[0] or None
 
 
-def context_text(job_question: str, answer: str, limit: int) -> str:
+_LISTS = ("steps", "events", "nodes", "items", "rows", "points", "objects", "panels", "entries", "cells", "categories", "series", "atoms", "parts",
+          "variables", "columns", "inputs", "countries", "markers")
+_NAMES = ("label", "name", "title", "note", "text", "date", "id")
+
+
+def so_far(text: str) -> tuple[int, str]:
+    """(things written so far, the name of the last one) of a visual that is still being written. The last thing is
+    left out while its own text may be half a word."""
+    try:
+        obj = lenient.loads_object(text)
+    except (lenient.LenientError, RecursionError):
+        return 0, ""
+    lists = [obj[k] for k in _LISTS if isinstance(obj.get(k), list) and obj[k]]
+    if not lists:
+        return 0, ""
+    longest = max(lists, key=len)
+    for item in reversed(longest[:-1]):
+        if isinstance(item, dict):
+            name = next((str(item[k]) for k in _NAMES if isinstance(item.get(k), (str, int, float)) and str(item[k]).strip()), "")
+        elif isinstance(item, list):
+            name = next((str(c) for c in item if isinstance(c, str) and c.strip()), "")
+        else:
+            name = str(item)
+        if name:
+            return len(longest) - 1, normalize.clean(name, 60)
+    return len(longest) - 1, ""
+
+
+def context_text(job_question: str, answer: str, limit: int, screen: str = "") -> str:
     """The question and, when it exists, the answer, for a structured request. Before the answer (an
     explicit request draws first, so the answer can talk about what is really on screen) the model fills
-    the visual from well-established knowledge, approximate figures rounded."""
+    the visual from well-established knowledge, approximate figures rounded. ``screen``: the visual on
+    screen when the user asked, which "this" and "it" refer to ("split this into a timeline")."""
+    shown = (f"\n\nOn screen when the user asked (\"this\" or \"it\" in the question means this visual): "
+             f"{screen[:700]}") if screen.strip() else ""
     if answer.strip():
-        return f"Question: {job_question}\n\nAnswer: {answer[:limit]}"
-    return (f"Question: {job_question}\n\n(No answer has been written yet: use well-established knowledge "
+        return f"Question: {job_question}{shown}\n\nAnswer: {answer[:limit]}"
+    return (f"Question: {job_question}{shown}\n\n(No answer has been written yet: use well-established knowledge "
             "about the question; round figures you only know approximately.)")
+
+
+def announced(answer: str, limit: int = 2500) -> str:
+    """Arnold's reply to an edit request, for the edit itself: the change it describes is the change to make.
+    The owner's reply said "Added Grok 4.20 at 0.22" and the chart drew Llama 4.1 at 0.251, because the edit was
+    sent the request alone ("add one more model") and picked a model of its own."""
+    if not answer.strip():
+        return ""
+    return ("\n\nArnold's reply to this request (it says what the change is: make exactly that change, with the "
+            f"names and values it gives):\n{answer[:limit]}")
 
 
 def _chart_example_schema() -> dict:
@@ -133,17 +184,31 @@ def finish(kind: str, raw: str, illustrative: bool = False, portuguese: bool = F
     return checked_proposal(obj)
 
 
+def _copied_series(spec: dict) -> bool:
+    """Two named series with the same three or more values: one was copied from the other."""
+    seen = set()
+    for s in spec.get("series") or []:
+        values = tuple(s.get("values") or [])
+        if len([v for v in values if v is not None]) >= 3 and len(set(values)) > 1:
+            if values in seen:
+                return True
+            seen.add(values)
+    return False
+
+
 def finish_panel(type_id: str, raw: str, *, question: str = "", answer: str = "", pt: bool = False,
-                 title: str = "", focus: str = "", illustrative: bool = False, last: bool = False) -> dict:
-    """One reply for one catalog type -> a validated, data-checked spec (raises VisualError)."""
-    obj = _read(raw)
+                 title: str = "", focus: str = "", illustrative: bool = False, last: bool = False,
+                 keep: bool = False, source: str = "") -> dict:
+    """One reply for one catalog type -> a validated, data-checked spec (raises VisualError).
+    ``keep``: the user named this chart type, so the data check keeps it whenever it can be drawn."""
     entry = catalog.CATALOG[type_id]
-    source = normalize.EXAMPLE_SOURCE[pt] if illustrative else None
+    obj = _read(kind_normalize.tex_escapes(raw) if entry.get("tex") else raw)     # "\\frac" with one backslash is a form feed
+    source = normalize.EXAMPLE_SOURCE[pt] if illustrative else (source or None)
     spec = normalize.normalize(type_id, obj, pt=pt, question=question, title=title, summary=focus, source=source,
                                illustrative=illustrative)
     if spec is None:
         raise VisualError(f"The {type_id.replace('_', ' ')} could not be read.")
-    if catalog.copies_example(spec):
+    if catalog.copies_example(spec, question):
         raise VisualError("This repeats the format example. Answer about the user's question with its own content.")
     if "pattern only" in spec.get("title", "").lower():       # the example's marker, kept with new content
         spec["title"] = re.sub(r"\s*\(?pattern only\)?", "", spec["title"], flags=re.I).strip() or type_id.capitalize()
@@ -156,16 +221,24 @@ def finish_panel(type_id: str, raw: str, *, question: str = "", answer: str = ""
         if choose.mixed_up(spec):
             raise VisualError("The categories repeat the series names. Put the compared items (for example the "
                               "countries) in categories and one series per measure.")
+        if not illustrative and _copied_series(spec):
+            # measured with a 27B model and web figures: "Real Compensation" repeated the productivity values
+            raise VisualError("Two series have exactly the same values. Give each series its own figures from the "
+                              "material, or leave out a series it gives no figures for.")
         if choose.synthetic(spec) and not illustrative:
             raise VisualError("These values look made up (straight lines from the same start). Use real "
                               "approximate figures, or choose a diagram instead of a chart.")
-        spec = choose.refine_plot(spec)
+        spec = choose.refine_plot(spec, keep=keep)
+        if not keep:
+            spec = best.pick(spec, question)                    # the form these figures and this question ask for
         parts = choose.split_scales(spec)
         if len(parts) > 1:                                      # one panel per measure, never a hidden bar
             return checked_proposal({"version": 2, "kind": "board", "title": spec["title"],
                                      "summary": spec["summary"], "panels": [checked_proposal(p) for p in parts]})
     if entry["kind"] in ("globe", "map") and not (spec.get("countries") or spec.get("markers") or spec.get("arcs")):
         raise VisualError("No known country or place was named (use English country names).")
+    if entry["kind"] == "map":
+        spec = best.pick(spec, question)
     return checked_proposal(spec)
 
 
@@ -176,6 +249,12 @@ def local_panel(type_id: str, question: str, answer: str, pt: bool) -> Optional[
         return None
     if entry["kind"] == "sim":
         return templates.simulation(entry["sim"], {}, pt)
+    if type_id == "lab":
+        hit = labs.match(question)
+        return labs.open_for(hit[0], question, "pt" if pt else "en") if hit else None
+    if type_id in ("logic", "calendar", "sheet", "math"):      # what the message itself holds needs no model
+        build = {"logic": builders.logic, "calendar": builders.calendar, "sheet": builders.sheet, "math": builders.equation}[type_id]
+        return build(question, pt)
     if entry["kind"] == "orbit":
         from .planner import orbit_spec
         return orbit_spec(portuguese=pt)
@@ -203,12 +282,14 @@ def local_panel(type_id: str, question: str, answer: str, pt: bool) -> Optional[
         ids = geo.mentioned(question) or geo.fuzzy_mentioned(question)
         if not ids and fit.LOCATION.search(question or ""):
             ids = geo.mentioned(answer[:1500])[:6]     # "where is the Eiffel Tower?": the answer names France
+        regions = []
         if not ids:
-            regions = fit.signals(question).regions
-            ids = [c for r in regions for c in fit.REGIONS.get(r, [])]
+            regions = [r for r in fit.signals(question).regions if fit.region_members(r)]
+            ids = list(dict.fromkeys(c for r in regions for c in fit.region_members(r)))
         if type_id == "map" and (len(ids) < 2 or not fit.LOCATION.search(question or "")):
             return None                                # a map of values by country needs the model's figures
-        return templates.globe_for(ids, pt, flat=type_id == "map") if ids else None
+        title = (" e " if pt else " and ").join(fit.region_title(r, pt) for r in regions)
+        return templates.globe_for(ids, pt, title=title, flat=type_id == "map", region=bool(regions)) if ids else None
     return None
 
 
@@ -225,8 +306,15 @@ class Job:
     base: Optional[dict] = None            # graph edit: the current diagram
     revise: Optional[tuple] = None         # (type_id, current spec): edit of another panel type
     illustrative: bool = False             # legacy example chart
+    screen: str = ""                       # the visual on screen the request refers to ("split this into...")
+    source: str = ""                       # the source label when the figures come from web results
+    settled: bool = False                  # the forms were chosen for this very subject: not second-guessed from the wording
     signals: Optional[fit.Signals] = None  # what the question and answer offer a picture (``fit``)
+    hands: Optional[router.Hands] = None   # who may write it (None: the endpoint of the job, for everything)
     # running state
+    choice: Optional[router.Choice] = None # who writes the current panel, and who would be next
+    since: float = 0.0                     # when its writing began
+    made: list = field(default_factory=list)   # per panel built: who wrote it, how much work it was, how long it took
     built: list = field(default_factory=list)
     errors: list = field(default_factory=list)
     index: int = 0
@@ -240,6 +328,8 @@ class VisualComposer(QObject):
     done = Signal(str, dict)          # token, validated spec
     failed = Signal(str, str)         # token, reason (safe to show)
     skipped = Signal(str)             # token: the model decided no visual is needed
+    drawing = Signal(str)             # token: a visual is being written (past "should I draw?"), once per job
+    written = Signal(str, int, str)   # token, things written so far, the name of the last one (a panel in progress)
 
     def __init__(self, client, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -250,14 +340,38 @@ class VisualComposer(QObject):
         self._endpoint = None
         self._messages: list = []
         self._format = None
+        self._tokens = MAX_TOKENS
+        self.rest: list = []          # further visuals of the finished job (a lesson fills the stage: never on a board)
+        self._makers: list = []       # of the finished job: (kind, title, who made it) of every panel
         self.requests_made = 0        # observable for tests and logs
+        self._look = QTimer(self)     # while a panel is streamed: what is there so far
+        self._look.setSingleShot(True)
+        self._look.setInterval(WRITTEN_MS)
+        self._look.timeout.connect(self._say_written)
+        self._said = (0, "")
 
     @property
     def busy(self) -> bool:
         return self._job is not None
 
+    @property
+    def job(self) -> Optional[Job]:
+        """What is being drawn (None at rest)."""
+        return self._job
+
+    def made(self, spec: dict) -> dict:
+        """Who wrote this visual of the finished job: {"by", "model", "level", "why", "seconds", "remote"}; of several views, the
+        one that took the most. Empty when no model was needed."""
+        views = [(v.get("kind"), v.get("title")) for v in (spec["panels"] if spec.get("kind") == "board" else [spec])]
+        written = [m for kind, title, m in self._makers if (kind, title) in views and m.get("by") not in (None, "none")]
+        if not written:
+            return {}
+        chief = max(written, key=lambda m: (m["by"] == "frontier", m["by"] == "big", m["level"]))
+        return dict(chief, seconds=round(sum(m["seconds"] for m in written), 1), remote=any(m["remote"] for m in written))
+
     def cancel(self) -> None:
         req, self._request, self._token, self._job = self._request, None, "", None
+        self._look.stop()
         if req is not None:
             req.cancel()
 
@@ -274,22 +388,28 @@ class VisualComposer(QObject):
 
     def run(self, token: str, endpoint, job: Job) -> None:
         self.cancel()
+        self.rest, self._makers = [], []
         self._token, self._endpoint, self._job = token, endpoint, job
+        job.hands = job.hands or router.Hands(endpoint)
+        if job.illustrative or job.base is not None or job.revise is not None:      # a change to one visual: the answering model
+            job.choice, job.since = router.Choice("big", "a change to a visual~uma mudança num visual"), time.monotonic()
         job.answer = claims.strip(job.answer or "")      # never draw from an imaginary "[Screen shows …]"
         job.signals = fit.signals(intent.fix_typos(job.question), job.answer)
         job.signals.ahead = not job.answer.strip()        # drawn before the answer: the question decides
         if job.illustrative:
-            self._ask(CHART_RULES, f"{context_text(job.question, job.answer, 2000)}\n\n"
+            self._ask(CHART_RULES, f"{context_text(job.question, job.answer, 2000, job.screen)}\n\n"
                                    "Return the JSON object now.", _chart_example_schema(), "example")
         elif job.base is not None:
             self._ask(EDIT_RULES, f"Current diagram:\n{json.dumps(job.base, ensure_ascii=False)}\n\nRequested change: "
-                                  f"{job.question}\n\nReturn the updated JSON object now.", model_schema("graph"), "edit")
+                                  f"{job.question}{announced(job.answer)}\n\nReturn the updated JSON object now.",
+                      model_schema("graph"), "edit")
         elif job.revise is not None:
             type_id, current = job.revise
-            schema = catalog.CATALOG[type_id]["schema"]
+            entry = catalog.CATALOG[type_id]
             self._ask(REVISE_RULES + "\n" + catalog.compose_prompt(type_id),
-                      f"Current panel:\n{json.dumps(current, ensure_ascii=False)[:6000]}\n\nRequested change: "
-                      f"{job.question}\n\nReturn the updated JSON object now.", schema, "revise")
+                      f"Current panel:\n{json.dumps(current, ensure_ascii=False)[:14000 if entry.get('tokens') else 6000]}\n\nRequested change: "
+                      f"{job.question}{announced(job.answer)}{_today_line(type_id)}\n\nReturn the updated JSON object now.", entry["schema"],
+                      "revise", entry.get("tokens", MAX_TOKENS))
         elif job.panels is None:
             # Only the types that fit this question and answer are offered (a location never gets a
             # flowchart, a story without figures never gets a chart); none fit: no request at all.
@@ -303,10 +423,10 @@ class VisualComposer(QObject):
             hint = fit.best(job.signals, job.force)
             note = f"Arnold's own reading suggests: {hint}.\n\n" if hint else ""
             self._ask(catalog.decide_prompt(types),
-                      f"{context_text(job.question, job.answer, 1500)}\n\n{note}Return the JSON object now.",
-                      catalog.decide_schema(types), "decide")
+                      f"{context_text(job.question, job.answer, 1500, job.screen)}\n\n{note}Return the JSON "
+                      "object now.", catalog.decide_schema(types), "decide")
         else:
-            job.panels = fit.check_panels(job.panels, job.signals, job.force) or job.panels
+            job.panels = job.panels if job.settled else fit.check_panels(job.panels, job.signals, job.force) or job.panels
             self._next_panel()
 
     def _skip(self) -> None:
@@ -315,32 +435,59 @@ class VisualComposer(QObject):
         self.skipped.emit(token)
 
     # -- requests ----------------------------------------------------------------------------------
-    def _ask(self, system: str, user: str, schema: Optional[dict], stage: str) -> None:
+    def _ask(self, system: str, user: str, schema: Optional[dict], stage: str, tokens: int = MAX_TOKENS) -> None:
         job = self._job
+        self._tokens = tokens
         if job.requests >= MAX_REQUESTS:
             self._finish()
             return
+        if stage != "decide" and job.stage in ("", "decide"):
+            self.drawing.emit(self._token)          # from here on something is really being drawn
         job.stage = stage
         self._messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         self._format = json_schema_format("arnold_visual", schema) if schema else None
         self._send()
 
+    @property
+    def _small(self) -> bool:
+        """The small model is at work: short, local, and never the last word."""
+        job = self._job
+        return job is not None and job.stage == "panel" and job.choice is not None and job.choice.who == "small"
+
     def _send(self) -> None:
         job = self._job
-        job.requests += 1
+        job.requests += 0 if self._small else 1
         self.requests_made += 1
-        fmt = None if job.plain else self._format
-        req = self.client.send(self._endpoint, self._messages, stream=False, temperature=0.2, max_tokens=MAX_TOKENS,
-                               response_format=fmt, extra=structured_extra(self._endpoint))
-        self._request = req
+        endpoint = self._endpoint
+        remote = getattr(endpoint, "kind", "") == "api"
+        streamed = job.stage in ("panel", "revise", "edit")
+        # an API that refused the full request gets the barest one: some models take no schema, no temperature of their
+        # own choosing or another name for the token limit
+        bare = job.plain and remote
+        req = self.client.send(endpoint, self._messages, stream=streamed, temperature=None if bare else 0.2,
+                               max_tokens=None if bare else min(self._tokens, SMALL_TOKENS) if self._small else
+                               self._tokens + (API_ROOM if remote else 0),
+                               response_format=None if job.plain else self._format, extra=None if bare else structured_extra(endpoint))
+        self._request, self._said = req, (0, "")
         token = self._token
+        if streamed:
+            req.delta.connect(lambda _chunk, r=req: self._look.start() if r is self._request and not self._look.isActive() else None)
         req.finished.connect(lambda result, r=req, t=token: self._on_finished(r, t, result))
+
+    def _say_written(self) -> None:
+        if self._job is None or self._request is None:
+            return
+        now = so_far(self._request.text)
+        if now != self._said and now[0]:
+            self._said = now
+            self.written.emit(self._token, *now)
 
     def _on_finished(self, req, token: str, result: dict) -> None:
         if req is not self._request or token != self._token or self._job is None:
             return                                 # superseded or cancelled
         self._request = None
-        req.deleteLater()
+        self._look.stop()
+        req.release()
         job = self._job
         if not result.get("ok"):
             if result.get("cancelled"):
@@ -351,6 +498,8 @@ class VisualComposer(QObject):
                 self._send()
                 return
             job.errors.append(result.get("error") or "The model could not draw it.")
+            if job.stage == "panel" and self._hand_over():
+                return
             if job.stage == "panel":
                 job.index += 1
                 job.repaired = False
@@ -367,14 +516,29 @@ class VisualComposer(QObject):
         handler(raw)
 
     def _repair(self, raw: str, exc: Exception) -> bool:
-        """One repair request quoting the error; False when the repair was already used."""
+        """One repair request quoting the error; False when the repair was already used (the small model gets none:
+        the next one up is the better use of the time)."""
         job = self._job
-        if job.repaired or job.requests >= MAX_REQUESTS:
+        if job.repaired or self._small or job.requests >= MAX_REQUESTS:
             return False
         job.repaired = True
         self._messages = self._messages + [
             {"role": "assistant", "content": raw[:6000] or "(no reply)"},   # some APIs refuse empty turns
             {"role": "user", "content": f"That is not valid: {exc} Return the corrected JSON object only."}]
+        self._send()
+        return True
+
+    def _hand_over(self) -> bool:
+        """The same panel, asked of the next model up from the start; False when there is none (or no request left)."""
+        job = self._job
+        after = job.choice.then if job.choice is not None else ()
+        after = tuple(w for w in after if job.hands.get(w) is not None)
+        if not after or job.requests >= MAX_REQUESTS:
+            return False
+        log.info("panel %s goes from the %s model to the %s one", job.panels[job.index][0], job.choice.who, after[0])
+        job.choice = router.Choice(after[0], job.choice.why, after[1:])
+        self._endpoint, job.repaired, job.plain = job.hands.get(after[0]), False, False
+        self._messages = self._messages[:2]              # the question again, without the other one's attempt
         self._send()
         return True
 
@@ -419,7 +583,7 @@ class VisualComposer(QObject):
                 self._skip()                               # nothing fits: no visual rather than a wrong one
                 return
             panels = [(best, "")]
-        job.panels = panels[:3]
+        job.panels = panels[:4]
         self._next_panel()
 
     def _next_panel(self) -> None:
@@ -436,6 +600,7 @@ class VisualComposer(QObject):
                 spec = None
             if spec is not None:
                 job.built.append(spec)
+                job.made.append({"by": "none"})
                 job.index += 1
                 continue
             entry = catalog.CATALOG[type_id]
@@ -443,10 +608,17 @@ class VisualComposer(QObject):
                 job.index += 1
                 continue
             job.repaired = False
+            work = router.estimate(type_id, job.question, job.answer, len(job.panels))
+            job.choice = router.choose(work, holds_it=router.holds(type_id, job.signals), small=job.hands.small is not None,
+                                       frontier=job.hands.frontier is not None)
+            if job.choice.who == "none":                  # a type that is usually ready-made, but not this time
+                job.choice = router.Choice("big", job.choice.why)
+            self._endpoint, job.since = job.hands.get(job.choice.who), time.monotonic()
+            log.info("panel %s: %s; written by the %s model", type_id, job.choice.why.split("~")[0], job.choice.who)
             focus_line = f"\nThis panel shows: {focus}" if focus else ""
             self._ask(catalog.compose_prompt(type_id),
-                      f"{context_text(job.question, job.answer, 3000)}{focus_line}\n\n"
-                      "Return the JSON object now.", entry["schema"], "panel")
+                      f"{context_text(job.question, job.answer, 3000, job.screen)}{focus_line}{_today_line(type_id)}\n\n"
+                      "Return the JSON object now.", entry["schema"], "panel", entry.get("tokens", MAX_TOKENS))
             return
         self._finish()
 
@@ -454,10 +626,14 @@ class VisualComposer(QObject):
         job = self._job
         type_id, focus = job.panels[job.index]
         try:
+            named = job.signals is not None and job.signals.named == type_id
             spec = finish_panel(type_id, raw, question=job.question, answer=job.answer, pt=job.pt,
-                                title=job.title if len(job.panels) == 1 else "", focus=focus, last=job.repaired)
+                                title=job.title if len(job.panels) == 1 else "", focus=focus, last=job.repaired,
+                                keep=named, source=job.source)
+            if self._small and not router.grounded(spec, f"{job.question}\n{job.answer}"):
+                raise VisualError("It holds something the answer does not say.")
         except VisualError as exc:
-            if self._repair(raw, exc):
+            if self._repair(raw, exc) or self._hand_over():
                 return
             log.info("panel %s given up after one repair: %s", type_id, exc)
             job.errors.append(str(exc))
@@ -466,8 +642,17 @@ class VisualComposer(QObject):
             self._next_panel()
             return
         job.built.append(spec)
+        job.made.append(self._maker(type_id))
         job.index += 1
         self._next_panel()
+
+    def _maker(self, type_id: str) -> dict:
+        """Who wrote the current panel, for the line on its card."""
+        job, who = self._job, self._job.choice.who if self._job.choice is not None else "big"
+        return {"by": who, "model": str(getattr(self._endpoint, "label", "") or ""), "why": job.choice.why if job.choice else "",
+                "level": router.estimate(type_id, job.question, job.answer, len(job.panels or ())).level,
+                "remote": bool(getattr(self._endpoint, "is_remote", False)),
+                "seconds": round(time.monotonic() - (job.since or time.monotonic()), 1)}
 
     def _extracted(self, type_id: str) -> bool:
         """The model's panel failed: the same type read straight from the answer, when the answer holds it."""
@@ -482,6 +667,7 @@ class VisualComposer(QObject):
             return False
         log.info("panel %s read from the answer text (model output unusable)", type_id)
         job.built.append(spec)
+        job.made.append({"by": "none"})
         return True
 
     def _on_single(self, raw: str) -> None:
@@ -493,7 +679,8 @@ class VisualComposer(QObject):
                 spec = finish("graph", raw, False, job.pt, job.question)
             else:
                 type_id, _ = job.revise
-                spec = finish_panel(type_id, raw, question=job.question, pt=job.pt, last=job.repaired)
+                spec = finish_panel(type_id, raw, question=job.question, pt=job.pt, last=job.repaired,
+                                    source=job.source)
         except VisualError as exc:
             if self._repair(raw, exc):
                 return
@@ -502,6 +689,7 @@ class VisualComposer(QObject):
             self._finish()
             return
         job.built.append(spec)
+        job.made.append(self._maker(job.revise[0] if job.revise else "bar" if job.stage == "example" else "flowchart"))
         self._finish()
 
     def _finish(self) -> None:
@@ -509,8 +697,10 @@ class VisualComposer(QObject):
         self._job = None
         if job is None:
             return
+        self._makers = [(p.get("kind"), p.get("title"), m) for b, m in zip(job.built, job.made)
+                        for p in (b["panels"] if b.get("kind") == "board" else [b])]
         job.built = [p for b in job.built for p in (b["panels"] if b.get("kind") == "board" else [b])]
-        if not job.built and job.signals is not None and not (job.base or job.revise or job.illustrative):
+        if not job.built and job.signals is not None and not (job.base or job.revise or job.illustrative or job.settled):
             self._job = job                               # last resort: a fitting type the answer itself holds
             for type_id in fit.ranked(job.signals, job.force)[:4]:
                 if self._extracted(type_id):
@@ -520,19 +710,44 @@ class VisualComposer(QObject):
             reason = job.errors[-1] if job.errors else "The model could not draw it."
             self.failed.emit(token, reason)
             return
+        alone = [p for p in job.built if p["kind"] in kinds.SINGLE]
+        if alone and len(job.built) > 1:              # a lesson needs the whole stage: a visual of its own beside the rest
+            others = [p for p in job.built if p["kind"] not in kinds.SINGLE]
+            first, self.rest = (alone[0], others) if job.built[0] is alone[0] else (others, alone[:1])
+            if isinstance(first, dict):
+                self.rest = [self._together(job, others)]
+                self.done.emit(token, first)
+                return
+            job.built = first
         if len(job.built) == 1:
             self.done.emit(token, job.built[0])
             return
+        self.done.emit(token, self._together(job, job.built))
+
+    @staticmethod
+    def _together(job: "Job", panels: list) -> dict:
+        """One panel as it is, several as a board."""
+        if len(panels) == 1:
+            return panels[0]
+        job.built = panels
         job.built = fill_map_values(job.built)
         title = job.title or job.built[0]["title"]
         board = {"version": 2, "kind": "board", "title": normalize.clean(title, 72),
                  "summary": normalize.clean(" · ".join(p["title"] for p in job.built), 210),
                  "panels": job.built[:4]}
         try:
-            self.done.emit(token, checked_proposal(board))
+            return checked_proposal(board)
         except VisualError as exc:                    # e.g. too large together: show the first panel
             log.info("board not shown (%s); showing its first panel", exc)
-            self.done.emit(token, job.built[0])
+            return job.built[0]
+
+
+def _today_line(type_id: str) -> str:
+    """A plan needs to know what day it is; nothing else does."""
+    if type_id != "calendar":
+        return ""
+    now = date.today()
+    return f"\n\nToday is {now.isoformat()} ({now:%A})."
 
 
 def fill_map_values(panels: list) -> list:
@@ -582,6 +797,15 @@ _TYPE_ALIASES["function"] = ["function", "function plot", "curve", "equation", "
 _TYPE_ALIASES["molecule"] += ["molecular model", "ball and stick", "chemical structure", "molecula", "3d molecule"]
 _TYPE_ALIASES["surface"] += ["3d surface", "surface plot", "3d plot", "3d function", "superficie"]
 _TYPE_ALIASES["model"] += ["3d model", "3d object", "object", "sculpture", "modelo 3d"]
+_TYPE_ALIASES["dynamics"] += ["system dynamics", "differential equation", "ode", "time simulation", "dynamic system", "simulation"]
+_TYPE_ALIASES["space"] += ["3d scene", "interactive scene", "parametric", "parametric curve", "parametric surface", "3d simulation", "scene", "particles", "vector field"]
+_TYPE_ALIASES["system"] += ["system diagram", "architecture", "architecture diagram", "pipeline", "block diagram", "data flow", "how it works", "mechanism", "schematic"]
+_TYPE_ALIASES["math"] += ["derivation", "proof", "worked solution", "mathematics", "latex", "steps of a solution"]
+_TYPE_ALIASES["motion"] += ["animation", "animated explanation", "manim", "animated scene"]
+_TYPE_ALIASES["lesson"] += ["quiz", "exercise", "interactive lesson", "practice"]
+_TYPE_ALIASES["logic"] += ["truth table", "logic circuit", "logic gate", "boolean"]
+_TYPE_ALIASES["sheet"] += ["spreadsheet", "data sheet", "data table", "planilha"]
+_TYPE_ALIASES["calendar"] += ["schedule", "agenda", "planner", "calendario", "study plan"]
 
 
 def _catalog_type(value) -> Optional[str]:

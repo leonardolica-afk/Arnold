@@ -274,12 +274,13 @@ def shapes(names: list[str], pt: bool = False) -> dict:
 
 
 # -- globe ----------------------------------------------------------------------------------
-def globe_for(ids: list[str], pt: bool = False, title: str = "", flat: bool = False) -> dict:
-    ids = [c for c in ids if c][:12]
+def globe_for(ids: list[str], pt: bool = False, title: str = "", flat: bool = False, region: bool = False) -> dict:
+    """``region``: the countries of a continent or region (up to the 60 a globe holds, no capitals marked)."""
+    ids = list(dict.fromkeys(c for c in ids if c))[:60 if region else 12]
     names = [geo.name(c) for c in ids]
     countries_ = [{"id": c, "label": n[:40]} for c, n in zip(ids, names)]
     markers = []
-    for c in ids[:8]:
+    for c in ([] if region else ids[:8]):
         if c in geo.CAPITALS:
             city, lat, lon = geo.CAPITALS[c]
             markers.append({"lat": lat, "lon": lon, "label": city[:40],

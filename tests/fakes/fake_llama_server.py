@@ -67,7 +67,9 @@ def main():
             if self.path == "/v1/models":
                 return self._send(200, {"data": [{"id": alias}]})
             if self.path == "/props":
-                return self._send(200, {"default_generation_settings": {"n_ctx": args.ctx_size}})
+                nap = os.environ.get("FAKE_LLAMA_SLEEP_FILE", "")
+                return self._send(200, {"default_generation_settings": {"n_ctx": args.ctx_size},
+                                        "is_sleeping": bool(nap) and os.path.exists(nap)})
             self._send(404, {"error": "not found"})
 
         def do_POST(self):

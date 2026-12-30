@@ -1,0 +1,57 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Fitting a new kitchen",
+ "summary": "A gantt chart.",
+ "chart": "gantt",
+ "source": "Test fixture",
+ "tasks": [
+  {
+   "label": "Measure",
+   "start": "2026-03-02",
+   "end": "2026-03-04",
+   "group": "Plan",
+   "done": 100
+  },
+  {
+   "label": "Order parts",
+   "start": "2026-03-05",
+   "end": "2026-03-20",
+   "group": "Plan",
+   "done": 80
+  },
+  {
+   "label": "Remove old kitchen",
+   "start": "2026-03-16",
+   "end": "2026-03-19",
+   "group": "Build",
+   "done": 50
+  },
+  {
+   "label": "Plumbing",
+   "start": "2026-03-20",
+   "end": "2026-03-25",
+   "group": "Build",
+   "done": 20
+  },
+  {
+   "label": "Wiring",
+   "start": "2026-03-23",
+   "end": "2026-03-27",
+   "group": "Build",
+   "done": 0
+  },
+  {
+   "label": "Cupboards",
+   "start": "2026-03-28",
+   "end": "2026-04-06",
+   "group": "Build"
+  },
+  {
+   "label": "Paint",
+   "start": "2026-04-06",
+   "end": "2026-04-10",
+   "group": "Finish"
+  }
+ ]
+}

@@ -1,6 +1,8 @@
 """Vault page: personal details for forms, behind a password (core/vault.py).
 
-Locked: one password field. Unlocked: the details form, extra fields, copy buttons, the local-model
+First use: choose a password (twice) to create the vault. Locked: one password field. A vault from
+an older version still on its published temporary password opens to a required "choose a new
+password" step before any detail is shown. Unlocked: the details form, extra fields, copy buttons, the local-model
 switch, password change, Lock. It locks itself after ``vault.autolock_min`` idle minutes (saving
 edits first) and whenever the application closes.
 """
@@ -64,7 +66,7 @@ class VaultPage(QWidget):
         self._custom_rows: list[tuple[QLineEdit, QLineEdit, QWidget]] = []
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(28, 22, 28, 20)
+        outer.setContentsMargins(*theme.PAGE)
         outer.setSpacing(12)
         outer.addWidget(page_header("Vault", "Personal details Arnold can use to fill in forms. Encrypted on this "
                                     "computer with your password; never sent to API models."))
@@ -76,18 +78,27 @@ class VaultPage(QWidget):
         lv = QVBoxLayout(locked)
         lv.addStretch(1)
         card = Card(margins=24, spacing=12)
-        card.setFixedWidth(440)              # centred cards get their hint width: fix it so wrapped text fits
+        card.setFixedWidth(500)              # centred cards get their hint width: fix it so wrapped text fits
         card.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
-        card.box.addWidget(label("The vault is locked", "section"))
+        self.lock_title = label("The vault is locked", "heading")
+        card.box.addWidget(self.lock_title)
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.password.setPlaceholderText("Password")
         self.password.returnPressed.connect(self._unlock)
+        self.repeat = QLineEdit()                    # only when creating the vault
+        self.repeat.setEchoMode(QLineEdit.EchoMode.Password)
+        self.repeat.setPlaceholderText("Repeat the password")
+        self.repeat.returnPressed.connect(self._unlock)
         self.btn_unlock = button("Unlock", "primary", self._unlock)
+        fields = QVBoxLayout()
+        fields.setSpacing(8)
+        fields.addWidget(self.password)
+        fields.addWidget(self.repeat)
         unlock_row = QHBoxLayout()
         unlock_row.setSpacing(10)
-        unlock_row.addWidget(self.password, 1)
-        unlock_row.addWidget(self.btn_unlock)
+        unlock_row.addLayout(fields, 1)
+        unlock_row.addWidget(self.btn_unlock, 0, Qt.AlignmentFlag.AlignBottom)
         card.box.addLayout(unlock_row)
         self.lock_hint = label("", "faint")
         card.box.addWidget(self.lock_hint)
@@ -96,29 +107,23 @@ class VaultPage(QWidget):
         card.box.addWidget(self.lock_error)
         lv.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
         lv.addStretch(2)
-        self.stack.addWidget(locked)
+        self.stack.addWidget(locked)                 # index 0
 
         # -- unlocked ----------------------------------------------------------------------------
         opened = QWidget()
         ov = QVBoxLayout(opened)
         ov.setContentsMargins(0, 0, 0, 0)
         ov.setSpacing(12)
-        self.banner = Card(horizontal=True, margins=14, spacing=12)
-        warn = label("You are still using the temporary password. Change it now so only you can open the vault.")
-        warn.setStyleSheet(f"color: {theme.WARN};")
-        self.banner.box.addWidget(warn, 1)
-        self.banner.box.addWidget(button("Change password", "primary", self._change_password))
-        ov.addWidget(self.banner)
         self.scroll = ScrollColumn(spacing=14)
         self.scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }"
                                   " QWidget#scrollBody { background: transparent; }")
         self.scroll.box.setContentsMargins(0, 0, 14, 0)
         details = Card(margins=20, spacing=10)
-        details.box.addWidget(label("About me", "section"))
+        details.box.addWidget(label("About me", "heading"))
         self.form = QFormLayout()
         self.form.setHorizontalSpacing(16)
         self.form.setVerticalSpacing(10)
-        self.form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        self.form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         for key, text, multi in FIELDS:
             editor: QWidget
             if multi:
@@ -135,7 +140,7 @@ class VaultPage(QWidget):
         self.scroll.add(details)
 
         custom = Card(margins=20, spacing=10)
-        custom.box.addWidget(label("More fields", "section"))
+        custom.box.addWidget(label("More fields", "heading"))
         custom.box.addWidget(label("Anything else a form may ask for (passport number, T-shirt size…).", "faint"))
         self.custom_box = QVBoxLayout()
         self.custom_box.setSpacing(8)
@@ -145,7 +150,7 @@ class VaultPage(QWidget):
         self.scroll.add(custom)
 
         use = Card(margins=20, spacing=10)
-        use.box.addWidget(label("Use", "section"))
+        use.box.addWidget(label("Use", "heading"))
         self.share = QCheckBox("Let local models read these details while the vault is unlocked "
                                "(API models never receive them)")
         self.share.setChecked(bool(self.s.config.get("vault.share_with_local", False)))
@@ -159,6 +164,7 @@ class VaultPage(QWidget):
 
         bar = QHBoxLayout()
         bar.setSpacing(10)
+        bar.setContentsMargins(0, 0, 64, 0)          # the round chat button stands in this corner
         self.status = label("", "faint")
         bar.addWidget(self.status, 1)
         bar.addWidget(button("Change password", None, self._change_password))
@@ -167,15 +173,51 @@ class VaultPage(QWidget):
         self.btn_save = button("Save", "primary", self.save)
         bar.addWidget(self.btn_save)
         ov.addLayout(bar)
-        self.stack.addWidget(opened)
+        self.stack.addWidget(opened)                 # index 1
+        renew = self._build_new_password()
+        self.stack.addWidget(renew)                  # index 2: required new password (older vaults)
 
         self._idle = QTimer(self)
         self._idle.setSingleShot(True)
         self._idle.timeout.connect(self._auto_lock)
         self.installEventFilter(self)
-        for child in opened.findChildren(QWidget):
+        for child in opened.findChildren(QWidget) + renew.findChildren(QWidget):
             child.installEventFilter(self)
         self._show_state()
+
+    def _build_new_password(self) -> QWidget:
+        page = QWidget()
+        pv = QVBoxLayout(page)
+        pv.addStretch(1)
+        card = Card(margins=24, spacing=12)
+        card.setFixedWidth(500)
+        card.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
+        card.box.addWidget(label("Choose a new password", "heading"))
+        warn = label("This vault still has the public temporary password of an earlier version. Set your "
+                     "own password to see and use your details.")
+        warn.setStyleSheet(f"color: {theme.WARN};")
+        warn.setMinimumHeight(warn.heightForWidth(500 - 2 * 24))   # wrapped lines in the fixed-width card
+        card.box.addWidget(warn)
+        self.new_password, self.new_repeat = QLineEdit(), QLineEdit()
+        for w, hint in ((self.new_password, "New password"), (self.new_repeat, "Repeat it")):
+            w.setEchoMode(QLineEdit.EchoMode.Password)
+            w.setPlaceholderText(hint)
+            w.returnPressed.connect(self._set_new_password)
+            card.box.addWidget(w)
+        card.box.addWidget(label(f"At least {MIN_PASSWORD} characters. There is no recovery: a forgotten "
+                                 "password means the details are lost.", "faint"))
+        self.new_error = label("", "error")
+        self.new_error.hide()
+        card.box.addWidget(self.new_error)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(button("Lock", None, self.lock))
+        self.btn_new_password = button("Set password", "primary", self._set_new_password)
+        row.addWidget(self.btn_new_password)
+        card.box.addLayout(row)
+        pv.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
+        pv.addStretch(2)
+        return page
 
     # -- helpers -------------------------------------------------------------------------------------
     def _with_copy(self, editor: QWidget) -> QWidget:
@@ -235,17 +277,24 @@ class VaultPage(QWidget):
 
     # -- state -----------------------------------------------------------------------------------------
     def _show_state(self) -> None:
-        if self.vault.unlocked:
+        if self.vault.unlocked and self.vault.needs_new_password:
+            self.stack.setCurrentIndex(2)    # nothing is shown until the public password is replaced
+            self._poke()
+        elif self.vault.unlocked:
             if not self._loaded:
                 self._load()                 # once per unlock: coming back to the page keeps your edits
             self.stack.setCurrentIndex(1)
-            self.banner.setVisible(self.vault.uses_default_password)
             self._poke()
         else:
             self.stack.setCurrentIndex(0)
-            self.lock_hint.setText("First time here? Open it with the temporary password, then change it."
-                                   if self.vault.uses_default_password else "")
-            self.lock_hint.setVisible(self.vault.uses_default_password)
+            first = not self.vault.exists()
+            self.lock_title.setText("Create your vault" if first else "The vault is locked")
+            self.password.setPlaceholderText("New password" if first else "Password")
+            self.repeat.setVisible(first)
+            self.btn_unlock.setText("Create" if first else "Unlock")
+            self.lock_hint.setText(f"Choose a password of at least {MIN_PASSWORD} characters. There is no "
+                                   "recovery: a forgotten password means the details are lost." if first else "")
+            self.lock_hint.setVisible(first)
 
     def _load(self) -> None:
         data = self.vault.data()
@@ -273,15 +322,37 @@ class VaultPage(QWidget):
 
     # -- actions ---------------------------------------------------------------------------------------
     def _unlock(self) -> None:
-        password = self.password.text()
+        password, again = self.password.text(), self.repeat.text()
         self.password.clear()
+        self.repeat.clear()
         try:
-            self.vault.unlock(password)
+            if self.vault.exists():
+                self.vault.unlock(password)
+            elif password != again:
+                raise VaultError("The passwords differ.")
+            else:
+                self.vault.create(password)
         except VaultError as exc:
             self._lock_message(str(exc))
             return
         self._lock_message("")
         self._show_state()
+
+    def _set_new_password(self) -> None:
+        new, again = self.new_password.text(), self.new_repeat.text()
+        self.new_password.clear()
+        self.new_repeat.clear()
+        try:
+            if new != again:
+                raise VaultError("The passwords differ.")
+            self.vault.set_new_password(new)
+        except VaultError as exc:
+            self.new_error.setText(str(exc))
+            self.new_error.show()
+            return
+        self.new_error.hide()
+        self._show_state()
+        self.status.setText("New password set · saved")
 
     def _lock_message(self, text: str) -> None:
         self.lock_error.setText(text)

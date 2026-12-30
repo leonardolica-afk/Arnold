@@ -38,6 +38,11 @@ def main():
     if command == "repo":
         emit({"event": "repo", "ok": True, "repo_id": args[1], "files": []})
         return 0
+    if command == "showcase":
+        emit({"event": "showcase", "ok": True, "candidates": {"conversational": 1},
+              "items": [{"id": "owner/pick-GGUF", "file": "pick-Q4_K_M.gguf", "file_size": 5_000_000_000,
+                         "category": "conversational", "rank": 0}]})
+        return 0
     if command == "download":
         repo, revision, filename = args[1], args[2], args[3]
         size = os.path.getsize(os.environ["FAKE_GGUF"]) if os.environ.get("FAKE_GGUF") else 0

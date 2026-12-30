@@ -28,6 +28,7 @@ SCHEMA_VERSION = 1
 REASONING_MODES = ("disabled", "local", "api")
 ROUTER_MODES = ("hybrid", "reasoning", "decision", "deterministic")
 BROWSER_MODES = ("read_only", "interactive")
+PERFORMANCE_LEVELS = ("background", "light", "balanced", "strong", "full")
 
 DEFAULTS: dict[str, Any] = {
     "schema": SCHEMA_VERSION,
@@ -44,12 +45,72 @@ DEFAULTS: dict[str, Any] = {
         "reduced_motion": "system",       # system | on | off
         "chat_width": 0,                  # user-chosen open width of the chat pane (0 = default)
         "native_title_bar": False,        # escape hatch: use the standard Windows frame
+        "thoughts_open": False,           # Home's chain of thought: open, its width (0 = default), the map in it
+        "thoughts_width": 0,
+        "thoughts_map": True,
+        "thoughts_map_share": 0.46,       # the part of the panel's height the map takes
+        "thoughts_3d": False,
+        "monitor_docked": False,          # the hardware panel: a piece of the window, or glass over the page
+        "monitor_open": False,            # a docked panel comes back at the next start
+        "monitor_width": 0,               # (0 = default)
+        "models_view": "grid",            # the model lists: grid | carousel | hero | list
+    },
+    "performance": {                      # the dial (core/governor.py)
+        "level": "balanced",              # background | light | balanced | strong | full
+        "step_back": True,                # one level lower while another program is in front
+        "move_back": True,                # load the big model again by itself when more of it fits the card (core/placer.py)
+        "read_ahead": True,               # the big model reads the conversation while the small one guesses (llm/ahead.py)
+        "sleep": True,                    # the big model leaves the memory after a while without work
     },
     "visual": {
         "mode": "auto",                   # off | request | auto: interactive visual answers
         "auto_default_v2": False,         # one-time move of the old default ("request") to "auto"
+        "views": 3,                       # views a reply shows at most when Arnold adds companions (1 to 4)
+        "web_images": True,               # illustrate with images from Wikimedia when web search is on
+        "image_runtime": "",              # stable-diffusion.cpp "sd" executable (image generation)
+        "image_model": "",                # its model file (.gguf / .safetensors); both set = images on
+        "small_model": True,              # the small model copies out short lists the answer already holds
+        "frontier_profile": "",           # an API profile for demanding visuals (lessons, animations, 3D); "" = none
+        "studio": True,                   # prepare richer visuals of an answer while nobody is waiting
+        "studio_api": False,              # ... also when that costs API requests
+    },
+    "memory": {
+        "auto": True,                     # learn memories and standing rules from conversations
+        "recall": True,                   # give them to the model (the Overview's Hippocampus link)
+        "brain_max_gb": 10,               # the .Brain folder's cap: near it, the least needed is forgotten
+    },
+    "knowledge": {                        # the owner's vault of Markdown notes (knowledge/, the Knowledge page)
+        "path": "",                       # its folder; "" = the supplied one beside the program, if it is there
+        "core": True,                     # the reasoning model is given the passages a question needs (local models only)
+        "cortex": True,                   # ... and the small model a shorter form of them
+        "share_with_api": False,          # ... and an API model, when the profile may be shared with it too
+        "suggest": True,                  # what is learned in the chat is proposed for the vault (never written by itself)
+        "always": "",                     # the note whose words go with every reply; "" = the one of type "interaction-guide"
+        "pinned": [],                     # notes the owner pinned
+        "look": {                         # how the map of the notes is drawn (ui/map_look.py, ui/palette.py)
+            "map": True,                  # beside the note
+            "map_width": 330,
+            "preset": "arnold",           # a palette of ui/palette.PRESETS, or "own": the three numbers below
+            "base": 228.0,                # hue the others step away from
+            "spread": 1.0,                # how far
+            "strength": 1.0,
+            "by": "group",                # what a colour says: group, sure (how sure the note is), age
+            "slots": [],                  # [group, step of the palette]: a group keeps its colour
+            "size": 1.0,                  # of the dots
+            "names": True,
+            "missing": True,              # names that are linked and have no note
+            "learned": True,              # what Arnold learned by itself, around the notes it belongs to
+        },
+    },
+    "record": {                           # Arnold Updates: its own development, record.db (the Overview's node)
+        "core": True,                     # the reasoning model is given the entries a question about Arnold is about
+        "cortex": True,                   # ... and the small model a shorter form of them, for its first take
     },
     "voice": {
+        "stt_dir": "",                   # a speech-recognition model chosen in Models (empty: pinned)
+        "tts_dir": "",                   # a speech-synthesis model chosen in Models (empty: pinned)
+        "stt_repo": "",                  # the Hugging Face repository stt_dir came from
+        "tts_repo": "",                  # the Hugging Face repository tts_dir came from
         "output": True,                   # speak replies (Kokoro, local)
         "input": True,                    # microphone + speech recognition (Whisper, local)
         "voice": "am_michael",
@@ -66,6 +127,11 @@ DEFAULTS: dict[str, Any] = {
         "stream": True,
         "temperature": 0.7,
         "max_tokens": 1024,
+        # A thinking model's effort (Qwen3.8, Muse Glimmer): low | medium | xhigh, or "" for the model's own default
+        # (both: xhigh). Model checks, 0.35: medium scored as xhigh, and Muse answered in 8.4 s instead of 14.6 s.
+        "effort": "medium",
+        # A local model that thinks longer than this is told to answer from what it has so far (0 = no limit)
+        "think_limit_s": 45,
         "local": {
             "model_key": "",
             "runtime_path": "",          # blank = bundled llama-server
@@ -75,6 +141,17 @@ DEFAULTS: dict[str, Any] = {
         },
         "api_profiles": [],               # [{id, name, base_url, model, remember_key}]
         "active_api_profile": "",
+    },
+    "cortex": {                           # the Conversational Cortex: a small fast model beside the reasoning one
+        "enabled": True,
+        "model": "",                      # a registry key; empty = the smallest chat model on disk (<= 4 B)
+        "device": "auto",                 # auto (GPU only with 3 GB left over) | cpu | gpu
+        "small_talk": True,               # it answers small talk alone
+        "openers": True,                  # it gives its first take at once on a slow turn
+        "narrate": True,                  # and one second thought when the answer takes long
+        "answers": True,                  # it answers simple questions alone when it is sure (sums and the time need no model)
+        "ctx_size": 4096,
+        "threads": 6,
     },
     "decision": {
         "enabled": False,
@@ -118,6 +195,7 @@ DEFAULTS: dict[str, Any] = {
         "mode": "off",                    # off | ask (per message, globe button) | auto (recent-fact questions)
         "max_results": 5,
         "fetch_pages": 2,                 # how many result pages to read (text only)
+        "provider": "web",                # web (whole web, DuckDuckGo HTML) | wikipedia; searx_url wins
         "searx_url": "",                  # optional SearXNG instance (JSON API) instead of Wikipedia
         "language": "en",                 # Wikipedia language edition
     },
@@ -125,6 +203,19 @@ DEFAULTS: dict[str, Any] = {
         "fingerprint": "",                # hardware the last recommendation was made for
         "checked": "",                    # ISO time of the last Hub check
         "items": [],                      # the last recommendation (shown until replaced)
+    },
+    "showcase": {                         # Recommended for this PC, by category (Models → Recommended)
+        "fingerprint": "",                # hardware the picks were made for
+        "checked": "",                    # ISO time of the last Hub check
+        "items": [],                      # picks with category, file and metadata (models/showcase.py)
+    },
+    "models": {                           # lists of {"key": model key, ...} (dict keys are not kept)
+        "bench": [],                      # Arnold's quick check per model: math/coding/logic/score/tok_s
+        "speed": [],                      # last measured generation speed per model (real replies)
+    },
+    "overview": {
+        "layout": [],                     # [{"id", "x", "y"}] node positions the user dragged (0..1)
+        "presets": [],                    # [{"name", "layout", "links": {node: on}, "cortex_model"}]
     },
     "migrations": [],
 }
@@ -204,6 +295,11 @@ class ConfigStore:
             node = node[part]
         return copy.deepcopy(node)
 
+    def measured_speed(self, model_key: str) -> Optional[float]:
+        """How many tokens a second a model of the library wrote in its last reply, if that was measured."""
+        rows = self.get("models.speed", []) or []
+        return next((r.get("tok_s") for r in rows if r.get("key") == model_key), None) if model_key else None
+
     def set(self, dotted: str, value: Any, save: bool = True) -> None:
         parts = dotted.split(".")
         node = self._data
@@ -256,8 +352,9 @@ class ConfigStore:
 
     def remove_api_profile(self, profile_id: str) -> None:
         self.set("reasoning.api_profiles", [p for p in self.api_profiles() if p.get("id") != profile_id])
-        if self.get("reasoning.active_api_profile") == profile_id:
-            self.set("reasoning.active_api_profile", "")
+        for key in ("reasoning.active_api_profile", "visual.frontier_profile"):
+            if self.get(key) == profile_id:
+                self.set(key, "")
 
     # -- validation -------------------------------------------------------
     def _sanitize(self) -> None:
@@ -286,10 +383,26 @@ class ConfigStore:
         d["min_probability"] = min(0.99, max(0.0, float(d["min_probability"])))
         g = self._data["general"]
         g["new_chat_after_min"] = min(24 * 60, max(1, int(g["new_chat_after_min"])))
+        look = self._data["knowledge"]["look"]
+        look["map_width"] = min(700, max(240, int(look["map_width"])))
+        look["base"] = float(look["base"]) % 360
+        look["spread"], look["strength"] = min(1.0, max(0.0, float(look["spread"]))), min(1.3, max(0.3, float(look["strength"])))
+        look["size"] = min(1.6, max(0.6, float(look["size"])))
+        if look["by"] not in ("group", "sure", "age"):
+            look["by"] = "group"
+        look["slots"] = [[str(s[0]), int(s[1])] for s in look["slots"] if isinstance(s, (list, tuple)) and len(s) == 2 and isinstance(s[1], int)][:200]
         u = self._data["ui"]
         if u["reduced_motion"] not in ("system", "on", "off"):
             u["reduced_motion"] = "system"
         u["chat_width"] = min(4000, max(0, int(u["chat_width"])))
+        u["monitor_width"] = min(4000, max(0, int(u["monitor_width"])))
+        if u["models_view"] not in ("grid", "carousel", "hero", "list"):
+            u["models_view"] = "grid"
+        u["thoughts_width"] = min(4000, max(0, int(u["thoughts_width"])))
+        u["thoughts_map_share"] = min(0.8, max(0.2, float(u["thoughts_map_share"])))
+        perf = self._data["performance"]
+        if perf["level"] not in PERFORMANCE_LEVELS:
+            perf["level"] = "balanced"
         vis = self._data["visual"]
         if vis["mode"] not in ("off", "request", "auto"):
             vis["mode"] = "auto"
@@ -300,6 +413,7 @@ class ConfigStore:
             if vis["mode"] == "request":
                 vis["mode"] = "auto"
             vis["auto_default_v2"] = True
+        vis["views"] = min(4, max(1, int(vis["views"])))
         v = self._data["voice"]
         v["speed"] = min(1.6, max(0.6, float(v["speed"])))
         v["volume"] = min(1.5, max(0.0, float(v["volume"])))

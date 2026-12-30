@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from arnold.visual import catalog, choose, composer, geo, lenient, normalize, planner, templates
+from arnold.visual import catalog, choose, composer, geo, lenient, normalize, planner, sets, templates
 from arnold.visual.spec import VisualError, checked_proposal, item_ids
 
 FIX = Path(__file__).parent / "fixtures" / "visual"
@@ -261,9 +261,9 @@ def test_auto_mode_shows_templates_at_once_and_skips_single_facts():
     assert p.spec["markers"][0]["label"] == "Rome" and "3D globe" in p.note
     for text, kind in (("How does the double slit experiment work?", "sim"), ("show me the solar system", "scene"),
                        ("what does a carbon atom look like?", "scene"), ("plot y = x^2 - 4", "plot"),
-                       ("explain fourier series", "sim")):
+                       ("explain fourier series", "lab"), ("show me a pendulum", "sim")):
         p = planner.plan(text, "auto")
-        assert p.action == "show" and p.spec["kind"] == kind, text
+        assert p.action == "show" and sets.views(p.spec)[0]["kind"] == kind, text      # (a simulation opens as a set of views)
         checked_proposal(p.spec)
     assert planner.plan("how much costs a lamburgini", "auto").action == "none"
     assert planner.plan("Where is Italy located?", "request").action == "none"      # request: only when asked
@@ -448,6 +448,21 @@ def test_every_catalog_type_has_a_rule_and_a_schema_or_a_template():
     for t in ("mind_map", "hierarchy"):
         edges = json.loads(graph_examples[t])["edges"]
         assert len({e["source"] for e in edges}) < len(edges)          # branches from one node, not a chain
+
+
+@pytest.mark.parametrize("type_id,question", [
+    ("flowchart", "Draw a flowchart of how to make a cup of tea."),
+    ("flowchart", "Faça um fluxograma de como fazer chá."),
+    ("cycle", "Draw the cycle of a library book on loan"),
+    ("mind_map", "make a mind map for planning a picnic"),
+])
+def test_a_diagram_about_the_examples_own_subject_is_not_a_copy(type_id, question):
+    # the real 27B, model checks 0.35: a right tea flowchart shares "Boil water", "Steep", "Strong enough?" with
+    # the format example (making tea), so it was refused as a copy in two runs of three
+    raw = catalog.example_for(type_id)
+    assert composer.finish_panel(type_id, raw, question=question)
+    with pytest.raises(VisualError, match="format example"):
+        composer.finish_panel(type_id, raw, question="Draw how to change a flat tire.")
 
 
 def _not_a_copy(obj):

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from . import chem, templates
+from . import chem, labs, templates
 
 SHOWCASE = re.compile(
     r"\b(?:(?:show|give)\s+me\s+(?:some\s+)?(?:examples?|samples?|a\s+demo|what\s+(?:you\s+)?can)|"
@@ -44,10 +44,21 @@ def board(pt: bool = False) -> dict:
               else "Countries, capitals and routes."),
              ("scenes", "Cenas 3D" if pt else "3D scenes", "Moléculas, átomos, sistema solar, modelos e superfícies 3D."
               if pt else "Molecules, atoms, the solar system, 3D models and surfaces."),
-             ("sims", "Simulações" if pt else "Simulations", "Pêndulo, ondas, órbitas." if pt
-              else "Pendulum, waves, orbits."),
-             ("info", "Infográficos" if pt else "Infographics", "Linhas do tempo, tabelas, números-chave." if pt
-              else "Timelines, comparison tables, key figures.")]
+             ("labs", "Laboratórios" if pt else "Live labs",
+              f"{len(labs.LABS)} simulações interativas: ondas, gravidade, fluidos, luz, algoritmos." if pt
+              else f"{len(labs.LABS)} interactive simulations: waves, gravity, fluids, light, algorithms."),
+             ("maths", "Matemática" if pt else "Maths", "Fórmulas, contas passo a passo e animações." if pt
+              else "Formulas, working step by step and moving proofs."),
+             ("lessons", "Lições" if pt else "Lessons", "Explicações curtas com perguntas para tentar." if pt
+              else "Short explanations with questions to try."),
+             ("logic", "Lógica" if pt else "Logic", "Circuitos e tabelas-verdade." if pt
+              else "Circuits and truth tables."),
+             ("sheets", "Planilhas" if pt else "Data sheets", "Tabelas com fórmulas, totais e gráfico." if pt
+              else "Tables with formulas, totals and a chart."),
+             ("time", "Calendários e linhas do tempo" if pt else "Calendars and timelines",
+              "Meses, semanas, eras e agendas." if pt else "Months, weeks, eras and schedules."),
+             ("info", "Tabelas e números" if pt else "Tables and figures", "Comparações e números-chave." if pt
+              else "Comparisons and key figures.")]
     root = "Motor visual" if pt else "Visual engine"
     mind = {"version": 2, "kind": "graph", "layout": "radial",
             "title": "O que posso desenhar" if pt else "What I can draw",
@@ -69,4 +80,4 @@ def note(pt: bool = False) -> str:
             "of the kinds of visual you can draw, a 3D globe highlighting Brazil, Italy and Japan, and an "
             "interactive 3D ball-and-stick model of the caffeine molecule. Describe exactly these four briefly and "
             "invite the user to ask about a "
-            "real topic. Do not promise or describe any other visual, live data or feature.")
+            "real topic; the Library page holds an example of every kind you can draw. Do not promise or describe any other visual, live data or feature.")

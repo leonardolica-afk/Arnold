@@ -1,0 +1,50 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "People by age",
+ "summary": "A population pyramid chart.",
+ "chart": "population_pyramid",
+ "source": "Test fixture",
+ "categories": [
+  "0-9",
+  "10-19",
+  "20-29",
+  "30-39",
+  "40-49",
+  "50-59",
+  "60-69",
+  "70-79",
+  "80+"
+ ],
+ "series": [
+  {
+   "name": "Men",
+   "values": [
+    5.1,
+    5.4,
+    5.9,
+    6.6,
+    7.0,
+    7.2,
+    5.8,
+    3.9,
+    1.8
+   ]
+  },
+  {
+   "name": "Women",
+   "values": [
+    4.8,
+    5.1,
+    5.8,
+    6.7,
+    7.1,
+    7.3,
+    6.3,
+    4.6,
+    3.1
+   ]
+  }
+ ],
+ "unit": "%"
+}

@@ -12,7 +12,7 @@ from arnold.core.conversations import ConversationStore
 from arnold.core.credentials import CredentialStore
 from arnold.core.identity import Brain
 from arnold.core.projects import ProjectStore, project_prompt
-from helpers import FakeRuntime, pump, wait_until
+from helpers import FakeRuntime, instructions, pump, wait_until
 
 
 def test_the_store_creates_renames_and_deletes_and_survives_a_restart(tmp_path):
@@ -69,7 +69,7 @@ def test_a_projects_chats_carry_its_instructions_and_new_chats_stay_in_it(qapp, 
     assert listed[first] == garden["id"]
     world.chat.new_conversation("")                  # a chat without a project
     send(qapp, world, "hello")
-    assert "Garden" not in world.server.posts()[-1]["payload"]["messages"][0]["content"]
+    assert "Garden" not in instructions(world.server.posts()[-1]["payload"]["messages"][0]["content"])
 
 
 def test_moving_and_deleting_a_project_keeps_the_conversations(qapp, world):

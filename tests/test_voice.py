@@ -242,6 +242,25 @@ def test_voice_service_round_trip_with_the_fake_worker(qapp, fake_worker):
     voice.shutdown()
 
 
+@pytest.mark.parametrize("turned_on", ["voice.input", "voice.output"])
+def test_a_voice_switch_turned_on_while_the_worker_runs_loads_its_model(qapp, fake_worker, turned_on):
+    from arnold.core.config import ConfigStore
+
+    other = "voice.output" if turned_on == "voice.input" else "voice.input"
+    config = ConfigStore()
+    config.set(turned_on, False)
+    config.set(other, True)
+    voice = fake_worker.VoiceService(config)
+    assert voice.start()[0] and wait_until(qapp, lambda: voice.state == "ready", 15)
+    assert (voice.stt, voice.tts) == ((False, True) if turned_on == "voice.input" else (True, False))
+    config.set(turned_on, True)                      # the Settings / Overview switch
+    assert wait_until(qapp, lambda: voice.state == "ready" and voice.stt and voice.tts, 15), voice.describe()
+    config.set(turned_on, False)                     # and off again: that model is dropped
+    assert wait_until(qapp, lambda: voice.state == "ready" and (voice.stt, voice.tts) == (
+        (False, True) if turned_on == "voice.input" else (True, False)), 15), voice.describe()
+    voice.shutdown()
+
+
 # -- one conversation across voice and text ------------------------------------------------------------------------
 @pytest.fixture
 def talk(qapp, fake_worker, fake_openai, keyring_backend):

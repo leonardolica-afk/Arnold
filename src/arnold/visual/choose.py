@@ -17,7 +17,7 @@ import copy
 import re
 from dataclasses import dataclass, field
 
-from . import geo, numwords, templates
+from . import geo, intent, numwords, templates
 from .normalize import ordered
 
 _F = re.I | re.U
@@ -57,6 +57,12 @@ CUES = [
      r"nodes and antinodes)\b", {"wave": 4}),
     (r"\b(orbit\w*|[oó]rbita\w*|satellite\w*|sat[eé]lite\w*|escape velocity|velocidade de escape|kepler)\b",
      {"orbit": 3}),
+    # "a simulation of gravity": the orbit simulation (speed and gravity sliders) is the one about gravity
+    (r"\b(?:simulat\w*|simul[ae]\w*)\b.{0,40}\b(?:gravity|gravit\w*|gravidade)\b|"
+     r"\b(?:gravity|gravidade)\b.{0,40}\bsimul\w*", {"orbit": 3}),
+    # "simulate a wave", "an animation of waves": the wave simulation
+    (r"\b(?:simulat\w*|simul[ae]\w*|animat\w*|anima[cç][aã]o)\b.{0,30}\b(?:waves?|ondas?)\b|"
+     r"\b(?:waves?|ondas?)\b.{0,20}\b(?:simulat\w*|simula[cç][aã]o)\b", {"wave": 3}),
     (r"\b(solar system|sistema solar|the planets|os planetas|planets? (?:orbit|size)|planet sizes)\b",
      {"solar_system": 5}),
     (r"\b(atom\w*|[aá]tomo\w*|electron shells?|camadas eletr[oô]nicas|bohr|el[eé]trons|electrons|protons|"
@@ -69,6 +75,47 @@ CUES = [
     (r"\b(3d|in 3d|em 3d|three[- ]dimensional|tridimensional)\b", {"model": 2}),
     (r"(?:\bz\s*=|\bf\s*\(\s*x\s*,\s*y\s*\)|\b(?:surface plots?|3d (?:plot|graph|surface|function)s?|gr[aá]ficos? 3d|"
      r"superf[ií]cies?|saddle (?:point|surface|shape)|ponto de sela|paraboloid\w*|parabol[oó]ide\w*)\b)", {"surface": 4}),
+    # something to compute with, to follow line by line, to practise (kind_catalog.py)
+    (r"\b(truth[- ]tables?|tabelas?[- ]verdade|logic gates?|portas? l[oó]gicas?|logic(?:al)? circuits?|circuitos? l[oó]gicos?|"
+     r"boolean (?:algebra|logic|expressions?|functions?)|[aá]lgebra booleana|express(?:[aã]o|[oõ]es) booleanas?|(?:half|full)[- ]adders?|"
+     r"somador(?:es)? complet\w+|de ?morgan\w*|multiplexers?|multiplexador\w*)\b", {"logic": 5}),
+    (r"\b(predators?[- ](?:and[- ])?prey|predador(?:es)?[- ](?:e[- ])?presas?|lotka|logistic (?:growth|equation)|crescimento log[ií]stico|"
+     r"(?:law of|newton'?s) cooling|lei do resfriamento|(?:radioactive|exponential) decay|decaimento (?:radioativo|exponencial)|half[- ]li(?:fe|ves)(?!\s*(?:\d|alyx|game))|"
+     r"meia[- ]vida|compound interest|juros compostos|(?:differential|rate) equations?|equa[cç](?:[aã]o|[oõ]es) diferencia(?:l|is)|chemical kinetics|"
+     r"cin[eé]tica qu[ií]mica|pharmacokinetic\w*|farmacocin[eé]tic\w*|population dynamics|din[aâ]mica populacional)\b", {"dynamics": 4}),
+    # what happens inside a thing that has parts
+    (r"\b(pipelines?|architecture of (?!(?:an? |the )?(?:\w+ )?neural)|arquitetura d[aeo] (?!(?:uma )?rede neural)|(?:software|system|network|computer|model|cloud) architecture|arquitetura de (?:software|sistemas?|redes?)|block diagrams?|system diagrams?|"
+     r"under the hood|por baixo do cap[oô]|inner workings|inside (?:an?|the|my|your)|por dentro d[aeo]|what happens (?:inside|when (?:i|you|we) (?:type|click|press|open|send|visit|search|turn|flip))|"
+     r"o que acontece (?:dentro|quando (?:eu|voc[eê]|a gente))|data ?flow|fluxo de dados)\b", {"system": 3}),
+    (r"\b(?:how (?:does|do|is|are)|explain(?: (?:to )?me)? (?:how|the)|show me how|como (?:funcionam?|[eé] que)|expli(?:que|ca)(?: como)?)\b.{0,30}?\b((?:jet |car |steam |combustion |electric |diesel |rocket |stirling )?(?:engine|motor)s?|"
+     r"cpus?|gpus?|processors?|computers?|internet|wi-?fi|bluetooth|gps|routers?|servers?|browsers?|search engines?|compilers?|operating systems?|databases?|blockchains?|bitcoin|"
+     r"transformers?|language models?|llms?|chatgpt|gemini|chatbots?|voice assistants?|speech recognition|image generators?|diffusion models?|refrigerators?|fridges?|air conditioners?|heat pumps?|microwaves?|"
+     r"batter(?:y|ies)|solar panels?|nuclear (?:reactor|power plant)s?|power (?:plant|grid)s?|wind turbines?|dams?|toilets?|locks?|cameras?|telescopes?|microscopes?|printers?|radars?|radios?|televisions?|speakers?|microphones?|"
+     r"hearts?|lungs?|kidneys?|liver|stomach|digestive system|nervous system|immune system|circulatory system|brains?|eyes?|ears?|supply chains?|credit cards?|elevators?|escalators?|dishwashers?|washing machines?|"
+     r"motor(?:es)?|computador(?:es)?|processador(?:es)?|navegador(?:es)?|compilador(?:es)?|geladeiras?|ar[- ]condicionado|micro-?ondas|baterias?|pain(?:el|[eé]is) solar(?:es)?|usinas?|reator(?:es)?|c[aâ]meras?|cora[cç][aã]o|pulm(?:[aã]o|[oõ]es)|rins?|est[oô]mago|sistema (?:digestivo|nervoso|imunol[oó]gico|circulat[oó]rio)|c[eé]rebro|olhos?|ouvidos?|elevador(?:es)?|cart(?:[aã]o|[oõ]es) de cr[eé]dito)\b", {"system": 4}),
+    # a shape or a motion that formulas describe, seen in 3D with its sliders
+    (r"\b(parametric (?:curves?|surfaces?|equations?|plots?)|(?:curvas?|superf[ií]cies?|equa[cç][oõ]es) param[eé]tricas?|(?:double |triple )?helix|helices|(?:dupla |tripla )?h[eé]lices?|tor(?:us|i)\b(?! knots?)|"
+     r"toroids?|toroides?|hyperboloids?|hiperboloides?|hiperbol[oó]ides?|helicoids?|helicoides?|catenoids?|minimal surfaces?|superf[ií]cies? m[ií]nimas?|"
+     r"polar (?:curves?|equations?)|curvas? polar(?:es)?|cardioids?|cardi[oó]ides?|lemniscates?|lemniscatas?|(?:archimedean|logarithmic|golden|fibonacci) spirals?|"
+     r"espira(?:l|is) (?:de arquimedes|logar[ií]tmicas?|[aá]ureas?|de fibonacci)|fibonacci sphere|esfera de fibonacci|phyllotaxis|filotaxia|crystal (?:lattices?|structures?)|"
+     r"(?:rede|estrutura)s? cristalinas?|(?:3d|three[- ]dimensional) vector fields?|campos? vetoria(?:l|is) (?:em )?3d|(?:crank|piston|slider[- ]crank|cam|gear) mechanisms?|mecanismos? biela[- ]manivela|"
+     r"solenoids?|solenoides?|spirographs?|space curves?|curvas? espacia(?:l|is))\b", {"space": 4}),
+    (r"\b(derivations? of|derive (?:the|this|it|that|an?|newton\w*|einstein\w*)|dedu[cç][aã]o d[aeo]|deduz(?:a|ir)|prove (?:that|the|it|this)|"
+     r"(?:mathematical|formal|geometric|visual) proofs?|proofs? (?:that|by \w+)|proofs? of (?:the |a |an )?(?:[\w']+ ){0,3}?(?:theorems?|formulas?|identity|inequality|lemma|law|irrationality|infinitude|sum)|prove que|demonstr(?:e|ar|a[cç][aã]o) (?:que|d[aeo]|o|a)|"
+     r"solve (?:the |this |an? )?(?:equation|system|integral|inequality|problem)|resolv(?:a|er) (?:a |o |uma? )?(?:equa[cç][aã]o|sistema|integral|inequa[cç][aã]o)|"
+     r"quadratic formula|f[oó]rmula de bhaskara|step[- ]by[- ]step (?:solution|proof|derivation)|(?:integral|derivative|limit) of (?=\S*[x(^])|"
+     r"(?:integral|derivada|limite) de (?=\S*[x(^]))", {"math": 4}),
+    (r"\b(animate|animations? (?:of|showing|that|to)|animated (?:explanations?|proofs?|diagrams?|videos?|versions?)|anim(?:e|ar) (?:o|a|os|as|um|uma)|"
+     r"anima[cç](?:[aã]o|[oõ]es) (?:d[aeo]s?|sobre|que|mostrando)|(?:explica[cç][aã]o|prova|demonstra[cç][aã]o) animada|3 ?blue ?1 ?brown|3b1b|manim\w*)\b", {"motion": 3}),
+    (r"\b(teach me(?! how to| to\b)|(?:interactive |short |quick )?lessons? (?:on|about|in|for)|quiz(?:zes)?(?: me)?|(?:test|check) (?:me|my knowledge)|"
+     r"practi[cs]e (?:problems?|questions?|exercises?|with me)|exercises? (?:on|about|for)|(?:me )?ensin(?:e|a)(?:-me)?|aulas? (?:de|sobre)|li[cç](?:[aã]o|[oõ]es) (?:sobre|d[aeo])|"
+     r"exerc[ií]cios? (?:de|sobre)|me teste|teste(?: os)? meus conhecimentos|help me (?:learn|practi[cs]e|study)|me ajud[ae] a (?:aprender|praticar|estudar))\b", {"lesson": 5}),
+    (r"\b(spread ?sheets?|planilhas?|data sheets?|csv|excel (?:sheet|table|file)|(?:budget|expense|expenses|data|cost) (?:table|sheet)|"
+     r"tabela de (?:or[cç]amento|gastos|dados|custos)|analy[sz]e (?:this|these|my|the) (?:data|figures|numbers)|analis[ea]r? (?:estes|esses|os|meus) (?:dados|n[uú]meros))\b", {"sheet": 4}),
+    (r"\b((?:on|in|as|into|make|create|build|draw|show)(?: me)?(?: an?| the| my)? calendar|calendar (?:of|for|with|view)|calend[aá]rio (?:de|com|para|do|da)|"
+     r"(?:study|training|workout|meal|revision|content|travel|weekly|monthly|project|release) (?:plan|schedule)|schedule (?:of|for)|(?:plan|organi[sz]e) (?:my|our|the) (?:week|month|day|trip)|"
+     r"cronograma|plano (?:de (?:estudos?|treinos?|viagem|refei[cç][oõ]es)|semanal|mensal)|(?:planej|organiz)\w+ (?:minha|meu|nossa|a|o) (?:semana|m[eê]s|viagem|dia)|"
+     r"itinerary|roteiro de viagem)\b", {"calendar": 4}),
     # math
     (r"\b(y\s*=|f\s*\(\s*x\s*\)|parabola|par[aá]bola|sine wave|senoide|exponential growth curve|function graph|"
      r"gr[aá]fico da fun[cç][aã]o|quadratic|quadr[aá]tica|logarithm\w*)\b", {"function": 3}),
@@ -144,6 +191,25 @@ CUES = [
     (r"\b(architecture|arquitetura|ecosystem|ecossistema|network|rede|components? of|componentes d[aeo]|"
      r"how .{0,30} connect\w*|como .{0,30} (?:se )?conecta\w*|relationships?(?! between \w+ (?:per|and|vs)\b)|"
      r"rela[cç][oõ]es)\b", {"network": 2}),
+    # the newer chart types (charts.py), each by the question it answers
+    (r"\b(have in common|in common (?:with|between)|overlap between|t[eê]m em comum|em comum (?:com|entre))\b", {"venn": 4}),
+    (r"\b(project (?:plan|schedule|timeline)|(?:work|launch|release|construction) (?:plan|schedule)|cronograma|plano (?:de projeto|do projeto|de trabalho)|"
+     r"schedule for (?:the |a |my )?(?:project|launch|build|renovation|move))\b", {"gantt": 4}),
+    (r"\b(open,? high,? low,? (?:and )?close|abertura,? m[aá]xima,? m[ií]nima)\b", {"candlestick": 5}),
+    (r"\b(age (?:structure|pyramid)|population by age|age and sex|pir[aâ]mide et[aá]ria|estrutura et[aá]ria|popula[cç][aã]o por idade)\b", {"population_pyramid": 5}),
+    (r"\b(maslow\w*|hierarchy of needs|food pyramid|hierarquia d\w+ necessidades|pir[aâ]mide (?:alimentar|de maslow))\b", {"pyramid": 5}),
+    (r"\b((?:most )?(?:common|frequent) (?:words|terms) in|word frequenc\w+|palavras mais (?:comuns|frequentes|usadas) (?:em|n[aeo]s?|d[aeo]s?))\b", {"word_cloud": 4}),
+    (r"\b(urgent (?:and|vs\.?|versus|or) important|importan\w+ (?:and|vs\.?|versus|or) urgen\w+|effort (?:and|vs\.?|versus) (?:impact|value|gain)|impact (?:and|vs\.?|versus) effort|"
+     r"urgente (?:e|ou|versus) importante|esfor[cç]o (?:e|versus|x) impacto|impacto (?:e|versus|x) esfor[cç]o)\b", {"quadrant": 5}),
+    (r"\b(actuals? (?:vs\.?|versus|against) (?:targets?|plan|budget)|(?:vs\.?|versus|against) (?:the |our |their )?(?:targets?|goals?|quotas?)|realizado (?:vs\.?|versus|x) (?:meta|previsto|or[cç]ado))\b", {"bullet": 4}),
+    (r"\b((?:lows? and highs?|highs? and lows?|min(?:imum)? and max(?:imum)?|lowest and highest|m[ií]nimas? e m[aá]ximas?)(?: (?:temperatures?|prices?|values?|salar\w+|scores?|temperaturas?|pre[cç]os?|valores|sal[aá]rios?))?)\b", {"range": 4}),
+    (r"\b(agree or disagree|strongly (?:agree|disagree)|likert|concordam? ou discordam?)\b", {"bar_diverging": 4}),
+    (r"\b((?:rankings?|standings|league table|positions?) (?:over time|over the (?:years|season|decades)|by (?:year|season|week)|year by year)|"
+     r"(?:ranking|classifica[cç][aã]o|posi[cç][oõ]es) (?:ao longo d\w+|ano a ano|por (?:ano|rodada)))\b", {"bump": 4}),
+    (r"\b((?:by|per|in each|in every|across(?: the)?|of (?:all|the)) (?:u\.?s\.? |us |american |brazilian |fifty |50 |27 )?states|by state|each (?:us |american |brazilian )?state|"
+     r"(?:por|em cada|cada|d[oe]s) estados?(?: (?:brasileir|american)\w+)?)\b", {"tile_map": 4}),
+    (r"\b((?:trade|migration|transfers?|movement|com[eé]rcio|migra[cç][aã]o) (?:between|among|entre) [\w ,]+(?:,| and | e ) ?[\w ,]+)", {"chord": 3}),
+    (r"\b(warming stripes|climate stripes|listras do aquecimento)\b", {"stripes": 6}),
 ]
 _COMPILED = [(re.compile(p, _F), w) for p, w in CUES]
 _MEASURE = re.compile(r"\b(gdp|pib|population|popula[cç][aã]o|area|[aá]rea|income|renda|wealth|riqueza|"
@@ -170,7 +236,7 @@ PROCESS = re.compile(
     r"\bcomo\s+(?:[\w-]+\s+){0,5}?(?:aprende|aprendem|cresce|crescem|evolui|evoluem|se desenvolvem?|se espalham?|se reproduzem?|envelhecem?)\b|"
     r"\bwalk me through\b|\bwhat are the (?:steps|stages|phases)\b|\bsteps (?:to|for|of)\b|"
     r"\bcomo\s+(?:[\w-]+\s+){0,5}?(?:funcion\w*|[eé] feit[oa]|se forma\w*|acontece)\b|\bexpli\w*\s+(?:\w+\s+){0,2}?como\b|"
-    r"\bquais\s+(?:s[aã]o\s+)?(?:as\s+)?(?:etapas|fases|passos)\b", _F)
+    r"\bquais\s+(?:s[aã]o\s+)?(?:as\s+)?(?:etapas|fases|passos)\b|" + intent.THIRD_PERSON_PROCESS, _F)
 
 # No visual: the answer is a word, a number, a translation, code or small talk.
 NO_VISUAL = [
@@ -227,10 +293,23 @@ _MOLECULE = re.compile(r"\b(molecul\w*|mol[eé]cula\w*|ball[- ]and[- ]stick|chem
 _STRUCTURE = re.compile(r"\b(structure|estrutura|shape|formato|geometry|geometria|3d|model|modelo|bonds?|"
                         r"liga[cç]\w*|atoms?|[aá]tomos?|looks? like|parece)\b", _F)
 _SHOW = re.compile(r"\b(show|draw|display|render|visuali[sz]e|mostr\w*|desenh\w*|exib\w*)\b", _F)
+# "draw a house", "sketch me a cat": the whole message is one object to draw. Arnold draws objects as a 3D model
+# built from solids (there is no 2D drawing); a mind map of a house was the old outcome.
+_DRAW_OBJECT = re.compile(r"^\s*(?:please\s+|can you\s+|could you\s+|por favor\s+)?(?:draw|sketch|render|build|sculpt|"
+                          r"desenhe|desenha|esboce|renderize|construa)\s+(?:me\s+|for me\s+)?(?:an?|the|some|um|uma|o|a)\s+"
+                          r"(?:(?:picture|image|drawing|imagem|desenho)\s+(?:of|de|do|da)\s+(?:an?\s+|the\s+|um\s+|uma\s+)?)?"
+                          r"([\w'-]+(?:\s+[\w'-]+){0,3}?)\s*(?:please|por favor)?\s*[.!?]*\s*$", _F)
+_NOT_AN_OBJECT = re.compile(r"\b(chart|graph|plot|diagram|flow ?chart|maps?|globe|timeline|table|mind ?map|infographic|"
+                            r"visual\w*|gr[aá]fico|diagrama|fluxograma|mapa|tabela|linha do tempo|"
+                            # "draw the steps to make bread": a procedure, not an object
+                            r"steps?|stages?|phases?|process\w*|procedures?|how|why|to|of|etapas?|passos?|"
+                            r"fases?|processos?|como|para|de)\b", _F)
 # "the structure of propanoic acid", "draw hexane": a chemical name the table does not have (the model then
 # lists the atoms, checked for valence). Only these name endings, and only beside a structure word or a
 # drawing verb, so "the structure of the purpose" or "show me the engine" are not molecules.
-_CHEM_NAME = r"(?:[a-z]{2,}(?:ane|ene|yne|anol|enol|anal|anone|oic acid|ic acid|amine|amide|aldehyde|ether|ester)|" \
+# -ane/-ene/-yne names only on a carbon-chain stem ("hexane", "ethylene"; never "airplane" or "hurricane")
+_CHEM_NAME = r"(?:[a-z]*(?:meth|eth|prop|but|pent|hex|hept|oct|non|dec|benz|tolu|styr|cyclo|vinyl|acetyl)[a-z]*" \
+             r"(?:ane|ene|yne|anol|enol|anal|anone)|[a-z]{2,}(?:oic acid|ic acid|amine|amide|aldehyde|ether|ester)|" \
              r"[a-z]{3,}(?:ose|ide|ate) (?:molecule|mol[eé]cula)|[aá]cido [a-z]{3,}(?:oico|ico))"
 _CHEM = re.compile(r"\b(?:(?:structure|shape|geometry|3d model|model|estrutura|geometria|formato|modelo)\s+(?:of|da|do|de)\s+"
                    r"(?:an?\s+|the\s+|o\s+|a\s+)?" + _CHEM_NAME + r"|(?:show|draw|display|render|mostr\w*|desenh\w*)\s+"
@@ -279,6 +358,9 @@ def suggest(text: str) -> Suggestion:
     if len(s.countries) >= 2 and _MEASURE.search(text):
         scores["bar_horizontal" if len(s.countries) >= 5 else "bar"] = scores.get("bar", 0) + 3
         scores["map"] = scores.get("map", 0) + 1
+    if "compare" in scores and _MEASURE.search(text):
+        # "compare the GDP of the G7": figures to compare are bars; the table is for qualities ("cats and dogs")
+        scores["bar"] = max(scores.get("bar", 0), scores["compare"] + 1)
     if s.countries:
         if "globe" in scores or "map" in scores:
             scores["globe" if len(s.countries) <= 2 and "map" not in scores else "map"] = \
@@ -319,13 +401,16 @@ def suggest(text: str) -> Suggestion:
         scores["function"] = scores.get("function", 0) + 4
     elif scores.get("function", 0) < 3:
         scores.pop("function", None)
+    obj = _DRAW_OBJECT.match(text)
+    if obj and max(scores.values(), default=0) < 3 and not _NOT_AN_OBJECT.search(obj.group(1)):
+        scores["model"] = 3                        # "draw a house": an object, built in 3D (a specific cue wins)
     s.scores = scores
     s.types = sorted(scores, key=lambda t: (-scores[t], list(_ORDER).index(t) if t in _ORDER else 99))
     return s
 
 
 _ORDER = ("double_slit", "pendulum", "projectile", "vectorscope", "harmonics", "spring", "wave", "orbit",
-          "solar_system", "molecule", "atom", "surface", "model", "shapes", "function", "globe", "map", "line", "bar_race", "donut", "proportion",
+          "solar_system", "molecule", "atom", "logic", "space", "system", "dynamics", "math", "lesson", "calendar", "sheet", "surface", "model", "shapes", "function", "motion", "globe", "map", "line", "bar_race", "donut", "proportion",
           "bar_horizontal", "dumbbell", "histogram", "boxplot", "scatter", "sankey", "funnel", "waterfall", "pareto",
           "heatmap", "radar", "stats", "timeline", "flowchart", "cycle", "hierarchy", "mind_map", "compare",
           "bar_grouped", "network", "gauge", "bar", "treemap")
@@ -336,8 +421,12 @@ def _long_labels(cats: list[str]) -> bool:
     return bool(cats) and (sum(len(c) for c in cats) / len(cats) > 11 or max(len(c) for c in cats) > 18)
 
 
-def refine_plot(spec: dict) -> dict:
-    """A better chart type for the data, when the chosen one would mislead or read badly. Data unchanged."""
+def refine_plot(spec: dict, keep: bool = False) -> dict:
+    """A better chart type for the data, when the chosen one would mislead or read badly. Data unchanged.
+
+    ``keep``: the user named this chart type ("a line chart of ..."). Then only what cannot be drawn as asked
+    is changed (negative parts of a whole, a radar with two axes, a dumbbell without two series...); a line over
+    unordered categories or bars over many years stay as asked."""
     if spec.get("kind") != "plot":
         return spec
     spec = copy.deepcopy(spec)
@@ -347,11 +436,11 @@ def refine_plot(spec: dict) -> dict:
         items = spec["items"]
         if any(x["value"] < 0 for x in items):
             return _items_to_bars(out, "bar")
-        if chart in ("pie", "donut", "rose") and len(items) > 8:
+        if chart in ("pie", "donut", "rose") and len(items) > (12 if keep else 8):
             out["chart"] = "treemap" if len(items) <= 40 else "bar_horizontal"
             if out["chart"] == "bar_horizontal":
                 return _items_to_bars(out, "bar_horizontal")
-        elif chart == "pie" and len(items) > 6:
+        elif chart == "pie" and len(items) > 6 and not keep:
             out["chart"] = "donut"
         elif chart == "funnel":
             values = [x["value"] for x in items]
@@ -367,19 +456,19 @@ def refine_plot(spec: dict) -> dict:
         cats, series = spec["categories"], spec["series"]
         n_series, n_cats = len(series), len(cats)
         is_ordered = ordered(cats)
-        if chart in ("line", "area", "area_stacked") and not is_ordered and n_cats <= 12:
+        if chart in ("line", "area", "area_stacked") and not is_ordered and n_cats <= 12 and not keep:
             out["chart"] = "bar" if n_series == 1 else "bar_grouped"
-        elif chart in ("line", "area") and n_cats == 2 and n_series >= 2:
+        elif chart in ("line", "area") and n_cats == 2 and n_series >= 2 and not keep:
             out["chart"] = "dumbbell" if n_series == 2 else "bar_grouped"
         elif chart == "bar" and n_series > 1:
-            out["chart"] = "line" if is_ordered and n_cats >= 6 else "bar_grouped"
+            out["chart"] = "line" if is_ordered and n_cats >= 6 and not keep else "bar_grouped"
         elif chart == "bar" and is_ordered and n_cats >= 12:
-            out["chart"] = "line" if n_cats >= 20 else "bar"
+            out["chart"] = "line" if n_cats >= 20 and not keep else "bar"
         elif chart == "bar" and (_long_labels(cats) or n_cats > 12) and not is_ordered:
             out["chart"] = "bar_horizontal"
         elif chart in ("bar_grouped", "bar_stacked") and n_series == 1:
             out["chart"] = "bar_horizontal" if _long_labels(cats) or n_cats > 12 else "bar"
-        elif chart == "bar_grouped" and is_ordered and n_cats >= 10:
+        elif chart == "bar_grouped" and is_ordered and n_cats >= 10 and not keep:
             out["chart"] = "line"
         elif chart == "radar" and (n_cats < 3 or n_series > 3):
             out["chart"] = "bar_grouped" if n_series > 1 else "bar"
@@ -425,7 +514,11 @@ QUANTITATIVE = re.compile(
     r"budget|or[cç]amento|sales|vendas|revenue|receita|income|renda|wages?|salary|salaries|sal[aá]rios?|emissions?|emiss[oõ]es|"
     r"temperature|temperatura|distribution|distribui[cç][aã]o|composition|composi[cç][aã]o|proportion|breakdown|"
     r"split (?:between|among|across|by)|dividid[oa]s? (?:entre|por)|"
-    r"propor[cç][aã]o|average|m[eé]dia|size|tamanho|speed|velocidade|mass|massa)\b", re.I)
+    r"propor[cç][aã]o|average|m[eé]dia|size|tamanho|speed|velocidade|mass|massa|"
+    # measures named on their own ("a graph of the inflation in Brazil", "the economy of Japan")
+    r"inflation|infla[cç][aã]o|unemployment|desemprego|interest rates?|juros|econom(?:y|ies)|economia|"
+    r"exports?|exporta[cç][oõ]es|imports?|importa[cç][oõ]es|debt|d[ií]vida|wealth|riqueza|production|produ[cç][aã]o|"
+    r"consumption|consumo|life expectancy|expectativa de vida|literacy|alfabetiza[cç][aã]o|per capita)\b", re.I)
 
 
 def quantitative(question: str, answer: str = "") -> bool:
@@ -562,10 +655,16 @@ def _items_to_bars(spec: dict, chart: str) -> dict:
 def convert_plot(spec: dict, chart: str) -> dict:
     """Redraw the same data as another chart type when the data family allows it (for "as a pie" edits);
     returns the spec unchanged when it does not."""
+    from . import best, charts
     from .spec import CATEGORICAL, PARTS_OF_WHOLE
 
     if spec.get("kind") != "plot" or chart == spec["chart"]:
         return spec
+    drawn = best.possible(spec, chart)
+    if drawn is not None:
+        return best.tidy(copy.deepcopy(drawn))
+    if chart in charts.CHARTS:
+        return spec                              # it needs data this visual does not hold
     spec = copy.deepcopy(spec)
     out = dict(spec)
     if chart in PARTS_OF_WHOLE and "categories" in spec and len(spec["series"]) >= 1 and chart != "sunburst":

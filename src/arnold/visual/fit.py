@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import catalog, choose, geo, numwords
+from . import catalog, charts, choose, geo, numwords
 
 _F = re.I | re.U
 
@@ -59,6 +59,84 @@ REGIONS = {
     "leste europeu": [], "europa central": [], "the mediterranean": [], "mediterraneo": [],
     "the caribbean": [], "caribe": [], "antarctica": ["010"], "antartida": ["010"],
 }
+# The countries of a continent or a wider region (UN M49 regions, ISO numeric ids as in countries.json), shown when
+# the region itself is asked to be seen ("draw me a 3D globe with Asia highlighted" drew Australia). Only for that:
+# in ``REGIONS`` a continent stays context, so "the history of Europe" is not read as a place to locate. Left out:
+# specks far from any continent (British Indian Ocean Territory, French Southern Lands, Heard Island, Saint Helena).
+_M49 = {
+    "northern africa": "012 818 434 504 729 788 732",
+    "eastern africa": "108 174 262 232 231 404 450 454 480 508 646 690 706 728 800 834 894 716",
+    "middle africa": "024 120 140 148 178 180 226 266 678",
+    "southern africa": "072 748 426 516 710",
+    "western africa": "204 854 132 384 270 288 324 624 430 466 478 562 566 686 694 768",
+    "central asia": "398 417 762 795 860",
+    "eastern asia": "156 344 446 392 408 410 496 158",
+    "south-eastern asia": "096 116 360 418 458 104 608 702 764 626 704",
+    "southern asia": "004 050 064 356 364 462 524 586 144",
+    "western asia": "051 031 048 196 268 368 376 400 414 422 512 634 682 275 760 792 784 887",
+    "eastern europe": "112 100 203 348 616 498 642 643 703 804",
+    "northern europe": "248 208 233 234 246 831 352 372 833 832 428 440 578 752 826",
+    "southern europe": "008 020 070 191 300 336 380 470 499 807 620 674 688 705 724",
+    "western europe": "040 056 250 276 438 442 492 528 756",
+    "caribbean": "660 028 533 044 052 092 136 192 531 212 214 308 332 388 500 630 652 659 662 663 670 534 780 796 850",
+    "central america": "084 188 222 320 340 484 558 591",
+    "south america": "032 068 076 152 170 218 238 239 328 600 604 740 858 862",
+    "northern america": "060 124 304 666 840",
+    "australia and new zealand": "036 554 574",
+    "melanesia": "242 540 598 090 548",
+    "micronesia": "316 296 584 583 520 580 585",
+    "polynesia": "016 184 258 570 612 882 776 876",
+    "antarctica": "010",
+}
+_M49 = {k: v.split() for k, v in _M49.items()}
+
+
+def _union(*names: str) -> list[str]:
+    return [c for n in names for c in _M49[n]]
+
+
+_AFRICA = ("northern africa", "eastern africa", "middle africa", "southern africa", "western africa")
+_ASIA = ("central asia", "eastern asia", "south-eastern asia", "southern asia", "western asia")
+_EUROPE = ("eastern europe", "northern europe", "southern europe", "western europe")
+_OCEANIA = ("australia and new zealand", "melanesia", "micronesia", "polynesia")
+CONTINENTS = {
+    "africa": _union(*_AFRICA), "asia": _union(*_ASIA), "europe": _union(*_EUROPE),
+    "north america": _union("northern america", "central america", "caribbean"),
+    "south america": _M49["south america"], "oceania": _union(*_OCEANIA), "antarctica": _M49["antarctica"],
+    "latin america": _union("central america", "caribbean", "south america"),
+    "eastern europe": _M49["eastern europe"], "western europe": _M49["western europe"],
+    "southern europe": _M49["southern europe"], "northern europe": _M49["northern europe"],
+    "central europe": "276 616 203 703 040 348 756 438 705".split(),
+    "the caribbean": _M49["caribbean"],
+    "the mediterranean": "724 250 492 380 470 705 191 070 499 008 300 792 196 760 422 376 275 818 434 788 012 504".split(),
+}
+for _pt, _en in (("europa", "europe"), ("america do norte", "north america"), ("america do sul", "south america"),
+                 ("america latina", "latin america"), ("europa oriental", "eastern europe"),
+                 ("leste europeu", "eastern europe"), ("europa ocidental", "western europe"),
+                 ("europa central", "central europe"), ("caribe", "the caribbean"),
+                 ("mediterraneo", "the mediterranean"), ("antartida", "antarctica")):
+    CONTINENTS[_pt] = CONTINENTS[_en]
+# how a region is titled when it is shown (keys as matched: folded, lower case)
+REGION_TITLES = {"europa": "Europa", "asia": "Asia", "africa": "Africa", "oceania": "Oceania",
+                 "america do norte": "América do Norte", "america do sul": "América do Sul",
+                 "america latina": "América Latina", "europa oriental": "Europa Oriental",
+                 "leste europeu": "Leste Europeu", "europa ocidental": "Europa Ocidental",
+                 "europa central": "Europa Central", "caribe": "Caribe", "mediterraneo": "Mediterrâneo",
+                 "antartida": "Antártida", "the caribbean": "The Caribbean", "the mediterranean": "The Mediterranean"}
+
+
+def region_members(region: str) -> list[str]:
+    """The countries to highlight for a region asked to be seen: the named group, else its continent."""
+    return REGIONS.get(region) or CONTINENTS.get(region, [])
+
+
+def region_title(region: str, pt: bool = False) -> str:
+    title = REGION_TITLES.get(region) or region.title()
+    if pt:
+        title = {"Asia": "Ásia", "Africa": "África", "Oceania": "Oceania"}.get(title, title)
+    return title
+
+
 _REGION_RE = re.compile(r"\b(" + "|".join(sorted((re.escape(k) for k in REGIONS), key=len, reverse=True)) + r")\b")
 
 PROCEDURE = re.compile(
@@ -91,9 +169,10 @@ ASPECTS = re.compile(
     r"main points|key points|pillars?|causas?|motivos?|raz[oõ]es|por ?que|fatores|aspectos|efeitos|consequ[eê]ncias|"
     r"impactos|benef[ií]cios|caracter[ií]sticas|componentes|elementos|princ[ií]pios|ideias|vis[aã]o geral|resumo|"
     r"pontos principais|pilares)\b", _F)
+# "interactive" is how the user wants the visual, not a relationship in the subject ("an interactive simulation")
 RELATIONS = re.compile(
-    r"\b(relationships?|relations?|relate[sd]?|connect\w*|links? between|interact\w*|architecture|ecosystem|network|"
-    r"structure of|depend\w*|food (?:web|chain)|rela[cç][aã]o|rela[cç][oõ]es|conex\w*|conect\w*|intera[cç]\w*|"
+    r"\b(relationships?|relations?|relate[sd]?|connect\w*|links? between|interact(?!ive)\w*|architecture|ecosystem|network|"
+    r"structure of|depend\w*|food (?:web|chain)|rela[cç][aã]o|rela[cç][oõ]es|conex\w*|conect\w*|intera[cç](?!tiv)\w*|"
     r"arquitetura|ecossistema|rede|estrutura d|depend\w*|cadeia alimentar)\b", _F)
 TIME_SERIES = re.compile(
     r"\b(since|over (?:the )?(?:years|decades|time|centur\w*|last)|trend|growth|grew|evolution of|changed?|per year|"
@@ -146,6 +225,43 @@ TEMPLATES = tuple(t for t, e in catalog.CATALOG.items() if e.get("template") or 
 PARTS_TYPES = ("pie", "donut", "treemap", "sunburst", "proportion", "bar_stacked", "area_stacked")
 TIME_TYPES = ("line", "area", "area_stacked", "bar_race")
 
+# The form a request asks for, when it names one without naming an exact type: "a graph of", "a chart
+# about", "plot ...", "in 3D", "a 3D visualization of", "a simulation of". The visual must have that form;
+# the subject's cue words only choose within it ("a 3D visualization of the water cycle" is a 3D model,
+# never a cycle diagram; "a chart of the planets by size" is a chart, not the 3D solar system).
+FAMILIES = {
+    # a surface plot is a plot too ("plot z = sin(x)*cos(y)")
+    "chart": tuple(t for t, e in catalog.CATALOG.items() if e["kind"] == "plot") + ("stats", "proportion", "surface"),
+    "3d": ("model", "molecule", "surface", "solar_system", "atom", "shapes", "globe", "lab", "space"),
+    "sim": tuple(t for t, e in catalog.CATALOG.items() if e["kind"] in ("sim", "orbit")) + ("lab", "dynamics", "space"),
+}
+# a map of the same figures may accompany a chart, never stand in for it
+COMPANIONS = {"chart": ("map",)}
+_FAMILY_RE = [
+    ("3d", re.compile(
+        r"\b(?:in|em)\s+3\s*-?d\b|\b3\s*-?d\s+(?:models?|visuali[sz]ations?|views?|renders?|renderings?|scenes?|"
+        r"animations?|images?|pictures?|drawings?|representations?|versions?|objects?|shapes?|structures?|diagrams?|"
+        r"illustrations?|reconstructions?|sculptures?|surfaces?)\b|\bthree[- ]dimensional\b|\btridimensiona(?:l|is)\b|"
+        r"\b(?:modelos?|visualiza[cç](?:[aã]o|[oõ]es)|representa[cç][aã]o|imagem|desenho|vis[aã]o|objetos?|cena|"
+        r"estrutura)\s+(?:em\s+)?3\s*-?d\b", _F)),
+    ("sim", re.compile(r"\bsimulat(?:e|es|ed|ing|ion|ions|or)\b|\bsimul(?:e|ar|a[cç][aã]o|a[cç][oõ]es|ador)\b", _F)),
+    # chart words, but not a flowchart, an org chart, a mind map, graph theory, a knowledge graph or a story's plot
+    ("chart", re.compile(
+        r"(?<!flow )(?<!flow-)(?<!org )(?<!organization )(?<!organizational )\bcharts?\b|"
+        r"(?<!knowledge )(?<!dependency )(?<!network )(?<!call )(?<!scene )(?<!social )\bgraphs?\b"
+        r"(?!\s+(?:theory|theories|database|databases|neural|algorithm|algorithms|traversal|coloring|colouring))|"
+        r"(?<!the )\bplot(?:s|ted|ting)?\b(?!\s+(?:twist|twists|hole|holes|summary|line))|"
+        r"\bgr[aá]ficos?\b|\bplot(?:ar|e)\b", _F)),
+]
+
+
+def requested_family(text: str) -> Optional[str]:
+    """The form the user asked for ("chart", "3d", "sim"), or None when the wording names none."""
+    for family, pattern in _FAMILY_RE:
+        if pattern.search(text or ""):
+            return family
+    return None
+
 
 @dataclass
 class Signals:
@@ -177,6 +293,8 @@ class Signals:
     topic: bool = False
     list_items: int = 0
     named: Optional[str] = None                       # a type the user named ("as a timeline", "mind map")
+    named_all: list = field(default_factory=list)     # every type named ("a timeline and a map of Rome")
+    family: Optional[str] = None                      # the form asked for ("a graph of", "in 3D"): FAMILIES
     cues: dict = field(default_factory=dict)          # choose.suggest scores for the question
     # No answer exists yet (an explicit request is drawn first): what the question asks for decides, and
     # the model supplies the dates, figures and steps the answer-based checks would otherwise look for.
@@ -190,7 +308,32 @@ class Signals:
         return self.location and bool(self.regions or self.answer_places)
 
 
+# What a rule of change can simulate ("simulate a bank account", "a simulation of two species"): written as rates.
+CHANGES = re.compile(r"\b(populations?|species|rabbits?|foxes|wolves|bacteria|growth|grows?|decay\w*|cool(?:s|ing)|heat(?:s|ing)|savings?|interest|debts?|loans?|bank account|"
+                     r"drugs?|doses?|medicine|caffeine|blood|reactions?|reactants?|tanks?|reservoirs?|lakes?|predators?|prey|ecosystems?|supply and demand|"
+                     r"popula[cç](?:[aã]o|[oõ]es)|esp[eé]cies?|coelhos?|raposas?|lobos?|bact[eé]rias?|cresc\w+|deca\w+|resfria\w*|esfria\w*|aquec\w+|poupan[cç]a|juros|d[ií]vidas?|"
+                     r"empr[eé]stimos?|rem[eé]dios?|cafe[ií]na|sangue|rea[cç](?:[aã]o|[oõ]es)|tanques?|reservat[oó]rios?|predador\w*|presas?|ecossistemas?|oferta e demanda)\b", _F)
+# What moves or bends in space by a law ("simulate a tornado", "a 3D simulation of a satellite"): written as a scene.
+MOVES = re.compile(r"\b(tornado\w*|hurricanes?|cyclones?|whirlpools?|vort(?:ex|ices)|galax(?:y|ies)|comets?|asteroids?|satellites?|moons?|planets?|rings? of saturn|saturn'?s rings?|eclipses?|tides?|rockets?|"
+                   r"(?:bouncing|falling|rolling|spinning|thrown) \w+|balls?|spinning tops?|roller ?coasters?|ferris wheels?|carousels?|wheels?|gears?|pistons?|cranks?|engines?|turbines?|propellers?|fans?|windmills?|"
+                   r"cannons?|catapults?|trebuchets?|springs?|ropes?|chains?|bridges?|magnets?|electrons?|protons?|ions?|dna|helix|helices|proteins?|crystals?|lattices?|jellyfish|"
+                   r"earthquakes?|seismic|solar flares?|fountains?|fireworks?|rain|snow\w*|smoke|sand|swarms?|schools? of fish|kites?|flags?|"
+                   r"furac(?:[aã]o|[oõ]es)|ciclones?|redemoinhos?|v[oó]rtices?|gal[aá]xias?|cometas?|aster[oó]ides?|sat[eé]lites?|luas?|planetas?|an[eé]is de saturno|mar[eé]s?|foguetes?|bolas?|pi[aã]o|montanha[- ]russa|"
+                   r"roda[- ]gigante|rodas?|engrenagens?|pist(?:[aã]o|[oõ]es)|manivelas?|motor(?:es)?|turbinas?|h[eé]lices?|canh(?:[aã]o|[oõ]es)|molas?|cordas?|pontes?|[ií]m[aã]s?|el[eé]trons?|pr[oó]tons?|prote[ií]nas?|cristais|"
+                   r"terremotos?|chafariz(?:es)?|fogos de artif[ií]cio|chuva|neve|fuma[cç]a|areia|enxames?|pipas?|bandeiras?)\b", _F)
+OWN_KINDS = ("dynamics", "space", "system", "math", "motion", "lesson", "logic", "sheet", "calendar")      # kind_catalog.py: asked for by name or by subject
+
+SIMULATED = re.compile(r"\bsimulat(?:e|es|ed|ing|ion|ions|or)\b|\bsimul(?:e|ar|a[cç][aã]o|a[cç][oõ]es|ador)\b", _F)
+
 _NAMED = [
+    ("system", r"system diagrams?|block diagrams?|architecture diagrams?|diagramas? de (?:blocos|sistema|arquitetura)|data[- ]?flow diagrams?|pipeline diagrams?"),
+    ("space", r"interactive (?:3d )?scenes?|cenas? (?:3d )?interativas?|3d simulations?|simula[cç](?:[aã]o|[oõ]es) (?:em )?3d|parametric (?:curves?|surfaces?|plots?)|(?:curvas?|superf[ií]cies?) param[eé]tricas?"),
+    ("logic", r"truth[- ]tables?|tabelas?[- ]verdade|logic(?:al)? circuits?|circuitos? l[oó]gicos?"),
+    ("calendar", r"(?:as|in|on|into|to) (?:a |the |my )?calendar|calendar (?:of|for|with|view)|(?:no|num|em|como)(?: um)? calend[aá]rio|calend[aá]rio (?:de|com|para)"),
+    ("sheet", r"spread ?sheets?|planilhas?|data sheets?"),
+    ("lesson", r"quiz(?:zes)?|(?:interactive |short |quick )?lessons? (?:on|about|for)|aulas? sobre|li[cç](?:[aã]o|[oõ]es) (?:sobre|d[aeo])"),
+    ("motion", r"animate (?:the|an?|how|why|this|that|it)|anim(?:e|ar) (?:o|a|um|uma|como|isso)|animated (?:explanations?|proofs?|diagrams?|videos?)|manim|3blue1brown|(?:explica[cç][aã]o|prova|demonstra[cç][aã]o) animada"),
+    ("math", r"derivations?|(?:mathematical|formal|geometric) proofs?|worked solutions?|dedu[cç][aã]o matem[aá]tica|demonstra[cç][aã]o matem[aá]tica"),
     ("mind_map", r"mind ?maps?|mapa mental|concept map|mapa conceitual"),
     ("flowchart", r"flow ?charts?|fluxogramas?|process diagram|diagrama de processo|decision tree"),
     ("timeline", r"time ?lines?|linha do tempo|cronologia"),
@@ -202,7 +345,8 @@ _NAMED = [
                  r"geometria molecular"),
     ("surface", r"surface plots?|3d (?:surface|plot|graph)s?|gr[aá]ficos? 3d|superf[ií]cie 3d|gr[aá]fico de superf[ií]cie"),
     ("globe", r"globe|globo|3d (?:earth|map)"),
-    ("map", r"(?<!mind )(?<!mental )\bmap\b|world map|mapa(?! mental| conceitual)|mapa-?m[uú]ndi"),
+    ("map", r"(?:geographic(?:al)?|world|city|country) heat ?maps?|heat ?maps? (?:of|on|over|across) the (?:world|globe|planet|earth)|mapa de calor (?:geogr[aá]fico|do mundo|do planeta)|"
+            r"(?:country|world|countries) tile ?maps?|tile ?maps? of (?:the )?(?:countries|world|europe|africa|asia)|mapa de blocos (?:d[oe]s pa[ií]ses|do mundo|da europa)|(?<!mind )(?<!mental )\bmap\b|world map|mapa(?! mental| conceitual)|mapa-?m[uú]ndi"),
     ("compare", r"comparison table|tabela comparativa|side[- ]by[- ]side table|table|tabela"),
     ("stats", r"key figures|in numbers|em n[uú]meros|kpis?"),
     ("line", r"line (?:chart|graph)|gr[aá]fico de linhas?"),
@@ -219,16 +363,47 @@ _NAMED = [
     ("waterfall", r"waterfall|cascata"),
     ("gauge", r"gauge|speedometer|veloc[ií]metro"),
     ("bar_race", r"bar race|race chart|corrida de barras"),
+    *((chart, entry["named"]) for chart, entry in charts.CHARTS.items()),
 ]
 _NAMED_RE = [(t, re.compile(r"\b(?:" + p + r")\b", _F)) for t, p in _NAMED]
 
 
+def _named_spans(text: str) -> list:
+    """(start, end, type) of each type named, a name inside a longer one left out ("heat map" is not a map,
+    "line chart" inside "time line chart" neither)."""
+    found = [(m.start(), m.end(), t) for t, pattern in _NAMED_RE for m in pattern.finditer(text or "")]
+    found.sort(key=lambda f: (f[0], f[0] - f[1]))
+    kept: list = []
+    for start, end, type_id in found:
+        if any(start < e and s < end for s, e, _ in kept):
+            continue
+        kept.append((start, end, type_id))
+    return kept
+
+
+def without_names(text: str) -> str:
+    """The message without the visual types it names: what is left is its subject."""
+    for start, end, _ in reversed(_named_spans(text)):
+        text = f"{text[:start]} {text[end:]}"
+    return text
+
+
 def named_type(text: str) -> Optional[str]:
     """The visual type the user named in the message, if any ("show it as a timeline")."""
-    for type_id, pattern in _NAMED_RE:
-        if pattern.search(text or ""):
+    named = {t for _, _, t in _named_spans(text)}
+    for type_id, _ in _NAMED_RE:
+        if type_id in named:
             return type_id
     return None
+
+
+def named_types(text: str) -> list:
+    """Every visual type named, in the order written: "a bar chart and a map of…" is two visuals."""
+    out: list = []
+    for _, _, type_id in _named_spans(text):
+        if type_id not in out:
+            out.append(type_id)
+    return out
 
 
 def _count_dates(answer: str) -> int:
@@ -290,19 +465,50 @@ def signals(question: str, answer: str = "") -> Signals:
     s.topic = bool(TOPIC.search(q))
     s.list_items = len(_LIST_ITEM.findall(a))
     s.named = named_type(q)
+    s.named_all = named_types(q)
     s.cues = choose.suggest(q).scores
+    s.family = requested_family(q)
+    if s.family == "chart" and not _measured(q, a) and (s.process or s.kinds or s.relations or s.aspects or s.cycle
+                                                        or s.compare):
+        s.family = None                              # "a chart of the steps to bake bread": "chart" said of a diagram
+    if s.family == "chart":
+        s.quantities = True                          # asking for a chart says there is something to measure
+    if s.family and not any(_fits(t, s, True) for t in FAMILIES[s.family]):
+        s.family = None                              # "simulate the stock market": no such form here; the subject decides
     return s
+
+
+def _measured(question: str, answer: str) -> bool:
+    """Something to measure beyond a bare number or the word "compare" ("world war 1", "compare cats and dogs")."""
+    return choose.quantitative(re.sub(r"\d+|\bcompar\w*|\bvs\b\.?|\bversus\b", " ", question, flags=re.I), answer)
 
 
 def fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
     """May ``type_id`` show this question and answer? (the veto; True = allowed)"""
+    if s.named == type_id or type_id in s.named_all:
+        return True                                   # the user asked for exactly this
+    if s.family and s.named is None and type_id not in FAMILIES[s.family]:
+        # the form the user asked for ("a graph of", "in 3D"): a map of the same figures may accompany a chart
+        if type_id not in COMPANIONS.get(s.family, ()):
+            return False
+    return _fits(type_id, s, explicit)
+
+
+def _fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
+    """The veto by what the question and answer offer, whatever form was asked for."""
     entry = catalog.CATALOG.get(type_id)
     if entry is None:
         return False
     if s.named == type_id:
-        return True                                   # the user asked for exactly this
+        return True
     kind = entry["kind"]
     cue = s.cues.get(type_id, 0)
+    if type_id in OWN_KINDS:
+        if type_id == "space" and s.family in ("sim", "3d") and explicit and SIMULATED.search(s.question):
+            return cue >= 3 or bool(MOVES.search(s.question))      # "simulate a tornado"; "a 3D model of a rocket" is solids
+        return cue >= 3 or (type_id == "dynamics" and s.family == "sim" and explicit and bool(CHANGES.search(s.question)))
+    if type_id == "model" and s.family == "3d":
+        return True                                   # "a 3D visualization of X": built from solids, whatever X is
     if type_id in TEMPLATES or kind == "scene" or type_id == "function":
         return cue >= 3                               # a simulation or 3D model of its own subject only
     geographic = s.geographic
@@ -347,13 +553,18 @@ def fits(type_id: str, s: Signals, explicit: bool = False) -> bool:
                                                                   s.question, re.I)))
     if type_id == "stats":
         return s.quantities and (s.numbers >= 2 or s.ahead)
+    if type_id in charts.CHARTS:
+        # Every other chart needs its own words in the question; the plain ones cover the rest, and ``best.py`` turns
+        # a plain one into any of these when the figures ask for it.
+        return cue >= 3 and (s.quantities or charts.CHARTS[type_id]["shape"] in ("sets", "tasks", "matrix", "groups") or type_id in ("pyramid", "word_cloud"))
     # data charts: only with something measurable, and only the families that suit it
     if not s.quantities:
         return False
+    chart_ahead = s.ahead and s.family == "chart"    # "a chart of X" before any answer: the model brings the figures
     if type_id in TIME_TYPES:
-        return s.time_series or s.dates >= 3 or cue >= 3
+        return s.time_series or s.dates >= 3 or cue >= 3 or (chart_ahead and type_id != "bar_race")
     if type_id in ("pie", "donut", "treemap", "sunburst"):
-        return s.parts or s.percents >= 2 or cue >= 3
+        return s.parts or s.percents >= 2 or cue >= 3 or (chart_ahead and type_id in ("pie", "donut"))
     if type_id in ("scatter", "bubble"):
         return s.correlation or cue >= 3
     if type_id in ("histogram", "boxplot"):
@@ -390,6 +601,8 @@ def ranked(s: Signals, explicit: bool = False) -> list[str]:
             (not s.places and len(s.answer_places) >= 3)
         add("map" if many else "globe", 6 if s.location else 3)
         add("globe" if many else "map", 2)
+        if s.quantities and not s.location and not many:
+            add("bar", 2.5)                           # "the economy of Japan": its figures first, the place after
     if s.process:
         add("flowchart", 5)
     elif s.numbered >= 4:
@@ -429,8 +642,12 @@ def ranked(s: Signals, explicit: bool = False) -> list[str]:
         add("network", 3)                             # people, parts, systems; not two measures of the same things
     if measures_related:
         add("scatter", 3)                             # "the relationship between GDP and life expectancy"
+    if s.family == "3d":
+        add("model", 2)                               # the generic 3D form, behind a specific one (molecule, globe...)
     fitting = [t for t in score if score[t] > 0 and fits(t, s, explicit)]
-    return sorted(fitting, key=lambda t: (-score[t], catalog.TYPE_IDS.index(t)))
+    # the form asked for leads ("the economy of Japan in a chart": a chart, then perhaps its map)
+    members = FAMILIES.get(s.family, ()) if s.family else ()
+    return sorted(fitting, key=lambda t: (bool(members) and t not in members, -score[t], catalog.TYPE_IDS.index(t)))
 
 
 def best(s: Signals, explicit: bool = False) -> Optional[str]:
@@ -452,8 +669,14 @@ def check_panels(panels: list, s: Signals, explicit: bool = False) -> list:
             choice = next((t for t in order if t not in used and t != type_id), None)
         if choice and choice not in [x for x, _ in out]:
             out.append((choice, focus if choice == type_id else ""))
-    if s.location and s.geographic and not s.process and out and out[0][0] not in ("globe", "map"):
+    if s.location and s.geographic and not s.process and out and out[0][0] not in ("globe", "map") \
+            and s.family is None:
         geo_type = next((t for t in order if t in ("globe", "map")), None)
         if geo_type:                                  # "where is X?" starts with the place itself
             out = [(geo_type, "")] + [p for p in out if p[0] != geo_type]
-    return out[:3]
+    if s.family and out and out[0][0] not in FAMILIES[s.family] and out[0][0] != s.named:
+        lead = next((p for p in out if p[0] in FAMILIES[s.family]), None) or \
+            next(((t, "") for t in order if t in FAMILIES[s.family]), None)
+        if lead:                                      # the form asked for comes first; a companion map after it
+            out = [lead] + [p for p in out if p[0] != lead[0]]
+    return out[:4]

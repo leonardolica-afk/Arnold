@@ -1,0 +1,38 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Price of a stamp",
+ "summary": "A step chart.",
+ "chart": "step",
+ "source": "Test fixture",
+ "categories": [
+  "2016",
+  "2017",
+  "2018",
+  "2019",
+  "2020",
+  "2021",
+  "2022",
+  "2023",
+  "2024",
+  "2025"
+ ],
+ "series": [
+  {
+   "name": "Stamp",
+   "values": [
+    49,
+    49,
+    50,
+    55,
+    55,
+    58,
+    60,
+    66,
+    73,
+    78
+   ]
+  }
+ ],
+ "unit": "cents"
+}

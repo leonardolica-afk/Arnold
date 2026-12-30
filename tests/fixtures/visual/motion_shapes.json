@@ -1,0 +1,105 @@
+{
+ "version": 2,
+ "title": "Same area, different shape",
+ "summary": "A square is cut and slid into a triangle's space, then a circle takes its place.",
+ "kind": "motion",
+ "objects": [
+  {
+   "id": "sq",
+   "type": "rect",
+   "x": -3.5,
+   "y": 0,
+   "w": 3,
+   "h": 3,
+   "color": "teal",
+   "fill": true
+  },
+  {
+   "id": "tri",
+   "type": "polygon",
+   "points": [
+    -5.5,
+    -1.5,
+    -1.5,
+    -1.5,
+    -3.5,
+    3
+   ],
+   "color": "violet",
+   "fill": true
+  },
+  {
+   "id": "c",
+   "type": "circle",
+   "x": 3,
+   "y": 0,
+   "r": 1.69,
+   "color": "rose",
+   "fill": true
+  },
+  {
+   "id": "ar",
+   "type": "arrow",
+   "x": -1,
+   "y": 0,
+   "x2": 0.9,
+   "y2": 0,
+   "color": "grey"
+  },
+  {
+   "id": "t",
+   "type": "text",
+   "x": 0,
+   "y": 3.4,
+   "text": "All three cover 9 squares",
+   "size": 1.1
+  }
+ ],
+ "steps": [
+  {
+   "note": "A square of side 3 covers 9 squares.",
+   "actions": [
+    {
+     "do": "draw",
+     "id": "sq"
+    }
+   ]
+  },
+  {
+   "note": "A triangle with base 4 and height 4.5 covers the same.",
+   "actions": [
+    {
+     "do": "morph",
+     "id": "sq",
+     "to": "tri",
+     "seconds": 1.6
+    }
+   ]
+  },
+  {
+   "note": "So does a circle of radius 1.69.",
+   "actions": [
+    {
+     "do": "draw",
+     "id": "ar"
+    },
+    {
+     "do": "draw",
+     "id": "c",
+     "after": true
+    },
+    {
+     "do": "fade_in",
+     "id": "t",
+     "after": true
+    },
+    {
+     "do": "turn",
+     "id": "tri",
+     "by": 360,
+     "seconds": 2
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Cities at a glance",
+ "summary": "A table chart chart.",
+ "chart": "table_chart",
+ "source": "Test fixture",
+ "categories": [
+  "Lisbon",
+  "Oslo",
+  "Vienna",
+  "Porto",
+  "Turin"
+ ],
+ "series": [
+  {
+   "name": "Population",
+   "values": [
+    545,
+    709,
+    1980,
+    232,
+    847
+   ]
+  },
+  {
+   "name": "Rain",
+   "values": [
+    774,
+    763,
+    651,
+    1178,
+    914
+   ]
+  },
+  {
+   "name": "Sun",
+   "values": [
+    2799,
+    1668,
+    1884,
+    2468,
+    1989
+   ]
+  }
+ ]
+}

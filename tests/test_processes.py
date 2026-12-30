@@ -49,6 +49,28 @@ def test_json_lines_are_framed_even_when_split(qapp):
     assert "plain text line" in texts and exits[0][0] == 3 and "warning: something" in exits[0][1]
 
 
+ECHO = r"""
+import json, sys
+for line in sys.stdin:
+    print(json.dumps({"event": "echo", "path": json.loads(line)["path"]}, ensure_ascii=True), flush=True)
+    break
+"""
+
+
+def test_non_ascii_text_reaches_a_child_intact(qapp):
+    # A child started with -I reads stdin in the ANSI code page on Windows: what Arnold writes must not
+    # depend on it (the voice worker could not find its models under "Área de Trabalho").
+    proc = JsonLineProcess(sys.executable, ["-I", "-c", ECHO])
+    events = []
+    proc.event.connect(events.append)
+    path = r"C:\Users\Lica\OneDrive\Área de Trabalho\Arnold\runtimes\voice-models\whisper-small — ação"
+    proc.started.connect(lambda _pid: proc.write({"cmd": "load", "path": path}))
+    proc.start()
+    assert wait_until(qapp, lambda: events, 15)
+    assert events[0]["path"] == path
+    proc.kill()
+
+
 def test_a_program_that_cannot_start_reports_once(qapp, tmp_path):
     proc = JsonLineProcess(str(tmp_path / "does-not-exist.exe"), [])
     exits = []

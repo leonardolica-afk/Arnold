@@ -1,15 +1,26 @@
 """Memory page: what Arnold has on record (read-only views of ``.Brain/arnold.db``).
 
-Two lists: reviewed memories (accepted / proposed, with accept and reject for proposals) and
-the append-only event log, both searchable with the store's full-text index. Nothing is
-written here except a memory's review status, which the user sets explicitly.
+Three lists: the standing rules Arnold follows ("never …", "always …": its skills), the memories
+it keeps about you (both learned as you talk, ``core.learn``, or proposed for review), and the
+append-only event log, all searchable with the store's full-text index. "Forget" rejects a
+memory or rule (it stops reaching the model at once); "Learn as we talk" turns learning off.
 """
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
+                               QWidget)
 
+from ..core.memory import human_bytes
+from . import theme
+from .forms import Group, SwitchRow
+from .lists import two_lines
 from .widgets import button, label, page_header
+
+
+def _count(n: int, one: str, many: str = "") -> str:
+    """"1 event", "3 events", "0 memories"."""
+    return f"{n} {one if n == 1 else (many or one + 's')}"
 
 
 class MemoryPage(QWidget):
@@ -19,10 +30,24 @@ class MemoryPage(QWidget):
         self.s = services
         self.store = services.memory
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(28, 22, 28, 20)
+        outer.setContentsMargins(*theme.PAGE)
         outer.setSpacing(10)
         outer.addWidget(page_header("Memory", "Everything Arnold remembers lives in .Brain/arnold.db on this computer. "
-                                    "Memories are kept only after you accept them."))
+                                    "Arnold learns facts about you and the rules you give it (\u201cnever \u2026\u201d, "
+                                    "\u201calways \u2026\u201d) as you talk; forget any of them here. Near its size "
+                                    "limit (Settings) it forgets the least needed records first, never your facts and "
+                                    "rules."))
+        habits = Group()
+        self.auto = SwitchRow("Learn memories and standing rules as we talk")
+        self.auto.toggled.connect(lambda on: services.config.set("memory.auto", bool(on)))
+        habits.add(self.auto)
+        self.recall = SwitchRow("Give them to the model (local models; API models only if you share your profile)")
+        self.recall.toggled.connect(lambda on: services.config.set("memory.recall", bool(on)))
+        habits.add(self.recall)
+        outer.addWidget(habits)
+        outer.addSpacing(8)
+        self._follow_switches()
+        services.config.subscribe(lambda key: self._follow_switches() if key.startswith("memory.") else None)
         self.q = QLineEdit()
         self.q.setPlaceholderText("Search memories and past conversations…")
         self.q.setClearButtonEnabled(True)
@@ -36,29 +61,60 @@ class MemoryPage(QWidget):
         outer.addWidget(self.summary)
 
         cols = QHBoxLayout()
-        cols.setSpacing(16)
+        cols.setSpacing(theme.GAP_L)
         left = QVBoxLayout()
+        left.setSpacing(theme.GAP_S)
+        left.addWidget(label("Skills and standing rules", "section"))
+        self.rules = two_lines(QListWidget())
+        left.addWidget(self.rules, 2)
         left.addWidget(label("Memories", "section"))
-        self.memories = QListWidget()
-        self.memories.setWordWrap(True)
-        left.addWidget(self.memories, 1)
+        self.memories = two_lines(QListWidget())
+        left.addWidget(self.memories, 3)
         self.btn_accept = button("Accept", "primary", lambda: self._set_status("accepted"))
-        self.btn_reject = button("Reject", None, lambda: self._set_status("rejected"))
+        self.btn_reject = button("Forget", None, lambda: self._set_status("rejected"))
         left.addLayout(_row(self.btn_accept, self.btn_reject))
         right = QVBoxLayout()
+        right.setSpacing(theme.GAP_S)
         right.addWidget(label("Event log", "section"))
-        self.events = QListWidget()
-        self.events.setWordWrap(True)
+        self.events = two_lines(QListWidget())
         right.addWidget(self.events, 1)
         cols.addLayout(left, 1)
         cols.addLayout(right, 1)
         outer.addLayout(cols, 1)
-        self.memories.currentItemChanged.connect(lambda *_: self._update_buttons())
+        self.memories.currentItemChanged.connect(lambda cur, _p: self._pick(self.memories, cur))
+        self.rules.currentItemChanged.connect(lambda cur, _p: self._pick(self.rules, cur))
+        self._picked = self.memories
+        chat = getattr(services, "chat", None)
+        if chat is not None and hasattr(chat, "memory_learned"):
+            chat.memory_learned.connect(lambda _c: self.refresh() if self.isVisible() else None)
         self._update_buttons()
+
+    def _follow_switches(self) -> None:
+        """The two switches follow the config: the Overview's Hippocampus link sets both."""
+        try:
+            for box, key in ((self.auto, "memory.auto"), (self.recall, "memory.recall")):
+                box.blockSignals(True)
+                box.setChecked(bool(self.s.config.get(key, True)))
+                box.blockSignals(False)
+        except RuntimeError:                     # the page is gone; its subscription outlives it
+            pass
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         self.refresh()
+
+    def reveal(self, number: int) -> bool:
+        """Show one memory, chosen and in view (a click on it on the map of the notes)."""
+        self.q.clear()
+        self.refresh()
+        for widget in (self.memories, self.rules):
+            for i in range(widget.count()):
+                if widget.item(i).data(Qt.ItemDataRole.UserRole) == number:
+                    widget.setCurrentRow(i)
+                    widget.scrollToItem(widget.item(i))
+                    widget.setFocus()
+                    return True
+        return False
 
     def refresh(self) -> None:
         query = self.q.text().strip()
@@ -70,32 +126,64 @@ class MemoryPage(QWidget):
         except Exception as exc:  # noqa: BLE001 - a broken store is reported, not hidden
             self.summary.setText(f"The memory store could not be read: {exc}")
             return
-        self.memories.clear()
-        for m in mems:
-            item = QListWidgetItem(f"{m['text']}\n{m['kind']} · {m['status']} · {m['updated'][:16].replace('T', ' ')}")
-            item.setData(Qt.ItemDataRole.UserRole, m["id"])
-            item.setData(Qt.ItemDataRole.UserRole + 1, m["status"])
-            self.memories.addItem(item)
-        if not mems:
-            empty = QListWidgetItem("No memories yet." if not query else "No memory matches.")
-            empty.setFlags(Qt.ItemFlag.NoItemFlags)
-            self.memories.addItem(empty)
+        rules = [m for m in mems if m["kind"] == "procedural"]
+        facts = [m for m in mems if m["kind"] != "procedural"]
+        for widget, items, none in ((self.rules, rules, "No standing rules yet: say \u201cnever \u2026\u201d or "
+                                     "\u201calways \u2026\u201d and Arnold keeps it."),
+                                    (self.memories, facts, "No memories yet: tell Arnold about yourself (\u201cmy "
+                                     "name is \u2026\u201d, \u201cremember that \u2026\u201d).")):
+            widget.clear()
+            for m in items:
+                how = "learned" if m.get("origin") == "auto" else m["kind"]
+                used = f" · used {m['uses']}\u00d7" if m.get("uses") else ""
+                item = QListWidgetItem(f"{m['text']}\n{how} · {m['status']} · "
+                                       f"{m['updated'][:16].replace('T', ' ')}{used}")
+                item.setData(Qt.ItemDataRole.UserRole, m["id"])
+                item.setData(Qt.ItemDataRole.UserRole + 1, m["status"])
+                widget.addItem(item)
+            if not items:
+                empty = QListWidgetItem(none if not query else "Nothing matches.")
+                empty.setFlags(Qt.ItemFlag.NoItemFlags)
+                widget.addItem(empty)
         self.events.clear()
         for e in events:
             text = (e.get("text") or "").strip().replace("\n", " ")
-            self.events.addItem(f"{e['ts'][:16].replace('T', ' ')} · {e['kind']}\n{text[:220]}")
-        self.summary.setText(f"{stats['events']} events · {stats['accepted_memories']} accepted memories"
-                             + (f" · since {stats['first_event'][:10]}" if stats.get("first_event") else ""))
+            when = f"{e['ts'][:16].replace('T', ' ')} · {e['kind'].replace('_', ' ')}"
+            self.events.addItem(f"{text[:220]}\n{when}" if text else when)
+        if not events:
+            empty = QListWidgetItem("Nothing matches." if query else "Nothing logged yet: what you say, Arnold's "
+                                    "replies and browser tasks appear here as they happen.")
+            empty.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.events.addItem(empty)
+        text = (f"{_count(len(rules), 'rule')} · {_count(len(facts), 'memory', 'memories')} · "
+                f"{_count(stats['events'], 'event')}"
+                + (f" · since {stats['first_event'][:10]}" if stats.get("first_event") else ""))
+        if stats.get("max_bytes"):
+            text += f" · {human_bytes(stats['bytes'])} of {human_bytes(stats['max_bytes'])}"
+        tidy = self.store.last_tidy() if hasattr(self.store, "last_tidy") else None
+        if tidy and tidy.get("events"):
+            text += (f" · forgot {tidy['events']} old records on {str(tidy.get('ts', ''))[:10]} to stay under "
+                     f"the limit")
+        self.summary.setText(text)
+        self._update_buttons()
+
+    def _pick(self, widget: QListWidget, current) -> None:
+        if current is not None:
+            self._picked = widget
+            other = self.rules if widget is self.memories else self.memories
+            other.blockSignals(True)
+            other.setCurrentItem(None)
+            other.blockSignals(False)
         self._update_buttons()
 
     def _update_buttons(self) -> None:
-        item = self.memories.currentItem()
+        item = getattr(self, "_picked", self.memories).currentItem()
         proposed = item is not None and item.data(Qt.ItemDataRole.UserRole + 1) == "proposed"
         self.btn_accept.setEnabled(proposed)
         self.btn_reject.setEnabled(item is not None and item.data(Qt.ItemDataRole.UserRole) is not None)
 
     def _set_status(self, status: str) -> None:
-        item = self.memories.currentItem()
+        item = getattr(self, "_picked", self.memories).currentItem()
         if item is None or item.data(Qt.ItemDataRole.UserRole) is None:
             return
         self.store.set_memory_status(int(item.data(Qt.ItemDataRole.UserRole)), status)

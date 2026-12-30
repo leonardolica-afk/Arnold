@@ -21,11 +21,13 @@ def test_brain_is_created_with_defaults_and_persists(isolated_data_dir):
 
 
 def test_private_section_only_with_permission():
+    # values Arnold's own record cannot contain: every prompt carries its newest changes (0.41), and 0.49's began
+    # "Portuguese: ..." ("Sam" would also be found inside "Sample")
     brain = Brain()
-    brain.update("user", {"name": "Sam", "preferred_language": "Portuguese", "notes": ["allergic to cats"]})
+    brain.update("user", {"name": "Zephrine", "preferred_language": "Valdorian", "notes": ["allergic to quokkas"]})
     private = brain.system_prompt(include_private=True)
     public = brain.system_prompt(include_private=False)
-    for fact in ("Sam", "Portuguese", "allergic to cats"):
+    for fact in ("Zephrine", "Valdorian", "allergic to quokkas"):
         assert fact in private and fact not in public
     assert "never invent memories" in public
 

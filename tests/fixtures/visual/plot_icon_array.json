@@ -1,0 +1,23 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Out of a hundred patients",
+ "summary": "A icon array chart.",
+ "chart": "icon_array",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "Better",
+   "value": 62
+  },
+  {
+   "label": "No change",
+   "value": 27
+  },
+  {
+   "label": "Worse",
+   "value": 11
+  }
+ ],
+ "unit": "%"
+}

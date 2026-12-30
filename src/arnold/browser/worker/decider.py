@@ -48,9 +48,9 @@ class Decider:
             await self._client.aclose()
             self._client = None
 
-    async def decide(self, goal: str, obs: dict, history: list[dict]) -> dict:
+    async def decide(self, goal: str, obs: dict, history: list[dict], mode: Optional[str] = None) -> dict:
         client = await self._http()
-        body = {"page": to_laya_page(obs), "goal": goal, "history": laya_history(history),
+        body = {"page": to_laya_page(obs, mode), "goal": goal, "history": laya_history(history),
                 "observation_id": obs.get("signature", "")}
         t0 = time.perf_counter()
         response = await client.post(f"{self.url}/v1/decide", json=body,
@@ -77,6 +77,8 @@ class Decider:
             return None, f"System 1 target below threshold (p={float(p_target):.2f})"
         action = decision.get("action") or {}
         if op == "SCROLL_DOWN":
+            if "scroll_max" in obs and int(obs.get("scroll_y") or 0) >= int(obs.get("scroll_max") or 0):
+                return None, "System 1 wants to scroll, but the page is already at the bottom"
             return {"type": "scroll_down"}, f"System 1: scroll down (p={p_op:.2f})"
         if op == "WAIT":
             waits = sum(1 for h in history[-3:] if h.get("action", {}).get("type") == "wait")

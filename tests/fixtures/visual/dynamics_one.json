@@ -1,0 +1,43 @@
+{
+ "version": 2,
+ "title": "A cup of coffee cools down",
+ "summary": "The hotter it is compared with the room, the faster it loses heat.",
+ "kind": "dynamics",
+ "variables": [
+  {
+   "id": "T",
+   "label": "Coffee",
+   "start": 90,
+   "rate": "-k*(T - room)",
+   "unit": "°C"
+  }
+ ],
+ "parameters": [
+  {
+   "id": "k",
+   "label": "Heat loss",
+   "value": 0.06,
+   "min": 0.01,
+   "max": 0.3,
+   "unit": "/min"
+  },
+  {
+   "id": "room",
+   "label": "Room",
+   "value": 21,
+   "min": 0,
+   "max": 40,
+   "unit": "°C"
+  }
+ ],
+ "derived": [
+  {
+   "id": "gap",
+   "label": "Above the room",
+   "formula": "T - room",
+   "unit": "°C"
+  }
+ ],
+ "duration": 60,
+ "time_unit": "min"
+}

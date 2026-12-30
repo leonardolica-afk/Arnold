@@ -2,9 +2,10 @@
 
 A visual is data, as defined by ``visual.schema.json`` next to this file (the same schema the stage
 page validates again before drawing). Version 1 kinds: ``graph``, ``chart``, ``orbit``. Version 2
-adds ``plot`` (28 chart types), ``globe``, ``map``, ``scene`` (solar system, 3D shapes, atom),
+adds ``plot`` (80 chart types), ``globe``, ``map``, ``scene`` (solar system, 3D shapes, atom),
 ``sim`` (interactive physics), ``stats``, ``timeline``, ``compare``, ``proportion`` and ``board``
-(2 to 4 of those panels shown together).
+(2 to 4 of those panels shown together). The newer kinds (``lab``, ``dynamics``, ``math``, ``motion``,
+``lesson``, ``logic``, ``sheet``, ``calendar``) keep their rules in ``kinds.py``.
 
 ``checked_proposal`` is the only way a spec reaches the screen. It rejects, rather than repairs:
 unknown keys, wrong types, out-of-range or non-finite numbers, markup and control characters,
@@ -23,20 +24,32 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from . import charts, kinds
+
 SCHEMA_PATH = Path(__file__).with_name("visual.schema.json")
 COUNTRIES_PATH = Path(__file__).with_name("countries.json")
 MAX_BYTES = 65536
 MAX_BOARD_BYTES = 196608
 KINDS = ("graph", "chart", "orbit", "plot", "globe", "map", "scene", "sim", "stats", "timeline", "compare",
-         "proportion", "board")
-PANEL_KINDS = tuple(k for k in KINDS if k != "board")
+         "proportion", "code", "image", *kinds.KINDS, "board")
+PANEL_KINDS = tuple(k for k in KINDS if k not in ("board", "image", *kinds.SINGLE))
 _URLISH = re.compile(r"\b[a-z][a-z0-9+.-]{1,15}://|\bjavascript:|\bdata:[a-z]+/", re.I)
+# A line of a code panel ("x-verbatim" in the schema) is shown as written, as text (the page never runs or
+# links it): indentation, "<" and URLs in strings are kept; control characters other than a tab are not.
+_CONTROL = re.compile(r"[\x00-\x08\x0A-\x1F\x7F]")
+# The page typesets TeX with KaTeX (links and HTML off); commands that define, load or link are refused here too.
+_NOT_PLAIN = re.compile(r"[<>\x00-\x1F\x7F]")
+_ANY_CONTROL = re.compile(r"[\x00-\x1F\x7F]")
+_TEX_BAD = re.compile(r"\\(?:href|url|html\w*|includegraphics|def|gdef|edef|xdef|let|futurelet|global|newcommand|renewcommand|"
+                      r"providecommand|csname|char|input|write|require)(?![A-Za-z])")
+_FORMULA = re.compile(r"[A-Za-z0-9_ .,+\-*/^()|<>=!&~'²³·×÷√−–≤≥≠¬∧∨⊕→↔⇒⇔\u0370-\u03ff]*")
+_VALUE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,23}")
 
-# Plot types by the data they need (mirrors r_chart.js).
+# Plot types by the data they need (mirrors r_chart.js); the newer ones are described in charts.py.
 CATEGORICAL = ("bar", "bar_horizontal", "bar_grouped", "bar_stacked", "line", "area", "area_stacked", "combo",
-               "histogram", "radar", "waterfall", "pareto", "polar_bar", "dumbbell")
-PARTS_OF_WHOLE = ("pie", "donut", "rose", "funnel", "treemap", "sunburst")
-POINTS = ("scatter", "bubble", "xy")
+               "histogram", "radar", "waterfall", "pareto", "polar_bar", "dumbbell", *charts.TABLE)
+PARTS_OF_WHOLE = ("pie", "donut", "rose", "funnel", "treemap", "sunburst", *charts.AMOUNTS)
+POINTS = ("scatter", "bubble", "xy", *charts.POINTS)
 PLANETS = ("mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune")
 SIM_PARTS = {
     "double_slit": [("source", "Light source", "A single wave of one wavelength arrives at the barrier."),
@@ -102,6 +115,62 @@ def model_schema(kind: str) -> dict:
     return strip(branch(kind))
 
 
+def _plain(node: str, path: str) -> None:
+    if _NOT_PLAIN.search(node) or _URLISH.search(node):
+        raise VisualError(f"{path} contains characters that are not allowed.")
+
+
+def _tex(node: str, path: str) -> None:
+    if _ANY_CONTROL.search(node) or _TEX_BAD.search(node) or _URLISH.search(node):
+        raise VisualError(f"{path} contains a command that is not allowed.")
+
+
+def _values(node: Any, rule: dict, path: str) -> None:
+    """Named settings with one plain value each; what they mean is checked per kind."""
+    if not isinstance(node, dict):
+        raise VisualError(f"{path} must be an object.")
+    if len(node) > rule.get("maxProperties", 32):
+        raise VisualError(f"{path} has too many fields.")
+    for key, value in node.items():
+        if not isinstance(key, str) or not _VALUE_NAME.fullmatch(key):
+            raise VisualError(f"{path} has a bad field name.")
+        if isinstance(value, str):
+            if len(value) > 160:
+                raise VisualError(f"{path}.{key} is too long.")
+            _plain(value, f"{path}.{key}")
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            if not math.isfinite(value):
+                raise VisualError(f"{path}.{key} must be a finite number.")
+        elif not isinstance(value, bool):
+            raise VisualError(f"{path}.{key} must be a number, a word or true/false.")
+
+
+def _written(node: Any, rule: dict, path: str) -> None:
+    """Arnold's own kinds of text: TeX, text with $TeX$, and formulas."""
+    if not isinstance(node, str) or not node.strip():
+        raise VisualError(f"{path} must be text.")
+    if len(node) > rule.get("maxLength", 1 << 30):
+        raise VisualError(f"{path} must be at most {rule.get('maxLength')} characters.")
+    if rule.get("x-tex"):
+        _tex(node, path)
+    elif rule.get("x-rich"):
+        for i, part in enumerate(node.split("$")):
+            (_tex if i % 2 else _plain)(part, path)
+    elif not _FORMULA.fullmatch(node):
+        raise VisualError(f"{path} contains characters that are not allowed.")
+
+
+def _cell(node: Any, rule: dict, path: str) -> None:
+    if node is None:
+        return
+    if isinstance(node, str):
+        if len(node) > rule.get("maxLength", 1 << 30):
+            raise VisualError(f"{path} is too long.")
+        _plain(node, path)
+    elif isinstance(node, bool) or not isinstance(node, (int, float)) or not math.isfinite(node):
+        raise VisualError(f"{path} must be a number or a text.")
+
+
 def _check(node: Any, rule: dict, path: str) -> None:
     if "const" in rule:
         if node != rule["const"] or isinstance(node, bool) != isinstance(rule["const"], bool):
@@ -112,7 +181,13 @@ def _check(node: Any, rule: dict, path: str) -> None:
             raise VisualError(f"{path} must be one of {', '.join(map(str, rule['enum']))}.")
         return
     kind = rule.get("type")
-    if kind == "object":
+    if isinstance(kind, list):
+        _cell(node, rule, path)
+    elif rule.get("x-values"):
+        _values(node, rule, path)
+    elif rule.get("x-tex") or rule.get("x-rich") or rule.get("x-formula"):
+        _written(node, rule, path)
+    elif kind == "object":
         if not isinstance(node, dict):
             raise VisualError(f"{path} must be an object.")
         props = rule.get("properties", {})
@@ -137,6 +212,12 @@ def _check(node: Any, rule: dict, path: str) -> None:
     elif kind == "string":
         if not isinstance(node, str):
             raise VisualError(f"{path} must be text.")
+        if rule.get("x-verbatim"):
+            if len(node) > rule.get("maxLength", 1 << 30):
+                raise VisualError(f"{path} must be at most {rule.get('maxLength')} characters.")
+            if _CONTROL.search(node):
+                raise VisualError(f"{path} contains characters that are not allowed.")
+            return
         if not node.strip():
             raise VisualError(f"{path} is empty.")
         if len(node) > rule.get("maxLength", 1 << 30) or len(node) < rule.get("minLength", 0):
@@ -158,13 +239,15 @@ def _check(node: Any, rule: dict, path: str) -> None:
 
 
 def _tidy(node: Any) -> Any:
-    """Collapse runs of whitespace in text (a model's line breaks are not content)."""
+    """Collapse runs of whitespace in text (a model's line breaks are not content); the lines of a code
+    panel are kept as written (indentation is content there)."""
     if isinstance(node, str):
         return " ".join(node.split())
     if isinstance(node, list):
         return [_tidy(v) for v in node]
     if isinstance(node, dict):
-        return {k: _tidy(v) for k, v in node.items()}
+        verbatim = node.get("kind") == "code"
+        return {k: (v if verbatim and k == "lines" and isinstance(v, list) else _tidy(v)) for k, v in node.items()}
     return node
 
 
@@ -219,8 +302,8 @@ def _semantic_plot(spec: dict) -> None:
             raise VisualError("The parts add up to nothing.")
         for x in spec["items"]:
             if "children" in x:
-                if chart not in ("sunburst", "treemap"):
-                    raise VisualError("Only a sunburst or a treemap has nested parts.")
+                if chart not in ("sunburst", "treemap", *charts.NESTING):
+                    raise VisualError(f"A {chart.replace('_', ' ')} chart has no nested parts.")
                 _unique([c["label"] for c in x["children"]], "a label")
                 if any(c["value"] < 0 for c in x["children"]):
                     raise VisualError("Parts of a whole cannot be negative.")
@@ -235,7 +318,7 @@ def _semantic_plot(spec: dict) -> None:
         for b in spec["boxes"]:
             if not b["min"] <= b["q1"] <= b["median"] <= b["q3"] <= b["max"]:
                 raise VisualError("A box must be ordered min <= q1 <= median <= q3 <= max.")
-    elif chart == "heatmap":
+    elif chart == "heatmap" or chart in charts.MATRICES:
         _need(spec, "matrix")
         m = spec["matrix"]
         if len(m["values"]) != len(m["y"]) or any(len(row) != len(m["x"]) for row in m["values"]):
@@ -247,6 +330,9 @@ def _semantic_plot(spec: dict) -> None:
         lo, hi = spec.get("min", 0), spec.get("max", 100)
         if not lo < hi or not lo <= spec["value"] <= hi:
             raise VisualError("The gauge value must lie between its minimum and maximum.")
+        ends = [b["to"] for b in spec.get("bands", [])]
+        if any(b <= a for a, b in zip([lo, *ends], ends)) or (ends and ends[-1] > hi):
+            raise VisualError("The bands of a gauge must grow from its minimum to its maximum.")
     elif chart == "sankey":
         _need(spec, "links")
         seen = set()
@@ -260,6 +346,11 @@ def _semantic_plot(spec: dict) -> None:
             raise VisualError("A flow diagram cannot loop back.")
         if not any(link["value"] > 0 for link in spec["links"]):
             raise VisualError("The flows add up to nothing.")
+    if chart in charts.CHARTS:
+        try:
+            charts.check(spec)
+        except ValueError as exc:
+            raise VisualError(str(exc)) from None
     if chart == "bar_race":
         _need(spec, "frames")
         if any(len(f["values"]) != len(spec["categories"]) for f in spec["frames"]):
@@ -269,7 +360,12 @@ def _semantic_plot(spec: dict) -> None:
 
 def _semantic(spec: dict) -> None:
     kind = spec["kind"]
-    if kind == "graph":
+    if kind in kinds.KINDS:
+        try:
+            kinds.semantic(spec)
+        except kinds.KindError as exc:
+            raise VisualError(str(exc)) from None
+    elif kind == "graph":
         ids = [n["id"] for n in spec["nodes"]]
         if len(set(ids)) != len(ids):
             raise VisualError("The diagram repeats a node id.")
@@ -298,6 +394,12 @@ def _semantic(spec: dict) -> None:
                 raise VisualError(f"Unknown country code {cid}.")
         if kind == "map" and not (spec.get("countries") or spec.get("markers") or spec.get("arcs")):
             raise VisualError("A map needs countries, places or routes to show.")
+        if spec.get("style") == "tiles" and sum("value" in c for c in spec.get("countries", [])) < 3:
+            raise VisualError("A map of blocks needs values for at least three countries.")
+        if spec.get("style") == "heat" and len(spec.get("markers", [])) < 5:
+            raise VisualError("A heat map of places needs at least five of them.")
+    elif kind == "image":
+        _unique([i["ref"] for i in spec["images"]], "a picture")
     elif kind == "scene":
         scene = spec["scene"]
         if scene == "solar_system":
@@ -341,6 +443,9 @@ def _semantic(spec: dict) -> None:
             raise VisualError("Every comparison row needs one value per column.")
     elif kind == "proportion":
         _unique([x["label"] for x in spec["items"]], "a label")
+    elif kind == "code":
+        if not any(line.strip() for line in spec["lines"]):
+            raise VisualError("The code panel has no code.")
 
 
 def _semantic_molecule(mol: Any) -> None:
@@ -424,7 +529,7 @@ def checked_proposal(proposal: Any) -> dict:
         size = len(json.dumps(spec, ensure_ascii=False, allow_nan=False).encode("utf-8"))
     except (TypeError, ValueError):
         raise VisualError("The visual contains values that are not plain data.") from None
-    if size > (MAX_BOARD_BYTES if kind == "board" else MAX_BYTES):
+    if size > (MAX_BOARD_BYTES if kind in ("board", "sheet") else MAX_BYTES):
         raise VisualError("The visual is too large.")
     _check(spec, branch(kind), "visual")
     if kind == "board":
@@ -441,11 +546,14 @@ def checked_proposal(proposal: Any) -> dict:
 # -- selection ids, labels and descriptions (mirror the page's renderers) -------------------------
 def _plot_items(spec: dict) -> list[tuple[str, str, str]]:
     chart, unit = spec["chart"], (" " + spec["unit"]) if spec.get("unit") else ""
+    named = charts.items(spec, format_number) if chart in charts.CHARTS else None
+    if named is not None:
+        return named[:400]
     if chart in PARTS_OF_WHOLE:
         total = sum(max(0, x["value"]) for x in spec["items"]) or 1
         return [(f"item-{i}", x["label"], f"{format_number(x['value'])}{unit} · "
                  f"{format_number(round(100 * max(0, x['value']) / total, 1))}%") for i, x in enumerate(spec["items"])]
-    if chart == "sankey":
+    if chart == "sankey" or chart in charts.LINKED:
         names: list[str] = []
         for link in spec["links"]:
             for n in (link["source"], link["target"]):
@@ -470,7 +578,7 @@ def _plot_items(spec: dict) -> list[tuple[str, str, str]]:
     if chart == "boxplot":
         return [(f"box-{i}", b["label"], f"median {format_number(b['median'])}{unit} · quartiles "
                  f"{format_number(b['q1'])}-{format_number(b['q3'])}") for i, b in enumerate(spec["boxes"])]
-    if chart == "heatmap":
+    if chart in ("heatmap", "category_bubble"):
         m = spec["matrix"]
         return [(f"row-{i}", y, " · ".join(f"{x} {format_number(m['values'][i][j])}" for j, x in enumerate(m["x"])))
                 for i, y in enumerate(m["y"])]
@@ -489,6 +597,8 @@ def _plot_items(spec: dict) -> list[tuple[str, str, str]]:
 def _items(spec: dict) -> list[tuple[str, str, str]]:
     """(id, label, detail) of every selectable item, in the page's order."""
     kind = spec.get("kind")
+    if kind in kinds.KINDS:
+        return kinds.items(spec)
     if kind == "graph":
         return [(n["id"], n["label"], n["detail"]) for n in spec["nodes"]]
     if kind == "chart":
@@ -545,7 +655,15 @@ def _items(spec: dict) -> list[tuple[str, str, str]]:
     if kind == "board":
         return [(f"p{k}.{i}", label, detail) for k, panel in enumerate(spec["panels"])
                 for i, label, detail in _items(panel)]
+    if kind == "image":
+        return [(f"image-{i}", x["caption"][:40], f"{x['caption']}" + (f" ({x['credit']})" if x.get("credit") else ""))
+                for i, x in enumerate(spec["images"])]
     return []
+
+
+def items(spec: dict) -> list[tuple[str, str, str]]:
+    """(id, label, detail) of every item the visual shows, in the page's order."""
+    return _items(spec)
 
 
 def item_ids(spec: dict) -> list[str]:
@@ -577,6 +695,8 @@ def _describe_plot(spec: dict) -> str:
 def describe(spec: dict) -> str:
     """Plain-text description (accessibility and the model's context)."""
     kind = spec.get("kind")
+    if kind in kinds.KINDS:
+        return kinds.describe(spec)
     head = f"{spec.get('title', '')}. {spec.get('summary', '')}".strip()
     if kind == "graph":
         names = {n["id"]: n["label"] for n in spec["nodes"]}
@@ -593,6 +713,9 @@ def describe(spec: dict) -> str:
         return f"{head} {_describe_plot(spec)} Source: {spec['source']}."
     if kind == "board":
         return f"{head} " + " ".join(f"Panel {k + 1}: {describe(p)}" for k, p in enumerate(spec["panels"]))
+    if kind == "code":
+        lang = f" ({spec['language']})" if spec.get("language") else ""
+        return f"Code{lang}: {head} {len(spec['lines'])} lines, shown as text."
     if kind == "scene" and spec.get("scene") == "molecule":
         legend = spec["molecule"]["legend"]
         return f"3D molecule: {head} " + "; ".join(f"{x['label']}: {x['detail']}" for x in legend) + "."
@@ -602,7 +725,8 @@ def describe(spec: dict) -> str:
     labels = ", ".join(label for _, label, _ in _items(spec)[:24])
     name = {"globe": "3D globe", "map": "World map", "scene": f"3D {spec.get('scene', '').replace('_', ' ')}",
             "sim": f"Interactive {spec.get('sim', '').replace('_', ' ')} simulation", "stats": "Key figures",
-            "timeline": "Timeline", "compare": "Comparison table", "proportion": "Proportions"}.get(kind, "Visual")
+            "timeline": "Timeline", "compare": "Comparison table", "proportion": "Proportions",
+            "image": "Picture"}.get(kind, "Visual")
     return f"{name}: {head}" + (f" Showing: {labels}." if labels else "")
 
 

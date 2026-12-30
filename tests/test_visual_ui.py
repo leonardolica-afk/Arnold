@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 
 from arnold.core.credentials import CredentialStore
 from arnold.ui import motion
@@ -86,16 +88,17 @@ def test_close_reverses_from_the_displayed_value_and_retires_the_view(qapp, win)
     assert len(host.presented) == 2 and host.presented[-1][1] == fixture("chart")
 
 
-def test_the_chip_reopens_a_saved_visual_without_a_request(qapp, win):
+def test_the_card_reopens_a_saved_visual_without_a_request(qapp, win):
     msg = add_visual_message(win, fixture("chart"))
     win.s.chat.conversation_changed.emit()                              # the transcript is rebuilt
     pump(qapp, 0.3)
     bubble = win.w.chat._bubbles[msg["id"]]
-    assert bubble.chip.isVisibleTo(bubble) and bubble.chip.text() == "Show visual"
+    card, = bubble.visuals.cards.values()
+    assert bubble.visuals.isVisibleTo(bubble) and card.title == fixture("chart")["title"] and card.meta == "Chart"
     plain = win.s.chat.conversation.add("assistant", "Just text.", status="ok")
     win.w.chat._add_message(plain, scroll=False, animate=False)
-    assert not win.w.chat._bubbles[plain["id"]].chip.isVisibleTo(win.w.chat._bubbles[plain["id"]])
-    bubble.chip.clicked.emit()                                           # _Chip is a label-like widget
+    assert not win.w.chat._bubbles[plain["id"]].visuals.isVisibleTo(win.w.chat._bubbles[plain["id"]])
+    QTest.mouseClick(card, Qt.MouseButton.LeftButton)
     assert wait_until(qapp, lambda: win.stage.graphic_visible, 2)
     assert win.stage.owner["message_id"] == msg["id"] and win.sent == []          # no model involved
 
@@ -107,10 +110,10 @@ def test_the_answer_shows_that_a_visual_is_being_drawn(qapp, win):
     win.s.chat.visual_busy.emit(True)
     pump(qapp, 0.2)
     bubble = win.w.chat._bubbles[msg["id"]]
-    assert "drawing a visual" in bubble.footer.text()
+    assert bubble.visuals.isVisibleTo(bubble) and "Drawing a visual" in bubble.visuals.pending.text()
     win.s.chat.visual_busy.emit(False)
     pump(qapp, 0.2)
-    assert "drawing a visual" not in bubble.footer.text()
+    assert bubble.visuals.pending is None and not bubble.visuals.isVisibleTo(bubble)
 
 
 def test_older_diagram_blocks_are_only_offered(qapp, win):
@@ -276,7 +279,7 @@ def test_highlights_follow_real_playback_only(qapp, win, monkeypatch):
                      status="ok")
     heard = {"at": 0}
     d = win.ctl.director
-    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True))
+    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True, paused=False))
     monkeypatch.setattr(d, "heard_until", lambda mid: heard["at"] if mid == reply["id"] else None)
     win.ctl._on_message_added(reply)
     win.ctl._advance_cues()
@@ -290,6 +293,37 @@ def test_highlights_follow_real_playback_only(qapp, win, monkeypatch):
     heard["at"] = len(reply["content"])
     win.ctl._advance_cues()
     assert host.focused[1:] == ["input", "check", "view"]               # once each, in spoken order
+
+
+def test_what_is_written_while_arnold_speaks_lights_up_too(qapp, win, monkeypatch):
+    msg = add_visual_message(win, fixture("graph"))
+    open_and_render(qapp, win, msg)
+    host, d = win.stage.host, win.ctl.director
+    reply = win.s.chat.conversation.add("assistant", "First the Question arrives. ", status="ok")
+    heard = {"at": len(reply["content"])}
+    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True, paused=False))
+    monkeypatch.setattr(d, "heard_until", lambda mid: heard["at"])
+    win.ctl._on_message_added(reply)
+    win.ctl._advance_cues()
+    assert host.focused == ["input"]
+    reply["content"] += "Then the Validation runs."                      # the model was still writing
+    win.ctl._advance_cues()
+    assert host.focused == ["input"]                                      # not said yet, and nothing lights up twice
+    heard["at"] = len(reply["content"])
+    win.ctl._advance_cues()
+    assert host.focused == ["input", "check"]
+
+
+def test_what_the_answer_names_lights_up_every_time_it_is_named():
+    from arnold.visual import story
+
+    labels = [("Room thermostat", "t"), ("Boiler", "b"), ("Room sensor", "s"), ("Sala", "x")]
+    text = "The thermostat asks the boiler for heat. The room warms up, the sensor says so, and the thermostat stops the boiler."
+    loose = story.mentions(text, labels, loose=True)
+    assert [i for _, i in loose] == ["t", "b", "s", "t", "b"]               # "room" belongs to two of them: it names neither
+    assert all(text[at:].lower().startswith(("thermostat", "boiler", "sensor")) for at, _ in loose)
+    assert [i for _, i in story.mentions(text, labels)] == ["b", "b"]       # strictly: whole names only
+    assert story.mentions("boilers and boilermakers", [("Boiler", "b")]) == []
 
 
 # -- storyboards: a board's panels follow the voice; history pages through the conversation --------------------
@@ -321,7 +355,7 @@ def _speaking_reply(win, monkeypatch, spec, text):
     reply = conv.add("assistant", text, status="ok", visual={"id": "v1", "rev": 1, "spec": spec, "origin": "model"})
     heard = {"at": 0}
     d = win.ctl.director
-    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True))
+    monkeypatch.setattr(d, "utterance", SimpleNamespace(message_id=reply["id"], finished=False, started=True, paused=False))
     monkeypatch.setattr(d, "heard_until", lambda mid: heard["at"] if mid == reply["id"] else None)
     return reply, heard
 
@@ -421,3 +455,54 @@ def test_narrowing_the_window_never_clips_the_chat(qapp, win):
     for bubble in pane._bubbles.values():
         right = bubble.surface.mapTo(view, bubble.surface.rect().topRight()).x()
         assert right <= view.width(), bubble.role
+
+
+def test_a_new_explicit_visual_never_leaves_the_old_one_standing_in(qapp, win):
+    # Seen by the user: "it says it will draw a 3D visualization and then shows the same flowchart". While
+    # a new visual asked for explicitly is drawn, the one on screen is not it, so it goes.
+    msg = add_visual_message(win, fixture("graph"))
+    open_and_render(qapp, win, msg)
+    chat = win.s.chat
+    chat._visual_job = {"message_id": "next", "first": False}             # an automatic visual: no reason to close
+    chat.visual_busy.emit(True)
+    assert win.stage.graphic_visible
+    chat._visual_job = {"message_id": "next", "first": True}              # an explicit request, drawn first
+    chat.visual_busy.emit(True)
+    assert not win.stage.graphic_visible
+    chat._visual_job = None
+    chat.visual_busy.emit(False)
+
+
+def test_a_new_visual_that_cannot_be_shown_closes_the_old_one_and_says_why(qapp, win):
+    conv = win.s.chat.conversation
+    first = add_visual_message(win, fixture("graph"))
+    open_and_render(qapp, win, first)
+    second = add_visual_message(win, fixture("chart"))
+    win.stage.host.fail_next = "Unknown chart style"                     # rejected by the page itself
+    assert win.ctl.open_message(second["id"])
+    assert wait_until(qapp, lambda: not win.stage.graphic_visible, 2)
+    notices = [m for m in conv.messages if m["role"] == "notice"]
+    assert len(notices) == 1 and "Unknown chart style" in notices[0]["content"]
+    open_and_render(qapp, win, first)                                    # an older visual still reopens
+    win.stage.host.fail_next = "Broken"                                  # an older one that fails: the current stays
+    assert win.ctl.open_message(first["id"]) is True
+    pump(qapp, 0.2)
+    assert win.stage.graphic_visible and len([m for m in conv.messages if m["role"] == "notice"]) == 1
+
+
+def test_a_visual_asked_for_while_the_last_one_closes_still_appears(qapp, win):
+    # An explicit request closes what is on screen; a template can be ready at once, before the close has
+    # finished. The closed view is retired without taking the new one with it.
+    first = add_visual_message(win, fixture("graph"))
+    open_and_render(qapp, win, first)
+    second = add_visual_message(win, fixture("chart"))
+    host = win.stage.host
+    host.auto_render = False
+    win.stage.close_graphic()
+    assert win.ctl.open_message(second["id"])                            # requested mid-close
+    pump(qapp, 0.6)                                                      # the close has finished meanwhile
+    assert win.stage.preparing and not host.suspended
+    host.render(host.current_revision)
+    assert wait_until(qapp, lambda: win.stage.graphic_visible, 2)
+    assert win.stage.owner["message_id"] == second["id"]
+    assert wait_until(qapp, lambda: host.opacity == 1.0, 2)

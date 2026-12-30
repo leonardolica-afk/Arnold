@@ -6,29 +6,48 @@ authorizes here. Errors are shown as errors; nothing here ever fabricates a repl
 
 Streamed text appears as fast as tokens arrive at reduced opacity (``T.text.unspoken_alpha``)
 and rises to full opacity in step with the voice that speaks it (``SpeechDirector.heard_until``).
+A reply is a column of blocks (``blocks.BlockView``): text with formulas in it, equations, tables, code.
 Without a voice the text is simply shown at full opacity: nothing pretends to be spoken.
 """
 from __future__ import annotations
 
-from typing import Optional
+import html
+from typing import Callable, Optional
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QKeyEvent, QPainter, QPen, QTextOption
+from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QKeyEvent, QPainter, QPen, QTextOption
 from PySide6.QtWidgets import (QComboBox, QFrame, QGraphicsEffect, QHBoxLayout, QInputDialog, QLabel, QMenu,
                                QMessageBox,
-                               QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 
 from ..core import tasks as TS
+from ..models.choices import choose, core_choices
+from ..models.names import quant_of, short_name
 from ..models.registry import display_name
 from ..models.runtime import describe_placement
-from ..visual import claims
-from . import mdlite, motion, theme
+from ..visual import claims, planner, records
+from ..visual.desk import kind_words
+from ..visual.planner import CODE_VIEW_LINES
+from ..visual.spec import VisualError, from_legacy_diagram
+from . import at_work, mdlite, motion, theme, visual_sketch
 from .animated import driver, ms, reduced_motion
+from .at_work import AtWork
+from .blocks import BlockView
 from .chrome import IconButton
 from .tuning import T
-from .widgets import Pill, ScrollColumn, button, clear_layout, label
+from .visual_cards import VisualStrip
+from .widgets import SHORT, Choice, Pill, ScrollColumn, button, clear_layout, label
 
 SENDER_NAMES = {"notice": "Notice", "task": "Browser task"}
+
+
+def _an(what: str) -> str:
+    return f"{'an' if what[:1] in 'aeiou' else 'a'} {what}"
+
+
+def _so_far(count: int, last: str) -> str:
+    """"4 so far · Slope of a line": how much of a visual is written."""
+    return " \u00b7 ".join(p for p in (f"{count} so far" if count else "", last[:40]) if p)
 
 
 # -- small pieces ----------------------------------------------------------------------------------
@@ -143,11 +162,11 @@ class _ComposerFrame(QFrame):
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         p.setBrush(QColor(theme.INPUT))
         p.setPen(QPen(QColor(theme.SELECTED_EDGE if self.focused else theme.HAIRLINE), 1.0))
-        p.drawRoundedRect(r, 14, 14)
+        p.drawRoundedRect(r, theme.R_CARD, theme.R_CARD)
 
 
 class _Chip(QLabel):
-    """A quiet clickable chip ("Show diagram")."""
+    """A quiet clickable chip ("Jump to latest")."""
 
     clicked = Signal()
 
@@ -179,8 +198,13 @@ class MessageBubble(QFrame):
     authorize = Signal(str)
     reject = Signal(str)
     watch = Signal(str)
-    show_diagram = Signal(str)       # message id
+    show_visual = Signal(str, str, int)   # message id, visual id, board view (-1: as a whole)
     repeat = Signal(str)             # message id: speak this reply again
+    regenerate = Signal(str)         # message id: ask the question of this reply again
+    debug_copy = Signal(str)         # message id: copy the whole conversation with a debug header
+    act = Signal(str, str)           # message id, action id (a button on a reply: "Enable Web Search")
+    note = Signal(str, str)          # a note of the owner's vault and its heading: open it
+    thoughts = Signal(str)           # message id: show the chain of thought behind this reply
 
     def __init__(self, message: dict, assistant_name: str) -> None:
         super().__init__()
@@ -190,7 +214,8 @@ class MessageBubble(QFrame):
         self._assistant_name = assistant_name
         self._buttons: list = []
         self._rendered = None
-        self.drawing = False             # a visual for this answer is being prepared
+        self._legacy = ("", None)        # an older ```diagram block of this reply, read once
+        self.has_thoughts: Optional[Callable[[], bool]] = None
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -198,16 +223,26 @@ class MessageBubble(QFrame):
         box = QVBoxLayout(self.surface)
         box.setSpacing(4)
         self.header = label("", "faint", wrap=False)
-        self.body = QLabel("")
-        self.body.setWordWrap(True)
-        self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
-                                          Qt.TextInteractionFlag.LinksAccessibleByMouse)
-        self.body.setOpenExternalLinks(False)
-        self.body.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        # the Conversational Cortex's line on a slow turn: plain text (model output), apart from the reply
+        self.opener = QLabel("")
+        self.opener.setWordWrap(True)
+        self.opener.setTextFormat(Qt.TextFormat.PlainText)
+        self.opener.setStyleSheet(f"color: {theme.MUTED}; font-style: italic;")
+        self.opener.hide()
+        if self.role == "assistant":
+            self.body = BlockView(theme.TEXT, 15, 13, T.text.unspoken_alpha)
+        else:
+            self.body = QLabel("")
+            self.body.setWordWrap(True)
+            self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
+                                              Qt.TextInteractionFlag.LinksAccessibleByMouse)
+            self.body.setOpenExternalLinks(False)
+            self.body.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        self.at_work = AtWork()          # until the first word: what Arnold is doing, for how long
+        self.at_work.hide()
         self.footer = label("", "faint")
-        self.chip = _Chip("Show visual")
-        self.chip.hide()
-        self.chip.clicked.connect(lambda: self.show_diagram.emit(self.message_id))
+        self.visuals = VisualStrip()
+        self.visuals.opened.connect(lambda vid, panel: self.show_visual.emit(self.message_id, vid, panel))
         self.sources = QLabel("")
         self.sources.setWordWrap(True)
         self.sources.setTextFormat(Qt.TextFormat.RichText)
@@ -216,10 +251,21 @@ class MessageBubble(QFrame):
                                              Qt.TextInteractionFlag.TextSelectableByMouse)
         self.sources.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
         self.sources.hide()
+        self.notes = QLabel("")          # the owner's notes this reply was given: a click opens one
+        self.notes.setWordWrap(True)
+        self.notes.setTextFormat(Qt.TextFormat.RichText)
+        self.notes.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.notes.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
+        self.notes.linkActivated.connect(self._open_note)
+        self.notes.hide()
+        self._note_refs: list[dict] = []
         box.addWidget(self.header)
+        box.addWidget(self.opener)
+        box.addWidget(self.at_work)
         box.addWidget(self.body)
         box.addWidget(self.sources)
-        box.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignLeft)
+        box.addWidget(self.notes)
+        box.addWidget(self.visuals)
         box.addWidget(self.footer)
         self.actions = QHBoxLayout()
         self.actions.setSpacing(6)
@@ -233,10 +279,16 @@ class MessageBubble(QFrame):
             row.setSpacing(2)
             self.btn_copy = IconButton("copy", "Copy reply", size=QSize(28, 28))
             self.btn_repeat = IconButton("replay", "Repeat aloud from the start", size=QSize(28, 28))
+            self.btn_regen = IconButton("regen", "Regenerate this reply", size=QSize(28, 28))
+            self.btn_debug = IconButton("debug", "Copy full conversation (debug)", size=QSize(28, 28))
             self.btn_copy.clicked.connect(self._copy)
             self.btn_repeat.clicked.connect(lambda: self.repeat.emit(self.message_id))
-            row.addWidget(self.btn_copy)
-            row.addWidget(self.btn_repeat)
+            self.btn_regen.clicked.connect(lambda: self.regenerate.emit(self.message_id))
+            self.btn_debug.clicked.connect(lambda: self.debug_copy.emit(self.message_id))
+            self.btn_mind = IconButton("mind", "Show how I got here: the chain of thought", size=QSize(28, 28))
+            self.btn_mind.clicked.connect(lambda: self.thoughts.emit(self.message_id))
+            for b in (self.btn_copy, self.btn_repeat, self.btn_regen, self.btn_mind, self.btn_debug):
+                row.addWidget(b)
             row.addStretch(1)
             policy = self.tools.sizePolicy()
             policy.setRetainSizeWhenHidden(True)
@@ -246,7 +298,7 @@ class MessageBubble(QFrame):
         if self.role == "user":
             self.surface.setObjectName("userBubble")
             self.surface.setStyleSheet(f"QFrame#userBubble {{ background: {theme.USER_BUBBLE}; "
-                                       f"border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: 14px; }}")
+                                       f"border: 1px solid {theme.HAIRLINE_SOFT}; border-radius: {theme.R_CARD}px; }}")
             box.setContentsMargins(14, 9, 14, 10)
             self.body.setTextFormat(Qt.TextFormat.PlainText)
             self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -265,8 +317,6 @@ class MessageBubble(QFrame):
             outer.addWidget(self.surface, 1)
         else:
             box.setContentsMargins(2, 2, 2, 4)
-            self.body.setTextFormat(Qt.TextFormat.RichText)
-            self.body.setFont(theme.ui_font(15))
             outer.addWidget(self.surface, 1)
         self.update_from(message)
 
@@ -278,23 +328,33 @@ class MessageBubble(QFrame):
         backend = message.get("backend", "")
         content = message.get("content", "")
         self._content = content
-        has_visual = False
         if role == "assistant":
             name = self._assistant_name
             bits = [name, when] + ([backend] if backend else [])
             self.header.setText("  ·  ".join(b for b in bits if b))
-            key = (content, heard, status)
+            record = message.get("visual")
+            code_view = isinstance(record, dict) and (record.get("spec") or {}).get("kind") == "code"
+            key = (content, heard, status, code_view)
             if key != self._rendered:
                 self._rendered = key
-                if status == "streaming" and not content:
-                    self.body.setText(f'<span style="color:{theme.MUTED}">…</span>')
-                elif status == "error":
-                    self.body.setText(f'<span style="color:{theme.ERROR_TEXT}">'
-                                      f'{mdlite.render(content, None, theme.ERROR_TEXT)}</span>')
-                else:                       # imaginary "[Screen shows …]" blocks are hidden (same offsets)
-                    self.body.setText(mdlite.render(claims.mask(content), heard, theme.TEXT, T.text.unspoken_alpha))
-            has_visual = isinstance(message.get("visual"), dict) or bool(mdlite.extract_diagrams(content))
+                waiting = status == "streaming" and not content
+                self.at_work.setVisible(waiting)
+                self.body.setVisible(not waiting)
+                if waiting:
+                    self.at_work.refresh()
+                self.body.set_color(theme.ERROR_TEXT if status == "error" else theme.TEXT)
+                # long code is in the view: the bubble keeps its first lines (short code stays whole)
+                self.body.limit_code(CODE_VIEW_LINES if code_view else 0, "the whole code is in the view")
+                # imaginary "[Screen shows …]" blocks are hidden (same offsets)
+                self.body.set_text(content if status == "error" else claims.mask(content), status == "streaming")
+                self.body.set_heard(None if status == "error" else heard)
+            self.visuals.set_visuals(self._shown_visuals(message, status))    # reopening one asks no model
             self._set_sources(message.get("sources") or [])
+            self._set_notes(message.get("knowledge") or [] if content else [])
+            lines = [str(x) for x in (message.get("opener_lines") or []) if str(x).strip()]
+            opener = "\n".join(lines) or str(message.get("opener") or "")     # one line each, as they were said
+            self.opener.setText(opener)
+            self.opener.setVisible(bool(opener))
         elif role == "task":
             self.header.setText(f"{SENDER_NAMES['task']}  ·  {when}")
             self.body.setText(f"**Goal:** {content}" + (f"\n\n{message['plan']}" if message.get("plan") else ""))
@@ -314,16 +374,23 @@ class MessageBubble(QFrame):
                 footer.append("writing…")
             if message.get("search_error"):
                 footer.append(f"web search failed: {message['search_error']}")
-            if self.drawing:
-                footer.append("drawing a visual…")
-            elif status == "stopped":
+            if status == "stopped":
                 footer.append("stopped by you (partial answer, not used as context)")
             elif status == "error":
                 footer.append(f"request failed ({message.get('error_kind') or 'error'})")
+            if message.get("by") == "cortex":
+                footer.append("quick reply · Conversational Cortex")
+            elif message.get("opener"):
+                took = message.get("opener_s")
+                footer.append("first take by the Conversational Cortex"
+                              + (f" · {took:.1f} s" if took is not None else ""))
+            if (message.get("thought_s") or 0) >= 1 and status != "error":
+                footer.append(f"thought for {at_work.clock(max(2, message['thought_s']))}"
+                              + (", then asked to answer" if message.get("thinking_cut") else ""))
             if message.get("first_token_s") is not None and status != "error":
-                footer.append(f"first token {message['first_token_s']:.2f}s")
+                footer.append(f"first token {message['first_token_s']:.1f} s")
             if message.get("elapsed_s") is not None and status != "error":
-                footer.append(f"total {message['elapsed_s']:.1f}s")
+                footer.append(f"total {message['elapsed_s']:.1f} s")
             if message.get("tokens_per_s"):
                 footer.append(f"{message['tokens_per_s']} tok/s")
             if message.get("finish_reason") == "length":
@@ -339,9 +406,14 @@ class MessageBubble(QFrame):
             footer.append(f"status: {status}")
         self.footer.setText("  ·  ".join(footer))
         self.footer.setVisible(bool(footer))
-        self.chip.setVisible(has_visual and status not in ("streaming", "error"))   # "Show visual": reopen, no model
         if role == "user":
             self.footer.setAlignment(Qt.AlignmentFlag.AlignRight)
+        actions = message.get("actions") if role == "assistant" else None
+        if actions and status == "ok" and not self._buttons:
+            for i, a in enumerate(actions[:3]):    # "Enable Web Search", "Answer without searching"
+                self._add_button(str(a.get("label", ""))[:40], "accent" if i == 0 else None,
+                                 lambda _c=False, aid=str(a.get("id", "")): self.act.emit(self.message_id, aid))
+            self.actions.addStretch(1)
         if role == "task":
             clear_layout(self.actions)
             self._buttons = []
@@ -355,6 +427,20 @@ class MessageBubble(QFrame):
 
         if role == "user":
             self._fit_bubble()
+
+    def _shown_visuals(self, message: dict, status: str) -> list[dict]:
+        """The reply's visuals for its cards, in order; an older reply's ```diagram block counts as one."""
+        found = records.of(message)
+        content = message.get("content", "")
+        if found or status == "streaming" or "```diagram" not in content:
+            return found
+        if self._legacy[0] != content:
+            blocks = mdlite.extract_diagrams(content)
+            try:
+                self._legacy = (content, from_legacy_diagram(blocks[-1]) if blocks else None)
+            except VisualError:
+                self._legacy = (content, None)
+        return [{"id": "legacy", "rev": 1, "spec": self._legacy[1]}] if self._legacy[1] else []
 
     def _set_sources(self, sources: list) -> None:
         from html import escape
@@ -372,10 +458,34 @@ class MessageBubble(QFrame):
         self.sources.setText("Sources<br>" + "<br>".join(rows) if rows else "")
         self.sources.setVisible(bool(rows))
 
+    def _set_notes(self, refs: list) -> None:
+        """"From your notes: Career (Goals), Skills (inferred, may be outdated)": what the reply was given, not a claim that it
+        used every word of it."""
+        from html import escape
+
+        self._note_refs, rows, seen = [], [], set()
+        for ref in refs:
+            path = str(ref.get("path", "")) if isinstance(ref, dict) else ""
+            if not path or path in seen:
+                continue
+            seen.add(path)
+            doubts = [w for w in ({"inferred": "inferred", "dated": "dated", "mixed": "partly inferred"}.get(str(ref.get("sure", "")), ""), "may be outdated" if ref.get("stale") else "") if w]
+            rows.append(f'<a href="{len(self._note_refs)}" style="color:{theme.FOCUS}; text-decoration:none">{escape(str(ref.get("name") or path)[:60])}</a>'
+                        + (f' <span style="color:{theme.FAINT}">({", ".join(doubts)})</span>' if doubts else ""))
+            self._note_refs.append(ref)
+        self.notes.setText("From your notes: " + ", ".join(rows) if rows else "")
+        self.notes.setVisible(bool(rows))
+
+    def _open_note(self, link: str) -> None:
+        if link.isdigit() and int(link) < len(self._note_refs):
+            ref = self._note_refs[int(link)]
+            self.note.emit(str(ref.get("path", "")), str(ref.get("heading", "")))
+
     # -- hover tools (Arnold's replies) -----------------------------------------------------------
     def enterEvent(self, event) -> None:  # noqa: N802
         super().enterEvent(event)
         if self.tools is not None and self._content.strip():
+            self.btn_mind.setVisible(self.has_thoughts is not None and self.has_thoughts())
             self.tools.show()
 
     def leaveEvent(self, event) -> None:  # noqa: N802
@@ -386,7 +496,7 @@ class MessageBubble(QFrame):
     def _copy(self) -> None:
         QGuiApplication.clipboard().setText(claims.strip(self._content))
         self.btn_copy.setToolTip("Copied")
-        QTimer.singleShot(1500, lambda: self.btn_copy.setToolTip("Copy reply"))
+        QTimer.singleShot(1500, self.btn_copy, lambda: self.btn_copy.setToolTip("Copy reply"))
 
     def _add_button(self, text: str, variant: Optional[str], callback) -> None:
         b = button(text, variant, callback)
@@ -420,8 +530,10 @@ class ChatPage(QWidget):
     open_browser = Signal(str)   # task id
     open_models = Signal()
     close_requested = Signal()
-    visual_requested = Signal(str)           # message id ("Show visual")
+    visual_requested = Signal(str, str, int)  # message id, visual id, board view: a card was clicked
     mic_requested = Signal()
+    note_requested = Signal(str, str)         # a note this reply was given, its heading
+    thoughts_requested = Signal(str)          # message id: show the way to this reply
 
     def __init__(self, services) -> None:
         super().__init__()
@@ -441,7 +553,10 @@ class ChatPage(QWidget):
         self._heard_timer.timeout.connect(self._update_heard)
         self._heard_last: dict[str, Optional[int]] = {}
         self.submit = self.session.send      # replaced by the VisualController (adds visual context)
-        self._drawing = ""
+        self._drawing = ""                   # the reply a visual is being drawn for
+        self._written = ""                   # how far it has come, in words
+        self._globe_mode = "off"             # the web search mode the globe was last set for
+        self._on_screen = ("", "", -1)       # message id, visual id, board view of the visual on the stage
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(20, 14, 18, 16)
@@ -470,10 +585,10 @@ class ChatPage(QWidget):
         outer.addLayout(top)
 
         # backend row: selector, status, load
-        self.selector = QComboBox()
-        self.selector.setMinimumWidth(150)
+        self.selector = Choice()
+        self.selector.setMinimumWidth(110)
         self.selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.selector.setMinimumContentsLength(14)
+        self.selector.setMinimumContentsLength(8)
         self.selector.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.selector.activated.connect(self._on_selector)
         self.selector.setToolTip("Which model answers")
@@ -486,7 +601,8 @@ class ChatPage(QWidget):
         backend.addWidget(self.status)
         backend.addWidget(self.btn_load)
         outer.addLayout(backend)
-        self.status_detail = label("", "faint")
+        self.status_detail = label("", "faint", rich=True)       # rich: "Open Models" is a link; names escaped
+        self.status_detail.linkActivated.connect(lambda _href: self.open_models.emit())   # "Open Models"
         outer.addWidget(self.status_detail)
         rule = QFrame()
         rule.setFixedHeight(1)
@@ -500,7 +616,7 @@ class ChatPage(QWidget):
         outer.addWidget(self.transcript, 1)
         self.jump = _Chip("Jump to latest")
         self.jump.hide()
-        self.jump.clicked.connect(lambda: self.transcript.scroll_to_bottom())
+        self.jump.clicked.connect(self._to_latest)
         outer.addWidget(self.jump, 0, Qt.AlignmentFlag.AlignHCenter)
         self.transcript.verticalScrollBar().valueChanged.connect(self._on_scroll)
         self.transcript.verticalScrollBar().rangeChanged.connect(self._on_range)
@@ -542,6 +658,9 @@ class ChatPage(QWidget):
         self.session.message_updated.connect(self._mark_dirty)
         self.session.busy_changed.connect(self._on_busy)
         self.session.visual_busy.connect(self._on_drawing)
+        self.session.composer.written.connect(self._on_written)
+        self.session.desk.changed.connect(self._say_pending)
+        self.session.turn_ended.connect(self._reset_globe)      # also a turn answered at once, which is never busy
         self.s.runtime.state_changed.connect(lambda _s: self.refresh_backend())
         self.s.registry.changed.connect(self.refresh_backend)
         self.s.config.subscribe(self._on_config)
@@ -550,6 +669,8 @@ class ChatPage(QWidget):
             self.director.speech_started.connect(lambda *_: self._heard_timer.start())
         self.refresh_backend()
         self._update_search_button()
+        if hasattr(self.s, "web_search_changed"):
+            self.s.web_search_changed.connect(self._update_search_button)
         self._rebuild()
 
     # -- compact mode ------------------------------------------------------------------------------
@@ -571,23 +692,15 @@ class ChatPage(QWidget):
             self._update_search_button()
 
     def refresh_backend(self) -> None:
-        cfg = self.s.config
-        mode = cfg.get("reasoning.mode", "disabled")
-        current_key = cfg.get("reasoning.local.model_key", "")
-        active_profile = cfg.get("reasoning.active_api_profile", "")
         self.selector.blockSignals(True)
         self.selector.clear()
-        self.selector.addItem("Disabled (no model)", ("disabled", ""))
         selected = 0
-        for entry in self.s.registry.entries():
-            if entry.get("missing"):
-                continue
-            self.selector.addItem(f"Local · {display_name(entry)}", ("local", entry["key"]))
-            if mode == "local" and entry["key"] == current_key:
-                selected = self.selector.count() - 1
-        for profile in cfg.api_profiles():
-            self.selector.addItem(f"API · {profile['name']} ({profile.get('model') or '?'})", ("api", profile["id"]))
-            if mode == "api" and profile["id"] == active_profile:
+        for choice in core_choices(self.s.config, self.s.registry):     # the Overview's CORE lists the same
+            self.selector.addItem(choice.label, choice)
+            if choice.kind == "local":
+                e = self.s.registry.get(choice.ident)
+                self.selector.setItemData(self.selector.count() - 1, f"{short_name(display_name(e))} · {quant_of(e)}".rstrip(" ·"), SHORT)
+            if choice.current:
                 selected = self.selector.count() - 1
         self.selector.setCurrentIndex(selected)
         self.selector.blockSignals(False)
@@ -599,36 +712,44 @@ class ChatPage(QWidget):
             QMessageBox.warning(self, "Local model", message)
         self.refresh_backend()
 
+    @staticmethod
+    def _models_link(text: str) -> str:
+        return f'<a href="models" style="color:{theme.FOCUS}; text-decoration:none;">{text}</a>'
+
     def _update_status(self) -> None:
         mode = self.s.config.get("reasoning.mode", "disabled")
         rt = self.s.runtime
         self.btn_load.setVisible(mode == "local" and rt.state not in ("starting", "loading", "ready", "stopping"))
         if mode == "disabled":
             self.status.set("Disabled", "idle")
-            self.status_detail.setText("Reasoning is off. Choose a local model or an API profile to chat.")
+            self.status_detail.setText("Reasoning is off. Choose a local model or an API profile to chat: "
+                                       + self._models_link("Open Models"))
         elif mode == "local":
             entry = self.s.registry.get(self.s.config.get("reasoning.local.model_key", ""))
-            name = display_name(rt.model) if rt.model else (display_name(entry) if entry else "no model")
+            whole = display_name(rt.model) if rt.model else (display_name(entry) if entry else "")
+            name = short_name(whole) if whole else "no model"           # the whole one is a hover away
+            self.status_detail.setToolTip(whole)
             state = rt.state
             if state == "ready":
-                self.status.set("Local · ready", "ok")
+                self.status.set("Ready", "ok")
                 info = f"{name} on this computer · context {rt.n_ctx or '?'} tokens · loaded in {rt.load_seconds}s"
                 placement = describe_placement(rt.load_info)
                 if placement:
                     info += f" · {placement}"
-                self.status_detail.setText(info + " · nothing leaves this machine")
+                self.status_detail.setText(html.escape(info + " · nothing leaves this machine"))
             elif state in ("starting", "loading"):
-                self.status.set("Local · loading", "busy")
-                self.status_detail.setText(f"Loading {name}…")
+                self.status.set("Loading", "busy")
+                self.status_detail.setText(html.escape(f"Loading {name}…"))
             elif state == "failed":
-                self.status.set("Local · failed", "bad")
-                self.status_detail.setText(f"{rt.error}  (Models → Downloaded to retry)")
+                self.status.set("Failed", "bad")
+                self.status_detail.setText(f"{html.escape(str(rt.error))}  ({self._models_link('Models')} → Downloaded "
+                                           "to retry)")
             else:
-                self.status.set("Local · not loaded", "warn")
+                self.status.set("Not loaded", "warn")
                 auto = self.s.config.get("general.autoload_model", True)
-                self.status_detail.setText(
+                self.status_detail.setText(html.escape(
                     f"{name} is not loaded. Press Load" + (" (the last model also loads at start-up; "
-                                                           "Settings → General)." if auto else "."))
+                                                           "Settings → General)." if auto else ".")))
         else:
             profile = self.s.config.active_api_profile()
             if profile:
@@ -636,25 +757,18 @@ class ChatPage(QWidget):
                 self.status.set("API · remote" if "localhost" not in profile.get("base_url", "") and
                                 "127.0.0.1" not in profile.get("base_url", "") else "API · local server", "ok")
                 share = "shared" if self.s.config.get("privacy.share_profile_with_api") else "not shared"
-                self.status_detail.setText(
+                self.status_detail.setText(html.escape(
                     f"{profile['name']} · {profile.get('base_url')} · model {profile.get('model')} · "
-                    f"key {'available' if remembered else 'missing'} · your private profile is {share}")
+                    f"key {'available' if remembered else 'missing'} · your private profile is {share}"))
             else:
                 self.status.set("API · no profile", "bad")
-                self.status_detail.setText("Add an API profile in Settings → Reasoning.")
+                self.status_detail.setText(html.escape("Add an API profile in Settings → Reasoning."))
 
     def _on_selector(self, index: int) -> None:
-        kind, ident = self.selector.itemData(index)
-        cfg = self.s.config
-        if kind == "disabled":
-            cfg.set("reasoning.mode", "disabled")
-        elif kind == "local":
-            ok, message = self.s.load_local_model(ident)
-            if not ok:
-                QMessageBox.warning(self, "Local model", message)
-        elif kind == "api":
-            cfg.set("reasoning.active_api_profile", ident)
-            cfg.set("reasoning.mode", "api")
+        choice = self.selector.itemData(index)
+        ok, message = choose(self.s, "core", choice)
+        if not ok:
+            QMessageBox.warning(self, "Local model" if choice.kind == "local" else "Model", message)
         self.refresh_backend()
 
     # -- transcript ------------------------------------------------------------------------------------
@@ -676,7 +790,25 @@ class ChatPage(QWidget):
         for message in conv.messages:
             self._add_message(message, scroll=False, animate=False)
         self._follow = True
-        QTimer.singleShot(0, self.transcript.scroll_to_bottom)
+        QTimer.singleShot(0, self._to_latest)
+
+    # -- reply tools -------------------------------------------------------------------------------
+    def _regenerate(self, message_id: str) -> None:
+        text = self.session.prepare_regenerate(message_id)
+        if not text:
+            QToolTip.showText(QCursor.pos(), "Only Arnold's latest reply can be regenerated, when nothing is running.")
+            return
+        self.session.send(text)
+
+    def _copy_debug(self, message_id: str) -> None:
+        from ..core.debuglog import conversation_debug
+
+        QGuiApplication.clipboard().setText(conversation_debug(self.s, self.session.conversation))
+        QToolTip.showText(QCursor.pos(), "Copied the full conversation with a debug header")
+
+    def _act(self, message_id: str, action: str) -> None:
+        if not self.session.act(message_id, action):
+            QToolTip.showText(QCursor.pos(), "That button only works on the latest reply, when nothing is running.")
 
     def _add_message(self, message: dict, scroll: bool = True, animate: bool = True) -> None:
         if not self._bubbles:
@@ -685,19 +817,34 @@ class ChatPage(QWidget):
         bubble.authorize.connect(self._authorize_task)
         bubble.reject.connect(self._reject_task)
         bubble.watch.connect(self.open_browser.emit)
-        bubble.show_diagram.connect(self._request_diagram)
+        bubble.show_visual.connect(self._request_visual)
         bubble.repeat.connect(self.repeat_requested.emit)
+        bubble.regenerate.connect(self._regenerate)
+        bubble.debug_copy.connect(self._copy_debug)
+        bubble.act.connect(self._act)
+        bubble.note.connect(self.note_requested.emit)
         if message.get("role") == "assistant":
             heard = self._heard(message["id"])
             if heard is not None:
                 bubble.update_from(message, heard)
+            bubble.at_work.doing = self.session.doing
+            bubble.at_work.follow.connect(lambda mid=message["id"]: self.thoughts_requested.emit(mid))
+            bubble.thoughts.connect(self.thoughts_requested.emit)
+            bubble.has_thoughts = lambda mid=message["id"]: getattr(self.s, "mind", None) is not None and self.s.mind.of(mid) is not None
+            bubble.at_work.can_answer = lambda: self.session.can_answer_now
+            bubble.at_work.answer_now.connect(self.session.answer_now)
         self._bubbles[message["id"]] = bubble
+        if message.get("role") == "assistant":
+            bubble.visuals.dismissed.connect(lambda mid=message["id"]: self._dismiss_piece(mid))
+            self._say_pending(message["id"])
+        if message["id"] == self._on_screen[0]:
+            bubble.visuals.set_on_screen(*self._on_screen[1:])
         bubble.fit_to(self._transcript_width())
         self.transcript.add(bubble)
         if animate and self.isVisible():
             animate_in(bubble)          # first appearance only: never on rebuild or reopen
         if scroll and self._follow:
-            QTimer.singleShot(0, self.transcript.scroll_to_bottom)
+            QTimer.singleShot(0, self._to_latest)
 
     def _transcript_width(self) -> int:
         m = self.transcript.box.contentsMargins()
@@ -738,20 +885,40 @@ class ChatPage(QWidget):
 
     def _on_scroll(self, value: int) -> None:
         bar = self.transcript.verticalScrollBar()
-        self._follow = value >= bar.maximum() - T.layout.follow_tail_px
+        self._follow = abs(value - self._latest_value(bar.maximum())) <= T.layout.follow_tail_px
         self.jump.setVisible(not self._follow and self.session.busy)
 
     def _on_range(self, _lo: int, hi: int) -> None:
         if self._follow:
-            self.transcript.verticalScrollBar().setValue(hi)
+            self.transcript.verticalScrollBar().setValue(self._latest_value(hi))
         else:
             self.jump.setVisible(self.session.busy)
 
-    def _request_diagram(self, message_id: str) -> None:
-        message = self.session.conversation.find(message_id)
-        if message is None:
-            return
-        self.visual_requested.emit(message_id)
+    def _latest_value(self, end: int) -> int:
+        """Where following the conversation stops: the end, unless the latest reply is taller than the
+        view; then its start, so it is read from the top instead of scrolled past while it streams."""
+        if not self._bubbles:
+            return end
+        last = next(reversed(self._bubbles.values()))
+        if last.role != "assistant" or last.parent() is None:
+            return end
+        return max(0, min(end, last.y() - 8))
+
+    def _to_latest(self) -> None:
+        bar = self.transcript.verticalScrollBar()
+        bar.setValue(self._latest_value(bar.maximum()))
+
+    def _request_visual(self, message_id: str, visual_id: str, panel: int) -> None:
+        if self.session.conversation.find(message_id) is not None:
+            self.visual_requested.emit(message_id, visual_id, panel)
+
+    def set_on_screen(self, message_id: str, visual_id: str = "", panel: int = -1) -> None:
+        """Which visual the stage shows: its card is lit (none with an empty id)."""
+        before, self._on_screen = self._on_screen, (message_id, visual_id, panel)
+        for mid in {before[0], message_id}:
+            bubble = self._bubbles.get(mid)
+            if bubble is not None:
+                bubble.visuals.set_on_screen(*((visual_id, panel) if mid == message_id else ("", -1)))
 
     # -- actions ------------------------------------------------------------------------------------------
     def _send(self) -> None:
@@ -776,8 +943,8 @@ class ChatPage(QWidget):
             self.close_requested.emit()
 
     def _on_busy(self, busy: bool) -> None:
-        if busy and self.btn_search.isChecked():
-            self.btn_search.setChecked(False)      # the globe applies to one message
+        if busy:
+            self._reset_globe()
         self.btn_send.setVisible(not busy)
         self.btn_stop.setVisible(busy)
         self.btn_browse.setEnabled(not busy)
@@ -787,27 +954,75 @@ class ChatPage(QWidget):
             self.jump.hide()
 
     def _on_drawing(self, busy: bool) -> None:
-        job = getattr(self.session, "_visual_job", None)
-        message_id = job["message_id"] if busy and job else self._drawing
+        """A visual for a reply is being drawn (or its pictures looked up): it has a card already."""
+        message_id, type_id = self.session.visual_work() if busy else (self._drawing, "")
+        if busy and self._drawing not in ("", message_id) and self._drawing in self._bubbles:
+            self._bubbles[self._drawing].visuals.set_pending()
         self._drawing = message_id if busy else ""
-        bubble = self._bubbles.get(message_id)
-        if bubble is not None:
-            bubble.drawing = busy
-            self._mark_dirty(message_id)
-            bubble._rendered = None
+        self._written = ""
+        self._say_pending(message_id)
+
+    def _on_written(self, message_id: str, count: int, last: str) -> None:
+        """How far the visual being drawn has come."""
+        if message_id == self._drawing:
+            self._written = _so_far(count, last)
+            self._say_pending(message_id)
+
+    def _say_pending(self, message_id: str = "") -> None:
+        """The card of a reply's visual that is on its way: the one being drawn now, else the one being prepared in the
+        background ("" = of every reply)."""
+        for mid in [message_id] if message_id else list(self._bubbles):
+            bubble = self._bubbles.get(mid)
+            if bubble is None:
+                continue
+            if mid == self._drawing:
+                type_id = self.session.visual_work()[1]
+                if type_id == "pictures":
+                    bubble.visuals.set_pending("Looking for pictures…", "Wikimedia Commons")
+                else:
+                    form = visual_sketch.type_name(type_id) or "Choosing the best form"
+                    bubble.visuals.set_pending("Drawing a visual…", f"{form} · {self._written}" if self._written else form)
+                continue
+            piece = self.session.desk.of_message(mid)
+            if piece is None:
+                bubble.visuals.set_pending()
+                continue
+            what = kind_words(piece.type_id)
+            if piece.state == "working":
+                bubble.visuals.set_pending(f"Preparing {_an(what)}", _so_far(piece.written, piece.last) or "In the background", True)
+            else:
+                bubble.visuals.set_pending(f"Next: {_an(what)}", "In the background, when the model is free", True)
+
+    def _dismiss_piece(self, message_id: str) -> None:
+        piece = self.session.desk.of_message(message_id)
+        if piece is not None:
+            self.session.desk.cancel(piece.id)
 
     def _on_search_toggle(self, on: bool) -> None:
-        self.session.search_next = bool(on)
+        self._tell_globe()
         self.btn_search.active_tint = theme.FOCUS if on else None
         self.btn_search.update()
 
-    def _update_search_button(self) -> None:
-        mode = self.s.config.get("search.mode", "off")
+    def _update_search_button(self, *_args) -> None:
+        mode = self.session._search_mode()          # the header switch, then Settings → Web search
         self.btn_search.setVisible(mode != "off")
         self.btn_search.setToolTip("Search the web for this message" if mode == "ask" else
-                                   "Search the web for this message (Arnold also searches on its own when needed)")
-        if mode == "off" and self.btn_search.isChecked():
-            self.btn_search.setChecked(False)
+                                   "Use web search in this message (on whenever Web search is on)")
+        if mode != self._globe_mode:                # just switched on: the globe is on with it
+            self._globe_mode = mode
+            self.btn_search.setChecked(mode == "auto")
+        self._tell_globe()
+
+    def _reset_globe(self) -> None:
+        """The globe applies to one message; then it is as it was: on with Web search, off when it asks for a search."""
+        self.btn_search.setChecked(self.session._search_mode() == "auto")
+
+    def _tell_globe(self) -> None:
+        """With Web search on, the globe says whether this message may use it; in "only when I press the globe" it asks
+        for a search."""
+        mode, on = self.session._search_mode(), self.btn_search.isChecked()
+        self.session.globe = on if mode == "auto" else None
+        self.session.search_next = on and mode == "ask"
 
     def _new_chat(self, project_id: Optional[str] = None) -> None:
         self.session.new_conversation(project_id)

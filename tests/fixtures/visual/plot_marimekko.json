@@ -1,0 +1,40 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Drinks sold by size of shop",
+ "summary": "A marimekko chart.",
+ "chart": "marimekko",
+ "source": "Test fixture",
+ "categories": [
+  "Small",
+  "Medium",
+  "Large"
+ ],
+ "series": [
+  {
+   "name": "Coffee",
+   "values": [
+    40,
+    90,
+    160
+   ]
+  },
+  {
+   "name": "Tea",
+   "values": [
+    30,
+    40,
+    50
+   ]
+  },
+  {
+   "name": "Juice",
+   "values": [
+    10,
+    45,
+    130
+   ]
+  }
+ ],
+ "unit": "k$"
+}

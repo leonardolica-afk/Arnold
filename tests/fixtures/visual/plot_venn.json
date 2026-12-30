@@ -1,0 +1,70 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Frogs, fish and what they share",
+ "summary": "A venn chart.",
+ "chart": "venn",
+ "source": "Test fixture",
+ "sets": [
+  {
+   "name": "Frogs",
+   "items": [
+    "Have legs",
+    "Breathe air"
+   ]
+  },
+  {
+   "name": "Fish",
+   "items": [
+    "Have fins",
+    "Have scales"
+   ]
+  },
+  {
+   "name": "Newts",
+   "items": [
+    "Keep a tail",
+    "Regrow limbs"
+   ]
+  }
+ ],
+ "overlaps": [
+  {
+   "of": [
+    0,
+    1
+   ],
+   "items": [
+    "Lay eggs in water"
+   ]
+  },
+  {
+   "of": [
+    0,
+    2
+   ],
+   "items": [
+    "Moist skin"
+   ]
+  },
+  {
+   "of": [
+    1,
+    2
+   ],
+   "items": [
+    "Swim with a tail"
+   ]
+  },
+  {
+   "of": [
+    0,
+    1,
+    2
+   ],
+   "items": [
+    "Have a backbone"
+   ]
+  }
+ ]
+}

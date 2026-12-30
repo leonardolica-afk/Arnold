@@ -95,3 +95,47 @@ def test_http_error_text():
     assert kind == "rate_limit" and "429" in message
     assert describe_http_error(400, b'{"error": "context too long"}') == (
         "bad_request", "The server rejected the request (HTTP 400): context too long")
+
+
+ORPHAN = """
+import sys, time
+sys.path[:0] = [{src!r}, {tests!r}]
+from PySide6.QtCore import QCoreApplication, QObject
+from arnold.llm.client import ChatClient
+from arnold.llm.endpoints import Endpoint
+from helpers import FakeOpenAI, flush_deletes, wait_until
+
+class Owner(QObject):
+    result = None
+    def __init__(self):
+        super().__init__()
+        self.client = ChatClient(self)
+    def ask(self, endpoint):
+        request = self.client.send(endpoint, [{{"role": "user", "content": "hi"}}], stream=False)
+        request.finished.connect(lambda result, r=request: self.over(r, result))
+    def over(self, request, result):
+        self.result = result
+        time.sleep(0.05)                    # longer than one pass of the event loop: the delete stays queued
+        request.release()
+
+app = QCoreApplication([])
+owner = Owner()
+owner.ask(Endpoint("local", FakeOpenAI().url + "/v1/chat/completions", "m", "x", 4096, False))
+assert wait_until(app, lambda: owner.result is not None, 10)
+del owner                                   # only the request's own connection still holds it
+flush_deletes()
+print("alive")
+"""
+
+
+def test_a_finished_request_can_outlive_its_owner():
+    """The suite's rare abort (up to 0.59): the owner died inside the destructor of its own request, by the last
+    reference a connected slot held, and deleted that request a second time. A process of its own: it aborts."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    here = Path(__file__).resolve().parent
+    code = ORPHAN.format(src=str(here.parent / "src"), tests=str(here))
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert (run.returncode, run.stdout.strip()) == (0, "alive"), run.stderr[-600:]

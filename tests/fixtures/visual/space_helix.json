@@ -1,0 +1,71 @@
+{
+ "version": 2,
+ "kind": "space",
+ "title": "The ladder of life",
+ "summary": "Two strands wind round each other, held by pairs that fit.",
+ "parameters": [
+  {
+   "id": "turns",
+   "label": "Turns",
+   "value": 2,
+   "min": 1,
+   "max": 4
+  },
+  {
+   "id": "w",
+   "label": "Width",
+   "value": 1,
+   "min": 0.4,
+   "max": 2
+  },
+  {
+   "id": "h",
+   "label": "Rise per turn",
+   "value": 3.4,
+   "min": 1,
+   "max": 6
+  }
+ ],
+ "objects": [
+  {
+   "id": "one",
+   "type": "curve",
+   "label": "First strand",
+   "color": "blue",
+   "thick": 0.13,
+   "x": "w*cos(tau*s + t/3)",
+   "y": "w*sin(tau*s + t/3)",
+   "z": "h*s",
+   "from": "0",
+   "to": "turns"
+  },
+  {
+   "id": "two",
+   "type": "curve",
+   "label": "Second strand",
+   "color": "amber",
+   "thick": 0.13,
+   "x": "w*cos(tau*s + t/3 + 2.4)",
+   "y": "w*sin(tau*s + t/3 + 2.4)",
+   "z": "h*s",
+   "from": "0",
+   "to": "turns"
+  },
+  {
+   "id": "pairs",
+   "type": "rod",
+   "label": "Base pairs",
+   "color": "teal",
+   "color2": "rose",
+   "count": "round(10*turns)",
+   "x": "w*cos(tau*i/10 + t/3)",
+   "y": "w*sin(tau*i/10 + t/3)",
+   "z": "h*i/10",
+   "x2": "w*cos(tau*i/10 + t/3 + 2.4)",
+   "y2": "w*sin(tau*i/10 + t/3 + 2.4)",
+   "z2": "h*i/10",
+   "shade": "mod(i, 2)",
+   "size": "0.18"
+  }
+ ]
+}

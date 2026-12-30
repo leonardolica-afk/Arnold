@@ -39,7 +39,8 @@ def fix_typos(text: str) -> str:
 EXPLICIT = re.compile(
     r"\b(show me|help me (?:to )?visuali[sz]e|visuali[sz]e|draw|sketch|diagram|flow ?chart|mind ?map|map (?:it )?out|"
     r"illustrate|plot|chart|graph (?:of|showing|this|it|these|that)|(?:a|the) graph\b|simulat(?:e|ion)|"
-    r"let me (?:experiment|play)|interactive|"
+    r"let me (?:experiment|play)|interactive|animat(?:e|ion of)|truth[- ]table|spread ?sheet|quiz me|calendar (?:of|for|with)|"
+    r"tabelas?[- ]verdade|planilha|anima[cç][aã]o d[aeo]|calend[aá]rio (?:de|com|para)|"
     r"(?:make|build|create|render|model|sculpt|design|generate)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:\w+\s+){0,3}?(?:in\s+)?3d\b|"
     r"(?:fa[cç]a|fazer|crie|criar|construa|construir|monte|renderiz\w*|model\w*)\s+(?:um\s+|uma\s+|o\s+|a\s+)?(?:\w+\s+){0,3}?(?:em\s+)?3d\b|"
     r"me mostr[ae]|mostr[ae]|visualiz[ae]r?|desenh[ae]|diagrama|fluxograma|mapa mental|ilustr[ae]|"
@@ -73,6 +74,21 @@ PROCESS = re.compile(
     r"\bwalk me through\b|\bwhat are the (?:steps|stages|parts|components)\b|"
     r"\bcomo\s+(?:[\w-]+\s+){0,4}?funcion\w*|\bexpli\w*\s+(?:\w+\s+){0,2}?como\b|"
     r"\bquais\s+(?:s[aã]o\s+)?(?:as\s+)?(?:etapas|partes|fases)\b", _F)
+# How a thing does its job, in the third person ("how the heart pumps blood", "how a plane flies"): a curated
+# list of mechanism verbs, so "how the price moves", "how the economy affects jobs" or "how much it makes" are not
+# procedures. Shared with ``choose.PROCESS``.
+THIRD_PERSON_PROCESS = (
+    r"\bhow\s+(?!much\b|many\b|long\b|often\b|far\b|old\b|fast\b|big\b|well\b)(?:(?:the|a|an|your|our|my|its|their)\s+)?"
+    r"(?:[\w'-]+\s+){1,3}?(?:pumps|trains|produces|converts|transforms|transmits|detects|digests|absorbs|generates|"
+    r"flies|regulates|replicates|filters|breathes|powers|heats|cools|fights|attacks|stores|cleans|carries|"
+    r"recogni[sz]es|reproduces|makes(?!\s+(?:sense|me|you|us|them|people|money)\b))\b|"
+    # "a diagram of how a computer boots", "draw how a seed grows": a drawing of how something happens,
+    # not how much of it there is or how a figure changed ("draw how the population grew")
+    r"\b(?:diagram|flowchart|draw|illustrate|sketch|diagrama|desenhe|ilustre)\s+(?:of\s+|me\s+|de\s+)?(?:how|como)\s+"
+    r"(?!much\b|many\b|long\b|often\b|far\b|old\b|fast\b|big\b|well\b|muito\b|muitos\b|quanto\w*)"
+    r"(?!.*\b(?:grew|grown|changed|evolved|increased|decreased|rose|fallen|fell|varied|cresceu|mudou|evoluiu|"
+    r"aumentou|diminuiu|caiu)\b)")
+PROCESS = re.compile(PROCESS.pattern + "|" + THIRD_PERSON_PROCESS, _F)
 EXAMPLE = re.compile(r"\b(example|for instance|illustrative|sample|exemplo|ilustrativ\w*|fict[ií]ci\w*)\b", _F)
 BAR = re.compile(r"\b(bars?|bar (?:chart|graph)|columns?|barras?|colunas?)\b", _F)
 LINE = re.compile(r"\b(line (?:chart|graph)|as a line|to a line|lines?|linha)\b", _F)
@@ -149,13 +165,13 @@ def read(text: str) -> Intent:
 # Short follow-ups that change the visual on screen: another chart type, globe/map, a parameter.
 VISUAL_EDIT = re.compile(
     r"\b(?:as|into|to|em|como|num|numa)\s+(?:a\s+|an\s+|um\s+|uma\s+)?(?:pie|donut|doughnut|bars?|line|area|"
-    r"treemap|funnel|radar|scatter|heat ?map|stacked|grouped|horizontal|polar|waterfall|pareto|pizza|rosca|barras|"
-    r"linha|[aá]rea|funil)\b|\b(?:flat|2d|3d) (?:map|view|globe)\b|\bmapa plano\b|\bglobo\b|"
+    r"treemap|funnel|radar|scatter|heat ?map|lollipops?|waffle|violins?|slopes?|stream|swarm|dots|bubbles?|steps|percent|ranks?|sunburst|rings?|tiles|blocks|stacked|grouped|horizontal|polar|waterfall|pareto|pizza|rosca|barras|"
+    r"linha|[aá]rea|funil|violinos?|blocos|degraus|bolhas|pontos)\b|\b(?:flat|2d|3d) (?:map|view|globe)\b|\bmapa plano\b|\bglobo\b|"
     r"\b(?:set|change|make|increase|decrease|mude|aumente|diminua|coloque)\b.{0,30}\b(?:wavelength|separation|"
     r"slits?|length|gravity|damping|angle|speed|frequency|phase|harmonics|mass|stiffness|amplitude|comprimento|"
     r"gravidade|[aâ]ngulo|velocidade|frequ[eê]ncia|fase|harm[oô]nicos|massa|rigidez)\b", _F)
 VISUAL_NOUN = re.compile(
-    r"\b(chart|graph|plot|diagram|flow ?chart|map|globe|visual|picture|figure|table|timeline|bars?|slices?|nodes?|"
+    r"\b(chart|graph|plot|diagram|flow ?chart|map|globe|visual|visuali[sz]ation|3d|picture|figure|table|timeline|bars?|slices?|nodes?|"
     r"steps?|boxes|arrows?|axis|legend|simulation|orbit|panel|gr[aá]fico|diagrama|fluxograma|mapa|globo|imagem|"
     r"figura|tabela|linha do tempo|barras?|fatias?|n[oó]s|passos?|etapas?|caixas?|setas?|eixo|legenda|"
     r"simula[cç][aã]o|[oó]rbita|painel)\b", _F)
@@ -163,6 +179,50 @@ PRONOUN_EDIT = re.compile(
     r"\b(?:make|turn|change|show|put|draw|redo|switch|convert|add|remove|delete|drop|rename|simplify|expand|split|"
     r"merge|fa[cç]a|transforme|mude|mostre|coloque|desenhe|refa[cç]a|troque|converta|adicione|remova|apague|"
     r"renomeie|simplifique|expanda)\b.{0,24}\b(?:it|this|that|them|isso|isto|ele|ela|eles|elas)\b", _F)
+
+
+# The visual on screen, named ("this same graph", "in the graph", "nesse mesmo gráfico"). "the graph of X" is a
+# graph of something else.
+_SCREEN_NOUN = (r"(?:graph|chart|plot|diagram|flow ?chart|visual|visuali[sz]ation|map|globe|timeline|table|figure|"
+                r"picture)")
+SAME_VISUAL = re.compile(
+    r"\b(?:this|that|same|existing|current)\s+(?:same\s+)?" + _SCREEN_NOUN + r"\b|"
+    r"\bthe\s+(?:same\s+|existing\s+|current\s+)?" + _SCREEN_NOUN +
+    r"\b(?!\s+(?:of|about|for|showing|comparing|on how|that shows|de|do|da|dos|das|sobre)\b)|"
+    r"\b(?:n?ess[ea]|n?est[ea]|n?aquel[ea]|(?:n?o|n?a)\s+mesm[oa])\s+(?:mesm[oa]\s+)?(?:gr[aá]fico|diagrama|mapa|"
+    r"globo|visual|tabela|linha do tempo|figura|imagem)\b|\b(?:o|a)\s+(?:gr[aá]fico|diagrama|mapa|globo|tabela)\b"
+    r"(?!\s+(?:de|do|da|dos|das|sobre)\b)", _F)
+# A change asked of a visual: what an edit does ("put 5 models in this graph", "show the top 5 in this chart")
+CHANGE_VERB = re.compile(
+    r"\b(?:add|remove|delete|drop|rename|simplify|expand|split|merge|put|show|include|insert|use|plot|draw|redraw|"
+    r"redo|make|update|fix|correct|change|replace|swap|sort|order|highlight|give|list|extend|increase|decrease|set|"
+    r"move|keep|limit|reduce|cut|fill|complete|label|refresh|adjust|edit|modify|improve|bring|place|"
+    r"adicion\w+|remov\w+|apag\w+|coloque|ponha|mostr\w+|inclu\w+|insir\w+|us[ea]|atualiz\w+|corrij\w+|corrig\w+|"
+    r"mud\w+|troqu\w+|substitu\w+|orden\w+|destaqu\w+|aument\w+|diminu\w+|redesenh\w+|refa[cç]\w+|complet\w+|"
+    r"melhor\w+|ajust\w+|edit\w+|modifiqu\w+|bot[ae]\w*)\b", _F)
+# Verbs that only apply to something that exists ("update the GDP graph each 10 years"): with a visual noun and a
+# visual on screen, it is that visual even when the message names it by its subject.
+REDO_VERB = re.compile(r"^\s*(?:(?:ok(?:ay)?|now|please|so|then|and|agora|por favor|ent[aã]o)[,!.]?\s+)*"
+                       r"(?:(?:can|could|would) you\s+|pode\s+|voc[eê] pode\s+)?(?:update|redo|redraw|refresh|fix|"
+                       r"correct|adjust|edit|modify|improve|atualiz\w+|refa[cç]\w+|redesenh\w+|corrij\w+|ajust\w+|"
+                       r"edit\w+|modifiqu\w+|melhor\w+)\b", _F)
+# A question about something, not a request to change it ("what does this graph show?")
+QUESTION = re.compile(r"^\s*(?:(?:ok(?:ay)?|so|and|but|hmm|e|mas|ent[aã]o)[,!.]?\s+)*(?:what(?!\s+about)|why|"
+                      r"how(?!\s+about)|which|who|whom|whose|when|where|is|are|was|were|does|do|did|has|have|o que|"
+                      r"por ?qu[eê]|como|qual|quais|quem|quando|onde|quant[oa]s?)\b", _F)
+
+
+def on_screen_reference(text: str) -> str:
+    """How a message refers to the visual on screen: "change" (an edit of it), "talk" (a question or a remark
+    about it, nothing to redraw) or "" (it does not name it)."""
+    t = text or ""
+    if REDO_VERB.search(t) and VISUAL_NOUN.search(t):
+        return "change"
+    if not SAME_VISUAL.search(t):
+        return ""
+    if QUESTION.search(t) or not CHANGE_VERB.search(t):
+        return "talk"
+    return "change"
 
 
 def about_visual(text: str, kind: str = "", labels=()) -> bool:

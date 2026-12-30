@@ -3,16 +3,48 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy,
+                               QStyle, QStyleOptionComboBox, QStylePainter, QToolTip, QVBoxLayout, QWidget)
 
 from . import theme
 
 
+class _WrapLabel(QLabel):
+    """A word-wrapped label that reports the height its text needs at the width it has (0.44). A plain QLabel
+    reports the height of a narrow guess, and inside a scrolling column nothing asks again at the real width:
+    Settings' notes sat in rows four to six times taller than their text."""
+
+    on_text = None                       # called with "are there any words?" (forms.py: an empty note leaves)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        super().setText(text)
+        if self.on_text is not None:
+            self.on_text(bool(text))
+
+    def _fit(self, hint: QSize, most: int = 1 << 20) -> QSize:
+        if self.wordWrap():
+            hint.setWidth(min(hint.width(), most))
+            if self.width() > 0:
+                hint.setHeight(self.heightForWidth(self.width()))
+        return hint
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self._fit(super().sizeHint())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self._fit(super().minimumSizeHint(), 240)     # one endless word (a path) must not widen a page
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.wordWrap() and event.size().width() != event.oldSize().width():
+            self.updateGeometry()                    # a new width: a new height (the width never depends on it)
+
+
 def label(text: str = "", role: Optional[str] = None, wrap: bool = True, selectable: bool = False,
           rich: bool = False) -> QLabel:
-    widget = QLabel(text)
+    widget = _WrapLabel(text) if wrap else QLabel(text)
     if role:
         widget.setProperty("role", role)
     widget.setWordWrap(wrap)
@@ -22,6 +54,132 @@ def label(text: str = "", role: Optional[str] = None, wrap: bool = True, selecta
     if rich:
         widget.setOpenExternalLinks(False)
     return widget
+
+
+class OneLine(QLabel):
+    """A path, an id or a checksum on one line: too long, its middle gives way. The whole text is in the
+    tooltip, and a click copies it."""
+
+    def __init__(self, text: str = "", role: Optional[str] = "muted",
+                 cut: Qt.TextElideMode = Qt.TextElideMode.ElideMiddle) -> None:
+        super().__init__()
+        self.cut = cut
+        if role:
+            self.setProperty("role", role)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self.whole = ""
+        self.setText(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        self.whole = text
+        self.setAccessibleName(text)
+        self.setToolTip(f"{text}\nClick to copy." if text else "")
+        self._fit()
+        self.updateGeometry()
+
+    def _fit(self) -> None:
+        room = self.contentsRect().width()
+        super().setText(self.fontMetrics().elidedText(self.whole, self.cut, room) if room > 0 else self.whole)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.fontMetrics().horizontalAdvance(self.whole) + 4, self.fontMetrics().height() + 2)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(min(110, self.sizeHint().width()), self.sizeHint().height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit()
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()) and self.whole:
+            QGuiApplication.clipboard().setText(self.whole)
+            QToolTip.showText(event.globalPosition().toPoint(), "Copied", self)
+        super().mouseReleaseEvent(event)
+
+
+class _Flow(QLayout):
+    """Side by side while there is room, then on the next line."""
+
+    def __init__(self, gap: int = 8) -> None:
+        super().__init__()
+        self._items: list = []
+        self.setSpacing(gap)
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item) -> None:  # noqa: N802
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, i: int):  # noqa: N802
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i: int):  # noqa: N802
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def expandingDirections(self):  # noqa: N802
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        return self._lay(QRect(0, 0, width, 0), False)
+
+    def setGeometry(self, rect: QRect) -> None:  # noqa: N802
+        super().setGeometry(rect)
+        self._lay(rect, True)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        shown = [i.sizeHint() for i in self._items if not i.isEmpty()]
+        return QSize(sum(s.width() for s in shown) + self.spacing() * max(0, len(shown) - 1), max((s.height() for s in shown), default=0))
+
+    def minimumSize(self) -> QSize:  # noqa: N802
+        shown = [i.minimumSize() for i in self._items if not i.isEmpty()]
+        return QSize(max((s.width() for s in shown), default=0), max((s.height() for s in shown), default=0))
+
+    def _lay(self, rect: QRect, place: bool) -> int:
+        x, y, line, gap = rect.x(), rect.y(), 0, self.spacing()
+        for item in self._items:
+            if item.isEmpty():
+                continue
+            size = item.sizeHint()
+            size.setWidth(min(size.width(), max(rect.width(), item.minimumSize().width())))
+            if x > rect.x() and x + size.width() > rect.x() + rect.width():
+                x, y, line = rect.x(), y + line + gap, 0
+            if place:
+                item.setGeometry(QRect(QPoint(x, y), size))
+            x, line = x + size.width() + gap, max(line, size.height())
+        return y + line - rect.y()
+
+
+def flow(*widgets, spacing: int = 8) -> QLayout:
+    """Buttons that break into a second line when the place is too narrow for one."""
+    layout = _Flow(spacing)
+    for widget in widgets:
+        layout.addWidget(widget)
+    return layout
+
+
+SHORT = int(Qt.ItemDataRole.UserRole) + 7            # an item's words for the closed box, when the list says more
+
+
+class Choice(QComboBox):
+    """A combo box whose chosen words end in "…" when there is no room for them, instead of being cut."""
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QStylePainter(self)
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        p.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
+        room = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option, QStyle.SubControl.SC_ComboBoxEditField, self).width()
+        short = self.currentData(SHORT)
+        option.currentText = option.fontMetrics.elidedText(short or option.currentText, Qt.TextElideMode.ElideRight, room - 6)
+        p.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
 
 
 def button(text: str, variant: Optional[str] = None, on_click: Optional[Callable] = None,
@@ -54,13 +212,29 @@ class Pill(QLabel):
 
 
 class Card(QFrame):
-    def __init__(self, parent: Optional[QWidget] = None, horizontal: bool = False, margins: int = 14,
+    def __init__(self, parent: Optional[QWidget] = None, horizontal: bool = False, margins: int = 16,
                  spacing: int = 8) -> None:
         super().__init__(parent)
         self.setProperty("role", "card")
         self.box = QHBoxLayout(self) if horizontal else QVBoxLayout(self)
         self.box.setContentsMargins(margins, margins, margins, margins)
         self.box.setSpacing(spacing)
+
+
+class _ColumnBody(QWidget):
+    """The scrolled body. Its height is what its children need at the width it has now: word-wrapped
+    text reports a minimum height measured at a narrower width, and once the pane widened that stale
+    minimum left blank space under the last message, so "scroll to the end" showed nothing."""
+
+    def _fitted(self, hint: QSize) -> QSize:
+        h = self.heightForWidth(self.width()) if self.width() > 0 else -1
+        return QSize(hint.width(), h) if h >= 0 else hint
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self._fitted(super().minimumSizeHint())
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self._fitted(super().sizeHint())
 
 
 class ScrollColumn(QScrollArea):
@@ -73,7 +247,7 @@ class ScrollColumn(QScrollArea):
         super().__init__(parent)
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.body = QWidget()
+        self.body = _ColumnBody()
         self.body.setObjectName("scrollBody")
         self.box = QVBoxLayout(self.body)
         self.box.setContentsMargins(margins, margins, margins, margins)
@@ -109,6 +283,7 @@ def clear_layout(layout: QLayout) -> None:
     while layout.count():
         item = layout.takeAt(0)
         if item.widget() is not None:
+            item.widget().hide()
             item.widget().deleteLater()
         elif item.layout() is not None:
             clear_layout(item.layout())
@@ -132,8 +307,8 @@ def row(*widgets, spacing: int = 8, stretch_last: bool = False) -> QHBoxLayout:
 def page_header(title: str, subtitle: str = "") -> QWidget:
     holder = QWidget()
     box = QVBoxLayout(holder)
-    box.setContentsMargins(0, 0, 0, 4)
-    box.setSpacing(2)
+    box.setContentsMargins(0, 0, 0, 6)
+    box.setSpacing(4)
     box.addWidget(label(title, "title", wrap=False))
     if subtitle:
         box.addWidget(label(subtitle, "muted"))

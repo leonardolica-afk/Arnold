@@ -309,6 +309,11 @@ class AudioPlayer(QObject):
     def playing(self) -> bool:
         return self._started and not self._drained_sent
 
+    @property
+    def busy(self) -> bool:
+        """Audio is queued that has not all been heard yet (audible or about to be)."""
+        return not self._drained_sent
+
     # -- feeding ----------------------------------------------------------------------------
     def _feed(self) -> None:
         if not self._pending:

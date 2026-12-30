@@ -1,0 +1,37 @@
+{
+ "version": 2,
+ "kind": "space",
+ "title": "Currents that never pile up",
+ "summary": "Particles follow swirls that neither gather nor thin out.",
+ "parameters": [
+  {
+   "id": "k",
+   "label": "Swirl size",
+   "value": 1.4,
+   "min": 0.5,
+   "max": 4
+  },
+  {
+   "id": "a",
+   "label": "Strength",
+   "value": 1,
+   "min": 0.1,
+   "max": 3
+  }
+ ],
+ "objects": [
+  {
+   "id": "drift",
+   "type": "flow",
+   "label": "Particles",
+   "color": "blue",
+   "color2": "teal",
+   "count": "700",
+   "reach": 2,
+   "trail": 18,
+   "dx": "a*(sin(k*z) + cos(k*y))",
+   "dy": "a*(sin(k*x) + cos(k*z))",
+   "dz": "a*(sin(k*y) + cos(k*x))"
+  }
+ ]
+}

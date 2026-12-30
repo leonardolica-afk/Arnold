@@ -36,15 +36,17 @@ DECISION_SCHEMA = {
 # llama.cpp compiles schemas into a grammar and does not need OpenAI's "strict" rule that
 # every property is required; forcing all fields makes small models pad them with filler
 # (measured with Qwen3-4B: ~1.0 s vs ~0.15 s per decision, and worse choices).
+# The grammar also bounds every text field, so a decision always fits in its token budget
+# (a long "thought" on a Google results page once cut the reply off at 300 tokens).
 LOCAL_DECISION_SCHEMA = {
     "type": "object",
     "properties": {
         "action": {"type": "string", "enum": ACTIONS},
         "element": {"type": "integer"},
-        "text": {"type": "string"},
-        "url": {"type": "string"},
-        "answer": {"type": "string"},
-        "thought": {"type": "string"},
+        "text": {"type": "string", "maxLength": 300},
+        "url": {"type": "string", "maxLength": 300},
+        "answer": {"type": "string", "maxLength": 500},
+        "thought": {"type": "string", "maxLength": 160},
     },
     "required": ["action"],
     "additionalProperties": False,
@@ -151,6 +153,14 @@ def build_text_messages(goal: str, obs: dict, candidate: dict) -> list[dict]:
             {"role": "user", "content": user}]
 
 
+class CutOff(RuntimeError):
+    """The model's reply ran out of tokens before its JSON was complete."""
+
+
+SHORTER = ("Your last reply was cut off before the JSON ended. Reply again with a much shorter JSON object: "
+           "the action and only the fields it needs, and a thought of at most ten words.")
+
+
 class Reasoner:
     """Async client; one instance per task. ``endpoint`` comes from the GUI."""
 
@@ -159,6 +169,7 @@ class Reasoner:
         self.model = endpoint["model"]
         self.headers = {"Content-Type": "application/json", **(endpoint.get("headers") or {})}
         self.kind = endpoint.get("kind", "api")
+        self.extra, self.room = dict(endpoint.get("extra") or {}), int(endpoint.get("room") or 0)    # an API's word and room for thinking
         self.timeout = float(endpoint.get("timeout_s", 90))
         self.structured = "json_schema"      # downgraded automatically if unsupported
         self.calls = 0
@@ -180,10 +191,12 @@ class Reasoner:
 
     async def _complete(self, messages: list[dict], schema_name: str, schema: dict, max_tokens: int) -> dict:
         client = await self._http()
-        payload = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": max_tokens,
-                   "stream": False}
+        payload = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": max_tokens + self.room,
+                   "stream": False, **self.extra}
         if self.kind == "local":
-            payload["chat_template_kwargs"] = {"enable_thinking": False}
+            # both switches (Qwen: enable_thinking; Qwen3.8 and Muse: reasoning_effort), as arnold.llm.thinking;
+            # a literal here: the worker runs in the browser runtime's own interpreter
+            payload["chat_template_kwargs"] = {"enable_thinking": False, "reasoning_effort": "low"}
         attempts = ["json_schema", "json_object", "none"]
         attempts = attempts[attempts.index(self.structured):]
         last_error = ""
@@ -198,6 +211,11 @@ class Reasoner:
             t0 = time.perf_counter()
             response = await client.post(self.url, headers=self.headers, json=body)
             elapsed = (time.perf_counter() - t0) * 1000
+            if response.status_code == 400 and self.extra:             # the word about thinking first, then the form of the reply
+                self.extra = {}
+                body = {k: v for k, v in body.items() if k != "reasoning_effort"}
+                payload.pop("reasoning_effort", None)
+                response = await client.post(self.url, headers=self.headers, json=body)
             if response.status_code == 400 and fmt != "none":
                 last_error = response.text[:200]
                 self.structured = attempts[attempts.index(fmt) + 1]
@@ -216,7 +234,7 @@ class Reasoner:
             parsed = _extract_json(content)
             if parsed is None:
                 if choice.get("finish_reason") == "length":
-                    raise RuntimeError(f"The reasoning model's reply was cut off at {max_tokens} tokens.")
+                    raise CutOff(f"The reasoning model's reply was cut off at {max_tokens} tokens.")
                 raise RuntimeError(f"The reasoning model did not return valid JSON: {content[:160]!r}")
             parsed["_latency_ms"] = round(elapsed, 1)
             parsed["_format"] = fmt
@@ -226,8 +244,13 @@ class Reasoner:
     async def decide(self, goal: str, obs: dict, history: list[dict], mode: str, allowed: list[str],
                      note: str = "") -> dict:
         schema = LOCAL_DECISION_SCHEMA if self.kind == "local" else DECISION_SCHEMA
-        raw = await self._complete(build_decision_messages(goal, obs, history, mode, allowed, note),
-                                   "browser_action", schema, 300)
+        messages = build_decision_messages(goal, obs, history, mode, allowed, note)
+        try:
+            raw = await self._complete(messages, "browser_action", schema, 300)
+        except CutOff:
+            # asked once more, shorter; a second cut-off fails the step and says so
+            raw = await self._complete(messages + [{"role": "user", "content": SHORTER}],
+                                       "browser_action", schema, 400)
         action = {"type": str(raw.get("action") or "").strip().lower()}
         if action["type"] not in ACTIONS:
             raise RuntimeError(f"The reasoning model chose an unknown action {raw.get('action')!r}.")

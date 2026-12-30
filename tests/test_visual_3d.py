@@ -69,6 +69,20 @@ def test_every_table_molecule_parses_to_its_formula_and_validates_in_both_langua
             assert {x["id"] for x in spec["molecule"]["legend"] if x["id"] != "bonds"} == {f"el-{e}" for e in els}
 
 
+_FEMININE = ("amida", "amina", "molécula", "ligação", "cadeia", "base", "carbonila", "hélice", "pirâmide",
+             "hidroxila", "estrutura", "forma")
+_MASCULINE = ("anel", "grupo", "átomo", "ácido", "éster", "carbono", "hidrogênio", "elétron", "par")
+
+
+def test_the_portuguese_descriptions_agree_in_gender():
+    # 0.49: paracetamol read "Um amida e um OH ..." (amida is feminine)
+    import re
+    wrong = re.compile(r"\b(?:um|o)\s+(?:" + "|".join(_FEMININE) + r")\b|\b(?:uma|a)\s+(?:" + "|".join(_MASCULINE)
+                       + r")\b", re.I)
+    found = [(key, m.group(0)) for key, row in chem.MOLECULES.items() for m in wrong.finditer(row[5])]
+    assert found == []
+
+
 @pytest.mark.parametrize("key, el, lo, hi", [
     ("water", "O", 100, 110),            # bent, squeezed by two lone pairs (104.5)
     ("ammonia", "N", 102, 112),          # trigonal pyramid (107)

@@ -89,9 +89,10 @@ class Eye:
 class Light:
     white: str = "#F6FAFF"
     white_halo: str = "#B4D8FA"
-    red_center: str = "#FFE2D6"
-    red_inner: str = "#F35642"
-    red_outer: str = "#8B281F"
+    # the "active" light (thinking, generating); the names keep "red" for history, the colour is blue (0.04)
+    red_center: str = "#D8EEFF"
+    red_inner: str = "#2F86FF"
+    red_outer: str = "#123A8F"
     idle: float = 0.165               # fixed white floor (0.22 until v2: 25 % dimmer at rest)
     listening: float = 0.28
     thinking: float = 0.52
@@ -132,6 +133,9 @@ class Choreo:                         # milliseconds, see ARNOLD_UI.md section 0
     phase_contract_ms: float = 230
     phase_release_ms: float = 440
     phase_spacing_ms: float = 2500
+    work_in_ms: float = 420           # the working ring appears once the light has turned
+    work_out_ms: float = 320
+    work_period_s: float = 2.6        # one turn of the ring
 
 
 @dataclass
@@ -155,9 +159,9 @@ class Glance:
 @dataclass
 class Touch:                          # the eye answers a press in the empty stage; the "off" state
     enabled: bool = True
-    latency_ms: float = 200           # a human saccade latency before the eye reacts
+    latency_ms: float = 80            # the iris starts to close with the glance (gaze.POINTER_LATENCY_S)
     press_focus: float = 0.8          # the opening contracts while held ...
-    press_ms: float = 220
+    press_ms: float = 140
     release_ms: float = 520           # ... and relaxes when released
     off_shell: float = 0.5            # shell opacity while no model is loaded
     sleep_ms: float = 700
@@ -203,7 +207,7 @@ class Layout:
     header_h: int = 56
     rail_w: int = 84
     rail_compact_w: int = 60
-    rail_compact_below: int = 720     # window height below which the rail drops its labels
+    rail_compact_below: int = 748     # window height below which the rail drops its labels
     chat_fraction: float = 0.34
     chat_min: int = 300
     stage_min: int = 360

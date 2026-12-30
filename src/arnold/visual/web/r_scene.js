@@ -13,23 +13,28 @@
     var canvas = AV.el("canvas", "av-canvas");
     body.appendChild(canvas);
     var renderer = new THREE.WebGLRenderer({canvas: canvas, antialias: true, alpha: true, powerPreference: "high-performance"});
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    // 1.5 at most: the page is composited into Arnold's window, and full 2x WebGL made orbiting stutter
+    renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
     renderer.setClearColor(0x000000, 0);
     var scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(opts.fov || 45, 1, 0.1, 4000);
     var labels = AV.el("div", "av-labels");
     body.appendChild(labels);
     var cam = {theta: opts.theta || 0.6, phi: opts.phi || 1.05, radius: opts.radius || 20, target: new THREE.Vector3(),
                wantRadius: opts.radius || 20, auto: opts.auto || 0, minR: opts.minR || 2, maxR: opts.maxR || 400};
-    var labelList = [], lastUser = -1e9, onFrame = null, onClick = null, onHover = null, onAfter = null;
+    var labelList = [], seen = "", lastUser = -1e9, onFrame = null, onClick = null, onHover = null, onAfter = null;
+    var hoverAt = null;          // the last pointer position to test, picked once per frame (not per event)
     function size() {
       var w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      if (opts.fit) {
-        cam.home = opts.fit(camera.aspect, Math.tan((opts.fov || 45) * Math.PI / 360));
-        if (!cam.userZoom && !cam.locked) cam.wantRadius = cam.home;
-      }
+      refit();
+    }
+    /* How far the camera stands to see everything, unless the user chose a distance. */
+    function refit() {
+      if (!opts.fit) return;
+      cam.home = opts.fit(camera.aspect, Math.tan((opts.fov || 45) * Math.PI / 360));
+      if (!cam.userZoom && !cam.locked) cam.wantRadius = cam.home;
     }
     function place() {
       var t = cam.target, s = Math.sin(cam.phi);
@@ -48,9 +53,12 @@
         v.project(camera);
         var visible = v.z < 1 && v.x > -1.1 && v.x < 1.1 && v.y > -1.1 && v.y < 1.1;
         if (visible !== l.shown) { l.div.style.opacity = visible ? "1" : "0"; l.shown = visible; }
-        // a transform moves the label without a page layout each frame (left/top did one per label)
-        l.div.style.transform = "translate3d(" + ((v.x + 1) / 2 * w).toFixed(1) + "px," +
-                                ((1 - v.y) / 2 * h).toFixed(1) + "px,0) translate(-50%," + (l.center ? "-50%" : "-140%") + ")";
+        if (!visible) return;
+        // a transform moves the label without a page layout each frame (left/top did one per label);
+        // it is only written when the label really moved (a still scene restyles nothing)
+        var tf = "translate3d(" + ((v.x + 1) / 2 * w).toFixed(1) + "px," + ((1 - v.y) / 2 * h).toFixed(1) +
+                 "px,0) translate(-50%," + (l.center ? "-50%" : "-140%") + ")";
+        if (tf !== l.tf) { l.div.style.transform = tf; l.tf = tf; }
       });
     }
     var down = null, moved = false;
@@ -59,9 +67,9 @@
       var r = canvas.getBoundingClientRect();
       return [((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1];
     }
-    canvas.addEventListener("pointerleave", function () { if (onHover && !down) onHover(null); });
+    canvas.addEventListener("pointerleave", function () { hoverAt = null; if (onHover && !down) onHover(null); });
     canvas.addEventListener("pointermove", function (e) {
-      if (!down) { if (onHover) { var q = norm(e); onHover(q[0], q[1]); } return; }
+      if (!down) { if (onHover) hoverAt = norm(e); return; }
       var dx = e.clientX - down[0], dy = e.clientY - down[1];
       if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
       if (!moved) return;
@@ -112,17 +120,25 @@
       click: function (fn) { onClick = fn; },
       idle: function () { return performance.now() - lastUser > 6000; },
       resize: size,
-      start: function () {
-        api.loop = AV.loop(function (dt, t) {
-          if (cam.auto && !AV.quiet() && api.idle()) cam.theta += dt * cam.auto;
-          cam.radius += (cam.wantRadius - cam.radius) * Math.min(1, dt * 6);
-          if (onFrame) onFrame(dt, t);
-          place();
-          updateLabels();
-          if (onAfter) onAfter(dt, t);
-          renderer.render(scene, camera);
-        });
+      refit: refit,
+      /* One frame: the camera, the scene's own work, the labels, the picture. */
+      tick: function (dt, t) {
+        if (cam.auto && !AV.quiet() && api.idle()) cam.theta += dt * cam.auto;
+        cam.radius += (cam.wantRadius - cam.radius) * Math.min(1, dt * 6);
+        if (onFrame) onFrame(dt, t);
+        place();
+        if (hoverAt && onHover) { var q = hoverAt; hoverAt = null; onHover(q[0], q[1]); }
+        updateLabels();
+        if (onAfter) onAfter(dt, t);
+        renderer.render(scene, camera);
+        seen = [cam.theta, cam.phi, cam.radius, canvas.width, canvas.height].join();
       },
+      /* True while the camera still has somewhere to go (a paused lab paints only then). */
+      moving: function () {
+        return (cam.auto && !AV.quiet() && api.idle()) || Math.abs(cam.wantRadius - cam.radius) > cam.radius * 0.001 ||
+               seen !== [cam.theta, cam.phi, cam.radius, canvas.width, canvas.height].join();
+      },
+      start: function () { api.loop = AV.loop(api.tick); },
       dispose: function () {
         if (api.loop) api.loop.stop();
         if (scene.userData.envTarget) scene.userData.envTarget.dispose();
@@ -139,9 +155,24 @@
     return api;
   }
 
+  AV.stage3 = stage3;
   function fitBox(hx, hy, margin) {
     return function (aspect, tanHalf) {
       return (margin || 1.12) * Math.max(hx / (tanHalf * aspect), hy / tanHalf);
+    };
+  }
+
+  /* The distance from which a drum of radius ``rho`` and half height ``h``, turned any way, is all in view when the
+     camera looks down at the angle ``phi``. */
+  function fitDrum(rho, h, phi, margin) {
+    var s = Math.sin(phi), c = Math.cos(phi);
+    return function (aspect, tanHalf) {
+      var most = 0;
+      for (var i = 0; i < 24; i++) for (var j = -1; j < 2; j += 2) {
+        var x = rho * Math.cos(i * Math.PI / 12), z = rho * Math.sin(i * Math.PI / 12), y = h * j, near = z * s + y * c, high = y * s - z * c;
+        most = Math.max(most, near + Math.abs(x) / (tanHalf * aspect), near + Math.abs(high) / tanHalf);
+      }
+      return most * (margin || 1.04);
     };
   }
 
@@ -183,6 +214,7 @@
     };
   }
   function fallbackMark(body) { body.setAttribute("data-fallback", "canvas"); }
+  AV.scene3 = {fitBox: fitBox, fitDrum: fitDrum, texture: canvasTexture, glow: glowSprite, stars: stars, studio: function (st) { return studio(st); }};
 
   // -- solar system --------------------------------------------------------------------------
   var PLANETS = {
@@ -224,7 +256,7 @@
                     onInput: function (v) { daysPerSecond = v; }});
     var dayLabel = AV.el("span", null, "");
     var play = AV.playButton(bar, function (on) { playing = on; });
-    if (!playing) { play.playing = false; play.textContent = "Play"; }
+    if (!playing) { play.set(false); }
     bar.appendChild(dayLabel);
     function angle(id, i) { return 2 * Math.PI * (days / PLANETS[id].p) + i * 1.7; }
     function readout() { dayLabel.textContent = "Day " + AV.fmt(days, 0) + " · Earth year " + AV.fmt(days / 365.25, 1); }
@@ -335,7 +367,7 @@
         pos[id] = [x, y];
         g.fillStyle = info.color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
         if (getSel() === id) { g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 4, 0, 7); g.stroke(); }
-        g.fillStyle = "#dce8f3"; g.font = "11px Segoe UI"; g.textAlign = "center";
+        g.fillStyle = "#dce8f3"; g.font = "11px " + AV.FONT; g.textAlign = "center";
         items.forEach(function (it) { if (it.id === id) g.fillText(it.label, x, y - r - 5); });
       });
     });
@@ -440,7 +472,7 @@
           });
         }
         g.stroke();
-        g.fillStyle = "#dce8f3"; g.font = "12px Segoe UI"; g.textAlign = "center";
+        g.fillStyle = "#dce8f3"; g.font = "12px " + AV.FONT; g.textAlign = "center";
         g.fillText(items[i].label, cx, cy + k * 1.9);
       });
     });
@@ -530,7 +562,7 @@
       g.setTransform(canvas.dpr, 0, 0, canvas.dpr, 0, 0);
       g.clearRect(0, 0, W, H);
       g.fillStyle = sel === "nucleus" ? "#ffb3a6" : "#ff7a6b"; g.beginPath(); g.arc(cx, cy, step * 0.55, 0, 7); g.fill();
-      g.fillStyle = "#0b0f13"; g.font = "600 13px Segoe UI"; g.textAlign = "center"; g.fillText(a.symbol, cx, cy + 4);
+      g.fillStyle = "#0b0f13"; g.font = "600 13px " + AV.FONT; g.textAlign = "center"; g.fillText(a.symbol, cx, cy + 4);
       a.shells.forEach(function (n, si) {
         var R = step * (si + 1.3);
         g.strokeStyle = sel === "shell-" + si ? "#8fd6ffdd" : "#8fd6ff44"; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.stroke();
@@ -857,7 +889,7 @@
         g.globalAlpha = sel === "bonds" ? 0.35 : dim(el);
         g.fillStyle = grd; g.beginPath(); g.arc(q.x, q.y, q.r, 0, 7); g.fill();
         if ((el !== "C" && el !== "H") || atoms.length <= 14) {
-          g.fillStyle = "#0b0f13"; g.font = "600 11px Segoe UI"; g.textAlign = "center"; g.fillText(atomText(atoms[q.i]), q.x, q.y + 4);
+          g.fillStyle = "#0b0f13"; g.font = "600 11px " + AV.FONT; g.textAlign = "center"; g.fillText(atomText(atoms[q.i]), q.x, q.y + 4);
         }
       });
       g.globalAlpha = 1;
@@ -1393,15 +1425,16 @@
     }
     var loop = AV.loop(function () {
       canvas.fit();
-      var W = canvas.cssW, H = canvas.cssH, side = Math.max(40, Math.min(W - 70, H - 40));
-      box = [(W - side) / 2, (H - side) / 2, side];
+      // room under the map for the x values and the axis name below them (the name sat 24 px down in 20)
+      var W = canvas.cssW, H = canvas.cssH, side = Math.max(40, Math.min(W - 70, H - 64));
+      box = [(W - side) / 2, Math.max(4, (H - side) / 2 - 8), side];
       g.setTransform(canvas.dpr, 0, 0, canvas.dpr, 0, 0);
       g.clearRect(0, 0, W, H);
       g.imageSmoothingEnabled = true;
       g.drawImage(img, box[0], box[1], side, side);
       g.strokeStyle = sel === "surface" ? "#cfe8ff" : "#4a5866";
       g.strokeRect(box[0], box[1], side, side);
-      g.fillStyle = "#8f9cab"; g.font = "11.5px Segoe UI"; g.textAlign = "center";
+      g.fillStyle = "#8f9cab"; g.font = "11.5px " + AV.FONT; g.textAlign = "center";
       g.fillText(AV.fmt(s.x_min), box[0], box[1] + side + 15); g.fillText("x", box[0] + side / 2, box[1] + side + 24);
       g.fillText(AV.fmt(s.x_max), box[0] + side, box[1] + side + 15);
       g.textAlign = "right";
@@ -1464,7 +1497,7 @@
     }
     var bar = AV.controls(body);
     var play = AV.playButton(bar, function (on) { playing = on; });
-    if (!playing) { play.playing = false; play.textContent = "Play"; }
+    if (!playing) { play.set(false); }
     function report() { ctx.change({speed: +speed.toFixed(3), gravity: +gravity.toFixed(3)}); }
     var sSpeed = AV.slider(bar, {label: "Launch speed", min: 0.65, max: 1.35, step: 0.01, value: speed, cls: "av-orbit-range",
                                  onInput: function (v) { speed = v; restart(); }, onChange: report});

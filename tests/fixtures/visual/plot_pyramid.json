@@ -1,0 +1,30 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "A pyramid of needs",
+ "summary": "A pyramid chart.",
+ "chart": "pyramid",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "Purpose",
+   "value": 1
+  },
+  {
+   "label": "Respect",
+   "value": 1
+  },
+  {
+   "label": "Friends",
+   "value": 1
+  },
+  {
+   "label": "Safety",
+   "value": 1
+  },
+  {
+   "label": "Food and water",
+   "value": 1
+  }
+ ]
+}

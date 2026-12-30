@@ -1,0 +1,445 @@
+"""Memories and standing rules learned from the conversation, as it goes.
+
+What you tell Arnold about yourself ("my name is Lia", "I prefer metric units", "remember that the
+server is in Lisbon") becomes a *semantic* memory; what you tell it to always or never do ("never
+use emojis", "always answer in Portuguese", "from now on keep replies short") becomes a *procedural*
+memory: a standing rule, Arnold's skills. Both are written to the memory store (``core/memory.py``)
+as accepted memories with ``origin='auto'`` and the message they came from as their source, so the
+Memory page shows them and one click forgets them. "Forget that …" rejects the matching memory.
+
+Extraction is deterministic (patterns, English and Portuguese) and runs on this computer: no extra
+model request, nothing leaves the machine. Questions, hypotheticals and quoted or code text are
+skipped. A new rule that contradicts an older one ("always X" after "never X") supersedes it.
+
+The learned memories reach the model through ``prompt_section``, under the same gate as the private
+profile (local models always; API models only when the user allowed sharing the profile).
+"""
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+from . import clock
+
+MAX_LEN = 220
+MIN_LEN = 6
+
+_RULE_PATTERNS = [
+    # (regex, polarity, Portuguese) - the captured group is the rule's body
+    (r"^(?:please\s+)?(?:you\s+(?:should|must)\s+)?never\s+(?:ever\s+)?(.+)$", "never", False),
+    (r"^(?:please\s+)?(?:don't|do not)\s+ever\s+(.+)$", "never", False),
+    (r"^(?:please\s+)?(?:you\s+(?:should|must)\s+)?always\s+(.+)$", "always", False),
+    # "from now on, never draw a pie chart" was stored as "Always never draw a pie chart."
+    (r"^(?:from now on|going forward|in the future)[,:]?\s+(?:please\s+)?(?:never|don't|do not)\s+(?:ever\s+)?(.+)$",
+     "never", False),
+    (r"^(?:from now on|going forward|in the future)[,:]?\s+(?:please\s+)?(?:always\s+)?(.+)$", "always", False),
+    # "whenever I ask for a chart, use bars" was not learned
+    # ... a command after the condition, not a habit ("whenever I go to Paris, I eat croissants")
+    (r"^((?:whenever|every time|each time)\s+[^,]+,(?!\s*(?:i|i'm|i've|we|my|our|it|it's|there|he|she|they|the|a|"
+     r"an|this|that)\b).+)$", "always", False),
+    (r"^(?:por favor[,]?\s+)?nunca\s+(?:mais\s+)?(.+)$", "never", True),
+    (r"^(?:por favor[,]?\s+)?sempre\s+(.+)$", "always", True),
+    (r"^(?:a partir de agora|daqui (?:para|pra) frente)[,:]?\s+(?:nunca|n[aã]o)\s+(?:mais\s+)?(.+)$", "never", True),
+    (r"^(?:a partir de agora|daqui (?:para|pra) frente)[,:]?\s+(?:sempre\s+)?(.+)$", "always", True),
+    (r"^((?:toda vez|todas as vezes|cada vez) que\s+[^,]+,(?!\s*(?:eu|n[oó]s|meu|minha|ele|ela|eles|elas|o|a|os|"
+     r"as|isso|isto)\b).+)$", "always", True),
+]
+_CONDITION = re.compile(r"^(?:whenever|every time|each time|toda vez|todas as vezes|cada vez)\b", re.I)
+_FACT_PATTERNS = [
+    (r"^(?:please\s+)?remember\s+(?:that\s+)?(.+)$", "{0}"),
+    (r"^(?:lembre(?:-se)?|lembra)\s+(?:de\s+)?(?:que\s+)?(.+)$", "{0}"),
+    (r"^my name is\s+(.+)$", "The user's name is {0}"),
+    (r"^call me\s+(.+)$", "The user wants to be called {0}"),
+    (r"^i live in\s+(.+)$", "The user lives in {0}"),
+    (r"^i work (?:at|for)\s+(.+)$", "The user works at {0}"),
+    (r"^i work as\s+(.+)$", "The user works as {0}"),
+    (r"^i(?:'m| am) an?\s+(.+)$", "The user is a {0}"),
+    (r"^i prefer\s+(.+)$", "The user prefers {0}"),
+    (r"^i (?:really\s+)?(?:like|love|enjoy)\s+(.+)$", "The user likes {0}"),
+    (r"^i (?:don't|do not) like\s+(.+)$", "The user does not like {0}"),
+    (r"^i hate\s+(.+)$", "The user dislikes {0}"),
+    (r"^my (favou?rite(?: \w+){1,3}?|birthday|timezone|time zone|job|role|email|language) is\s+(.+)$", "The user's {0} is {1}"),
+    (r"^meu nome (?:é|e)\s+(.+)$", "O nome do usuário é {0}"),
+    (r"^(?:me chame|pode me chamar) de\s+(.+)$", "O usuário quer ser chamado de {0}"),
+    (r"^(?:eu )?moro em\s+(.+)$", "O usuário mora em {0}"),
+    (r"^(?:eu )?trabalho (?:na|no|em|como)\s+(.+)$", "O usuário trabalha {0}"),
+    (r"^(?:eu )?prefiro\s+(.+)$", "O usuário prefere {0}"),
+    (r"^(?:eu )?(?:gosto|adoro) de\s+(.+)$", "O usuário gosta de {0}"),
+]
+_FORGET = [r"^(?:please\s+)?forget\s+(?:that\s+|about\s+)?(.+)$", r"^(?:esqueça|esqueca|esquece)\s+(?:que\s+)?(.+)$"]
+_SKIP_START = re.compile(r"^(?:if|what if|suppose|imagine|when|whether|se|e se|quando|como)\b", re.I)
+_SENTENCE = re.compile(r"(?<=[.!;\n])\s+")
+_JOIN = re.compile(r",?\s+(?:and|but|e|mas)\s+(?=(?:i|i'm|my|eu|meu|minha)\b)", re.I)
+
+
+def _clauses(text: str) -> list[str]:
+    """The message's sentences, without code, quotes and questions."""
+    text = re.sub(r"```.*?```", " ", text or "", flags=re.S)
+    text = re.sub(r"`[^`]*`", " ", text)
+    out = []
+    for raw in (part for sentence in _SENTENCE.split(text) for part in _JOIN.split(sentence)):
+        s = raw.strip().strip("\"'“”")
+        if not s or s.endswith("?") or len(s) > MAX_LEN * 2:
+            continue
+        s = re.sub(r"^(?:ok(?:ay)?|hey|arnold|and|also|btw|by the way|e|também|tambem)[,:]?\s+", "", s, flags=re.I)
+        s = re.sub(r"^(?:arnold)[,:]?\s+", "", s, flags=re.I)
+        if not _SKIP_START.match(s):
+            out.append(s.rstrip(".!; "))
+    return out
+
+
+def _clean(body: str) -> str:
+    body = " ".join(body.split()).strip(" ,.;:!")
+    return body[:MAX_LEN]
+
+
+def _rule_text(polarity: str, body: str, portuguese: bool) -> str:
+    sep = ", " if _CONDITION.match(body) else " "      # "Always, whenever I ask for a chart, use bars."
+    if portuguese:
+        return ("Nunca" if polarity == "never" else "Sempre") + sep + body + "."
+    return ("Never" if polarity == "never" else "Always") + sep + body + "."
+
+
+def extract(text: str) -> dict:
+    """{"rules": [(polarity, body, statement)], "facts": [statement], "forget": [phrase]} from one message."""
+    found = {"rules": [], "facts": [], "forget": []}
+    for clause in _clauses(text):
+        hit = False
+        for pat in _FORGET:
+            m = re.match(pat, clause, flags=re.I)
+            if m and len(m.group(1)) >= 3:
+                found["forget"].append(_clean(clause[m.start(1):]))
+                hit = True
+                break
+        if hit:
+            continue
+        for pat, polarity, pt in _RULE_PATTERNS:
+            m = re.match(pat, clause, flags=re.I)
+            if m:
+                body = _clean(clause[m.start(1):])
+                if len(body) >= MIN_LEN:
+                    body = body[0].lower() + body[1:]
+                    found["rules"].append((polarity, body.lower(), _rule_text(polarity, body, pt)))
+                hit = True
+                break
+        if hit:
+            continue
+        for pat, template in _FACT_PATTERNS:
+            m = re.match(pat, clause, flags=re.I)
+            if m:
+                groups = [_clean(clause[m.start(i):m.end(i)]) for i in range(1, (m.lastindex or 0) + 1)]
+                if all(len(g) >= 2 for g in groups) and len(" ".join(groups)) >= 3:
+                    statement = template.format(*groups)
+                    statement = statement[0].upper() + statement[1:]
+                    found["facts"].append(statement.rstrip(".") + ".")
+                break
+    return found
+
+
+def without_rules(text: str) -> str:
+    """The message without its sentences that state a standing rule or ask to forget something ("always when I
+    tell you … the same graph, do not draw …" is not a request to draw). Unchanged when it states none."""
+    sentences = _SENTENCE.split(text or "")
+    kept = [s for s in sentences if not (lambda f: f["rules"] or f["forget"])(extract(s))]
+    return text if len(kept) == len(sentences) else " ".join(s.strip() for s in kept).strip()
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^\w ]+", "", " ".join((text or "").lower().split()))
+
+
+def _rule_body(text: str) -> tuple[str, str]:
+    low = _norm(text)
+    for word, pol in (("never ", "never"), ("nunca ", "never"), ("always ", "always"), ("sempre ", "always")):
+        if low.startswith(word):
+            return pol, low[len(word):]
+    return "", low
+
+
+def learn(store, text: str, event_id: Optional[int] = None, *, link_only: bool = False) -> list[dict]:
+    """Write what one user message teaches into the store. Returns the changes:
+    [{"action": "added"|"replaced"|"forgot", "id", "kind", "text"}].
+
+    ``link_only``: the message was learned already (before its reply): only link it, now recorded as
+    ``event_id``, to what it taught. Nothing is added or forgotten a second time ("forget that ..." run twice
+    could reject a second, different memory)."""
+    found = extract(text)
+    if not any(found.values()):
+        return []
+    sources = [event_id] if event_id else []
+    current = store.memories(("accepted", "proposed"), 1000)
+    known = {_norm(m["text"]): m for m in current}
+    changes: list[dict] = []
+    for phrase in ([] if link_only else found["forget"]):
+        for m in store.search_memories(phrase, ("accepted", "proposed"), 3):
+            if _norm(phrase) in _norm(m["text"]) or len(_norm(phrase)) > 12:
+                store.set_memory_status(int(m["id"]), "rejected")
+                changes.append({"action": "forgot", "id": m["id"], "kind": m["kind"], "text": m["text"]})
+                break
+    def again(statement: str) -> bool:
+        """Known already: the message is linked to it as one more source (learned before the reply, then
+        recorded; or the same rule given in another conversation, so deleting one keeps it)."""
+        old = known.get(_norm(statement))
+        if old is not None and sources and old.get("id") is not None:
+            store.add_sources(int(old["id"]), sources)
+        return old is not None
+
+    for polarity, body, statement in found["rules"]:
+        if again(statement) or link_only:
+            continue
+        opposite = None
+        for m in current:
+            if m["kind"] == "procedural":
+                pol, other = _rule_body(m["text"])
+                if pol and pol != polarity and other == _norm(body):
+                    opposite = m
+                    break
+        mid = store.add_memory(statement, "procedural", sources=sources, status="accepted", origin="auto",
+                               supersedes=int(opposite["id"]) if opposite else None)
+        changes.append({"action": "replaced" if opposite else "added", "id": mid, "kind": "procedural",
+                        "text": statement})
+        known[_norm(statement)] = {"text": statement}
+    for statement in found["facts"]:
+        if again(statement) or link_only:
+            continue
+        mid = store.add_memory(statement, "semantic", sources=sources, status="accepted", origin="auto")
+        changes.append({"action": "added", "id": mid, "kind": "semantic", "text": statement})
+        known[_norm(statement)] = {"text": statement}
+    return changes
+
+
+def saved_note(changes: list[dict]) -> str:
+    """For the reply to the message that taught these changes: what was just saved or removed, so it neither
+    says it cannot keep a rule it keeps nor promises to remember what was not saved."""
+    saved = [c["text"] for c in changes if c.get("action") in ("added", "replaced")]
+    gone = [c["text"] for c in changes if c.get("action") == "forgot"]
+    parts = []
+    if saved:
+        parts.append("Saved to your memory just now; it applies in every conversation from now on (the user can "
+                     "review it on the Memory page): " + "; ".join(f"\u201c{t}\u201d" for t in saved) + ".")
+    if gone:
+        parts.append("Removed from your memory just now: " + "; ".join(f"\u201c{t}\u201d" for t in gone) + ".")
+    if not parts:
+        return ""
+    end = " Confirm it in a few words; never say that you cannot keep it." if saved else " Confirm it in a few words."
+    return "[" + " ".join(parts) + end + "]"
+
+
+_STOP = frozenset("""the a an and or but for with from into onto near about above after before when where
+which what who whom whose why how that this these those there here then than you your yours they them their
+our ours his her its it's are was were has have had does did can could should would will shall may might must
+just also very more most some any all each every one not now please tell give pick show let get got make need
+want like user user's usuario usuário que para com uma por dos das nos nas sobre onde quando como mais
+voce você seu sua meu minha""".split())
+_ABOUT_ME = re.compile(
+    r"\b(?:about me|who am i|what (?:do )?you (?:know|remember)|do you remember|remember (?:about )?me|my (?:name|"
+    r"details|profile)|what (?:have )?you(?:'ve)? learned|sobre mim|o que (?:voc[eê] )?(?:sabe|lembra|aprendeu))\b",
+    re.I)
+
+
+def _stems(text: str) -> set[str]:
+    """Rough word stems for matching a memory to a question ("lives"/"live"/"living", "mora"/"moro")."""
+    out = set()
+    for word in re.findall(r"[^\W\d_]{3,}", (text or "").lower()):
+        if word in _STOP:
+            continue
+        for suffix in ("ing", "ed", "s"):
+            if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+                word = word[:-len(suffix)]
+                break
+        if word[-1] in "aeo" and len(word) > 3:
+            word = word[:-1]
+        out.add(word)
+    return out
+
+
+# A question's topic can need a fact it shares no word with ("what's the weather like?" needs the city): a few
+# narrow bridges, each from words of a kind of question to words of a kind of fact. "local" alone ("a local
+# model") and "tempo" alone ("quanto tempo", how long) are left out on purpose.
+_BRIDGES = (
+    (re.compile(r"\b(?:weather|forecast|rain\w*|snow\w*|temperature|sunny|humid\w*|near me|nearby|around here|"
+                r"time zone|timezone|what time|o tempo|tempo (?:hoje|amanh[a\u00e3]|agora)|clima|previs[a\u00e3]o|"
+                r"chuv\w*|temperatura|perto de mim|aqui perto|fuso|que horas|"
+                # what to wear depends on the weather there (0.40); "wear and tear" is not about clothes
+                r"what (?:should|do|can) i wear|wear today|to wear|umbrella|jacket|coat|o que (?:eu )?(?:visto|vestir)|"
+                r"guarda-chuva|casaco)\b", re.I),                                              # -> where the user lives
+     re.compile(r"\b(?:lives?|living|lived|based in|moved|city|town|(?:is|comes?) from|mora|moro|morar|mudou|"
+                r"cidade|natural de)\b", re.I)),
+    (re.compile(r"\b(?:eat\w*|food|meal\w*|dinner|lunch|breakfast|recipe\w*|cook\w*|restaurant\w*|snack\w*|"
+                r"comer|comida|refei\w+|jantar|almo\w+|receita\w*|cozinh\w*|restaurante\w*|lanche\w*)\b", re.I),
+     re.compile(r"\b(?:vegetarian\w*|vegan\w*|allerg\w*|intoleran\w*|gluten|lactose|diet\w*|kosher|halal|eats?|"
+                r"al\w*rgic\w*|alergia|intoler\w+|dieta|n[a\u00e3]o come)\b", re.I)),   # -> diet and allergies
+    (re.compile(r"\b(?:gifts?|presents? for|anniversary|birthday|presente\w*|anivers[a\u00e1]rio\w*|lembrancinha)\b",
+                re.I),                                                    # "present tense" is not a gift
+     re.compile(r"\b(?:wife|husband|partner|sons?|daughters?|kids?|child|children|girlfriend|boyfriend|fianc\w*|"
+                r"mother|father|mom|mum|dad|parents?|brothers?|sisters?|esposa|marido|filh[oa]s?|namorad[oa]|"
+                r"noiv[oa]|m[a\u00e3]e|pai|irm[a\u00e3]o?s?|companheir[oa])\b", re.I)),   # -> the people close to them
+    # 0.47: what to watch, hear or read needs the user's taste in it, which seldom shares its word ("a movie" /
+    # "loves sci-fi films"); "book a table" and "read this file" are not about books
+    (re.compile(r"\b(?:movies?|films?|cinema|tv shows?|tv series|series to (?:watch|binge)|(?:good|new) series|"
+                r"sitcoms?|documentar(?:y|ies)|document[a\u00e1]rios?|anime|netflix|binge\w*|"
+                r"what (?:should|can|could) (?:i|we) watch|something to watch|filmes?|s[e\u00e9]ries? (?:de tv|para "
+                r"assistir|na netflix)|(?:uma|alguma|boa) s[e\u00e9]rie|assistir)\b", re.I),
+     re.compile(r"\b(?:movies?|films?|cinema|shows?|series|sitcoms?|documentar\w+|anime|netflix|watch(?:es|ing)|"
+                r"filmes?|s[e\u00e9]ries?|assist\w+)\b", re.I)),                       # -> what they like to watch
+    (re.compile(r"\b(?:music|songs?|bands?|albums?|playlists?|singers?|concerts?|listen to (?:some|something|songs?)|m[u\u00fa]sicas?|"
+                r"can[c\u00e7][o\u00f5]es|can[c\u00e7][a\u00e3]o|banda|[a\u00e1]lbu\w+|cantor\w*|ouvir|show de)\b", re.I),
+     re.compile(r"\b(?:music\w*|songs?|bands?|albums?|singers?|concerts?|jazz|rock|pop|metal|classical|hip.hop|"
+                r"rap|listens?|m[u\u00fa]sic\w*|banda|cantor\w*|ouve|samba|forr[o\u00f3]|mpb|sertanejo)\b", re.I)),
+    (re.compile(r"\b(?:books?(?!\s+(?:a|an|the|me|us|my|our)\b)|novels?|something to read|"
+                r"what (?:should|can|could) i read|livros?|romances?|leitura|o que (?:eu )?ler)\b", re.I),
+     re.compile(r"\b(?:read(?:s|ing)?|books?|novels?|authors?|poetry|poems?|comics?|manga|ler|leitura|livros?|"
+                r"romances?|poesia|quadrinhos)\b", re.I)),                                    # -> what they read
+    # a pet's needs, a health question and work: the pet, the conditions, the job ("the cat command" is no
+    # pet; "how do vaccines protect us?" is science, not the user's health)
+    (re.compile(r"\b(?:pets?|(?:the|a|my|our) vet|veterin\w+|(?:my|our) (?:dogs?|cats?|pupp(?:y|ies)|kittens?)|"
+                r"(?:meu|minha|meus|minhas|nosso|nossa) (?:cachorr[oa]s?|gat[oa]s?|c[a\u00e3]es|c[a\u00e3]o|pet)|"
+                r"estima[c\u00e7][a\u00e3]o)\b", re.I),
+     re.compile(r"\b(?:pets?|dogs?|cats?|pupp(?:y|ies)|kittens?|parrots?|hamsters?|rabbits?|turtles?|cachorr[oa]s?|"
+                r"gat[oa]s?|c[a\u00e3]es|c[a\u00e3]o|papagaios?|coelhos?|estima[c\u00e7][a\u00e3]o)\b", re.I)),
+    (re.compile(r"\b(?:painkillers?|medicines?|medications?|meds|pills?|doctors?|symptoms?|fever|headaches?|"
+                r"migraines?|cough\w*|flu|sore throat|antibiotics?|antibi[o\u00f3]tic\w*|pharmac\w+|prescriptions?|"
+                r"feel(?:ing)? (?:sick|ill)|"
+                r"rem[e\u00e9]dios?|medicament\w*|m[e\u00e9]dic[oa]s?|sintomas?|doente|febre|dor de \w+|tosse|gripe|"
+                r"farm[a\u00e1]cia)\b", re.I),
+     re.compile(r"\b(?:allerg\w*|al\w*rgic\w*|alergia|asthma|asma|diabet\w*|pregnan\w*|gr[a\u00e1]vida|"
+                r"hypertens\w*|hipertens\w*|blood pressure|press[a\u00e3]o alta|epilep\w*|medicat\w*|medicament\w*|"
+                r"celiac|cel[i\u00ed]ac\w*|intoleran\w*|intoler\w+)\b", re.I)),                # -> health conditions
+    (re.compile(r"\b(?:boss|bosses|co-?workers?|colleagues?|my (?:job|work|shift|office|career|salary)|at work|"
+                r"after work|promotion|job interview|resign\w*|quit my job|chefe|colegas? de trabalho|"
+                r"(?:meu|no) (?:trabalho|emprego|plant[a\u00e3]o)|carreira|promo[c\u00e7][a\u00e3]o|sal[a\u00e1]rio|"
+                r"entrevista de emprego)\b", re.I),
+     re.compile(r"\b(?:works? (?:as|at|for|in)|working (?:as|at|for)|jobs?|employ\w*|profession\w*|occupation|"
+                r"careers?|trabalha\w*|emprego|profiss\w+|carreira)\b", re.I)),             # -> their work
+)
+
+
+def relevant_facts(facts: list[str], asked: str) -> list[str]:
+    """The facts a question needs: those sharing a word with it or bridged to its topic (``_BRIDGES``: the
+    weather needs the city), or all of them when the question is about the user (or there is no question, as
+    for the greeting). Measured with the 4B: given every fact, it brought the user's favourite language into a
+    weekend plan in 3 of 3 replies, and told to use a memory only when needed, still did; a fact it is not given
+    cannot leak."""
+    if not asked.strip() or _ABOUT_ME.search(asked) or wants_memory_visual(asked):
+        return list(facts)
+    words = _stems(asked)
+    bridged = [kind for topic, kind in _BRIDGES if topic.search(asked)]
+    return [f for f in facts if _stems(f) & words or any(kind.search(f) for kind in bridged)]
+
+
+def standing_rules(store, limit: int = 40) -> list[str]:
+    """The accepted standing rules ("never use emojis"), for every part of Arnold that writes to the user."""
+    try:
+        return [m["text"] for m in store.memories(("accepted",), 300) if m["kind"] == "procedural"][:limit]
+    except Exception:  # noqa: BLE001 - a closed store adds nothing
+        return []
+
+
+def recall(store, limit: int = 40, asked: str = "") -> tuple[list, list]:
+    """(standing rules, facts) a reply is given: every rule (they apply to every reply), and the facts the question
+    needs (``relevant_facts``; all when ``asked`` is empty). What is given counts as used (the brain keeps what is
+    used); the Overview's Hippocampus shows it (the live route)."""
+    try:
+        mems = store.memories(("accepted",), 300)
+    except Exception:  # noqa: BLE001 - a closed store adds nothing
+        return [], []
+    rules = [m["text"] for m in mems if m["kind"] == "procedural"][:limit]
+    facts = relevant_facts([m["text"] for m in mems if m["kind"] == "semantic"], asked)[:limit]
+    given = set(rules) | set(facts)
+    try:
+        store.mark_used(memories=[m["id"] for m in mems if m["text"] in given and m.get("id") is not None])
+    except Exception:  # noqa: BLE001 - a store without use counts still gives its memories
+        pass
+    return rules, facts
+
+
+def with_age(store, facts: list) -> list:
+    """The facts as the model gets them: with the day they were told where it matters (``clock.dated``)."""
+    try:
+        told = {m["text"]: m.get("created", "") for m in store.memories(("accepted",), 300)}
+    except Exception:  # noqa: BLE001 - a closed store: the facts as they are
+        return list(facts)
+    return [clock.dated(f, told[f]) if told.get(f) else f for f in facts]
+
+
+def prompt_section(store, limit: int = 40, asked: str = "") -> str:
+    """The accepted memories for the system prompt (``recall``, then ``section``)."""
+    return section(*recall(store, limit, asked))
+
+
+def section(rules: list, facts: list) -> str:
+    """The prompt's memory section for these rules and facts ("" for none)."""
+    parts = []
+    if rules:
+        parts.append("Standing rules the user gave you (follow them in every reply unless they would break a "
+                     "safety rule):\n" + "\n".join(f"- {r}" for r in rules))
+    if facts:
+        parts.append("What you remember about the user (from earlier conversations; the user can review and "
+                     "forget these on the Memory page):\n" + "\n".join(f"- {f}" for f in facts))
+    return "\n\n".join(parts)
+
+
+# -- the memory, drawn ----------------------------------------------------------------------------------------
+_MEMORY_VISUAL = re.compile(
+    r"\b(?:show|draw|display|visuali[sz]e|map|mostre|mostra|desenhe)\b[^.?!]{0,30}?"
+    r"\b(?:(?:your|the) memor(?:y|ies)|what you (?:remember|know about me|have learned|learned)|"
+    r"your (?:standing )?rules|your skills|(?:sua|tua) mem[oó]ria|o que voc[eê] (?:lembra|sabe sobre mim|aprendeu)|"
+    r"suas regras)", re.I)
+MAX_DRAWN = 17                     # a graph holds 20 nodes: the centre, two branches, 17 memories
+
+
+def wants_memory_visual(text: str) -> bool:
+    """"show me what you remember", "draw your memory", "mostre o que você aprendeu"."""
+    return bool(_MEMORY_VISUAL.search(text or ""))
+
+
+def _label(text: str) -> str:
+    text = " ".join(str(text).split())
+    short = re.sub(r"^(?:the user(?:'s|\u2019s)?|o usu[aá]rio|a usu[aá]ria)\s+", "", text, flags=re.I)
+    text = short[:1].upper() + short[1:] if short else text          # "The user lives in Lisbon." -> "Lives in…"
+    return text if len(text) <= 30 else text[:29].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
+
+
+def memory_visual(store, portuguese: bool = False) -> dict:
+    """The accepted memories as a graph for the stage (no model): facts and standing rules (the skills the user
+    gave with "always…" / "never…"), each selectable for its full text."""
+    try:
+        mems = store.memories(("accepted",), 300)
+    except Exception:  # noqa: BLE001 - a closed store draws as empty
+        mems = []
+    rules = [m for m in mems if m["kind"] == "procedural"]
+    facts = [m for m in mems if m["kind"] == "semantic"]
+    pt = portuguese
+    title = "A memória do Arnold" if pt else "Arnold's memory"
+    nodes = [{"id": "m", "label": title, "detail": (
+        "O que o Arnold aprendeu nas conversas. Revise ou esqueça cada item na página Memória." if pt else
+        "What Arnold has learned as you talk. Review or forget any of it on the Memory page.")}]
+    edges = []
+    if not rules and not facts:
+        nodes.append({"id": "none", "label": "Nada aprendido ainda" if pt else "Nothing learned yet", "detail": (
+            "Diga fatos (\u201cmoro em…\u201d) ou regras (\u201csempre…\u201d, \u201cnunca…\u201d) e eles aparecem aqui."
+            if pt else "Tell me facts (\u201cI live in…\u201d) or rules (\u201calways…\u201d, \u201cnever…\u201d) "
+            "and they appear here.")})
+        edges.append({"source": "m", "target": "none"})
+    n_rules = min(len(rules), max(MAX_DRAWN - len(facts), MAX_DRAWN // 2))
+    n_facts = min(len(facts), MAX_DRAWN - n_rules)
+    for hub, label, items, count in (
+            ("facts", "O que eu lembro" if pt else "What I remember", facts, n_facts),
+            ("rules", "Regras permanentes" if pt else "Standing rules (skills)", rules, n_rules)):
+        if not items:
+            continue
+        more = len(items) - count
+        nodes.append({"id": hub, "label": label, "group": label[:24], "detail": (
+            f"{len(items)} {'itens' if pt else 'items'}" + (
+                f"; {more} {'não mostrados aqui' if pt else 'not drawn here'}" if more else "") + ".")})
+        edges.append({"source": "m", "target": hub})
+        for i, m in enumerate(items[:count]):
+            nid = f"{hub[0]}{i}"
+            nodes.append({"id": nid, "label": _label(m["text"]), "detail": str(m["text"])[:200],
+                          "group": label[:24]})
+            edges.append({"source": hub, "target": nid})
+    summary = (f"{len(facts)} fatos e {len(rules)} regras aprendidos nas conversas. Selecione um para ver o texto."
+               if pt else f"{len(facts)} facts and {len(rules)} standing rules learned as you talk. Select one "
+               "for its full text.")
+    return {"version": 1, "kind": "graph", "title": title, "summary": summary, "layout": "radial",
+            "nodes": nodes, "edges": edges}

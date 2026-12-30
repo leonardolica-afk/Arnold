@@ -15,11 +15,13 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
+from ..core.qtlife import retire
+from . import remote
 from .endpoints import Endpoint
 from .protocol import build_chat_request, extract_assistant_text, extract_reasoning_text
 from .sse import SSEParser
@@ -28,12 +30,15 @@ log = logging.getLogger(__name__)
 
 LOCAL_IDLE_TIMEOUT_MS = 180_000   # prompt processing on CPU can be slow
 API_IDLE_TIMEOUT_MS = 90_000
+CONTROL_TIMEOUT_MS = 5_000
 
 
 def describe_http_error(status: int, body: bytes) -> tuple[str, str]:
     excerpt = body.decode("utf-8", "replace").strip().replace("\n", " ")
     try:
-        parsed = json.loads(excerpt)
+        parsed = json.loads(body.decode("utf-8", "replace"))
+        if isinstance(parsed, list):                       # Google wraps its errors in a list
+            parsed = next((x for x in parsed if isinstance(x, dict)), None)
         err = parsed.get("error") if isinstance(parsed, dict) else None
         if isinstance(err, dict) and err.get("message"):
             excerpt = str(err["message"])
@@ -55,9 +60,21 @@ def describe_http_error(status: int, body: bytes) -> tuple[str, str]:
     return "protocol", f"Unexpected HTTP {status}: {excerpt}"
 
 
+def word_logprobs(choice: dict) -> list[float]:
+    """The log-probability of each token of an answer, when they were asked for (``logprobs``); the end mark left out."""
+    held = choice.get("logprobs")
+    out = []
+    for token in (held.get("content") or []) if isinstance(held, dict) else []:
+        value = token.get("logprob") if isinstance(token, dict) else None
+        if isinstance(value, (int, float)) and str(token.get("token", "")).strip() and not str(token["token"]).startswith("<|"):
+            out.append(float(value))
+    return out
+
+
 class ChatRequest(QObject):
     delta = Signal(str)
     reasoning = Signal(str)
+    progress = Signal(float)               # how much of the prompt a local model has read (0..1)
     finished = Signal(dict)
 
     def __init__(self, manager: QNetworkAccessManager, endpoint: Endpoint, payload: dict,
@@ -65,6 +82,7 @@ class ChatRequest(QObject):
         super().__init__(parent)
         self.endpoint = endpoint
         self.stream = bool(payload.get("stream"))
+        self.asked_effort = "reasoning_effort" in payload      # a word some API models refuse
         self._parser = SSEParser()
         self._text: list[str] = []
         self._reasoning: list[str] = []
@@ -74,6 +92,7 @@ class ChatRequest(QObject):
         self._first_token: Optional[float] = None
         self._status = 0
         self._stream_error = ""
+        self._manager = manager
         req = QNetworkRequest(QUrl(endpoint.url))
         req.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
         req.setRawHeader(b"Accept", b"text/event-stream" if self.stream else b"application/json")
@@ -94,11 +113,44 @@ class ChatRequest(QObject):
     def active(self) -> bool:
         return not self._done
 
+    def end_thinking(self, then: Optional[Callable[[bool], None]] = None) -> bool:
+        """Ask a local llama-server to end this request's thinking now; the answer follows, from the thoughts so far.
+        False when there is nothing to ask yet (no word came back). ``then`` hears whether the server did it: only one
+        that was asked with ``reasoning_control`` does."""
+        if self._done or not self._parser.id or self.endpoint.kind != "local":
+            return False
+        req = QNetworkRequest(QUrl(self.endpoint.url.rstrip("/") + "/control"))
+        req.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
+        for name, value in self.endpoint.headers.items():
+            req.setRawHeader(name.encode(), value.encode())
+        req.setTransferTimeout(CONTROL_TIMEOUT_MS)
+        reply = self._manager.post(req, json.dumps({"id": self._parser.id, "action": "reasoning_end"}).encode("utf-8"))
+
+        def heard() -> None:
+            try:
+                body = json.loads(bytes(reply.readAll()).decode("utf-8") or "{}")
+                done = reply.error() == QNetworkReply.NetworkError.NoError and body.get("success") is True
+            except (ValueError, AttributeError):
+                done = False
+            retire(reply)
+            if then is not None:
+                then(done)
+
+        reply.finished.connect(heard)
+        return True
+
     def cancel(self) -> None:
         if self._done:
             return
         self._cancelled = True
         self._reply.abort()  # triggers finished -> _on_finished
+
+    def release(self) -> None:
+        """Delete a request that is over, instead of a bare ``deleteLater()``.
+
+        It leaves its owner first (``core/qtlife.py``): a slot connected to this request may hold the last reference to that
+        owner."""
+        retire(self)
 
     # -- streaming -------------------------------------------------------------
     def _status_code(self) -> int:
@@ -125,6 +177,8 @@ class ChatRequest(QObject):
                     self._first_token = time.monotonic() - self._started
                 self._reasoning.append(value)
                 self.reasoning.emit(value)
+            elif kind == "progress":
+                self.progress.emit(float(value))
             elif kind == "error":
                 self._stream_error = value
 
@@ -145,8 +199,9 @@ class ChatRequest(QObject):
         elif error == QNetworkReply.NetworkError.OperationCanceledError:
             result.update(kind="timeout", error="The model stopped responding (no data received in time).")
         elif status and not (200 <= status < 300):
-            kind, message = describe_http_error(status, bytes(reply.readAll()))
-            result.update(kind=kind, error=message)
+            body = bytes(reply.readAll())
+            kind, message = describe_http_error(status, body)
+            result.update(kind=kind, error=message, **remote.trouble(status, body, bytes(reply.rawHeader("Retry-After")).decode("ascii", "replace")))
         elif error != QNetworkReply.NetworkError.NoError:
             result.update(kind="network", error=f"Network error: {reply.errorString()}")
         elif self.stream:
@@ -173,13 +228,13 @@ class ChatRequest(QObject):
                 self._first_token = time.monotonic() - self._started
                 choice = (parsed.get("choices") or [{}])[0]
                 result.update(ok=True, finish_reason=choice.get("finish_reason"), usage=parsed.get("usage"),
-                              timings=parsed.get("timings"))
+                              timings=parsed.get("timings"), logprobs=word_logprobs(choice))
         result["text"] = self.text
         result["reasoning"] = "".join(self._reasoning)
         result["elapsed_s"] = round(time.monotonic() - self._started, 3)
         result["first_token_s"] = round(self._first_token, 3) if self._first_token is not None else None
         self._done = True
-        reply.deleteLater()
+        retire(reply)
         self.finished.emit(result)
 
 

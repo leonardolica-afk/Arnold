@@ -1,0 +1,83 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "A month of spending",
+ "summary": "A circle pack chart.",
+ "chart": "circle_pack",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "Food",
+   "value": 60,
+   "children": [
+    {
+     "label": "Bread",
+     "value": 22
+    },
+    {
+     "label": "Fruit",
+     "value": 18
+    },
+    {
+     "label": "Fish",
+     "value": 12
+    },
+    {
+     "label": "Cheese",
+     "value": 8
+    }
+   ]
+  },
+  {
+   "label": "Home",
+   "value": 45,
+   "children": [
+    {
+     "label": "Rent",
+     "value": 32
+    },
+    {
+     "label": "Power",
+     "value": 9
+    },
+    {
+     "label": "Water",
+     "value": 4
+    }
+   ]
+  },
+  {
+   "label": "Travel",
+   "value": 25,
+   "children": [
+    {
+     "label": "Train",
+     "value": 15
+    },
+    {
+     "label": "Bike",
+     "value": 4
+    },
+    {
+     "label": "Taxi",
+     "value": 6
+    }
+   ]
+  },
+  {
+   "label": "Fun",
+   "value": 14,
+   "children": [
+    {
+     "label": "Cinema",
+     "value": 8
+    },
+    {
+     "label": "Books",
+     "value": 6
+    }
+   ]
+  }
+ ],
+ "unit": "%"
+}

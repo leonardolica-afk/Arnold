@@ -1,0 +1,28 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Cars sold per dealer",
+ "summary": "A pictogram chart.",
+ "chart": "pictogram",
+ "source": "Test fixture",
+ "items": [
+  {
+   "label": "Harbour",
+   "value": 46
+  },
+  {
+   "label": "Mill Road",
+   "value": 31
+  },
+  {
+   "label": "Station",
+   "value": 22
+  },
+  {
+   "label": "Old Town",
+   "value": 9
+  }
+ ],
+ "unit": "cars",
+ "icon": "car"
+}

@@ -1,0 +1,59 @@
+{
+ "version": 2,
+ "title": "Foxes and rabbits",
+ "summary": "Rabbits feed foxes, foxes thin out rabbits: the two numbers chase each other round and round.",
+ "kind": "dynamics",
+ "variables": [
+  {
+   "id": "R",
+   "label": "Rabbits",
+   "start": 40,
+   "rate": "a*R - b*R*F"
+  },
+  {
+   "id": "F",
+   "label": "Foxes",
+   "start": 9,
+   "rate": "c*b*R*F - d*F"
+  }
+ ],
+ "parameters": [
+  {
+   "id": "a",
+   "label": "Rabbit births",
+   "value": 1.1,
+   "min": 0.2,
+   "max": 2.5,
+   "unit": "/yr"
+  },
+  {
+   "id": "b",
+   "label": "Hunting",
+   "value": 0.08,
+   "min": 0.01,
+   "max": 0.2
+  },
+  {
+   "id": "c",
+   "label": "Foxes per rabbit eaten",
+   "value": 0.3,
+   "min": 0.05,
+   "max": 0.8
+  },
+  {
+   "id": "d",
+   "label": "Fox deaths",
+   "value": 0.6,
+   "min": 0.1,
+   "max": 1.5,
+   "unit": "/yr"
+  }
+ ],
+ "duration": 30,
+ "time_unit": "yr",
+ "view": "both",
+ "notes": [
+  "More rabbits feed more foxes, and more foxes eat more rabbits.",
+  "The foxes always peak after the rabbits do."
+ ]
+}

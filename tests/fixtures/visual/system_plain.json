@@ -1,0 +1,67 @@
+{
+ "version": 2,
+ "kind": "system",
+ "lang": "pt",
+ "title": "O que mantém a sala quente",
+ "summary": "Um ciclo de medir, comparar e corrigir.",
+ "parts": [
+  {
+   "id": "alvo",
+   "label": "Temperatura desejada",
+   "detail": "O número que você escolhe.",
+   "look": "person"
+  },
+  {
+   "id": "comparar",
+   "label": "Termostato",
+   "detail": "Compara o que você quer com o que há.",
+   "look": "chip"
+  },
+  {
+   "id": "caldeira",
+   "label": "Caldeira",
+   "detail": "Liga quando falta calor.",
+   "look": "energy",
+   "color": "orange"
+  },
+  {
+   "id": "sala",
+   "label": "Sala",
+   "detail": "Perde calor pelas janelas.",
+   "look": "box"
+  },
+  {
+   "id": "sensor",
+   "label": "Sensor",
+   "detail": "Mede o ar da sala.",
+   "look": "eye"
+  }
+ ],
+ "links": [
+  {
+   "from": "alvo",
+   "to": "comparar"
+  },
+  {
+   "from": "comparar",
+   "to": "caldeira",
+   "label": "liga ou desliga",
+   "kind": "control"
+  },
+  {
+   "from": "caldeira",
+   "to": "sala",
+   "label": "calor"
+  },
+  {
+   "from": "sala",
+   "to": "sensor"
+  },
+  {
+   "from": "sensor",
+   "to": "comparar",
+   "label": "medida",
+   "kind": "back"
+  }
+ ]
+}

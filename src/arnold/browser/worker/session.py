@@ -13,6 +13,9 @@ Isolation and restrictions (see docs/ARCHITECTURE.md, "Browser boundary"):
   send_keys(Enter), scroll, navigate, go_back. ``evaluate`` (arbitrary JS),
   file upload/read/write, web search and extraction LLM calls are excluded.
   The only JavaScript run is Arnold's own fixed read-only snippets below.
+* the live view (``frame``) only reads: a JPEG of the viewport (CDP ``Page.captureScreenshot``)
+  and the boxes of the elements on it (``DOM.getBoxModel``); the highlights are drawn by
+  Arnold's window over the picture, never into the page.
 """
 from __future__ import annotations
 
@@ -30,9 +33,37 @@ EXCLUDED_TOOLS = ["evaluate", "upload_file", "write_file", "read_file", "replace
                   "screenshot", "save_as_pdf", "find_elements", "search_page", "find_text", "dropdown_options",
                   "switch", "close", "done"]
 
+# browser-use lists only the elements within 1000 px of the view. On docs.python.org's library index that
+# was 71 of 329 elements and no "json" link: neither system could pick the module from the page. The worker
+# observes 20 screens instead (observing took the same ~250 ms) and marks what is near the view, which
+# System 2's capped list and the live view take first.
+OBSERVE_BEYOND_VIEW_PX = 20000
+NEAR_VIEW_PX = 1000
+
+
+def _widen_observation() -> None:
+    """Make browser-use's DOM service (created lazily by its DOM watchdog) observe beyond the view."""
+    try:
+        from browser_use.browser.watchdogs import dom_watchdog
+        from browser_use.dom.service import DomService
+    except ImportError:          # another browser-use layout: its default (1000 px) stays
+        return
+    if getattr(dom_watchdog.DomService, "_arnold_wide", False):
+        return
+
+    class WideDomService(DomService):
+        _arnold_wide = True
+
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault("viewport_threshold", OBSERVE_BEYOND_VIEW_PX)
+            super().__init__(*args, **kwargs)
+
+    dom_watchdog.DomService = WideDomService
+
+
 PAGE_JS = """(() => ({
   url: location.href, title: document.title, ready: document.readyState,
-  scroll_y: Math.round(window.scrollY || 0),
+  scroll_y: Math.round(window.scrollY || 0), view_h: Math.round(window.innerHeight || 0),
   scroll_max: Math.max(0, Math.round((document.documentElement ? document.documentElement.scrollHeight : 0)
                                      - window.innerHeight)),
   text: (document.body ? document.body.innerText : '').slice(0, 20000)
@@ -53,6 +84,7 @@ ELEMENT_JS = """function() {
 
 NO_NAVIGATION_SENTINEL = "navigation-disabled.invalid"
 PROFILE_PREFIX = "browser-use-user-data-dir-arnold-"
+HEADLESS_VIEWPORT = {"width": 1280, "height": 800}   # CSS pixels of a headless page
 
 
 def _remove_tree(path: Path, attempts: int = 10) -> bool:
@@ -81,6 +113,18 @@ def domain_patterns(domains: list[str], allow_loopback: bool) -> list[str]:
     return patterns or [NO_NAVIGATION_SENTINEL]
 
 
+def _near(node, top: int, bottom: int) -> bool:
+    """Within NEAR_VIEW_PX of the visible part of the page (True when the position is unknown)."""
+    pos = getattr(node, "absolute_position", None)
+    if pos is None or bottom <= top:
+        return True
+    return pos.y + pos.height >= top - NEAR_VIEW_PX and pos.y <= bottom + NEAR_VIEW_PX
+
+
+BROWSER_GONE = ("The browser stopped (its window was closed, or it crashed). Run the task again: Arnold "
+                "starts the browser again first.")
+
+
 class BrowserWorkerSession:
     def __init__(self, log) -> None:
         self.log = log
@@ -92,6 +136,8 @@ class BrowserWorkerSession:
         self.allowed: list[str] = []
         self.allow_loopback = False
         self._last_selector: dict[int, object] = {}
+        self._last_cands: list[dict] = []
+        self.focus: dict = {}                       # the element the current step acts on (live view)
 
     @property
     def running(self) -> bool:
@@ -101,6 +147,7 @@ class BrowserWorkerSession:
                     allow_loopback: bool) -> dict:
         from browser_use import BrowserProfile, BrowserSession, Tools
 
+        _widen_observation()
         if not executable_path or not Path(executable_path).is_file():
             raise RuntimeError("Chromium for automation was not found. Run scripts/setup_runtimes.py "
                                "(it installs Playwright's Chromium).")
@@ -121,6 +168,9 @@ class BrowserWorkerSession:
             demo_mode=False, highlight_elements=not headless, wait_between_actions=0.1,
             minimum_wait_page_load_time=0.2, wait_for_network_idle_page_load_time=0.4,
             downloads_path=str(self.profile_dir / "blocked-downloads"),
+            # headless takes the whole screen otherwise (3840 x 2160 on a 4K display): tiny text in the live
+            # view and four times the pixels in every screenshot
+            **({"viewport": dict(HEADLESS_VIEWPORT)} if headless else {}),
         )
         t0 = time.perf_counter()
         self.bs = BrowserSession(browser_profile=profile)
@@ -149,6 +199,16 @@ class BrowserWorkerSession:
                 self.log(f"could not fully delete the browser profile {self.profile_dir}")
             self.profile_dir = None
 
+    async def alive(self) -> bool:
+        """Whether the browser still answers. Closed (its window) or crashed, browser-use keeps the session
+        object, and its next page read raised "Expected at least one handler to return a non-None result"."""
+        if self.bs is None:
+            return False
+        try:
+            return await asyncio.wait_for(self._evaluate("1+1"), timeout=5) == 2
+        except Exception:  # noqa: BLE001 - no CDP session, a closed connection, a timeout: not alive
+            return False
+
     # -- observation -----------------------------------------------------------
     async def _cdp(self):
         return await self.bs.get_or_create_cdp_session()
@@ -172,13 +232,60 @@ class BrowserWorkerSession:
         except Exception:  # noqa: BLE001 - element vanished or lives in another frame
             return {}
 
+    async def frame(self, max_links: int = 40) -> Optional[dict]:
+        """The live view: the viewport as a JPEG and the boxes of its links and of the element the
+        current step acts on (CSS pixels of the viewport). Read-only; None when nothing is open."""
+        if self.bs is None:
+            return None
+        cdp = await self._cdp()
+        send, sid = cdp.cdp_client.send, cdp.session_id
+        shot = await send.Page.captureScreenshot(params={"format": "jpeg", "quality": 62,
+                                                         "optimizeForSpeed": True}, session_id=sid)
+        metrics = await send.Page.getLayoutMetrics(session_id=sid)
+        view = metrics.get("cssVisualViewport") or metrics.get("visualViewport") or {}
+        width, height = float(view.get("clientWidth") or 0), float(view.get("clientHeight") or 0)
+        focus = dict(self.focus or {})
+        boxes = []
+        cands = list(self._last_cands or [])
+        links = [c for c in cands if c.get("href") and c.get("id") != focus.get("id")]
+        links = [c for c in links if c.get("near", True)] + [c for c in links if not c.get("near", True)]
+        wanted = [c for c in cands if c.get("id") == focus.get("id")] + links[:max_links]
+        for cand in wanted:
+            node = (self._last_selector or {}).get(cand["id"])
+            if node is None:
+                continue
+            try:
+                model = await send.DOM.getBoxModel(params={"backendNodeId": node.backend_node_id}, session_id=sid)
+            except Exception:  # noqa: BLE001 - gone, or in another frame
+                continue
+            quad = (model.get("model") or {}).get("border") or []
+            if len(quad) < 8:
+                continue
+            xs, ys = quad[0::2], quad[1::2]
+            x, y, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+            if w < 2 or h < 2 or x > width or y > height or x + w < 0 or y + h < 0:
+                continue
+            target = cand["id"] == focus.get("id")
+            boxes.append({"x": round(x, 1), "y": round(y, 1), "w": round(w, 1), "h": round(h, 1),
+                          "kind": "target" if target else "link", "label": str(cand.get("label", ""))[:60],
+                          "action": focus.get("type", "") if target else ""})
+        return {"jpeg": shot.get("data", ""), "width": width, "height": height, "boxes": boxes,
+                "focus": focus}
+
     async def observe(self) -> dict:
         t0 = time.perf_counter()
-        state = await self.bs.get_browser_state_summary(include_screenshot=False)
+        try:
+            state = await self.bs.get_browser_state_summary(include_screenshot=False)
+        except Exception:
+            if not await self.alive():
+                raise RuntimeError(BROWSER_GONE) from None
+            raise
         page = await self._evaluate(PAGE_JS) or {}
         url = page.get("url") or state.url
         title = page.get("title") if page.get("title") is not None else state.title
         candidates = []
+        top = int(page.get("scroll_y") or 0)
+        bottom = top + int(page.get("view_h") or 0)
         selector = state.dom_state.selector_map if state.dom_state else {}
         self._last_selector = dict(selector)
         for index, node in selector.items():
@@ -210,7 +317,8 @@ class BrowserWorkerSession:
                     "input_type": input_type, "name": attrs.get("name", ""),
                     "placeholder": attrs.get("placeholder", ""), "in_form": in_form, "form_method": method,
                     "disabled": "disabled" in attrs or attrs.get("aria-disabled") == "true",
-                    "download": "download" in attrs and tag == "a", "checked": None}
+                    "download": "download" in attrs and tag == "a", "checked": None,
+                    "near": _near(node, top, bottom)}
             href = attrs.get("href")
             if href and not href.lower().startswith(("javascript:", "#")):
                 cand["href"] = urljoin(url, href)
@@ -225,6 +333,7 @@ class BrowserWorkerSession:
                 if live.get("disabled"):
                     cand["disabled"] = True
             candidates.append(cand)
+        self._last_cands = candidates
         text = page.get("text") or ""
         scroll_y, scroll_max = int(page.get("scroll_y") or 0), int(page.get("scroll_max") or 0)
         return {"url": url, "title": title or "", "text": text, "candidates": candidates,
@@ -236,6 +345,8 @@ class BrowserWorkerSession:
     async def execute(self, action: dict, timeout_s: float) -> dict:
         """Run one validated typed action. Returns ``{"ok", "error", "elapsed_ms"}``."""
         kind = action["type"]
+        label = next((c.get("label", "") for c in (self._last_cands or []) if c.get("id") == action.get("element")), "")
+        self.focus = {"id": action.get("element"), "type": kind, "label": str(label)[:60], "at": time.time()}
         params: Optional[dict] = None
         if kind == "click":
             params = {"click": {"index": action["element"]}}

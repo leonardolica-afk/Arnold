@@ -28,3 +28,10 @@ benchmarks/runs/
 node_modules/
 package.json
 package-lock.json
+
+# The owner's personal knowledge: this repository is public
+/Arnold_Personal_Knowledge_Vault/
+/TASK*.md
+
+# Claude Code: when the conversations with Arnold were last reviewed (local)
+/.claude/limits.local.json

@@ -1,0 +1,58 @@
+{
+ "version": 2,
+ "title": "Um foguete simples",
+ "summary": "Altura, velocidade e massa enquanto o combustível queima e depois acaba.",
+ "kind": "dynamics",
+ "lang": "pt",
+ "variables": [
+  {
+   "id": "h",
+   "label": "Altura",
+   "start": 0,
+   "rate": "v",
+   "unit": "m"
+  },
+  {
+   "id": "v",
+   "label": "Velocidade",
+   "start": 0,
+   "rate": "if(m > dry, thrust/m, 0) - 9.81",
+   "unit": "m/s"
+  },
+  {
+   "id": "m",
+   "label": "Massa",
+   "start": 100,
+   "rate": "if(m > dry, -burn, 0)",
+   "unit": "kg"
+  }
+ ],
+ "parameters": [
+  {
+   "id": "thrust",
+   "label": "Empuxo",
+   "value": 2200,
+   "min": 1000,
+   "max": 5000,
+   "unit": "N"
+  },
+  {
+   "id": "burn",
+   "label": "Queima",
+   "value": 3,
+   "min": 1,
+   "max": 10,
+   "unit": "kg/s"
+  },
+  {
+   "id": "dry",
+   "label": "Massa vazia",
+   "value": 40,
+   "min": 20,
+   "max": 80,
+   "unit": "kg"
+  }
+ ],
+ "duration": 40,
+ "time_unit": "s"
+}

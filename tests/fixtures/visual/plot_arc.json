@@ -1,0 +1,51 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Letters between friends",
+ "summary": "A arc chart.",
+ "chart": "arc",
+ "source": "Test fixture",
+ "unit": "letters",
+ "links": [
+  {
+   "source": "Ana",
+   "target": "Rui",
+   "value": 14
+  },
+  {
+   "source": "Ana",
+   "target": "Eva",
+   "value": 6
+  },
+  {
+   "source": "Rui",
+   "target": "Tom",
+   "value": 9
+  },
+  {
+   "source": "Eva",
+   "target": "Leo",
+   "value": 11
+  },
+  {
+   "source": "Tom",
+   "target": "Zoe",
+   "value": 4
+  },
+  {
+   "source": "Ana",
+   "target": "Zoe",
+   "value": 7
+  },
+  {
+   "source": "Leo",
+   "target": "Zoe",
+   "value": 3
+  },
+  {
+   "source": "Rui",
+   "target": "Leo",
+   "value": 5
+  }
+ ]
+}

@@ -149,13 +149,31 @@ def cmd_search(args) -> int:
     api = HfApi(token=False)
     sort = args.sort if args.sort in SORTS else "downloads"
     limit = max(1, min(100, args.limit))
+    kind = getattr(args, "kind", "gguf") or "gguf"
+    # GGUF chat/image models; Voice Engine: faster-whisper (CTranslate2) and Kokoro (ONNX) repositories;
+    # System 1: Laya decision checkpoints. Each kind is a few official list_models queries.
+    queries = {"gguf": [{"search": args.query or None, "filter": "gguf"}],
+               "voice": [{"search": args.query or "whisper", "filter": "ctranslate2"},
+                         {"search": args.query or "kokoro", "filter": "onnx"}],
+               "decision": [{"search": args.query or "laya-browser"}]}.get(kind, [])
+    if not queries:
+        return fail(KIND_INVALID, f"Unknown model kind {kind!r}.", query=args.query)
+    models, seen = [], set()
     try:
-        models = list(api.list_models(search=args.query or None, author=args.author or None, filter="gguf",
-                                      sort=sort, limit=limit, expand=EXPAND))
+        for q in queries:
+            for m in api.list_models(author=args.author or None, sort=sort, limit=limit, expand=EXPAND, **q):
+                mid = m.get("id") if isinstance(m, dict) else getattr(m, "id", None)
+                if mid is None or mid not in seen:
+                    seen.add(mid)
+                    models.append(m)
     except Exception as exc:  # noqa: BLE001 - classified and reported
-        kind, message = classify(exc)
-        return fail(kind, message, f"{type(exc).__name__}: {exc}", query=args.query)
+        kind_, message = classify(exc)
+        return fail(kind_, message, f"{type(exc).__name__}: {exc}", query=args.query)
     results = [summarize_model(m) for m in models]
+    if kind != "gguf":
+        for r in results:
+            r["category"] = "voice" if kind == "voice" else "decision"
+            r["format"] = kind
     emit({"event": "search", "ok": True, "query": args.query, "author": args.author, "sort": sort,
           "results": results})
     return 0
@@ -231,6 +249,76 @@ def cmd_recommend(args) -> int:
                      | {"revision": info.sha or "", "file": chosen["path"], "file_size": chosen["size"],
                         "quant": chosen["quant"]})
     emit({"event": "recommend", "ok": True, "candidates": len(pool), "items": picks})
+    return 0
+
+
+def cmd_showcase(args) -> int:
+    """Recommended for this PC, by category: popular and trending GGUF repositories per functional
+    category (models/showcase.py), each kept only with a concrete file that fits this computer."""
+    from huggingface_hub import HfApi
+
+    from arnold.models import compat, fit, recommend, showcase
+    from arnold.models.hub import recommend_file
+
+    problem = preflight()
+    if problem:
+        return fail(*problem)
+    api = HfApi(token=False)
+    budget = recommend.file_budget_bytes(args.vram_mb, args.ram_mb, args.ctx)
+    everything: dict[str, dict] = {}
+    pools: dict[str, dict[str, dict]] = {}
+    try:
+        for cat, queries in showcase.QUERIES.items():
+            pool = pools.setdefault(cat, {})
+            for q in queries:
+                for model in api.list_models(filter="gguf", limit=60, expand=EXPAND + ["trendingScore"], **q):
+                    item = summarize_model(model)
+                    item["trending"] = getattr(model, "trending_score", None) or 0
+                    everything[item["id"]] = item
+                    if fit.category(item) == cat and not item.get("gated"):
+                        pool[item["id"]] = item
+    except Exception as exc:  # noqa: BLE001
+        kind, message = classify(exc)
+        return fail(kind, message, f"{type(exc).__name__}: {exc}")
+    picks: list[dict] = []
+    counts = {}
+    for cat, pool in pools.items():
+        if cat == "image":                      # no chat architecture to check: popularity, then the file
+            ranked = sorted(pool.values(), key=lambda i: (i.get("downloads") or 0) + 50 * (i.get("trending") or 0),
+                            reverse=True)
+        else:
+            ranked = recommend.rank(pool.values(), args.vram_mb, args.ram_mb, args.ctx,
+                                    levels=(compat.OK, compat.WARN))
+        counts[cat] = len(pool)
+        kept = 0
+        for item in ranked[:8]:
+            if kept >= showcase.PER_CATEGORY:
+                break
+            try:
+                info = api.model_info(item["id"], files_metadata=True, timeout=30)
+            except Exception:  # noqa: BLE001 - try the next candidate
+                continue
+            details = build_repo_details(info)
+            chosen = recommend_file(details["files"], budget)
+            if chosen is None:
+                continue
+            params = item.get("params")
+            if isinstance(params, int) and params > 0 and (chosen.get("size") or 0) < params * 0.2:
+                continue                        # a file far too small for the model: a toolkit, not weights
+            kept += 1
+            fam = fit.family_of(item)
+            twin = None
+            if not fit.is_abliterated(item):
+                twin = next((o["id"] for o in everything.values()
+                             if o["id"] != item["id"] and fit.is_abliterated(o) and fit.family_of(o) == fam
+                             and fit.category(o) == cat), None)
+            picks.append({key: item.get(key) for key in (
+                "id", "author", "params", "downloads", "likes", "license", "last_modified", "architecture",
+                "pipeline_tag", "tags", "context_length", "has_chat_template", "estimate_mb", "family")}
+                | {"category": cat, "rank": kept, "revision": info.sha or "", "file": chosen["path"],
+                   "file_size": chosen["size"], "quant": chosen["quant"],
+                   "mmproj": bool((details.get("skipped") or {}).get("auxiliary")), "abliterated_id": twin})
+    emit({"event": "showcase", "ok": True, "candidates": counts, "items": picks})
     return 0
 
 
@@ -436,6 +524,10 @@ def cmd_snapshot(args) -> int:
     if missing:
         return fail(KIND_INTEGRITY, f"The snapshot is incomplete ({len(missing)} files missing).", ", ".join(missing))
     lfs = {s.rfilename: (s.lfs.sha256 if s.lfs else None) for s in wanted}
+    if getattr(args, "verify_lfs", False):
+        for name, digest in lfs.items():
+            if digest and name not in expected:
+                expected[name] = digest.lower()
     verified: dict[str, bool] = {}
     for name, digest in expected.items():
         path = root / name
@@ -461,6 +553,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--author", default="")
     p.add_argument("--sort", default="downloads")
     p.add_argument("--limit", type=int, default=40)
+    p.add_argument("--kind", default="gguf", choices=["gguf", "voice", "decision"])
     p = sub.add_parser("repo")
     p.add_argument("repo_id")
     p.add_argument("--revision", default="")
@@ -478,7 +571,13 @@ def main(argv: list[str]) -> int:
     p.add_argument("--pattern", action="append", default=[])
     p.add_argument("--cache-dir", default="")
     p.add_argument("--expect", action="append", default=[])
+    p.add_argument("--verify-lfs", action="store_true",
+                   help="check every large file against the SHA-256 the Hub publishes for it")
     p = sub.add_parser("recommend")
+    p.add_argument("--vram-mb", type=int, default=0)
+    p.add_argument("--ram-mb", type=int, default=0)
+    p.add_argument("--ctx", type=int, default=8192)
+    p = sub.add_parser("showcase")
     p.add_argument("--vram-mb", type=int, default=0)
     p.add_argument("--ram-mb", type=int, default=0)
     p.add_argument("--ctx", type=int, default=8192)
@@ -490,7 +589,8 @@ def main(argv: list[str]) -> int:
         return 2
     try:
         return {"search": cmd_search, "repo": cmd_repo, "download": cmd_download,
-                "snapshot": cmd_snapshot, "recommend": cmd_recommend}[args.command](args)
+                "snapshot": cmd_snapshot, "recommend": cmd_recommend,
+                "showcase": cmd_showcase}[args.command](args)
     except KeyboardInterrupt:
         return 130
 

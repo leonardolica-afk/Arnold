@@ -70,6 +70,23 @@ def domain_allowed(hostname: str, allowed: Iterable[str]) -> bool:
     return False
 
 
+_BARE_SITE = re.compile(r"^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63})"
+                        r"(?::\d{1,5})?(?:[/?#]\S*)?$", re.I)
+
+
+def normalize_url(text: str) -> str:
+    """A site typed without its scheme ("google.com", "localhost:8000/x") as the URL to open:
+    https:// for the web, http:// for this computer. Anything else comes back stripped, for
+    ``validate_navigation_target`` to judge (it refuses a URL without a scheme)."""
+    url = text.strip() if isinstance(text, str) else ""
+    if url.startswith("//"):
+        return "https:" + url
+    if _BARE_SITE.match(url):
+        host = re.split(r"[:/?#]", url, maxsplit=1)[0]
+        return ("http://" if _is_loopback(host) else "https://") + url
+    return url
+
+
 def validate_navigation_target(url: str, allowed_origins: list[str],
                                allow_local_fixture: bool = False) -> tuple[bool, str]:
     """``(ok, reason)`` for navigating to ``url``.

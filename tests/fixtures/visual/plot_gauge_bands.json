@@ -1,0 +1,26 @@
+{
+ "version": 2,
+ "kind": "plot",
+ "title": "Air quality today",
+ "summary": "A gauge bands chart.",
+ "chart": "gauge",
+ "source": "Test fixture",
+ "value": 64,
+ "min": 0,
+ "max": 200,
+ "y_label": "Index",
+ "bands": [
+  {
+   "to": 50,
+   "label": "Good"
+  },
+  {
+   "to": 100,
+   "label": "Fair"
+  },
+  {
+   "to": 200,
+   "label": "Poor"
+  }
+ ]
+}
