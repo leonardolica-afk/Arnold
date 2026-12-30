@@ -124,6 +124,48 @@ def test_talk_after_a_picture_is_talk(text):
     assert photos.read(text, said) is None
 
 
+def after_a_look(*titles, state="shown", near=()) -> list[dict]:
+    reply = shown("Agatha Christie", *(titles or ("Agatha Christie",)))
+    reply["picture"].update(state=state, near=list(near))
+    return [{"role": "user", "content": "show me a photo of Agatha Christie", "status": "ok"}, reply]
+
+
+@pytest.mark.parametrize("text, subject, guess", [
+    ("now Felini", "Felini", False), ("Yes, Fellini", "Fellini", False), ("and Akira Kurosawa?", "Akira Kurosawa", False), ("what about Frida Kahlo?", "Frida Kahlo", False),
+    ("no, Virginia Woolf", "Virginia Woolf", False), ("ok, now Leonardo da Vinci please", "Leonardo da Vinci", False), ("agora Machado de Assis", "Machado de Assis", False),
+    ("e a Clarice Lispector?", "Clarice Lispector", False), ("now fellini", "fellini", True), ("how about akira kurosawa", "akira kurosawa", True), ("Akira Kurosawa", "Akira Kurosawa", True),
+])
+def test_a_name_after_a_picture_asks_for_the_next_one(text, subject, guess):
+    """"Now X" has no word for picture in it: right after a look it goes on with looking."""
+    wish = photos.read(text, after_a_look())
+    assert wish is not None and (wish.kind, wish.subject, wish.guess) == ("look", subject, guess)
+    assert photos.read(text) is None and photos.read(text, [*after_a_look(), *talk(("how are you?", "Fine."))]) is None      # only right after one
+
+
+@pytest.mark.parametrize("text", ["thanks", "Thanks!", "Perfect", "nice", "now what?", "and then?", "now explain why", "ok, now tell me a joke", "and you?", "yes", "no", "ok", "what about it?", "why?",
+                                  "now open the browser", "and when did she die?", "What about the weather today?", "legal, obrigado", "e agora?", "Great, thank you Arnold", "now let's talk about music"])
+def test_other_words_after_a_picture_are_no_name(text):
+    wish = photos.read(text, after_a_look())
+    assert wish is None or wish.guess
+
+
+def test_yes_takes_the_name_that_was_offered():
+    said = after_a_look(state="none", near=("Agatha Christie", "Agatha Harkness"))
+    assert [photos.read(t, said).subject for t in ("yes", "Yes please", "sim", "that one")] == ["Agatha Christie"] * 4
+    assert photos.read("Harkness", said).subject == "Harkness"
+
+
+@pytest.mark.parametrize("text, subject", [
+    ("you didnt showed me a photo of Fellini like i asked", "Fellini"), ("you didn't show me the picture of Fellini", "Fellini"), ("you never gave me a photo of Fellini as I asked you to", "Fellini"),
+    ("voc\u00ea n\u00e3o mostrou a foto do Fellini", "Fellini"), ("i see no photo of Fellini", "Fellini"),
+])
+def test_a_complaint_that_names_somebody_is_about_them_and_not_about_the_last_one(text, subject):
+    wish = photos.read(text, after_a_look())
+    assert (wish.kind, wish.subject, wish.again) == ("look", subject, False)
+    same = photos.read(text.replace("Fellini", "Agatha Christie"), after_a_look())
+    assert (same.subject, same.again) == ("Agatha Christie", True)
+
+
 def test_the_record_of_a_picture_from_before_is_read_off_the_picture():
     old = {"role": "assistant", "content": "x", "status": "ok", "visual": {"spec": {"kind": "image", "title": "His", "source": "Wikimedia Commons (via Wikipedia)", "images": [
         {"caption": "Some King: king of somewhere"}, {"caption": "Some-tag"}]}}}
@@ -142,7 +184,7 @@ def test_what_else_a_message_asks_is_kept_for_the_model():
 
 
 @pytest.mark.parametrize("reply, claims", [
-    ("The pictures are right there beside this.", True), ("Here is a photo of her.", True), ("A imagem est\u00e1 ao lado.", True), ("I am showing the photo now.", True),
+    ("The pictures are right there beside this.", True), ("Here is a photo of her.", True), ("A imagem est\u00e1 ao lado.", True), ("I am showing the photo now.", True), ("The lead picture of the article is his.", True),
     ("No picture is shown here.", False), ("There isn't a photo here.", False), ("Photography began here in 1826.", False), ("She took many photos.", False),
 ])
 def test_a_reply_that_speaks_of_a_photo_is_recognised(reply, claims):
@@ -239,6 +281,23 @@ def test_a_name_that_several_bear_shows_the_first_and_names_the_others():
     assert found.title == "Mercury (planet)" and found.near == ["Mercury (element)"]
 
 
+def test_a_misspelled_surname_is_the_person_and_not_a_film_of_that_name():
+    """Seen live: for "Hitchcok" the nearest title was a film without a free picture."""
+    def answer(q):
+        return [page("Hitchcock (film)", picture=False)] if "prefixsearch" in q else [page("Hitchcock (film)", picture=False), page("Alfred Hitchcock", 2)]
+    asked = []
+
+    def open_url(request, timeout):
+        url = request.full_url
+        asked.append(url)
+        if "api.php" not in url:
+            return 200, "image/png", _png()
+        got = answer(url) if "generator" in url else [{"title": "Hitchcok", "missing": True}]
+        return 200, "application/json", json.dumps({"query": {"pages": got}}).encode()
+    found = finder.find("Hitchcok", open_url=open_url, resolve=public, pause=0)
+    assert (found.state, found.title, found.respelled) == ("shown", "Alfred Hitchcock", True) and "gsrsearch=Hitchcock" in asked[2]
+
+
 def test_a_picture_that_was_wrong_is_not_shown_again():
     found, _ = look("mercury", avoid=("Mercury (planet)",), titles=[page("Mercury", picture=False, pageprops={"disambiguation": ""})],
                     search=[page("Mercury (planet)"), page("Mercury (element)", 2)])
@@ -282,7 +341,7 @@ def test_a_portuguese_request_asks_the_portuguese_wikipedia_first(monkeypatch):
 
 
 # -- the turn ------------------------------------------------------------------------------------------------------
-KNOWN = {"franz kafka": ("Franz Kafka", "writer from Prague"), "frida kahlo": ("Frida Kahlo", "Mexican painter"), "mercury": ("Mercury (planet)", "a planet")}
+KNOWN = {"kahlo": ("Frida Kahlo", "Mexican painter (1907\u20131954)"), "calm": ("Calm", "state of mind"), "franz kafka": ("Franz Kafka", "writer from Prague"), "frida kahlo": ("Frida Kahlo", "Mexican painter"), "mercury": ("Mercury (planet)", "a planet")}
 
 
 @pytest.fixture
@@ -341,6 +400,34 @@ def test_nothing_found_is_said_and_nothing_is_shown(world):
     reply = world.say("I see no picture")                            # looked for once more, and said again
     assert world.looked[-1][0] == "Zorblat Quinnfeather" and "found no Wikipedia article" in reply["content"]
     assert "Did you mean Franz Kafka?" in world.say("show me a picture of Franzl Kafner")["content"]
+
+
+def test_one_picture_after_the_other(world):
+    """A look, "now X", "yes, X" and a complaint that names X: each brings X, and no model is asked."""
+    world.say("show me a picture of Franz Kafka")
+    for text in ("now Kahlo", "Yes, Kahlo", "you didnt showed me a photo of Kahlo like i asked"):
+        reply = world.say(text)
+        assert captions(reply) == ["Frida Kahlo: Mexican painter (1907\u20131954)"], text
+    world.say("show me a picture of Franz Kafka")
+    assert captions(world.say("you didn't show me a photo of Frida Kahlo"))[0].startswith("Frida Kahlo")
+    assert world.server.posts() == []
+
+
+def test_a_word_that_may_be_a_name_is_talk_when_it_is_none(world):
+    world.say("show me a picture of Franz Kafka")
+    world.server.script = ["All right, quietly then."]
+    reply = world.say("now calm")
+    assert reply["content"] == "All right, quietly then." and not captions(reply) and "picture" not in reply
+    assert captions(world.say("show me a picture of Franz Kafka")) and captions(world.say("now kahlo"))
+
+
+def test_a_claim_is_corrected_although_an_older_picture_is_on_the_stage(world):
+    first = world.say("show me a picture of Franz Kafka")
+    world.chat.on_stage = lambda: first["visual"]["spec"]
+    world.server.script = ["It is Akira Kurosawa. The lead picture of the article is his."]
+    assert world.say("who made Seven Samurai?")["content"].endswith("(No picture is shown with this reply.)")
+    world.server.script = ["The picture beside this is of Franz Kafka."]
+    assert world.say("who is that?")["content"].endswith("Kafka.")
 
 
 def test_a_failed_look_says_why(world):

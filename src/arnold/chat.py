@@ -926,6 +926,8 @@ class ChatSession(QObject):
             # "show me what you remember": the memory store drawn on the stage (local, no model, nothing sent)
             spec = checked_proposal(learn.memory_visual(self.memory, looks_portuguese_text(text)))
             plan = planner.Plan("show", spec["kind"], spec, explicit=True, note=planner.shown_note(spec))
+        if picture and wish.guess and not self._may_fetch_pictures():
+            picture = ""                              # it may be no name at all: nobody is asked to switch the web on for it
         if picture and person:
             picture = ""                              # "show me who was ...": the answer names whom
         if picture or person and endpoint is not None:
@@ -933,7 +935,7 @@ class ChatSession(QObject):
                 return self._ask_for_web(text, extra)  # a photo comes from the web
             if not self._may_fetch_pictures():
                 picture = person = None
-            elif picture and (endpoint is None or not (wish.rest or wish.looks or photos.described(picture))):
+            elif picture and (endpoint is None or not (wish.rest or wish.guess or wish.looks or photos.described(picture))):
                 return self._look_turn(text, wish, extra)       # a picture and no more: looked for, then said what it is
             else:
                 plan = planner.Plan()                 # pictures of it, not a drawing
@@ -1320,6 +1322,9 @@ class ChatSession(QObject):
             self.busy_changed.emit(False)
             return
         message.pop("searching", None)
+        if self._turn_ctx is not None and not photos.takes(wish, found):
+            self._answer_after_visual(onstage.stage_note(self.on_stage(), text))      # no name after all: a message like any other
+            return
         message["picture"] = found.record()
         if spec is not None:
             self._attach_picture(self.conversation.id, message["id"], spec)
@@ -1351,9 +1356,10 @@ class ChatSession(QObject):
         content, conv_id = message.get("content", ""), self.conversation.id
         pt = looks_portuguese_text(content)
         if entry is None:
-            stage = self.on_stage()
-            if self.visual_mode != "off" and not records.of(message) and not any(v.get("kind") == "image" for v in sets.views(stage)) \
-                    and photos.claims_photo(content):
+            # (a picture on the stage from before bears the claim out only when the reply speaks of that one)
+            seen = " ".join(str(i.get("caption", "")).split(": ")[0] for v in sets.views(self.on_stage()) if v.get("kind") == "image" for i in v.get("images", []))
+            if self.visual_mode != "off" and not records.of(message) and photos.claims_photo(content) \
+                    and not any(len(w) > 3 and w.casefold() in content.casefold() for w in seen.split()):
                 log.info("the reply spoke of a photograph that is not there; corrected under it")
                 self._add_line(conv_id, message["id"], photos.no_photo_line(pt))
             return

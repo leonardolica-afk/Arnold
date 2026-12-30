@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.97"
+VERSION = "0.98"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,13 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.98", "2026-12-30", [
+        "Fixed: after a photograph, a few words such as \"now\" and a name, or \"yes\" and a name, were not understood as the next wish. No picture came, and the reply spoke of one. Right after a picture a name asks for that picture; when names were offered, \"yes\" takes the first",
+        "A word that may be a name (\"now calm\") is looked up quietly. When it is no name of a person or a thing with a name of its own, the message is an ordinary one",
+        "Fixed: \"you didn't show me a photo of ...\" is about the one who is named, not about the last picture, and never makes a drawing from your notes",
+        "Fixed: a reply that claimed a photograph was not corrected while an older one stood on the stage",
+        "A misspelled surname leads to the person, not to a film without a picture. The sentence with a picture is shorter",
+    ]),
     ("0.97", "2026-12-30", [
         "Fixed: asked for a photograph, Arnold said that the pictures were there while nothing was shown, and then showed three strangers. A word such as \"his\" had been looked up as if it were a name",
         "It looks first and speaks after. A picture that was asked for comes with a sentence made from what was found, without a model: a real look took 0.4 seconds. Nothing found is said plainly, with the nearest names",
@@ -903,7 +910,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.97 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut, a map of the notes that lives, pictures in the notes and in the chat, notes read aloud, photographs that are the right ones or none", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.98 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut, a map of the notes that lives, pictures in the notes and in the chat, notes read aloud, photographs that are the right ones or none, one picture after the other by name alone", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "

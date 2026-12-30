@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-30 (cq): 0.98 pre-alpha — the next photograph by name alone
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**
+
+| item | result |
+|---|---|
+| Seen by the owner in 0.97 | two photographs came as they should; the third, asked for with "now" and a misspelled name, did not |
+| Cause 1 | a message without a word for picture was no wish, so a model answered. It knew the person, and repeated Arnold's own sentence about "the lead picture" |
+| Cause 2 | the correction of such claims was silent, because a photograph of before still stood on the stage |
+| Cause 3 | the complaint used a form of "show" the pattern did not know, and went on to the drawing of a board from notes |
+| Not a cause | the misspelling: Wikipedia finds the person for it |
+| Now | `photos._next` right after a look; `Wish.guess` and `photos.takes` for words that may be no name; a complaint with a name is about that name; the near names are kept with the reply, for "yes" |
+| `finder.py` | "Hitchcok" gave a film without a free picture; a corrected name that several bear goes on to the search, and one with a picture is taken |
+| Checked | the three messages replayed against the real Wikipedia; the 104 requests of 0.97 again: 101 right, as before |
+| Tests | 43 new checks in `tests/test_photo_requests.py`, 22 of them failed before; full suite 5017 of 5017 |
+
 ## Checkpoint 2026-12-30 (cp): 0.97 pre-alpha — the right photograph, or none
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner asking for photographs in the running app.**

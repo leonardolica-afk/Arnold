@@ -37,8 +37,10 @@ _NONE_HERE = re.compile(
     rf"\b(?:no|without(?: an?)?|nenhuma|sem)\s+(?:\w+\s+)?{_PIC}\b|\b(?:where|cad[e\u00ea]|onde)\b.{{0,30}}\b{_PIC}\b|\b{_PIC}\s+nenhuma\b"
     rf"|\b{_PIC}\b.{{0,30}}\b(?:missing|never came|(?:didn'?t|did not|doesn'?t|does not|n[a\u00e3]o)\s+(?:come|came|show|appear|load|work|aparece\w*|apareceu|veio|carreg\w+))\b"
     rf"|\b{_PIC}\s+(?:isn'?t|is not|aren'?t|are not|n[a\u00e3]o est[a\u00e1]\w*)\s+(?:there|here|showing|visible|aqui|a[i\u00ed]|aparecendo)\b"
-    rf"|\b(?:can'?t|cannot|don'?t|do not|didn'?t|did not|not|n[a\u00e3]o)\s+(?:even\s+|really\s+|estou\s+)?(?:see|seeing|find|get|got|have|show|showing|give|vejo|vendo|veio|apareceu|achei|tem|mostrou)\b"
-    rf".{{0,20}}\b{_PIC}\b", re.I)
+    rf"|\b(?:can'?t|cannot|don'?t|do not|didn'?t|did not|not|n[a\u00e3]o)\s+(?:even\s+|really\s+|estou\s+)?(?:see|seeing|find|get|got|show|showing|showed|shown|give|gave|given|send|sent|vejo|vendo|veio|apareceu|achei|tem|mostrou|deu|mandou)\b"
+    rf".{{0,20}}\b{_PIC}\b|\bnever\s+(?:showed|gave|sent|show|give|send)\b.{{0,20}}\b{_PIC}\b", re.I)
+_OF_WHOM = re.compile(rf"\b{_PIC}\s+(?:of|d[eoa]s?)\s+(?P<of>.+)$", re.I)
+_YOU_NOT = re.compile(r"\byou\s+(?:did(?:n'?t| not)|never|have(?:n'?t| not))\b|\bvoc[e\u00ea]\s+(?:n[a\u00e3]o|nunca)\b", re.I)
 _WRONG = re.compile(
     rf"\bwrong\b.{{0,20}}\b(?:{_PIC}|one|person|guy|man|woman|thing)\b|\b{_PIC}\b.{{0,24}}\b(?:wrong|errad[ao]s?)\b"
     r"|\b(?:that|this|it|he|she|these|those)(?:'?s| is|'?re| are)?\s*(?:not|n'?t)\s+(?:him|her|it|them|the (?:right|same)|who|what i)\b"
@@ -61,7 +63,7 @@ _CALLED = re.compile(r"^(?:.{0,40}?\b)?(?:called|named|by the name of|known as|c
 _TAIL = re.compile(
     r"(?:[\s,]+(?:please|pls|again|for me|to me|now|too|thanks?|thank you|if you can|if possible|i think|i guess|you know|correct me\b.*|right"
     r"|(?:from|on|in|using) (?:the )?(?:web|internet|wikipedia|wikimedia|google)|online|por favor|pra mim|para mim|de novo|agora|obrigad[oa]"
-    r"|(?:da|na) (?:web|internet|wikip[e\u00e9]dia)|if i .*|se eu .*))+$", re.I)
+    r"|(?:da|na) (?:web|internet|wikip[e\u00e9]dia)|if i .*|se eu .*|(?:as|like|that|which) (?:i|you) .*|(?:como|que) (?:eu )?(?:pedi|falei|disse)\b.*))+$", re.I)
 _AND_MORE = re.compile(
     r"[\s,]+(?:(?:and|then|but|also|e|ent[a\u00e3]o|mas)\s+)+(?:also\s+|then\s+|please\s+|me\s+|tamb[e\u00e9]m\s+)*(?=(?:tell|explain|say|describe|give|write|summari[sz]e|compare|list|"
     r"what|who|when|where|why|how|diga|conte|fale|explique|descreva|escreva|o que|quem|quando|onde|por ?que|como)\b)", re.I)
@@ -76,9 +78,21 @@ _ABOUT = re.compile(
     r"\b(?:who|what|quem|o que)(?:'s|\s+(?:is|was|are|were|[e\u00e9]|foi|era|s[a\u00e3]o|foram))\s+(?P<a>[^?!.\n]{2,80})|\b(?:tell me (?:more )?about|talk about|what do you know about|"
     r"(?:me )?(?:fale|conte|fala)(?: mais)? sobre|explain|explique|heard of|do you know)\s+(?P<b>[^?!.\n]{2,80})", re.I)
 
+_LITTLE = {"da", "de", "do", "dos", "das", "di", "van", "von", "der", "den", "del", "la", "le", "bin", "ibn", "al", "of", "the", "and", "e"}
 _SHORT = {"st", "mt", "dr", "mr", "mrs", "ms", "jr", "sr", "prof", "vs", "no", "sta", "sto", "d", "fr", "ft", "sra", "gen", "lt", "col", "sgt"}
 _IDLE = re.compile(r"\b(?:hi|hello|hey|ok(?:ay)?|so|well|wow|please|thanks?|thank you|arnold|yes|no|oh|ah|now|and|then|correct me\b.*|(?:tell me|let me know) if (?:i|that|it)\b.*|is (?:that|it) (?:right|correct|spelled right)|sorry|if i .*|i (?:think|guess|hope)\b.*"
                    r"|oi|ol[a\u00e1]|por favor|obrigad[oa]|sim|agora|e|ent[a\u00e3]o|me corrija\b.*|desculpe)\b", re.I)
+
+
+# -- the next one: "now X", "yes, X", "what about X?" right after a look --
+_LEAD = re.compile(r"^(?:(?:ok(?:ay)?|great|nice|cool|perfect|thanks|thank you|yes|yeah|yep|no|sorry|oh|now|and|then|next|also|what about|how about"
+                   r"|sim|n[a\u00e3]o|isso|legal|[o\u00f3]timo|obrigad[oa]|agora|depois|que tal|e)(?:[\s,.!]+|$))+", re.I)
+_TALK = re.compile(
+    r"\b(?:is|are|was|were|be|am|do|does|did|don'?t|can|could|would|will|should|have|has|had|let'?s?|tell|explain|show|open|close|stop|go|play|make|give|write|read|search|look|find|draw|"
+    r"i|you|we|me|my|your|what|who|whom|why|how|when|where|which|if|thanks?|good|great|nice|cool|perfect|more|enough|something|anything|nothing|everything|"
+    r"today|tomorrow|yesterday|yes|no|ok|okay|please|arnold|then|that'?s|it'?s|"
+    r"[e\u00e9]|foi|era|s[a\u00e3]o|pode|quero|vamos|me|eu|voc[e\u00ea]|meu|minha|qual|quem|quando|onde|por ?que|mais|hoje|amanh[a\u00e3]|obrigad[oa]|legal|abra|fa[c\u00e7]a|conte|diga)\b", re.I)
+_YES = re.compile(r"^(?:yes|yeah|yep|sure|correct|exactly|right|sim|isso|exato|claro|that one|that'?s (?:it|him|her|the one)|esse|essa)(?:[\s,.!]+(?:please|por favor|mesmo|exactly))*[\s.!]*$", re.I)
 
 
 @dataclass(frozen=True)
@@ -92,6 +106,7 @@ class Wish:
     pointed: bool = False          # the words were "him", "it": the conversation said whom
     rest: str = ""                 # what else the message asks for: a model answers that
     notes: bool = False            # "... in my notes": never from the web
+    guess: bool = False            # "now calm": a name perhaps; taken for one only when the look finds a name of that kind (``takes``)
     looks: bool = False            # "what does X look like?": a question, and a picture is the best answer to it
 
 
@@ -257,6 +272,15 @@ def _read(text: str, messages: Optional[list] = None) -> Optional[Wish]:
             name = whom(messages)
             return Wish("look", name, pointed=True, rest=rest, looks=got[1]) if name else None if got[1] else Wish("whom", rest=rest)
         return Wish("look", subject, rest=rest, looks=got[1])
+    after = _next(said, just) if just is not None else None
+    if after is not None:
+        return after
+    named = _OF_WHOM.search(said[-1].strip(" .?!")) if said and _NONE_HERE.search(spoken) else None
+    if named is not None and (last is not None or _asked_before(messages) or _YOU_NOT.search(spoken)):
+        subject = clean(named["of"])[0]                       # "you did not show me a photo of X": of X, whoever came last
+        if subject and not (points(subject) or of_somebody(subject) or private(subject)):
+            before = [last["subject"], *(last.get("titles") or [])] if last is not None else []
+            return Wish("look", subject, again=subject.casefold() in [b.casefold() for b in before])
     wrong = (just is not None or last is not None and about) and bool(_WRONG.search(spoken))
     if wrong or (about and _NONE_HERE.search(spoken) and (last is not None or _asked_before(messages))):
         subject = last["subject"] if last is not None else ""
@@ -264,6 +288,36 @@ def _read(text: str, messages: Optional[list] = None) -> Optional[Wish]:
             subject = whom(messages)
         return Wish("look", subject, again=True, wrong=wrong) if subject else Wish("whom")
     return None
+
+
+def _next(said: list[str], look: dict) -> Optional[Wish]:
+    """What a few words right after a look mean: the next name, or the one that was offered."""
+    if len(said) != 1:
+        return None
+    s, near = said[0].strip(" .?!"), look.get("near") or []
+    if look.get("state") != "shown" and near and _YES.match(s):
+        return Wish("look", near[0])
+    name = clean(_LEAD.sub("", s))[0]
+    led, words = name != s and bool(_LEAD.match(s)), re.findall(r"[^\W_][\w.'\u2019-]*", name)
+    if led and re.match(r"(?:an?|the|o|a|os|as)\s+[A-Z\u00c0-\u00dd]", name):
+        name, words = name.split(" ", 1)[1], words[1:]
+    if not words or len(words) > 5 or _TALK.search(name) or points(name) or private(name):
+        return None
+    if of_somebody(name):
+        return Wish("person", name)
+    capital = all(w[0].isupper() or w.lower() in _LITTLE for w in words) and words[0][0].isupper()
+    if not led and not (capital and (len(words) > 1 or look.get("state") != "shown")):
+        return None                                          # a bare word after a picture is a remark
+    return Wish("look", name, guess=not (led and capital))
+
+
+def takes(wish: Wish, found) -> bool:
+    """Is what was found what a guess meant? Only somebody or something with a name of its own ("Akira Kurosawa", a person with their
+    years), never the article on a common word ("Calm")."""
+    if not wish.guess:
+        return True
+    title = re.sub(r"\s*\(.*?\)$", "", found.title)
+    return found.state == "shown" and (any(w[0].isupper() for w in title.split()[1:]) or bool(re.search(r"\((?:born |nascid[oa] |c\. )?\d{3,4}", found.about)))
 
 
 def _asked_before(messages: list) -> bool:
@@ -283,9 +337,9 @@ def words_for(wish: Wish, found, pt: bool = False) -> str:
         what = f"{title}: {found.about}" if found.about else title
         read_as = f"\u201c{wish.subject}\u201d" if found.respelled else ""
         if pt:
-            out = (f"Li {read_as} como {title}. " if read_as else "") + f"Aqui est\u00e1 {what}. \u00c9 a imagem principal do artigo na Wikip\u00e9dia."
+            out = (f"Li {read_as} como {title}. " if read_as else "") + f"Aqui est\u00e1 {what}."
             return out + (f" Se voc\u00ea queria outro: {near}." if near else "")
-        out = (f"I read {read_as} as {title}. " if read_as else "") + f"Here is {what}. It is the lead picture of the Wikipedia article."
+        out = (f"I read {read_as} as {title}. " if read_as else "") + f"Here is {what}."
         return out + (f" If you meant another one: {near}." if near else "")
     name = f"\u201c{wish.subject}\u201d"
     if found.state == "error":
@@ -375,7 +429,7 @@ def no_photo_line(pt: bool = False) -> str:
 # "the pictures are right there beside this": said of nothing
 _CLAIMS = re.compile(
     rf"\b(?:here(?:'s| is| are)|(?:is|are|'s|'re) (?:right )?(?:here|there|beside|next to|on (?:the|your) (?:screen|right|left|stage))|i(?:'m| am) showing|you can see|beside this|"
-    rf"being drawn|aqui est[a\u00e1]|ao lado|na tela|estou mostrando)\b", re.I)
+    rf"(?:is|are) (?:his|hers|him|her|theirs|of)|being drawn|aqui est[a\u00e1]|ao lado|na tela|estou mostrando)\b", re.I)
 
 
 def claims_photo(reply: str) -> bool:
@@ -385,4 +439,4 @@ def claims_photo(reply: str) -> bool:
 
 __all__ = ["PERSON_NOTE", "Wish", "after_line", "again_words", "claims_photo", "described", "last_look", "no_note_words", "no_photo_line", "note_for", "of_somebody", "points", "private",
            "private_words", "read", "record_of",
-           "sentences", "whom", "whom_words", "why_words", "words_for"]
+           "sentences", "takes", "whom", "whom_words", "why_words", "words_for"]

@@ -52,6 +52,8 @@ class Found:
     def record(self) -> dict:
         """What is kept with the reply: a later question about the picture is answered from it."""
         out = {"subject": self.subject, "state": self.state, "titles": [self.title] if self.state == "shown" else []}
+        if self.near and self.state != "shown":
+            out["near"] = self.near[:3]                      # "yes" takes the first of them
         if self.error:
             out["error"] = self.error
         return out
@@ -168,16 +170,21 @@ def find(subject: str, lang: str = "en", avoid: tuple = (), open_url: Optional[C
                 continue
             chosen, step = page, "title"
             break
-        for kind, params in (("spelling", {"generator": "prefixsearch", "gpssearch": plain, "gpsprofile": "fuzzy", "gpslimit": 5}),
-                             ("search", {"generator": "search", "gsrsearch": plain, "gsrlimit": 6})):
+        for kind in ("spelling", "search"):
             if chosen is not None or (mixed and kind == "spelling"):
                 continue
+            params = {"generator": "prefixsearch", "gpssearch": plain, "gpsprofile": "fuzzy", "gpslimit": 5} if kind == "spelling" else {
+                "generator": "search", "gsrsearch": plain, "gsrlimit": 6}
             pages = [p for p in _pages(_ask(lang, params, open_url, pause)) if not _mixed(p) and p["title"].casefold() not in wrong]
             fitting = [(p, fits(plain, p["title"])) for p in pages if not _BESIDE.search(p["title"]) or _BESIDE.search(plain)]
             good = [(p, n) for p, n in fitting if n is not None]
             if good:
-                chosen = next((p for p, n in good if n == 0), good[0][0])
-                step = kind
+                chosen = next((p for p, n in good if n == 0), good[0][0]) if not mixed else next((p for p, _n in good if p.get("thumbnail")), good[0][0])
+                name = re.sub(r"\s*\(.*?\)$", "", chosen["title"])
+                if kind == "spelling" and name != chosen["title"]:      # "Hitchcock (film)": now the name is known, and that several bear it
+                    chosen, mixed, plain = None, True, name
+                    continue
+                step = step or kind
                 if mixed:                                     # several bear the name: the others are offered
                     near = [p["title"] for p, _n in good if p is not chosen]
             elif not near:                                    # close, not close enough: a question, never a picture
@@ -190,7 +197,7 @@ def find(subject: str, lang: str = "en", avoid: tuple = (), open_url: Optional[C
         return Found("none", subject, near=near)
     title = str(chosen["title"])
     about = websearch.sanitize(str(chosen.get("description") or ""))[0].strip()
-    respelled = _misspelled(plain, title)
+    respelled = _misspelled(re.sub(r"^(?:the|an?|some|os?|as?|uma?|uns|umas)\s+(?=\S)", "", subject, flags=re.I), title)
     out = Found("bare", subject, title, about, near=near, respelled=respelled, step=step)
     thumb = (chosen.get("thumbnail") or {}).get("source", "")
     if not images._image_url_ok(thumb) or not websearch.public_url(thumb, resolve):
