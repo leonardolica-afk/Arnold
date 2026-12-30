@@ -41,6 +41,9 @@ def _whole(message: dict) -> dict:
     return message
 
 
+KEPT_HERE = "(This reply was made of earlier conversations and stayed on the user's computer.)"
+
+
 class Conversation:
     def __init__(self, data: Optional[dict] = None) -> None:
         data = data or {}
@@ -63,8 +66,9 @@ class Conversation:
     def find(self, message_id: str) -> Optional[dict]:
         return next((m for m in self.messages if m.get("id") == message_id), None)
 
-    def context_messages(self) -> list[dict[str, str]]:
-        """Completed exchanges only, strictly alternating user/assistant."""
+    def context_messages(self, without_past: bool = False) -> list[dict[str, str]]:
+        """Completed exchanges only, strictly alternating user/assistant. ``without_past``: for an online model, which gets no reply
+        that was made of earlier conversations."""
         result: list[dict[str, str]] = []
         pending_user: Optional[dict] = None
         goals: dict[str, str] = {}
@@ -83,7 +87,8 @@ class Conversation:
             elif role == "assistant" and status == "ok" and pending_user is not None:
                 result.append({"role": "user", "content": pending_user["content"]})
                 # an imaginary "[Screen shows …]" is not replayed, so the model does not copy it again
-                result.append({"role": "assistant", "content": claims.strip(message["content"])})
+                kept = without_past and message.get("past")
+                result.append({"role": "assistant", "content": KEPT_HERE if kept else claims.strip(message["content"])})
                 pending_user = None
             elif role == "assistant":
                 pending_user = None

@@ -42,6 +42,7 @@ from .llm.protocol import json_schema_format
 from .llm import answer_now
 from .llm.thinking import LEAST, NONE, allowed_s, at_once, no_thinking, strength
 from .llm.thinking import budget as thinking_budget
+from .past import turn as past_turn
 from .record import speak as self_talk
 from .record import turn as self_turn
 from .visual import asks, claims, ensemble, grounding, ideas, labs, onstage, photos, planner, records, sets, tours
@@ -149,6 +150,7 @@ class ChatSession(QObject):
                                            # before what it teaches is learned
     consulted = Signal(list)               # the titles of the entries of its own record the turn's reply was given
     knew = Signal(list)                    # the passages of the owner's notes it was given (knowledge.recall.Passage.ref)
+    looked_back = Signal(list)             # the earlier conversations it was given quotes of (past.turn.Look.refs)
     recalled = Signal(list, list)          # the standing rules and facts the turn's reply was given (core.learn)
     request_started = Signal(str)          # who was asked: "core" (the reasoning model), "cortex" (small talk
                                            # alone) or "opener" (the Cortex's line on a slow turn): the live route
@@ -168,6 +170,7 @@ class ChatSession(QObject):
         self._assistant_id = ""
         self._learned_first = ""                          # the user message learned before its reply (_learn_first)
         self._knew: list = []                             # the passages of the owner's notes the current turn was given
+        self._past: Optional[past_turn.Look] = None       # what the current turn looked up in earlier conversations
         self._recall: tuple = ([], [])                    # the rules and facts the current turn was given (recalled)
         self._pictures: dict[str, dict] = {}              # reply id -> pictures still to find after it (_picture_followup)
         self._opener: Optional[dict] = None              # the Conversational Cortex's lines on this turn (_narrate)
@@ -630,6 +633,17 @@ class ChatSession(QObject):
             log.info("the changed view stands alone: %s", exc)
             return spec
 
+    def _history(self, endpoint) -> list[dict[str, str]]:
+        """The conversation so far as this model may read it."""
+        return self.conversation.context_messages(past_turn.stays_here(self.s, endpoint.kind))
+
+    def _seen_by(self, endpoint) -> Optional[dict]:
+        """The visual on the stage, unless this model may not know of it."""
+        spec = self.on_stage()
+        if spec is not None and past_turn.stays_here(self.s, endpoint.kind) and any(r["spec"] == spec for m in self.conversation.messages if m.get("past") for r in records.of(m)):
+            return None
+        return spec
+
     def _last_reply(self) -> tuple[str, Optional[dict]]:
         """(the words of Arnold's last reply, the visual it carries)."""
         last = next((m for m in reversed(self.conversation.messages) if m.get("role") == "assistant"), None)
@@ -664,6 +678,9 @@ class ChatSession(QObject):
             endpoint = resolve(self.s.config, self.s.credentials, self.s.runtime)
         except EndpointUnavailable:
             endpoint = self._cortex_endpoint()       # better the small model's order than none
+        read = history
+        if endpoint is not None and past_turn.stays_here(self.s, endpoint.kind):       # (the note itself is written here, with all of it)
+            read = [m for m in history if not m.get("past")]
         assistant = self.conversation.add("assistant", "", status="streaming", kind="note", backend="Arnold (local)")
         self.message_added.emit(assistant)
         self._user_id, self._assistant_id = user["id"], assistant["id"]
@@ -672,7 +689,7 @@ class ChatSession(QObject):
         if endpoint is None:
             self._write_note("")
             return True
-        self._ask_note(endpoint, scribe.messages(history, text, about))
+        self._ask_note(endpoint, scribe.messages(read, text, about))
         self.request_started.emit("cortex" if endpoint.model == CORTEX_ALIAS else "core")
         self.busy_changed.emit(True)
         return True
@@ -851,7 +868,7 @@ class ChatSession(QObject):
             self.busy_changed.emit(False)
 
     def _send(self, text: str, via: str, visual: Optional[dict]) -> bool:
-        self._recall, self._knew = ([], []), []      # filled by _system when memories reach the prompt
+        self._recall, self._knew, self._past = ([], []), [], None      # filled by _system when memories reach the prompt
         self._subject = self._about_itself(text)     # is it about Arnold? (before the message joins the conversation)
         self._globe_now = self.globe
         self._set_aside(ideas.never_mind(text))      # a visual still being drawn for the last reply makes way
@@ -883,6 +900,12 @@ class ChatSession(QObject):
             endpoint = resolve(self.s.config, self.s.credentials, self.s.runtime)
         except EndpointUnavailable as exc:
             endpoint, unavailable = None, exc
+        away = endpoint is not None and past_turn.stays_here(self.s, endpoint.kind)
+        if away:                                     # an online model gets no reply made of earlier chats
+            if next((m.get("past") for m in reversed(self.conversation.messages) if m.get("role") == "assistant"), None):
+                said, showed = "", None
+            if current is not None and (self.conversation.find(current["message_id"]) or {}).get("past"):
+                current = None
         previous = next((m.get("content", "") for m in reversed(self.conversation.messages)
                          if m.get("role") == "user"), "")
         from .visual import images
@@ -897,7 +920,7 @@ class ChatSession(QObject):
         person = self.visual_mode != "off" and (images.wants_person(text) or wish is not None and wish.kind == "person")
         later = ideas.wants_later(text)              # "... in the background": the same request, made after the answer
         plan = planner.plan(ideas.without_later(text) if later else text, self.visual_mode, current, endpoint.kind if endpoint else "none",
-                            previous, self._recent_visual(), records.labs_shown(self.conversation.messages), said, showed)
+                            previous, self._recent_visual(away=away), records.labs_shown(self.conversation.messages), said, showed)
         if later and endpoint is not None and plan.action in ("pass", "maybe") and not (plan.edit_of or plan.revise or plan.illustrative):
             plan = planner.for_later(plan, plan.question or ideas.without_later(text))
         if self.visual_mode != "off" and self.memory is not None and learn.wants_memory_visual(text):
@@ -958,11 +981,16 @@ class ChatSession(QObject):
             self.message_added.emit(note)
             self._save()
             return False
-        if getattr(self.s, "web_search", None) is False and not self._skip_web_check and not self._subject and (
+        kind = "local" if endpoint.kind == "local" else "api"
+        if not (picture or person):                  # "what did we decide about ...?": looked up here, never on the web
+            self._past = past_turn.look(self, text, kind, turn_prompt.tight(self, kind == "local", endpoint.context_tokens))
+        ours = self._past is not None and self._past.ours and not self.search_next
+        if self._past is not None and plan.action == "pass" and plan.explicit and not plan.edit_of:
+            plan = dataclasses.replace(plan, explicit=False)       # drawn after the answer, which knows what was said
+        if getattr(self.s, "web_search", None) is False and not self._skip_web_check and not self._subject and not ours and (
                 plan.web_query or websearch.needs_web(text)):
             return self._ask_for_web(text, extra)      # live facts with Web search off: ask, never guess
         self._skip_web_check = False
-        kind = "local" if endpoint.kind == "local" else "api"
         # whose is it? Decided once, before the web, the drawing and the answer: what is the owner's own is in their notes
         drawn = plan.question or text
         own, found = "", []
@@ -970,7 +998,7 @@ class ChatSession(QObject):
             own, found = knowledge_turn.for_drawing(self.s, kind, drawn, self.conversation.messages if drawn == text else [])
         yours = any(p.of == "owner" for p in found)
         plan = planner.from_notes(plan, drawn, own) if yours else plan
-        mode = self._turn_search_mode()
+        mode = "off" if ours else self._turn_search_mode()
         query = text if mode != "off" and (self.search_next or (mode == "auto" and not self._subject and websearch.wants_search(text))) \
             else None
         if mode != "off" and plan.web_query:
@@ -1010,11 +1038,11 @@ class ChatSession(QObject):
         # The note reaches the model only. A visual drawn first gets its note (what is on screen) once drawn.
         told = "" if self._visual_first(plan, current) else plan.note
         if not told and plan.action == "none" and self.visual_mode != "off" and not picture:
-            told = self.desk.note(text) or onstage.stage_note(self.on_stage(), text)
+            told = self.desk.note(text) or onstage.stage_note(self._seen_by(endpoint), text)
         prompt = f"{text}\n\n{told}" if told else text
         prompt = "\n\n".join(x for x in (prompt, memo, passed) if x)
         try:
-            messages, dropped = fit_messages(system, self.conversation.context_messages(), prompt,
+            messages, dropped = fit_messages(system, self._history(endpoint), prompt,
                                              endpoint.context_tokens, reserve)
         except ContextTooSmall as exc:
             note = self.conversation.add("notice", str(exc), status="error")
@@ -1023,7 +1051,7 @@ class ChatSession(QObject):
         # The bicameral mind: small talk goes to the Conversational Cortex alone; on a slow turn it says one
         # guarded line at once while the reasoning model works (cortex/route.py).
         # (a first take beside a photograph guessed about the photograph: "I don't have any", "it is right there")
-        cortex_ep, route, slow = None if picture or person else self._cortex_endpoint(), None, ""
+        cortex_ep, route, slow = None if picture or person or self._past is not None else self._cortex_endpoint(), None, ""
         direct = not query and not self._visual_first(plan, current) and self._answers_at_once(endpoint, text)
         if cortex_ep is not None:
             waits = self._local_thinks() and not direct if endpoint.kind == "local" else self._remote_waits(endpoint)
@@ -1044,6 +1072,8 @@ class ChatSession(QObject):
         self.recalled.emit(*self._recall)
         if self._knew:
             self.knew.emit([p.ref for p in self._knew])
+        if self._past is not None and self._past.refs:
+            self.looked_back.emit(list(self._past.refs))
         if self._subject and self._library("core") is not None:
             self.consulted.emit([e.title for e in self_talk.find(self._subject, self._library("core")).entries])
         meta = {}
@@ -1053,6 +1083,8 @@ class ChatSession(QObject):
             meta["by"] = "cortex"
         elif self._knew:
             meta["knowledge"] = [p.ref for p in self._knew]        # where it stands, never the words: shown under the reply
+        if self._past is not None:
+            meta.update(look_back_ms=round(self._past.ms, 1), look_back_letters=len(self._past.words), **({"past": list(self._past.refs)} if self._past.refs else {}))
         if whole is not None:
             meta["visual"] = _visual_record(whole, "your values" if plan.action == "show" and plan.kind in ("chart", "sheet") else "template")
         for spec in alone:
@@ -1321,7 +1353,7 @@ class ChatSession(QObject):
             return
         message.pop("searching", None)
         if self._turn_ctx is not None and not photos.takes(wish, found):
-            self._answer_after_visual(onstage.stage_note(self.on_stage(), text))      # no name after all: a message like any other
+            self._answer_after_visual(onstage.stage_note(self._seen_by(self._turn_ctx["endpoint"]) if self._turn_ctx else self.on_stage(), text))      # no name after all: a message like any other
             return
         self._show_found(self.conversation.id, message["id"], found, spec)
         message["picture"] = found.record()
@@ -1451,10 +1483,13 @@ class ChatSession(QObject):
         run_in_background(work, done, failed)
         return True
 
-    def _recent_visual(self, turns: int = 6) -> Optional[dict]:
+    def _recent_visual(self, turns: int = 6, away: bool = False) -> Optional[dict]:
         """The last visual of the conversation (validated again), within its last few messages: what a short
-        follow-up ("now a tetrahedron") continues, even when the window did not send it as on screen."""
+        follow-up ("now a tetrahedron") continues, even when the window did not send it as on screen. ``away``: for an online
+        model, which gets nothing made of earlier conversations."""
         for message in self.conversation.messages[-turns:][::-1]:
+            if away and message.get("past"):
+                continue
             record = message.get("visual")
             if isinstance(record, dict):
                 try:
@@ -1610,6 +1645,7 @@ class ChatSession(QObject):
         if not material and _FOLLOW_UP.search(text):
             material = next((m.get("content", "") for m in reversed(self.conversation.messages)
                              if m.get("role") == "assistant" and m.get("id") != assistant["id"]
+                             and not (m.get("past") and past_turn.stays_here(self.s, endpoint.kind))
                              and m.get("status") == "ok" and m.get("content")), "")[:2500]
         job = self._job_for(plan, text, material, current)
         job.notes = notes                    # beside the material, and called what they are
@@ -1886,7 +1922,7 @@ class ChatSession(QObject):
         if take or messages is None:
             told = f"{prompt}\n\n{cortex_prompts.take_note(take)}" if take else prompt
             try:
-                messages, dropped = fit_messages(ctx["system"], self.conversation.context_messages(), told,
+                messages, dropped = fit_messages(ctx["system"], self._history(endpoint), told,
                                                  endpoint.context_tokens, ctx["reserve"])
                 message["dropped_context"] = dropped
             except ContextTooSmall as exc:
@@ -2449,6 +2485,12 @@ class ChatSession(QObject):
         wanted = websearch.requested_query(result.get("text", "")) if result.get("ok") else None
         if wanted:                          # "[search: try again]": the conversation's subject, not those words
             wanted = websearch.followup_query(wanted, self._previous_query() or (user or {}).get("content", ""))
+        if wanted and message is not None and self._past is not None and self._past.ours:       # what was said here does not go to the web
+            pt = looks_portuguese_text(str((user or {}).get("content") or ""))
+            found = self._past.plain
+            result["text"] = message["content"] = (("Isto est\u00e1 nas nossas conversas anteriores:\n\n" if pt else "This is what stands in our earlier conversations:\n\n") + found if found else
+                                                   "N\u00e3o encontro nada sobre isso nas nossas conversas anteriores." if pt else "I find nothing about that in our earlier conversations.")
+            wanted = None
         if wanted and message is not None and self._may_request_search():
             message["content"] = ""
             self._run_search(wanted)        # the model asked to look it up: search, then ask again
@@ -2620,7 +2662,7 @@ class ChatSession(QObject):
             return                          # the answer follows the visual, with the results in its prompt
         prompt = f"{ctx['prompt']}\n\n{extra}"
         try:
-            fit_messages(ctx["system"], self.conversation.context_messages(), prompt, endpoint.context_tokens, ctx["reserve"])
+            fit_messages(ctx["system"], self._history(endpoint), prompt, endpoint.context_tokens, ctx["reserve"])
         except ContextTooSmall:             # results too long for this context: snippets only
             found.results = [websearch.Result(r.title, r.url, r.snippet) for r in found.results]
             prompt = f"{ctx['prompt']}\n\n{websearch.prompt_block(found)}"

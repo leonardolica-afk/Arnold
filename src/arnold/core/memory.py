@@ -346,6 +346,47 @@ class MemoryStore:
         self.mark_used(events=[e["id"] for e in found])          # looked up: worth keeping
         return found
 
+    # -- looking back (past/) ---------------------------------------------------------------
+    def spoken_words(self, beginning: str) -> list[str]:
+        """The words of the log that begin so, as the index keeps them: small letters without accents."""
+        self._db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS temp.spoken USING fts5vocab(main, events_fts, row)")
+        return [r[0] for r in self._db.execute("SELECT term FROM temp.spoken WHERE term >= ? AND term < ?", (beginning, beginning + "\uffff"))]
+
+    def places(self, words: Iterable[str], since: str = "", until: str = "", without: str = "") -> set[tuple[int, str]]:
+        """``(event of the question, conversation)`` of every exchange in which one of the words was said, by either side."""
+        match = " OR ".join(f'"{w}"' for w in words if w.isalnum())
+        if not match:
+            return set()
+        rows = self._db.execute(
+            "SELECT (SELECT MAX(u.id) FROM events u WHERE u.conversation_id = e.conversation_id AND u.kind = 'chat.user' AND u.id <= e.id), "
+            "e.conversation_id FROM events_fts JOIN events e ON e.id = events_fts.rowid WHERE events_fts MATCH ? "
+            "AND e.kind IN ('chat.user', 'chat.assistant') AND e.conversation_id <> ? AND e.ts >= ? AND e.ts < ?",
+            (match, without, since, until or "9999"))
+        return {(r[0], r[1]) for r in rows if r[0]}
+
+    def exchange(self, event_id: int) -> Optional[dict]:
+        """A question and the reply that stood in the end: ``conversation_id``, ``ref`` (the message), ``ts``, ``asked``, ``replied``,
+        ``following`` (the event of the next question in that chat, 0 at its end)."""
+        row = self._db.execute("SELECT id, conversation_id, ref, ts, text FROM events WHERE id = ? AND kind = 'chat.user'", (event_id,)).fetchone()
+        if row is None:
+            return None
+        after = self._db.execute("SELECT MIN(id) FROM events WHERE conversation_id = ? AND kind = 'chat.user' AND id > ?", (row["conversation_id"], event_id)).fetchone()[0]
+        reply = self._db.execute("SELECT text FROM events WHERE conversation_id = ? AND kind = 'chat.assistant' AND id > ? AND id < ? ORDER BY id DESC LIMIT 1",
+                                 (row["conversation_id"], event_id, after or 2 ** 62)).fetchone()
+        return {"conversation_id": row["conversation_id"], "ref": row["ref"], "ts": row["ts"], "asked": row["text"],
+                "replied": reply["text"] if reply else "", "following": after or 0}
+
+    def talked(self, since: str = "", until: str = "", without: str = "", most: int = 6) -> list[list[int]]:
+        """The chats of a time, the newest first: for each the events of its questions in that time, in order."""
+        chats: dict[str, list[int]] = {}
+        for r in self._db.execute("SELECT id, conversation_id FROM events WHERE kind = 'chat.user' AND conversation_id <> '' AND conversation_id <> ? "
+                                  "AND ts >= ? AND ts < ? ORDER BY ts DESC, id DESC", (without, since, until or "9999")):
+            chats.setdefault(r["conversation_id"], []).append(r["id"])
+        return [ids[::-1] for ids in list(chats.values())[:most]]
+
+    def exchanges(self) -> int:
+        return int(self._db.execute("SELECT COUNT(*) FROM events WHERE kind = 'chat.user'").fetchone()[0])
+
     # -- memories ---------------------------------------------------------------------------
     def add_memory(self, text: str, kind: str = "semantic", *, sources: Iterable[int] = (),
                    status: str = "proposed", sensitivity: str = "private", origin: str = "user",

@@ -403,14 +403,16 @@ CHAPTERS = (
           draw=(lambda: timeline(), lambda: anatomy.at("0.90"))),
     Entry("chapter.recall", "chapter", "What was said between us", date="2026-12-30", version="0.101",
           plain="Every talk with me began on a blank page. I had written all of them down since December, and never opened the book when you asked me something. My owner wants that to change: one memory behind all our conversations. "
-                "So we made a plan of seven steps, the easiest first, and the first one is a door that shuts. You can take a chat off the record, and then nothing of it stays with me.",
-          deep="0.101: a chat carries the mark private, and everything that writes into .Brain reads it first; taking a chat off the record forgets its events, the facts told only there and what waited for the notes. The design is in docs/superpowers/specs: the words themselves are the truth, everything above them points back to them, and code decides when to look, not a model.",
+                "So we made a plan of seven steps, the easiest first, and the first one is a door that shuts. You can take a chat off the record, and then nothing of it stays with me. "
+                "The second step opened the book. Ask me what we decided, and I look it up, tell you the day, and show you the page. If it is not there, I say that it is not there.",
+          deep="0.101: a chat carries the mark private, and everything that writes into .Brain reads it first; taking a chat off the record forgets its events, the facts told only there and what waited for the notes. The design is in docs/superpowers/specs: the words themselves are the truth, everything above them points back to them, and code decides when to look, not a model. "
+               "0.102: past/search.py reads whether a message asks about an earlier talk, weighs its words by how rarely they were said, and finds the exchange and the one after it; past/turn.py puts the quotes beside the message and keeps them from online models.",
           why="Someone who remembers nothing cannot be a partner. Someone who remembers everything, with no way to say 'not this', is not one either.",
           cost="Seven steps, each to be tried by my owner before the next. A memory that brings up the wrong thing is worse than none, so the bar will be high.",
-          words="remember conversations past recall off the record private memory seven steps 0.101 lembrar conversas passado memória registro", see=("part.memory", "next.recall", "decision.append-only"),
-          files=("src/arnold/core/conversations.py", "src/arnold/turn_prompt.py", "src/arnold/core/memory.py"),
-          draw=(draw.timeline("From the book to a memory", "What there is so far. Looking back comes next.", [("2026-12-15", "The book is begun", "Every message is written down, word for word."), ("2026-12-23", "Facts and rules", "I learn what you tell me in so many words."), ("2026-12-30", "Off the record", "A chat can be kept out of it.")]),
-                lambda: anatomy.at("0.101"))),
+          words="remember conversations past recall off the record private memory seven steps 0.101 0.102 lembrar conversas passado memória registro", see=("part.memory", "next.recall", "decision.append-only"),
+          files=("src/arnold/past/search.py", "src/arnold/past/turn.py", "src/arnold/core/conversations.py", "src/arnold/core/memory.py"),
+          draw=(draw.timeline("From the book to a memory", "What there is so far. Finding by meaning comes next.", [("2026-12-15", "The book is begun", "Every message is written down, word for word."), ("2026-12-23", "Facts and rules", "I learn what you tell me in so many words."), ("2026-12-30", "Off the record", "A chat can be kept out of it, and I look things up in it when you ask.")]),
+                lambda: anatomy.at("0.102"))),
 )
 
 # the chapters on one line: a timeline holds 16 events, so older chapters that belong together share one

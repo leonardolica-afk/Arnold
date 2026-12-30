@@ -28,7 +28,7 @@ State = tuple[str, str]
 ROOM, LINE = 700, 194                       # letters of the whole part of the prompt, and of one line of it
 HEAD = "Facts about yourself right now. Say them in the user's language and never claim or deny otherwise:"
 _SAID = {READY: "Ready.", OFF: "Switched off:", SETUP: "Not set up:", PLANNED: "Not possible yet:"}
-_LIMITS = frozenset(("recall", "background", "schedule", "files", "see", "computer", "code", "send"))
+_LIMITS = frozenset(("background", "schedule", "files", "see", "computer", "code", "send"))
 _UNSEEN: State = (OFF, "this part is not running at the moment.")
 
 
@@ -84,15 +84,24 @@ def _vault(s) -> State:
     return READY, "It is open now; local models may read it." if _cfg(s, "vault.share_with_local", False) else "It is open now, but I may not read it."
 
 
-def _memory(s) -> State:
+def _remembers(s, switches: dict[str, str], shared: str, ready: str) -> State:
+    """``switches``: what must be on, and what to say when it is not. ``shared``: whether an API model is given it too."""
     if s.memory is None:
         return _UNSEEN
-    if not _cfg(s, "memory.auto", True):
-        return OFF, "learning is off on the Memory page."
-    if not _cfg(s, "memory.recall", True):
-        return OFF, "I am not given them (Memory page)."
-    kept_back = _cfg(s, "reasoning.mode", "disabled") == "api" and not _cfg(s, "privacy.share_profile_with_api", False)
-    return READY, "The API model in use is not given them." if kept_back else "A chat can stay off the record: see History."
+    off = next((why for key, why in switches.items() if not _cfg(s, key, True)), "")
+    if off:
+        return OFF, off
+    kept_back = _cfg(s, "reasoning.mode", "disabled") == "api" and not _cfg(s, shared, False)
+    return READY, "The API model in use is not given them." if kept_back else ready
+
+
+def _memory(s) -> State:
+    return _remembers(s, {"memory.auto": "learning is off on the Memory page.", "memory.recall": "I am not given them (Memory page)."}, "privacy.share_profile_with_api",
+                      "A chat can stay off the record: see History.")
+
+
+def _recall(s) -> State:
+    return _remembers(s, dict.fromkeys(("memory.recall", "memory.past"), "see the Memory page."), "memory.past_api", "Only by words and days, when asked.")
 
 
 def _visuals(s) -> State:
@@ -409,8 +418,6 @@ def _a(ident: str, what: str, ask: str, state: Callable[[Any], State]) -> Abilit
 
 ABILITIES: tuple[Ability, ...] = (
     # what there is not: first, because there a wrong promise costs most
-    _a("recall", "I cannot recall what was said in earlier conversations.", "History at the top of the chat opens an old one again.",
-       _limit(PLANNED, "only the facts and rules I learned carry over.")),
     _a("background", "I stop when my window is closed and never start work at a later time.", "with the window open, a running reply or download goes on.",
        _limit(PLANNED, "nothing of me stays behind.")),
     _a("schedule", "I cannot set reminders, alarms or scheduled tasks.", "with a notes folder, \u201cadd to my notes: \u2026\u201d keeps it, but nothing will ring.",
@@ -426,6 +433,8 @@ ABILITIES: tuple[Ability, ...] = (
     _a("send", "I cannot send or read e-mail and messages, post or call.", "I write the text and the user sends it.",
        _limit(PLANNED, "I have no access to any account.")),
     # what there is
+    _a("recall", "I can look up what was said in earlier chats.", "say \u201cwhat did we decide about \u2026?\u201d; History opens the chat.",
+       _recall),
     _a("web", "I can search the web.", "turn on the Web search switch in the header, then ask, or say \u201csearch the web for \u2026\u201d.", _web),
     _a("browser", "I can do tasks on websites in a browser of my own.", "press the browser button beside the message, then Authorize and run.",
        _browser),

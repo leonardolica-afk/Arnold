@@ -106,12 +106,14 @@ class VisualDesk(QObject):
 
     def told_from_notes(self, conv, message_id: str) -> bool:
         """Does a visual of this reply hold what an online model must not see? The reply was given the owner's notes, or the one
-        before it was, which it may go on with. (Until 0.98 only the vault and the memories were kept back.)"""
-        if self._shares_notes() or conv is None:
+        before it was, which it may go on with; or it was made of earlier conversations. (Until 0.98 only the vault and the memories
+        were kept back.)"""
+        kept = [key for key, shared in (("knowledge", self._shares_notes()), ("past", bool(self._cfg("memory.past_api", False)))) if not shared]
+        if not kept or conv is None:
             return False
         replies = [m for m in conv.messages if m.get("role") == "assistant"]
         at = next((i for i, m in enumerate(replies) if m.get("id") == message_id), len(replies) - 1)
-        return any(m.get("knowledge") for m in replies[max(0, at - 1):at + 1])
+        return any(m.get(key) for key in kept for m in replies[max(0, at - 1):at + 1])
 
     def frontier_profile(self) -> Optional[dict]:
         """The API profile named for demanding visuals, None when there is none."""

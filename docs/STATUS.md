@@ -1,5 +1,23 @@
 # Status
 
+## Checkpoint 2026-12-30 (cu): 0.102 pre-alpha — looks back when asked
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**
+
+Step 2 of seven towards a memory across conversations. No model decides whether, when or what is looked up. No real model has answered with a find yet.
+
+| item | result |
+|---|---|
+| When it looks | `past/search.asks`: "what did we decide about…", "last week", "do you remember", in English and Portuguese; not for a question about the open chat |
+| Days | `core/clock.span` reads yesterday, last week, 3 days ago, a month, in both languages |
+| What it finds | exchanges (question and answer) by their words; a rare word counts more, a word nobody ever said counts against the find. It reads on to the next exchange, where a decision often stands |
+| Where it goes | `past/turn.look`: at most 2,000 letters (900 for a small context) beside the message, not in the system prompt. Passed through `core/untrusted.py`, fenced as information. Nothing found is told as exactly that |
+| On the screen | "From earlier chats: …" under the reply opens that chat at that message. Two switches on the Memory page, in a group beside the older two: under them they cut the lists in the smallest window (the full suite found it) |
+| Online models | get nothing by default, neither the find nor a later copy of a reply that was made with one |
+| Measured on 60 invented chats | same words 40 of 40 among the first five (31 first); never said 20 of 20 silent; other words **0 of 20** (step 3); ordinary messages 40 of 40 quiet. A later set, written after the rules: 19 of 20, 8 of 8, 15 of 15 |
+| Speed | 0.4 ms for 92 exchanges, 3.6 ms for 5,880 (worst 6.1); an ordinary message 0.03 ms. Reading the find costs the big model up to about 0.7 s (estimate from its log) |
+| Tests | full suite 5759 of 5759, 123 s; 0.101 had 5611. New: `test_past.py` (139) |
+
 ## Checkpoint 2026-12-30 (ct): 0.101 pre-alpha — a chat off the record
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**

@@ -37,14 +37,24 @@ class MemoryPage(QWidget):
                                     "\u201calways \u2026\u201d) as you talk; forget any of them here. Near its size "
                                     "limit (Settings) it forgets the least needed records first, never your facts and "
                                     "rules."))
-        habits = Group()
+        habits, earlier = Group(), Group()               # beside each other: under each other they take the lists' room in a low window
         self.auto = SwitchRow("Learn memories and standing rules as we talk")
         self.auto.toggled.connect(lambda on: services.config.set("memory.auto", bool(on)))
         habits.add(self.auto)
-        self.recall = SwitchRow("Give them to the model (local models; API models only if you share your profile)")
+        self.recall = SwitchRow("Give them to the model (API models: only if you share your profile)")
         self.recall.toggled.connect(lambda on: services.config.set("memory.recall", bool(on)))
         habits.add(self.recall)
-        outer.addWidget(habits)
+        self.past = SwitchRow("Look up earlier conversations when I ask about them")
+        self.past.toggled.connect(lambda on: services.config.set("memory.past", bool(on)))
+        earlier.add(self.past)
+        self.past_api = SwitchRow("Give what is found there to API models too (it leaves this computer)")
+        self.past_api.toggled.connect(lambda on: services.config.set("memory.past_api", bool(on)))
+        earlier.add(self.past_api)
+        switches = QHBoxLayout()
+        switches.setSpacing(theme.GAP_L)
+        for group in (habits, earlier):
+            switches.addWidget(group, 1)
+        outer.addLayout(switches)
         outer.addSpacing(8)
         self._follow_switches()
         services.config.subscribe(lambda key: self._follow_switches() if key.startswith("memory.") else None)
@@ -90,12 +100,15 @@ class MemoryPage(QWidget):
         self._update_buttons()
 
     def _follow_switches(self) -> None:
-        """The two switches follow the config: the Overview's Hippocampus link sets both."""
+        """The switches follow the config: the Overview's Hippocampus link sets the first two, and without the second nothing is
+        looked up either."""
         try:
-            for box, key in ((self.auto, "memory.auto"), (self.recall, "memory.recall")):
+            for box, key in ((self.auto, "memory.auto"), (self.recall, "memory.recall"), (self.past, "memory.past"), (self.past_api, "memory.past_api")):
                 box.blockSignals(True)
-                box.setChecked(bool(self.s.config.get(key, True)))
+                box.setChecked(bool(self.s.config.get(key, key != "memory.past_api")))
                 box.blockSignals(False)
+            self.past.setEnabled(self.recall.isChecked())
+            self.past_api.setEnabled(self.recall.isChecked() and self.past.isChecked())
         except RuntimeError:                     # the page is gone; its subscription outlives it
             pass
 

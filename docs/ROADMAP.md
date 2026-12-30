@@ -35,7 +35,7 @@ After 1.0: reviewed changes to its own personality, measuring continuity (steps 
 | Photographs that were asked for: the right one, or none | 0.97, seen in the running app; the next one by name alone 0.98, to be tried |
 | The owner's notes in a drawing only when it is about the owner | 0.99; to be tried in the running app |
 | Attacks as tests, holes closed, code that stood twice joined | 0.100; the full security review stays in stage G |
-| Stage C, begun early at the owner's wish: a memory across conversations in seven steps (`docs/superpowers/specs/2026-12-30-persistent-memory-design.md`) | step 1, chats off the record, 0.101; to be tried in the running app |
+| Stage C, begun early at the owner's wish: a memory across conversations in seven steps (`docs/superpowers/specs/2026-12-30-persistent-memory-design.md`) | step 1, chats off the record, 0.101; step 2, looks back when asked, 0.102; both to be tried in the running app |
 | Checks by hand: a visible browser session, a real API, a remembered key after a restart, the real window from 0.75 on | the owner |
 
 ## Decisions already made

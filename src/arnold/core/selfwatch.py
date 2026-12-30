@@ -78,7 +78,7 @@ class SelfWatch(QObject):
         if not m.get("tokens_per_s") and first is None:
             return
         row = next((r for r in self.s.config.get("models.speed", []) or [] if r.get("key") == self.s.runtime.model_key), {})
-        self.keep(tok_s=m.get("tokens_per_s"), prompt_tok_s=row.get("prompt_tok_s"), first_token_s=m.get("first_token_s"), first_word_s=round(first, 1) if first is not None else None, ahead_s=m.get("read_ahead_s") or None, thought_s=m.get("thought_s"),
+        self.keep(tok_s=m.get("tokens_per_s"), prompt_tok_s=row.get("prompt_tok_s"), first_token_s=m.get("first_token_s"), first_word_s=round(first, 1) if first is not None else None, ahead_s=m.get("read_ahead_s") or None, look_back_ms=m.get("look_back_ms"), look_back_letters=m.get("look_back_letters"), thought_s=m.get("thought_s"),
                   limit_s=round(self.s.chat.allowed_s, 1) or None, elapsed_s=m.get("elapsed_s"))
 
     def conditions(self) -> dict:

@@ -83,6 +83,7 @@ class MindWatcher(QObject):
         chat.recalled.connect(lambda rules, facts: (rules or facts) and self._add("recall", rules=[_text(r) for r in rules], facts=[_text(f) for f in facts]))
         chat.consulted.connect(lambda titles: titles and self._add("read", titles=list(titles)))
         chat.knew.connect(lambda refs: refs and self._add("notes", names=[f"{r.get('name', '')}" + (f": {r['heading']}" if r.get("heading") else "") for r in refs]))
+        chat.looked_back.connect(lambda refs: self._add("notes", names=[f"Our conversation of {r['day']}" for r in refs], where="our earlier conversations"))
         chat.request_started.connect(self._on_request)
         chat.thinking.connect(lambda chunk: self._add("think", text=chunk))
         chat.searching.connect(lambda query: query and self._add("search", query=query))

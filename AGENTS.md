@@ -102,6 +102,8 @@ Each step must end with:
   rule for colours that tell groups and kinds apart), `ui/knowledge_graph.py` (the map beside the note), `ui/map_look.py` (its appearance).
 - Since 0.101: `turn_prompt.py` (what a model is told in a turn: `system`, `beside`; taken out of `chat.py`). `Conversation.private` is a chat off the record:
   whatever writes into `.Brain` or makes something of a chat must look at it first (`tests/test_off_record.py`).
+- Since 0.102: `past/` (what was said in earlier chats: `search.py` decides whether a message asks for it and finds it, `turn.look` is the one entry the chat calls).
+  An online model gets none of it unless `memory.past_api` is on, nor a reply that was made with it (`Conversation.context_messages(without_past=True)`).
 - Since 0.88: `llm/answer_now.py` (begins the reply for a model whose thinking llama.cpp cannot end; used by `ChatSession._begins`, trial in
   `scripts/answer_now_trial.py`; since 0.89 also for what `thinking.at_once` calls easy). `/v1/...control` answers "success" for such a model and does nothing.
 - Since 0.87: `core/abilities.py` (what Arnold can and cannot do, one line each with its state now; a new ability or switch needs its line here

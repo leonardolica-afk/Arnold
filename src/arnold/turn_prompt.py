@@ -64,7 +64,8 @@ def vault_section(services) -> str:
 
 
 def beside(chat, text: str, doing: set) -> tuple[str, str]:
-    """(what this message needs beside it, how long the pause before it was). ``doing``: abilities the turn uses already."""
+    """(what this message needs beside it, how long the pause before it was). ``doing``: abilities the turn uses already. What was
+    said in earlier conversations stands here and not in the system prompt: a local server keeps what it has read of that."""
     memo = chat._learn_first(text)                 # before the prompt: the reply sees what it was just taught
     doing = doing | ({"memory"} if memo else set())
     said, passed = chat.conversation.messages, ""
@@ -74,5 +75,6 @@ def beside(chat, text: str, doing: set) -> tuple[str, str]:
     else:
         passed = clock.pause(said)
     # "can you ...?", "remind me ...": what Arnold can and cannot do, with its state now (beside the message: the big one says it)
-    memo = "\n\n".join(x for x in (memo, abilities.for_prompt(chat.s, text, doing)) if x)
+    looked = chat._past.words if chat._past is not None else ""
+    memo = "\n\n".join(x for x in (memo, looked, abilities.for_prompt(chat.s, text, doing | ({"recall"} if looked else set()))) if x)
     return memo, passed

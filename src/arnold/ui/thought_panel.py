@@ -437,7 +437,7 @@ class ThoughtPanel(QWidget):
             w = self._new(i, "journal", VIOLET, "Read in my own record", event.at)
             w.say("\n".join(d["titles"]))
         elif kind == "notes":
-            w = self._new(i, "book", VIOLET, "Read in your notes", event.at)
+            w = self._new(i, "book", VIOLET, f"Read in {d.get('where', 'your notes')}", event.at)
             w.say("\n".join(d["names"]))
         elif kind == "call":
             big = d["who"] == "core"

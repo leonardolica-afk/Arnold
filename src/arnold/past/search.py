@@ -1,0 +1,168 @@
+"""Does a message ask about an earlier conversation, and which exchanges answer it? Words and days only, no model.
+
+A word counts by how rarely it was said. One that was never said counts most and speaks against every find: "what did we decide
+about the insurance for the boat?" finds nothing where only a boat was spoken of. What was decided often stands in the exchange after
+the one with the words ("which name for the boat?", "Patience!"), so a find reads on."""
+from __future__ import annotations
+
+import datetime as _dt
+import math
+import re
+from dataclasses import dataclass
+from typing import Iterable, Optional
+
+from ..core import clock, learn
+
+LEAST = 0.55                                   # an exchange has at least this share of the question's weight
+NEARBY = 0.5                                   # a word said elsewhere in the same chat counts half
+LONGEST = 1500                                 # letters of a message that are read
+
+_WE = (r"(?:sa(?:y|id)|talk(?:ed)?|sp(?:eak|oke)|chat(?:ted)?|discuss(?:ed)?|decided?|agreed?|settled?|concluded?|ch(?:oo|o)se|pick(?:ed)?|plan(?:ned)?|solved?|fix(?:ed)?|call(?:ed)?|f(?:ind|ound)"
+       r"|want(?:ed)?|go(?:ne)? for|went for|come up|came up|split|work(?:ed)? (?:on|out)|name[d]?|arranged?|ma[dk]e|have (?:for|about|on))\b")
+_YOU = r"(?:sa(?:y|id)|t(?:ell|old)|recommend(?:ed)?|suggest(?:ed)?|mention(?:ed)?|advised?|explain(?:ed)?|proposed?|warn(?:ed)?)\b"
+_I = r"(?:sa(?:y|id)|t(?:ell|old)|mention(?:ed)?|ch(?:oo|o)se|pick(?:ed)?|decided?|go for|ask(?:ed)?|want(?:ed)?)\b"
+_CHAT = r"(?:conversations?|chats?|talks?|discussions?|sessions?)\b"
+_CONVERSA = r"(?:conversas?|chats?|papos?)\b"
+# another conversation is named: looked up even when the words also stand in this one
+_ELSEWHERE = re.compile("|".join((
+    rf"\bour (?:(?:last|previous|earlier|other|past|old|first) )?{_CHAT}", rf"\b(?:in|from|of|during) (?:the|an|a|another|any|some|my)? ?(?:last|previous|earlier|other|another|past|old) {_CHAT}",
+    r"\blast time (?:we|you)\b", r"\bwhat\b.{0,60}\blast time\b", rf"\b(?:have|did) (?:we|i|you) ever {_WE}", rf"\b(?:have|did) (?:i|you) ever {_YOU}",
+    r"\bwhere (?:did )?we (?:left|leave|stop|stopped)\b", rf"\bwhen did (?:we|i|you) {_WE}",
+    r"\bwe (?:talked|spoke|chatted|discussed)\b.{0,80}\b(?:before|earlier|once|the other day|a while ago)\b",
+    rf"\bnossas? (?:ultimas? |outras? )?{_CONVERSA}", rf"\b(?:n?a|da|n?uma|de) (?:ultima|outra) {_CONVERSA}", rf"\b{_CONVERSA} (?:anterior(?:es)?|passadas?)\b", r"\bultima vez que (?:a gente|nos|voce|vc|conversamos|falamos)\b",
+    r"\bonde (?:a gente |nos )?(?:parou|paramos)\b", r"\b(?:a gente|nos) (?:ja|alguma vez) (?:fal|convers|discut)\w+")))
+# something that was said between the two: looked up unless it was said in this chat
+_BETWEEN_US = re.compile("|".join((
+    rf"\b(?:did|have|had) we (?:\w+ )?{_WE}", rf"\b(?:did|have|had) you (?:\w+ )?{_YOU}", rf"\b(?:did|have|had) i (?:\w+ )?{_I}",
+    r"\b(?:what|that|which|as) we (?:said|talked|discussed|decided|agreed|settled|concluded|chose|picked|planned|worked)\b", r"\bwhat (?:was|were) (?:the|our) (?:\w+ ){1,3}(?:that |which )?we\b", r"\bthe (?:\w+ ){1,3}(?:that |which )?we (?:agreed|decided|settled|chose|picked|planned|discussed|talked)\b", r"\bremind me (?:what|which|how|where|why|when) (?:we|you|i) (?:\w+ed|said|told|chose)\b")))
+# "do you remember X?": it may be general knowledge
+_REMEMBER = re.compile("|".join((
+    r"\b(?:do|did|don't|didn't) you (?:still |even |also )?(?:remember|recall)\b(?! (?:me|to)\b)", r"\b(?:can|could) you (?:still )?(?:remember|recall) (?:what|when|which|how|where|why|our|the)\b",
+    r"\b(?:voce|vc|tu|te|se)(?: ainda| se| te)* lembras?\b", r"^\W*lembras? (?:d[aeo]s?|quando|o que|que (?:voce|a gente|nos))\b")))
+_ENTRE_NOS = re.compile(
+    r"\b(?:decidimos|combinamos|escolhemos|falamos|conversamos|discutimos|planejamos|resolvemos|definimos|concluimos)\b"
+    r"|\b(?:a gente|nos) (?:\w+ )?(?:falou|combinou|decidiu|escolheu|conversou|planejou|resolveu|definiu|discutiu)\b"
+    r"|\b(?:voce|vc|tu) (?:(?:me|ja|tinha|nos) )*(?:disse(?:ste)?|falou|recomendou|sugeriu|contou|explicou|indicou|aconselhou)\b"
+    r"|\beu (?:(?:te|lhe|ja|tinha) )*(?:disse|falei|contei|escolhi|perguntei|decidi)\b")
+_ASKING = re.compile(r"\?|\bo que\b|^\W*(?:e |mas |entao )?(?:o que|que|qual|quais|quant\w+|como|onde|quando|por ?que)\b")
+_NOT_A_TERM = frozenset("""say said says talk talked talking speak spoke chat chatted discuss discussed decide decided deciding agree agreed settle settled conclude concluded choose chose chosen pick picked plan
+planned solve solved call called find found wanted end come came worked working work named arrange arranged made recommend recommended suggest suggested mention mentioned advise advised explain explained propose proposed
+draw drawing sketch diagram chart graph plot timeline table picture visual show summarize summarise summary recap list write read open search look bring
+desenhe desenha desenho diagrama grafico tabela mostre mostra resuma resume resumo liste lista escreva leia busque procure abra
+told ask asked remember recall remind conversation conversations chats talks discussion discussions session last time times previous earlier other another past old ever once again still long many much really thing things
+stuff something anything leave left off stopped stop also even yes hey hello okay arnold thanks because been being doing done going know think thought same well good idea
+lembra lembras lembrar decidimos combinamos escolhemos falamos conversamos discutimos planejamos resolvemos definimos concluimos falou combinou decidiu escolheu conversou planejou resolveu definiu discutiu disse
+disseste recomendou sugeriu contou explicou indicou aconselhou falei contei escolhi perguntei decidi gente conversa conversas papo ultima ultimo outra outro vez vezes anterior passada passado parou paramos qual quais
+quantas quantos quanta quanto isso isto aquilo aquele aquela esse essa este esta ele ela eles elas nos ainda tambem muito muita dia ser foi era sao estar esta estava ter tem tinha fazer faz devo deve ate sem mesmo
+entao entre pela pelo pelas pelos aos num numa depois antes agora sim nao porque coisa coisas ola oi obrigado""".split()) | {clock.bare(w) for w in learn._STOP}
+_ENDINGS = (("coes", "cao"), ("oes", "ao"), ("aes", "ao"), ("ais", "al"), ("eis", "el"), ("ens", "em"), ("ies", "y"), ("ings", ""), ("ing", ""), ("ed", ""), ("es", ""), ("s", ""))
+
+
+@dataclass(frozen=True)
+class Question:
+    terms: tuple[str, ...]                     # what it is about, small letters without accents
+    span: Optional[clock.Span] = None
+    last: bool = False                         # the conversation before this one, whatever it was about
+    ours: bool = True                          # it says that the two of them said it; "do you remember X?" may be about anything
+
+
+@dataclass(frozen=True)
+class Exchange:
+    event_id: int
+    conversation_id: str
+    ref: str                                   # the message that asked
+    ts: str
+    asked: str
+    replied: str
+    following: int = 0                         # the next exchange of that chat
+    share: float = 1.0                         # of the question's weight
+
+
+def stem(word: str) -> str:
+    """The part that "kite" and "kites", "opcao" and "opcoes" share. For words without accents."""
+    for ending, instead in _ENDINGS:
+        if word.endswith(ending) and len(word) - len(ending) >= 3 - len(instead):
+            word = word[:-len(ending)] + instead
+            break
+    if len(word) > 4 and word[-1] == word[-2]:
+        word = word[:-1]                       # planned, plan
+    return word[:-1] if len(word) > 3 and word[-1] in "aeoy" else word
+
+
+def _words(plain: str) -> list[str]:
+    return re.findall(r"\w+", plain.replace("_", " "))
+
+
+def asks(text: str, here: Iterable[dict] = (), now: Optional[_dt.datetime] = None) -> Optional[Question]:
+    """What to look up in earlier conversations, or None. ``here``: the messages of this chat before the new one."""
+    own = learn._own_words(re.sub(r"```.*?(?:```|$)|`[^`\n]*`", " ", str(text or "")[:LONGEST], flags=re.S))
+    plain = clock.bare(own).replace("\u2019", "'")
+    if clock.asks_the_gap(own):
+        return None
+    asking, elsewhere, ours = [], False, False
+    for sentence in re.split(r"(?<=[.!?;])\s+|\n+", plain):
+        named = _ELSEWHERE.search(sentence) is not None
+        said = named or _BETWEEN_US.search(sentence) or _ENTRE_NOS.search(sentence) and _ASKING.search(sentence)
+        if said or _REMEMBER.search(sentence):
+            asking.append(sentence)
+            elsewhere, ours = elsewhere or named, ours or bool(said)
+    if not asking:
+        return None
+    now = now or clock.local_now()
+    span = clock.span(" ".join(asking), now)
+    earlier = elsewhere or span is not None and span.start.date() < now.date()
+    terms = _terms(" ".join(asking), span)
+    if not terms and span is None and not earlier:
+        terms = _terms(plain, span)            # "I want to fly the kite now. What did we decide?"
+        if not terms:
+            return None                        # "what did you say?"
+    if terms and not earlier:
+        said = {stem(w) for m in here if m.get("role") in ("user", "assistant") for w in _words(clock.bare(str(m.get("content") or "")))}
+        if all(stem(t) in said for t in terms):
+            return None                        # it stands in this very chat
+    return Question(terms, span, last=not terms and span is None, ours=ours or earlier)
+
+
+def _terms(plain: str, span: Optional[clock.Span]) -> tuple[str, ...]:
+    if span is not None:
+        plain = plain.replace(span.words, " ")
+    return tuple(dict.fromkeys(w for w in _words(plain) if (len(w) > 2 or len(w) == 2 and re.search(r"\d", w)) and w not in _NOT_A_TERM))[:12]
+
+
+def _stamp(moment: Optional[_dt.datetime]) -> str:
+    return moment.astimezone(_dt.timezone.utc).replace(microsecond=0).isoformat() if moment else ""
+
+
+def find(store, question: Question, without: str = "", most: int = 4) -> list[Exchange]:
+    """The exchanges that answer it, the best first; for a time without a subject the questions of its chats, in order."""
+    since, until = (_stamp(question.span.start), _stamp(question.span.end)) if question.span else ("", "")
+    if not question.terms:
+        chats = store.talked(since, until, without, 1 if question.last else 4)
+        return [e for ids in chats for e in _read(store, {i: 1.0 for i in (ids[-most:] if question.last else ids[:max(1, most // len(chats))])})]
+    everything = max(1, store.exchanges())
+    weights, places = {}, {}
+    for term in {stem(t): t for t in question.terms}.items():
+        forms = [w for w in store.spoken_words(term[1][:3]) if stem(w) == term[0]]
+        places[term[0]] = store.places(forms, since, until, without)
+        seen = places[term[0]] if not since else store.places(forms, without=without)
+        weights[term[0]] = math.log(1 + everything / (len(seen) or 0.5))
+    whole = sum(weights.values())
+    share: dict[int, float] = {}
+    chat_of = {ident: chat for found in places.values() for ident, chat in found}
+    chats_of = {term: {chat for _i, chat in found} for term, found in places.items()}
+    for ident, chat in chat_of.items():
+        share[ident] = sum(w * (1.0 if (ident, chat) in places[t] else NEARBY if chat in chats_of[t] else 0.0) for t, w in weights.items()) / whole
+    best = sorted((i for i, s in share.items() if s >= LEAST), key=lambda i: (-round(share[i], 3), -i))[:most * 5]
+    # "what did we decide about the kite?", asked before, holds the same words: the place itself comes first
+    places_first = sorted(_read(store, {i: share[i] for i in best}), key=lambda e: asks(e.asked) is not None)[:most]
+    found: dict[int, Exchange] = {}
+    for one in places_first:
+        found.setdefault(one.event_id, one)
+        for after in _read(store, {one.following: share.get(one.following, 0.0)}):
+            found.setdefault(after.event_id, after)
+    return list(found.values())[:most]
+
+
+def _read(store, shares: dict[int, float]) -> list[Exchange]:
+    found = ((ident, store.exchange(ident)) for ident in shares)
+    return [Exchange(ident, share=shares[ident], **row) for ident, row in found if row is not None]

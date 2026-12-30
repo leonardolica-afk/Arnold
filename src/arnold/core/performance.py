@@ -49,6 +49,8 @@ class Sample:
     first_token_s: Optional[float] = None
     first_word_s: Optional[float] = None    # from sending the question to the first word of the answer
     ahead_s: Optional[float] = None         # seconds of reading that were over before the question was put (llm/ahead.py)
+    look_back_ms: Optional[float] = None    # looking up what was said in earlier conversations (past/), when it was asked for
+    look_back_letters: Optional[int] = None # ... and what the model had to read of it
     thought_s: Optional[float] = None
     limit_s: Optional[float] = None         # how long it was allowed to think
     elapsed_s: Optional[float] = None

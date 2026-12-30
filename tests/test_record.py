@@ -199,7 +199,7 @@ def test_a_slow_model_or_a_small_context_gets_less(lib):
     full = self_turn.for_core(text, lib)
     assert len(self_turn.for_core(text, lib, context_tokens=4096)) < 0.6 * len(full)
     assert len(self_turn.for_core(text, lib, speed=1.9)) < 0.6 * len(full) and len(full) < 9200
-    assert "You cannot yet: recall past conversations" in full and about.VERSION in full
+    assert "You cannot yet: bring up the past by itself" in full and about.VERSION in full
 
 
 def test_the_small_mind_gets_one_or_two_entries_in_plain_words(lib):

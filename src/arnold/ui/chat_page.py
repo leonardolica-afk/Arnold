@@ -11,6 +11,7 @@ Without a voice the text is simply shown at full opacity: nothing pretends to be
 """
 from __future__ import annotations
 
+import datetime as dt
 import html
 from typing import Callable, Optional
 
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QGraphicsEffect, QHBoxLayout, 
                                QMessageBox,
                                QPlainTextEdit, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 
+from ..core import clock
 from ..core import tasks as TS
 from ..models.choices import choose, core_choices
 from ..models.names import quant_of, short_name
@@ -192,6 +194,9 @@ class _Chip(QLabel):
         super().keyPressEvent(e)
 
 
+PLACE_MS = 800                                   # so long an opened chat is held at the message it was opened for
+
+
 # -- messages -----------------------------------------------------------------------------------------
 class MessageBubble(QFrame):
     """One message. User: a right-aligned bubble. Arnold: unboxed text under a small name.
@@ -208,10 +213,12 @@ class MessageBubble(QFrame):
     keep = Signal(str, str)          # message id, visual id: it is wanted in a note
     picture = Signal(str, str)       # a picture of the vault inside the reply was clicked: its name, its words
     note = Signal(str, str)          # a note of the owner's vault and its heading: open it
+    earlier_chat = Signal(str, str)  # another conversation and the message in it that this reply was told from: open it
     thoughts = Signal(str)           # message id: show the chain of thought behind this reply
 
-    def __init__(self, message: dict, assistant_name: str) -> None:
+    def __init__(self, message: dict, assistant_name: str, chat_title: Callable[[str], str] = lambda _ident: "") -> None:
         super().__init__()
+        self.chat_title = chat_title
         self.message_id = message["id"]
         self.role = message.get("role", "assistant")
         self.setProperty("role", "message")
@@ -265,12 +272,21 @@ class MessageBubble(QFrame):
         self.notes.linkActivated.connect(self._open_note)
         self.notes.hide()
         self._note_refs: list[dict] = []
+        self.earlier = text_label("")        # the earlier conversations it was given quotes of: a click opens one at that place
+        self.earlier.setWordWrap(True)
+        self.earlier.setTextFormat(Qt.TextFormat.RichText)
+        self.earlier.setTextInteractionFlags(self.notes.textInteractionFlags())
+        self.earlier.setStyleSheet(self.notes.styleSheet())
+        self.earlier.linkActivated.connect(self._open_earlier)
+        self.earlier.hide()
+        self._earlier_refs: list[dict] = []
         box.addWidget(self.header)
         box.addWidget(self.opener)
         box.addWidget(self.at_work)
         box.addWidget(self.body)
         box.addWidget(self.sources)
         box.addWidget(self.notes)
+        box.addWidget(self.earlier)
         box.addWidget(self.visuals)
         box.addWidget(self.footer)
         self.actions = QHBoxLayout()
@@ -359,6 +375,7 @@ class MessageBubble(QFrame):
             self.visuals.set_visuals(self._shown_visuals(message, status))    # reopening one asks no model
             self._set_sources(message.get("sources") or [])
             self._set_notes(message.get("knowledge") or [] if content else [])
+            self._set_earlier(message.get("past") or [] if content else [])
             lines = [str(x) for x in (message.get("opener_lines") or []) if str(x).strip()]
             opener = "\n".join(lines) or str(message.get("opener") or "")     # one line each, as they were said
             self.opener.setText(opener)
@@ -484,6 +501,28 @@ class MessageBubble(QFrame):
         self.notes.setText("From your notes: " + ", ".join(rows) if rows else "")
         self.notes.setVisible(bool(rows))
 
+    def _set_earlier(self, refs: list) -> None:
+        """"From earlier chats: A present for Ada (24 December)". The title is read now and not kept with the reply: a chat that was
+        deleted or taken off the record since has none to show."""
+        if refs == self._earlier_refs:
+            return                               # (this runs with every word of a reply)
+        self._earlier_refs, rows = [r for r in refs if isinstance(r, dict)], []
+        for n, ref in enumerate(self._earlier_refs):
+            title = self.chat_title(str(ref.get("conversation_id", "")))
+            try:
+                day = clock.day_of(dt.datetime.fromisoformat(str(ref.get("day", "")))).split(" ", 1)[1]
+            except ValueError:
+                day = ""
+            link = f'<a href="{n}" style="color:{theme.FOCUS}; text-decoration:none">{html.escape(title[:60])}</a>' if title else "a chat that is gone"
+            rows.append(link + (f' <span style="color:{theme.FAINT}">({day})</span>' if day else ""))
+        self.earlier.setText("From earlier chats: " + ", ".join(rows) if rows else "")
+        self.earlier.setVisible(bool(rows))
+
+    def _open_earlier(self, link: str) -> None:
+        if link.isdigit() and int(link) < len(self._earlier_refs):
+            ref = self._earlier_refs[int(link)]
+            self.earlier_chat.emit(str(ref.get("conversation_id", "")), str(ref.get("message_id", "")))
+
     def _keep_shown(self) -> None:
         """The visual on the stage when it is one of this reply's, else its first one."""
         cards = self.visuals.cards
@@ -561,6 +600,7 @@ class ChatPage(QWidget):
         self.s = services
         self.session = services.chat
         self.director = getattr(services, "speech", None)
+        self._place = ""                         # the message an opened chat is held at while it is laid out
         self._bubbles: dict[str, MessageBubble] = {}
         self._dirty: set[str] = set()
         self._render_timer = QTimer(self)
@@ -847,7 +887,8 @@ class ChatPage(QWidget):
     def _add_message(self, message: dict, scroll: bool = True, animate: bool = True) -> None:
         if not self._bubbles:
             self.transcript.clear()
-        bubble = MessageBubble(message, self.s.brain.name)
+        bubble = MessageBubble(message, self.s.brain.name, self._chat_title)
+        bubble.earlier_chat.connect(self._open_earlier)
         bubble.authorize.connect(self._authorize_task)
         bubble.reject.connect(self._reject_task)
         bubble.watch.connect(self.open_browser.emit)
@@ -882,6 +923,28 @@ class ChatPage(QWidget):
             animate_in(bubble)          # first appearance only: never on rebuild or reopen
         if scroll and self._follow:
             QTimer.singleShot(0, self._to_latest)
+
+    def _chat_title(self, conversation_id: str) -> str:
+        """The title of another chat; "" when it was deleted or is off the record."""
+        chat = self.session.store.load(conversation_id) if conversation_id else None
+        return "" if chat is None or chat.private else chat.title
+
+    def _open_earlier(self, conversation_id: str, message_id: str) -> None:
+        """Open the chat a reply was told from, at the message it was told from."""
+        if conversation_id != self.session.conversation.id and not (self._chat_title(conversation_id) and self.session.open(conversation_id)):
+            QToolTip.showText(QCursor.pos(), "That chat is no longer there.")
+            return
+        self._follow, self._place = False, message_id       # (opening a chat goes to its end)
+        QTimer.singleShot(0, lambda: self._show_message(message_id))
+        QTimer.singleShot(PLACE_MS, self._stay)
+
+    def _stay(self) -> None:
+        self._place = ""
+
+    def _show_message(self, message_id: str) -> None:
+        bubble = self._bubbles.get(message_id)
+        if bubble is not None:
+            self.transcript.verticalScrollBar().setValue(max(0, bubble.y() - 8))
 
     def _transcript_width(self) -> int:
         m = self.transcript.box.contentsMargins()
@@ -928,6 +991,8 @@ class ChatPage(QWidget):
     def _on_range(self, _lo: int, hi: int) -> None:
         if self._follow:
             self.transcript.verticalScrollBar().setValue(self._latest_value(hi))
+        elif self._place:                        # the messages above it are still finding their height
+            self._show_message(self._place)
         else:
             self.jump.setVisible(self.session.busy)
 

@@ -153,6 +153,7 @@ class RouteWatcher(QObject):
         chat.recalled.connect(self._on_recalled)
         chat.consulted.connect(self._on_consulted)
         chat.knew.connect(self._on_knew)
+        chat.looked_back.connect(lambda refs: self._step("note", "hippocampus", _count(len(refs), "earlier chat")))
         chat.message_updated.connect(self._on_updated)
         chat.request_started.connect(self._on_request)
         chat.searching.connect(self._on_searching)

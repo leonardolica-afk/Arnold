@@ -77,6 +77,8 @@ DEFAULTS: dict[str, Any] = {
     "memory": {
         "auto": True,                     # learn memories and standing rules from conversations
         "recall": True,                   # give them to the model (the Overview's Hippocampus link)
+        "past": True,                     # look up what was said in earlier conversations when a message asks for it (past/)
+        "past_api": False,                # ... and give it to an API model too
         "brain_max_gb": 10,               # the .Brain folder's cap: near it, the least needed is forgotten
     },
     "knowledge": {                        # the owner's vault of Markdown notes (knowledge/, the Knowledge page)

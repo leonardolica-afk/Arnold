@@ -41,6 +41,7 @@ GUI process (.venv, Python 3.14, PySide6)
 | `decision/` | Laya request format, decision server (venv-laya), GUI-side runtime | the server never imports Qt |
 | `voice/` | pinned speech models, the voice worker (runs in venv-voice), sentence segmenter, levels, playback clock, mic capture, `VoiceService`, `SpeechDirector` | the worker never imports Qt |
 | `visual/` | visual answers: schema and validator (`spec.py`), intent and type choice (`intent.py`, `choose.py`, the fit veto `fit.py`, numbers written as words `numwords.py`), the user's own numbers (`data.py`), molecules (`chem.py`), the per-turn plan (`planner.py`), the type catalog and narrow requests (`catalog.py`), tolerant parsing (`lenient.py`, `normalize.py`), model-free visuals (`templates.py`, `geo.py`), the bounded passes (`composer.py`), page source (`web/`) and the built page (`assets/stage.html`) | no widgets; see "Visual answers" below |
+| `past/` | what was said in earlier chats: whether a message asks for it, the search, the text for the model | no widgets, no model; see "Earlier conversations" below |
 | `knowledge/` | the owner's vault of Markdown notes: parsing, safe file access, index, watcher, map, `Knowledge` service | no widgets; see "The knowledge vault" below |
 | `ui/` | main window and chrome, Home (eye stage + chat split), Memory, Models, Browser, Settings and Logs pages, motion system, eye, tuning, theme, widgets, `visual_host.py` (the isolated web view) and `visual_controller.py` | pages render state; logic lives in services. See "Interface" below and `docs/UI.md` |
 | `services.py` | composition root: builds every long-lived service once | dependency injection by constructor |
@@ -58,7 +59,7 @@ for heavy work, `core/background.run_in_background` for the few blocking calls
 |---|---|
 | `config.json` | every preference, one store (`ConfigStore`), atomic writes, invalid values replaced by defaults; **no secrets** |
 | `.Brain/arnold.brain` | identity, persona dials, and what the user chose to tell Arnold; never written automatically |
-| `.Brain/arnold.db` | long-term memory (SQLite, `core/memory.py`): append-only event log of chat turns (with the model that answered) and browser tasks, plus reviewed memories with provenance; FTS5-indexed. Deleting a conversation forgets its events and the memories derived only from them. Not yet used for recall (roadmap Step 2) |
+| `.Brain/arnold.db` | long-term memory (SQLite, `core/memory.py`): append-only event log of chat turns (with the model that answered) and browser tasks, plus reviewed memories with provenance; FTS5-indexed. Deleting a conversation forgets its events and the memories derived only from them. Read again when the owner asks about earlier chats; see "Earlier conversations" below |
 | `models.json` | the local model library (pinned repo@commit:file, verified flag, GGUF metadata) |
 | `conversations/*.json` | chat history; a visual answer is stored inside its assistant message (`visual`: id, revision, validated spec, origin) and goes with it when the conversation is deleted |
 | `tasks.json` | browser tasks shared by Chat and the Browser page |
@@ -239,6 +240,18 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * `aloud.py` (0.96): a note as it is said, with every letter in its place. `SpeechDirector.read` takes any text in pieces, four sentences ahead.
 * `ui/note_editor.py` never drops words: autosave off the window's thread, a bar for conflicts, `rescue()` writes beside the note when
   Arnold closes during one. Notes are shown as data: no HTML, pictures only from the vault, only http(s) and mailto links leave it.
+
+## Earlier conversations (`past/`, 0.102)
+
+      message -> search.asks (about earlier chats? which words, which days?) -> search.find -> turn.look -> beside the message in the prompt
+
+* No model takes part before the answer. `asks` is a list of wordings in two languages with counterexamples in the tests; `core/clock.span` reads the days.
+* `find` searches the event log (FTS5) for exchanges. A word weighs by how rare it is in the log; one that nobody ever said weighs most and counts
+  against every find, so an unknown subject finds nothing instead of something similar. The open chat is left out; a chat off the record is not in the log.
+* The text stands beside the message, not in the system prompt: the server keeps what it has read of the prompt. It says who spoke, when and in
+  which chat, and that Arnold's own earlier words are no proof.
+* On such a turn the small model gives no first take and the web is not searched. The reply keeps the places (`message["past"]`) for the source line.
+* Other words for the same thing, and the other language, are not found. That is step 3 of `docs/superpowers/specs/2026-12-30-persistent-memory-design.md`.
 
 ## The chain of thought (`core/mind.py`, 0.64)
 

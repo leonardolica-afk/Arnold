@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.101"
+VERSION = "0.102"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,17 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.102", "2026-12-30", [
+        "Arnold looks up earlier conversations when you ask: \"what did we decide about ...?\", \"what did we talk about last week?\", \"o que a gente combinou sobre ...?\". It says which day it was, or that it finds nothing (past/)",
+        "A line under the reply names the chats it was told from; a click opens one at that message. A chat that was deleted or taken off the record since shows no title",
+        "Days in words are understood in English and Portuguese: last night, on Monday, two weeks ago, in November, no dia 24. When nothing stands under the day you named but does under another, it says so",
+        "What was said in the chat you are in is not looked up again, and general knowledge (\"do you remember how photosynthesis works?\") is answered as before",
+        "Such a question starts no web search and gets no first guess from the small model. A drawing of something you decided is made after the answer",
+        "Online models are given none of it: no quote, no later reply made from one, and no drawing of it. Two new switches on the Memory page: look up earlier conversations (on), give it to API models too (off)",
+        "Passwords, orders to a model and code are left out of the quotes, and what Arnold said then is marked as its own words, not as fact",
+        "The performance log keeps how long looking back took and how much the model had to read of it",
+        "New tests/test_past.py with 60 invented conversations: all 40 questions in the same words find their place, 20 about things never said find nothing, 40 ordinary messages start nothing. In other words than the talk itself it finds none of 20 yet",
+    ]),
     ("0.101", "2026-12-30", [
         "A chat off the record: History, \"New chat off the record\". Nothing said there is remembered, learned or summed up; the chat stays in History, marked, until you delete it",
         "\"Take this chat off the record\u2026\" does it in the middle of a chat: what Arnold remembered from it is forgotten, with every fact told only there. It cannot be undone",
@@ -948,7 +959,7 @@ MILESTONES = [
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "
      "listed, reading pictures", "planned"),
-    ("next", "Cross-conversation recall", "Stage C, memory and truth: remember earlier conversations and say which one; figures with their source", "planned"),
+    ("next", "Cross-conversation recall", "Stage C, memory and truth: looked up when asked since 0.102; next by meaning, picking up the thread, by itself; figures with their source", "open"),
     ("next", "Safe hands", "Stage D: one permission system with a log and undo, then files and screenshots", "planned"),
     ("next", "Always on", "Stage E: a core that runs with the window closed, scheduled tasks, asking other models and keeping score", "planned"),
     ("next", "Autonomy", "Stage F: code in a sandbox, operating the computer, projects led while it is idle, with approvals", "planned"),
@@ -989,6 +1000,8 @@ CAN = [
     "recommend Hub models for this computer by category, with strengths, pros and cons from their model cards",
     "remember facts about the user and the standing rules the user gives (\"never ...\", \"always ...\"), "
     "learned as they talk and reviewable on the Memory page",
+    "look up what was said in earlier conversations when the user asks about it (\u201cwhat did we decide about \u2026?\u201d, \u201clast week\u201d), say which day it was "
+    "and name the chat under the reply; an API model is not given any of it",
     "leave a chat out of its memory: a chat off the record is not remembered, learned from or summed up (History, at the top of the chat)",
     "keep pictures in the notes: pasted, dropped, from a file, a piece of the screen or Wikipedia, with their source under them; show them in the chat and on the stage, "
     "and keep a picture or a drawing of a reply in a note",
@@ -1007,8 +1020,8 @@ CAN = [
     "presets",
 ]
 CANNOT = [
-    "recall what was said in earlier conversations (stage C): only the facts and rules it learned carry "
-    "over, not the conversations themselves",
+    "find an earlier conversation by its meaning (it looks for the words and days that were named, in the language they were said in), or bring "
+    "one up by itself (stage C)",
     "keep running when the window is closed, or do something at a set time: no reminders, alarms or scheduled tasks (stage E)",
     "change between API models by itself (stage B), or know how reliable each is (stage E)",
     "read or change files outside the notes folder, take screenshots or look at a picture (stages B and D)",
@@ -1020,7 +1033,7 @@ CANNOT = [
 CAN_SHORT = ["Chat with local or API models", "Listen and speak", "Interactive visuals",
              "Browser tasks and web search", "Memories, rules, vault",
              "Overview map and model fit"]
-CANNOT_SHORT = [("Recall past conversations", "Roadmap stage C"),
+CANNOT_SHORT = [("Bring up the past by itself", "Roadmap stage C"),
                 ("Run with the window closed", "Roadmap stage E"), ("Read files or your screen", "Roadmap stage D"),
                 ("Operate the computer", "Roadmap stage F"), ("Run the code it writes", "Roadmap stage F")]
 
@@ -1036,7 +1049,7 @@ ARCHITECTURE = [
     ("voice", "Voice", "Speech recognition and synthesis in their own process"),
     ("browser", "Browser tasks", "Rules, then Laya System 1, then a reasoning model; isolated browser"),
     ("memory", "Memory", "Event log and SQLite memory store in .Brain, up to 10 GB, the least needed forgotten "
-     "first; recall is the next step"),
+     "first; earlier conversations are looked up when asked for"),
     ("identity", "Identity", "Name, persona and the user's profile in .Brain"),
     ("record", "Own record", "Arnold Updates: its development in two depths with diagrams, full-text search, plugged into "
      "either model"),
@@ -1073,7 +1086,7 @@ def brief() -> str:
                 f"newest, {latest[0]}: {latest[1]}. Next: {'; '.join(ahead)}. Newest changes: {newest}. "
                 f"The standing rules and the facts the user tells you are saved to your memory as you talk and "
                 f"apply in every conversation (the user reviews them on the Memory page); what was said in earlier "
-                f"conversations is not recalled yet, and between sessions you are not running. When asked "
+                f"conversations is looked up when the user asks about it and then stands beside the message, and between sessions you are not running. When asked "
                 f"about your version, development, improvements, abilities or architecture, answer from this "
                 f"knowledge and your development record; when a detail is in neither, say you do not have it "
                 f"instead of guessing, and never invent features. Do not bring up your versions unless asked.")

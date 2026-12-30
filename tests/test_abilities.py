@@ -59,9 +59,6 @@ def registry(*missing):
 
 # -- which messages are about an ability -------------------------------------------------------------------------------------
 LIMITS = [
-    # earlier conversations
-    ("do you remember our last conversation?", "recall"), ("What did we talk about yesterday?", "recall"), ("can you recall what I told you last week?", "recall"),
-    ("você lembra da nossa última conversa?", "recall"), ("o que a gente conversou ontem?", "recall"), ("can you access our previous chats?", "recall"),
     # with the window closed
     ("can you run in the background?", "background"), ("keep working on this while I sleep", "background"), ("Can you keep running when I close the window?", "background"),
     ("você continua funcionando com a janela fechada?", "background"), ("você consegue rodar em segundo plano?", "background"),
@@ -87,7 +84,7 @@ LIMITS = [
     ("send an email to my boss", "send"), ("can you check my inbox?", "send"), ("can you send messages?", "send"), ("text my wife that I am late", "send"),
     ("manda um e-mail para o meu chefe", "send"), ("você consegue mandar mensagem no WhatsApp?", "send"), ("send my sister a message", "send"), ("post this on LinkedIn", "send"),
     ("could you take a look at my files?", "files"), ("salva isso num arquivo", "files"), ("Could you take a look at this photo?", "see"), ("can you see me?", "see"), ("por que você não consegue ver imagens?", "see"),
-    ("will you remember this conversation tomorrow?", "recall"), ("você consegue lembrar das nossas conversas?", "recall"), ("are you capable of sending emails?", "send"), ("me avisa às 9", "schedule"),
+    ("are you capable of sending emails?", "send"), ("me avisa às 9", "schedule"),
 ]
 LIMITS = [(t, i) for t, i in LIMITS if i]
 
@@ -101,6 +98,8 @@ def test_a_limit_is_found_when_it_is_asked_about_or_simply_ordered(text, wanted)
     ("can you search the web?", "web"), ("do you have access to the internet?", "web"), ("você consegue pesquisar na internet?", "web"), ("can you google it?", "web"),
     ("can you open websites?", "browser"), ("are you able to fill out forms?", "browser"), ("você consegue abrir um site?", "browser"), ("can you book me a flight?", "browser"),
     ("can you take notes?", "notes"), ("are you able to write notes?", "notes"), ("você consegue anotar coisas?", "notes"), ("can you read my notes?", "notes"), ("você sabe criar notas?", "notes"),
+    ("do you remember our last conversation?", "recall"), ("can you recall what I told you last week?", "recall"), ("can you access our previous chats?", "recall"),
+    ("will you remember this conversation tomorrow?", "recall"), ("você consegue lembrar das nossas conversas?", "recall"),
     ("can you keep my passwords?", "vault"), ("você consegue guardar minhas senhas?", "vault"),
     ("can you remember things about me?", "memory"), ("do you have a memory?", "memory"), ("você consegue lembrar do meu nome?", "memory"), ("can you follow rules I give you?", "memory"),
     ("can you keep this chat off the record?", "memory"), ("can you forget this conversation?", "memory"), ("você consegue esquecer esta conversa?", "memory"),
@@ -177,7 +176,7 @@ def test_the_table_is_whole():
     for a in abilities.ABILITIES:
         assert a.what.startswith("I ") and a.what.endswith(".") and a.ask.endswith(".") and "\n" not in a.what + a.ask, a.id
         assert isinstance(a.cues, re.Pattern) and callable(a.state)
-    assert {a.id for a in abilities.ABILITIES if a.limit} == {"recall", "background", "schedule", "files", "see", "computer", "code", "send"}
+    assert {a.id for a in abilities.ABILITIES if a.limit} == {"background", "schedule", "files", "see", "computer", "code", "send"}
 
 
 READY = dict(web_search=True, knowledge=SimpleNamespace(ready=True), vault=vault(unlocked=True), memory=object(), selftest=object(), projects=object(), record=object(), registry=registry(False, False),
@@ -199,7 +198,7 @@ PROFILE = {"reasoning__api_profiles": [{"id": "p", "name": "SECRET-NAME", "model
     ("performance", {"runtime": SimpleNamespace(is_ready=lambda: False, model_key="")}, {}, "off"), ("projects", {}, {}, "ready"), ("api", {}, {}, "setup"), ("api", {}, PROFILE, "ready"),
     ("models", {}, {}, "ready"), ("models", {"registry": registry(False, True)}, {}, "setup"), ("models", {"registry": registry(False)}, PROFILE, "ready"),
     ("updates", {}, {}, "ready"), ("updates", {}, {"record__core": False}, "off"),
-    ("recall", {}, {}, "planned"), ("background", {}, {}, "planned"), ("schedule", {}, {}, "planned"), ("files", {}, {}, "planned"), ("see", {}, {}, "planned"), ("computer", {}, {}, "planned"),
+    ("recall", {}, {}, "ready"), ("recall", {}, {"memory__past": False}, "off"), ("recall", {}, {"memory__recall": False}, "off"), ("background", {}, {}, "planned"), ("schedule", {}, {}, "planned"), ("files", {}, {}, "planned"), ("see", {}, {}, "planned"), ("computer", {}, {}, "planned"),
     ("code", {}, {}, "planned"), ("send", {}, {}, "planned")])
 def test_the_state_is_the_one_of_this_moment(ident, change, config, state):
     assert abilities.state_of(BY_ID[ident], services(config, **{**READY, **change}))[0] == state
@@ -333,7 +332,7 @@ def test_the_settings_it_reads_exist():
 
 def test_the_limits_agree_with_the_list_in_about():
     limits = " ".join(about.CANNOT)
-    for ident, words in (("recall", "earlier conversations"), ("background", "window is closed"), ("code", "run code it writes")):
+    for ident, words in (("background", "window is closed"), ("code", "run code it writes")):
         assert words in limits and BY_ID[ident].limit
 
 
