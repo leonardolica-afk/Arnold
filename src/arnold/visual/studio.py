@@ -76,6 +76,7 @@ class Studio(QObject):
         self._looks = 0                                  # how often it has looked in vain since the last nudge
         self.enabled = True
         self.composer = VisualComposer(client, self)
+        self.composer.what = "studio"
         self.composer.done.connect(self._on_done)
         self.composer.failed.connect(self._on_failed)
         self.composer.skipped.connect(lambda token: self._on_failed(token, "It adds nothing here."))

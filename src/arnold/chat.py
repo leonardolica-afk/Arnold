@@ -151,6 +151,7 @@ class ChatSession(QObject):
     consulted = Signal(list)               # the titles of the entries of its own record the turn's reply was given
     knew = Signal(list)                    # the passages of the owner's notes it was given (knowledge.recall.Passage.ref)
     looked_back = Signal(list)             # the earlier conversations it was given quotes of (past.turn.Look.refs)
+    decided = Signal(str, str, object)     # which rule took a message ("plan", "note", ...), the message, its Plan or None
     recalled = Signal(list, list)          # the standing rules and facts the turn's reply was given (core.learn)
     request_started = Signal(str)          # who was asked: "core" (the reasoning model), "cortex" (small talk
                                            # alone) or "opener" (the Cortex's line on a slow turn): the live route
@@ -339,7 +340,10 @@ class ChatSession(QObject):
         return gone
 
     def _forget(self) -> tuple[int, int]:
-        """What the memory has of this conversation, and what waits from it for the notes, goes."""
+        """What the memory has of this conversation, what waits from it for the notes, and the evidence of its replies go."""
+        evidence = getattr(self.s, "evidence", None)
+        if evidence is not None:
+            evidence.forget(self.conversation.id)
         gone = 0, 0
         try:
             if self.memory is not None:
@@ -702,7 +706,8 @@ class ChatSession(QObject):
             woken()
         extra, room = ({}, 0) if local else remote.fields(endpoint.url, endpoint.model, "low", "", endpoint.context_tokens)
         request = self.client.send(endpoint, messages, stream=False, temperature=0.2 if local else None, max_tokens=None if bare else scribe.TOKENS + room,
-                                   response_format=None if bare else json_schema_format("arnold_note", scribe.SCHEMA), extra=no_thinking() if local else None if bare else (extra or None))
+                                   response_format=None if bare else json_schema_format("arnold_note", scribe.SCHEMA), extra=no_thinking() if local else None if bare else (extra or None),
+                                   what="note")
         self._request, self._reasoned = request, False
         again = None if bare or local else lambda: self._ask_note(endpoint, messages, True)
         request.finished.connect(lambda result, r=request: self._on_note(r, result, again))
@@ -882,17 +887,20 @@ class ChatSession(QObject):
         said, showed = self._last_reply()
         about = knowledge_turn.wish(self.s, text)
         if about is not None and self._note_turn(text, about, extra):
+            self.decided.emit("note", text, None)
             return True                              # "note this": a note made from this conversation
         ordered = knowledge_turn.command(self.s, text, looks_portuguese_text(text), self.conversation.id)
         if ordered:                                  # "add to my notes: ...": the vault does it, no model is asked
             user = self.conversation.add("user", text, status="ok", **extra)
             self.message_added.emit(user)
+            self.decided.emit("notes command", text, None)
             self._say_at_once(ordered[0], None, user, ordered[1])
             return True
         told = self.about_performance(text, looks_portuguese_text(text)) if self.about_performance is not None else None
         if told:                                     # "how fast are you?": its own measurements answer, no model is asked
             user = self.conversation.add("user", text, status="ok", **extra)
             self.message_added.emit(user)
+            self.decided.emit("own speed", text, None)
             shown = told[1] if self.visual_mode != "off" else None
             self._say_at_once(told[0], _visual_record(checked_proposal(shown), "template") if shown else None, user)
             return True
@@ -912,9 +920,11 @@ class ChatSession(QObject):
 
         drawing = images.wants_generation(text) if self.visual_mode != "off" else None
         if drawing:
+            self.decided.emit("generated image", text, None)
             return self._generate_image(text, drawing, extra)     # local, no model request
         wish = photos.read(text, self.conversation.messages) if self.visual_mode != "off" else None
         if wish is not None and wish.kind in ("look", "whom", "why") and self._picture_at_hand(text, wish, extra):
+            self.decided.emit("picture at hand", text, None)
             return True                                   # answered from the conversation or the notes: no web, no model
         picture = wish.subject if wish is not None and wish.kind == "look" else ""
         person = self.visual_mode != "off" and (images.wants_person(text) or wish is not None and wish.kind == "person")
@@ -939,6 +949,7 @@ class ChatSession(QObject):
                     plan = planner.Plan(note=photos.NO_WEB_NOTE)       # a drawing is no photograph of anybody
                 picture = person = None
             elif picture and (endpoint is None or not (wish.rest or wish.guess or wish.looks or photos.described(picture))):
+                self.decided.emit("picture alone", text, None)
                 return self._look_turn(text, wish, extra)       # a picture and no more: looked for, then said what it is
             else:
                 plan = planner.Plan()                 # pictures of it, not a drawing
@@ -949,6 +960,7 @@ class ChatSession(QObject):
             if getattr(self.s, "web_search", None) is False and not self._skip_web_check:
                 return self._ask_for_web(text, extra)  # pictures come from the web
             plan.pictures = False
+        self.decided.emit("picture" if picture or person else "plan", text, plan)
         if plan.action in ("edit", "reject"):
             return self._local_turn(text, plan, current, extra)
         if plan.action == "reopen":
@@ -956,6 +968,7 @@ class ChatSession(QObject):
         if self._subject and not (picture or person or later) and self._library("core") is not None:
             plan = self_turn.plan(plan, text, self._subject, self._library("core"), self.visual_mode, self._beside(text) + 1,
                                   looks_portuguese_text(text), endpoint is not None, records.titles_shown(self.conversation.messages))
+            self.decided.emit("about itself", text, plan)
         if endpoint is None and not plan.says:           # a simulation explains itself when no model can
             plan = planner.without_model(plan, text, records.labs_shown(self.conversation.messages)) or plan
         if plan.says:
@@ -967,6 +980,7 @@ class ChatSession(QObject):
         if exact:                                    # a sum, a conversion, the time: no model at all
             user = self.conversation.add("user", text, status="ok", **extra)
             self.message_added.emit(user)
+            self.decided.emit("quick answer", text, None)
             self._say_at_once(exact, None, user)
             return True
         if endpoint is None:
@@ -1939,7 +1953,7 @@ class ChatSession(QObject):
         pt = looks_portuguese_text(text)
         messages = cortex_prompts.solo_messages(cortex_prompts.voice(*self._who(), portuguese=pt), text, pt)
         request = self.client.send(endpoint, messages, stream=False, temperature=0.0, max_tokens=64,
-                                   extra={**no_thinking(), "logprobs": True, "top_logprobs": 1})
+                                   extra={**no_thinking(), "logprobs": True, "top_logprobs": 1}, what="simple question")
         self._request, self._last_send = request, None
         self._turn_ctx["solo"] = (endpoint, text, pt)
         request.finished.connect(lambda result, r=request: self._on_solo(r, result))
@@ -2021,7 +2035,7 @@ class ChatSession(QObject):
     def _ask_cortex(self, messages: list[dict], material: str = "", tokens: int = 48) -> None:
         op = self._opener
         request = self.client.send(op["endpoint"], messages, stream=False, temperature=0.7, max_tokens=tokens,
-                                   extra=no_thinking())
+                                   extra=no_thinking(), what="first take")
         op["request"], op["material"] = request, material
         request.finished.connect(lambda result, r=request: self._on_opener(r, result))
         self.request_started.emit("opener")

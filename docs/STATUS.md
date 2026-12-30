@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-30 (cv): 0.103 pre-alpha — evidence, not guesses
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the first real conversations with it.**
+
+The owner asked for a record of the chain of thought and the visuals of local replies, for finding faults, not reachable in the app.
+
+| item | result |
+|---|---|
+| What is kept | `core/evidence.py`, one JSON-lines file per conversation: requests with the whole thought (also one that was given up), decisions with the words behind them, every version of a visual, turns with steps, settings and log lines |
+| What is not | chats off the record, deleted chats, turns with an online model; words of a conversation the password vault was open to; keys are masked |
+| Reading it | `scripts/read_evidence.py` (`--last`, `--chat`, `--full`, `--visual`); no page, no model |
+| Decision changed | 0.64 said that thoughts are never written to the disk; the entry in Arnold's record says since when and why that is different |
+| Cost | about 7 ms and 50 kB for a request with 40,000 letters (measured with an invented prompt); at most 300 MB, then the oldest files go |
+| Tests | full suite 5782 of 5782, 97 s; 0.102 had 5759. New: `test_evidence.py` (19). Stand-in models; no evidence of a real conversation yet |
+
 ## Checkpoint 2026-12-30 (cu): 0.102 pre-alpha — looks back when asked
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**

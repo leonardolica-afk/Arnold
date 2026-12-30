@@ -84,6 +84,7 @@ class ChatRequest(QObject):
                  parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
         self.endpoint = endpoint
+        self.what = "reply"
         self.stream = bool(payload.get("stream"))
         self.asked_effort = "reasoning_effort" in payload      # a word some API models refuse
         self._parser = SSEParser()
@@ -236,13 +237,19 @@ class ChatRequest(QObject):
 
 
 class ChatClient(QObject):
+    sent = Signal(object, object)          # ChatRequest, its payload: before anything can come back (core/evidence.py)
+
     def __init__(self, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
         self.manager = QNetworkAccessManager(self)
 
     def send(self, endpoint: Endpoint, messages: list[dict], *, stream: bool = True,
              temperature: Optional[float] = None, max_tokens: Optional[int] = None,
-             response_format: Optional[dict] = None, extra: Optional[dict] = None) -> ChatRequest:
+             response_format: Optional[dict] = None, extra: Optional[dict] = None, what: str = "reply") -> ChatRequest:
+        """``what`` the request is for, in a word; the server never sees it."""
         payload = build_chat_request(endpoint.model, messages, stream, temperature=temperature,
                                      max_tokens=max_tokens, response_format=response_format, extra=extra)
-        return ChatRequest(self.manager, endpoint, payload, self)
+        request = ChatRequest(self.manager, endpoint, payload, self)
+        request.what = what
+        self.sent.emit(request, payload)
+        return request

@@ -3,7 +3,8 @@
 ``Trace`` is what happened, in order, with the second it happened: the question, the memories and entries of Arnold's own
 record that were given, the models that were asked, the small model's first take, the search and what it found, the thoughts
 as they were written, the answer, the visuals, the voice. ``MindWatcher`` fills it from the signals the chat and the speech
-director already emit. Traces live in memory only (the last ``KEEP`` turns): thoughts are not stored with a conversation.
+director already emit. Traces live in memory only (the last ``KEEP`` turns): thoughts are not stored with a conversation
+(``core/evidence.py`` keeps them apart from it, for finding faults).
 
 ``Mind`` reads a trace, as far as it goes, and keeps the map: a bubble for each thing, a link for each way one led to
 another. Ideas come from ``core.thoughts``: words of the text itself. What has just happened is told as *beats* ("this one

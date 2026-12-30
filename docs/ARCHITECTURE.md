@@ -65,6 +65,7 @@ for heavy work, `core/background.run_in_background` for the few blocking calls
 | `tasks.json` | browser tasks shared by Chat and the Browser page |
 | `browser/` | temporary isolated browser profiles (deleted when a session stops) |
 | `logs/arnold.log` | rotating log, every record passes the redaction filter |
+| `evidence/*.jsonl` | how each local reply came about, one file per conversation (`core/evidence.py`, 0.103), for finding faults: requests with their whole thoughts, decisions, visuals, turns. Not shown in the app, never given to a model or sent. Nothing of a chat off the record; goes with its conversation; keys masked; at most 300 MB |
 | `record.db` | Arnold's record of its own development (SQLite with FTS5), copied from the entries in `src/arnold/record/` and rebuilt when they change; holds nothing about the user |
 | `knowledge/` | for the vault of notes: `index.db` (disposable copy), `history/` (the last versions of every note Arnold replaced), `written.jsonl` (what Arnold itself wrote), `proposals.json` (what waits for a yes, and what got a no). The notes are in the vault's own folder |
 | `ui_tuning.json` | optional overrides of the interface tunables (`ui/tuning.py`); absent by default |
@@ -253,11 +254,20 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * On such a turn the small model gives no first take and the web is not searched. The reply keeps the places (`message["past"]`) for the source line.
 * Other words for the same thing, and the other language, are not found. That is step 3 of `docs/superpowers/specs/2026-12-30-persistent-memory-design.md`.
 
+## The evidence (`core/evidence.py`, 0.103)
+
+* `Evidence` listens to `ChatClient.sent` (every request of the chat, the composer, the studio and reading ahead, each with `what` it is for),
+  `chat.decided` (which rule took the message), the three visual signals and `MindWatcher`. It writes a JSON line when a thing is finished.
+* A request's messages are kept once: what it shares with the request before stands as `{"as": id, "first": n, "and": [...]}`.
+* `_write` asks for each line whether the conversation still exists and is on the record. `chat._forget` deletes the file. `reasoning.mode` "api" writes nothing.
+* The vault: from the first request that carries it, the words of that conversation are withheld for good, because later prompts repeat earlier replies.
+* `scripts/read_evidence.py` reads it. Nothing under `ui/` may (`tests/test_evidence.py`).
+
 ## The chain of thought (`core/mind.py`, 0.64)
 
 * `MindWatcher` follows signals the chat and the speech director send anyway (`turn_started`, `recalled`, `consulted`,
   `request_started`, `thinking`, `searching`, `message_updated`, `visual_busy`, ...) and keeps a `Trace` per reply: events in
-  order, each with its second. The last 24 stay in memory; thoughts are written neither to the conversation nor to a log.
+  order, each with its second. The last 24 stay in memory; thoughts are written neither to the conversation nor to a log, only to the evidence (next section).
 * `core/thoughts.py` cuts running text into ideas without a model: the kind from the words that turn a thought ("wait",
   "alternatively", "so"; English and Portuguese), the name from the sentence itself.
 * `Mind` reads a trace as far as it goes and holds the map: nodes, links, and *beats*, what has just happened (appears, joins,

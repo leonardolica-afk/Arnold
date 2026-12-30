@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.102"
+VERSION = "0.103"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,16 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.103", "2026-12-30", [
+        "How each local reply came about is kept on this computer, for finding faults: what the models were sent and what came back, one file per conversation (core/evidence.py). No page shows it, no model is given it, nothing sends it",
+        "The whole chain of thought is in it, also a thought that was cut short and thrown away because its time was up",
+        "Every version of every visual is in it, whole, with the message it belongs to; also one that is made later in the background",
+        "It says which rule took a message, and for a visual the very words that chose it. Beside that stand the steps of the turn with their times, the settings of that moment and the log lines",
+        "It keeps the rules of the chat: nothing of a chat off the record or of an online model, and deleting a chat deletes it too. Once the password vault was open to a conversation only times are kept of it; keys are masked",
+        "This changes the decision of 0.64 that thoughts are never written to the disk, at the owner's wish. Switch: evidence.keep in config.json",
+        "scripts/read_evidence.py prints the last turns at the command line, one conversation, or one visual",
+        "Writing a request with 40,000 letters takes about 7 ms, after the model has finished; over 300 MB the oldest files go",
+    ]),
     ("0.102", "2026-12-30", [
         "Arnold looks up earlier conversations when you ask: \"what did we decide about ...?\", \"what did we talk about last week?\", \"o que a gente combinou sobre ...?\". It says which day it was, or that it finds nothing (past/)",
         "A line under the reply names the chats it was told from; a click opens one at that message. A chat that was deleted or taken off the record since shows no title",

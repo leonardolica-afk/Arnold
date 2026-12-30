@@ -331,6 +331,12 @@ def hinted(text: str) -> list[str]:
     return named(text) or [i for i, rx in _loosely() if rx.search(fold(text))]
 
 
+def heard(lab_id: str, text: str) -> list[str]:
+    """The words of a message that mean a lab, by name or loosely."""
+    t = fold(text)
+    return list(dict.fromkeys(m[0] for i, rx in _compiled() + _loosely() if i == lab_id for m in rx.finditer(t)))
+
+
 def wants_any(text: str) -> bool:
     """"Show me something cool": any lab will do. Not when the message names a subject of its own ("a cool graph
     of social inequality")."""

@@ -338,6 +338,7 @@ class VisualComposer(QObject):
     def __init__(self, client, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
         self.client = client
+        self.what = "visual"                              # what its requests are for (the studio's: "studio")
         self._request = None
         self._token = ""
         self._job: Optional[Job] = None
@@ -471,7 +472,7 @@ class VisualComposer(QObject):
         req = self.client.send(endpoint, self._messages, stream=streamed, temperature=None if bare else 0.2,
                                max_tokens=None if bare else min(self._tokens, SMALL_TOKENS) if self._small else
                                self._tokens + (API_ROOM if remote else 0),
-                               response_format=None if job.plain else self._format, extra=None if bare else structured_extra(endpoint))
+                               response_format=None if job.plain else self._format, extra=None if bare else structured_extra(endpoint), what=self.what)
         self._request, self._said = req, (0, "")
         token = self._token
         if streamed:

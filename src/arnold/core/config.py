@@ -107,6 +107,10 @@ DEFAULTS: dict[str, Any] = {
             "alive": True,                # it moves a little while nothing happens
         },
     },
+    "evidence": {                         # how each local reply came about, for mending Arnold (core/evidence.py); no page shows it
+        "keep": True,
+        "max_mb": 300,                    # over it the oldest files go
+    },
     "record": {                           # Arnold Updates: its own development, record.db (the Overview's node)
         "core": True,                     # the reasoning model is given the entries a question about Arnold is about
         "cortex": True,                   # ... and the small model a shorter form of them, for its first take

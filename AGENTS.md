@@ -104,6 +104,9 @@ Each step must end with:
   whatever writes into `.Brain` or makes something of a chat must look at it first (`tests/test_off_record.py`).
 - Since 0.102: `past/` (what was said in earlier chats: `search.py` decides whether a message asks for it and finds it, `turn.look` is the one entry the chat calls).
   An online model gets none of it unless `memory.past_api` is on, nor a reply that was made with it (`Conversation.context_messages(without_past=True)`).
+- Since 0.103: `core/evidence.py` (how each local reply came about, kept in `<data>/evidence` for finding faults; read it with `scripts/read_evidence.py`).
+  No page and no model may read it. A new kind of request says what it is for (`client.send(..., what=)`); a new rule that answers a message emits `chat.decided`.
+  What stands in it is private: never into code, tests, documents or commits.
 - Since 0.88: `llm/answer_now.py` (begins the reply for a model whose thinking llama.cpp cannot end; used by `ChatSession._begins`, trial in
   `scripts/answer_now_trial.py`; since 0.89 also for what `thinking.at_once` calls easy). `/v1/...control` answers "success" for such a model and does nothing.
 - Since 0.87: `core/abilities.py` (what Arnold can and cannot do, one line each with its state now; a new ability or switch needs its line here

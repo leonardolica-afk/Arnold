@@ -61,7 +61,7 @@ class ReadAhead(QObject):
         """``extra``: the fields of the real request, because some of them change how the prompt is written."""
         self.stop()
         fields = {k: v for k, v in (extra or {}).items() if k != "return_progress"}
-        request = self.client.send(endpoint, messages, stream=False, temperature=0.0, max_tokens=1, extra=fields or None)
+        request = self.client.send(endpoint, messages, stream=False, temperature=0.0, max_tokens=1, extra=fields or None, what="read ahead")
         self._request, self._began = request, time.monotonic()
         request.finished.connect(lambda result, r=request: self._over(r, result))
 

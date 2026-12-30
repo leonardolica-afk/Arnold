@@ -127,6 +127,9 @@ class Services(QObject):
         from .core.mind import MindWatcher
 
         self.mind = MindWatcher(self.chat, self.speech, self.model_said, parent=self)  # how each reply came about (Home draws it)
+        from .core.evidence import Evidence
+
+        self.evidence = Evidence(self, self)              # ... and what is kept of it on the disk, for mending Arnold
         self._greet_pending = False
         self._greet_timer = QTimer(self)
         self._greet_timer.setSingleShot(True)
@@ -459,6 +462,7 @@ class Services(QObject):
         self.downloads.shutdown()
         self.hub.shutdown()
         self._pending_load = None
+        self.evidence.close()
         self.monitor.shutdown()
         self.vault.lock()
         self.runtime.shutdown()
