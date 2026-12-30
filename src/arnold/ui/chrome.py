@@ -223,6 +223,9 @@ class NavRail(QWidget):
             return
         self.buttons[key].setChecked(True)
         self.current = key
+        if not animated:                 # at once: the page left behind keeps no light either
+            for k, b in self.buttons.items():
+                b.anim.track("checked").set(1.0 if k == key else 0.0)
         self._retarget(animated)
         if emit:
             self.selected.emit(key)

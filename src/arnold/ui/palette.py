@@ -6,6 +6,9 @@ in the base's family and the far, warm ones are the exception. How light each st
 here, so that the two most alike of the eight are as far apart as they can be, for readers who see all colours and for those who
 do not see red or green. Colour in OKLCH (equal steps look equal), colour blindness after Machado et al. (2009).
 
+Charts fill whole areas, not dots: ``CHART`` keeps the hues and stays in the middle of the light, in an order that keeps
+neighbours (and any two of the first four) apart. The page has the same eight (web/core.js; a test compares them).
+
 Never more than eight: what comes after them is grey and has its name. Signals (warning, error, good) are not made here.
 """
 from __future__ import annotations
@@ -125,6 +128,10 @@ def steps(base: float = HUE, spread: float = 1.0, strength: float = 1.0) -> tupl
         if score > best:
             best, found = score, pick
     return tuple(table[i][level] for i, level in enumerate(found))
+
+
+# (which hue, how light): found by trying every order and lightness against apart(); tests/test_palette.py holds it to that
+CHART = tuple(oklch(light, 0.115, (HUE + _AWAY[k]) % 360) for k, light in ((0, 0.70), (5, 0.73), (4, 0.58), (3, 0.58), (6, 0.73), (2, 0.58), (7, 0.58), (1, 0.70)))
 
 
 def ramp(n: int, base: float = HUE, strength: float = 1.0) -> list[str]:

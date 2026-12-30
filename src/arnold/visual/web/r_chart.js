@@ -20,7 +20,7 @@
     splitLine: {lineStyle: {color: HAIR, width: 1}},
     nameTextStyle: {color: "#8f9dab", fontSize: 11.5}
   };
-  var SEQ = ["#10202f", "#17456b", "#2269a8", "#3f93dc", "#8cc4f4", "#d9ecfc"], DIV = ["#6db3f0", "#256aa5", "#28313a", "#a04c20", "#f08a50"];
+  var SEQ = ["#10202f", "#0a495f", "#007092", "#269bc5", "#88c8e4", "#d9ecfc"], DIV = ["#65b8dc", "#057092", "#28313a", "#9a5036", "#e98c6c"];
   var PARTS = ["pie", "donut", "rose", "funnel", "treemap", "sunburst"], CLOUDS = ["scatter", "trend", "bubble", "xy"];
   var NAMES = {bar: "Columns~Colunas", bar_horizontal: "Bars~Barras", bar_grouped: "Side by side~Lado a lado", bar_stacked: "Stacked~Empilhado",
     line: "Line~Linha", area: "Area~Área", area_stacked: "Stacked area~Área empilhada", combo: "Combined~Combinado", pie: "Pie~Pizza",
@@ -427,7 +427,7 @@
     if (kind === "funnel") {
       // steps of one process, not kinds of things: one hue, lighter as fewer remain
       var most = Math.max.apply(null, data.map(function (x) { return x.value; })) || 1;
-      data.forEach(function (x) { x.itemStyle = {color: along(["#1b4f7d", "#338ced"], x.value / most)}; x.label = {color: "#f4f8fb"}; });
+      data.forEach(function (x) { x.itemStyle = {color: along(["#03546e", "#009ac7"], x.value / most)}; x.label = {color: "#f4f8fb"}; });
       o.series = moving([{type: "funnel", data: data.slice().sort(function (a, b) { return b.value - a.value; }), left: "8%", width: "84%",
                    top: box.menu ? 44 : 10, bottom: 10, gap: 3, sort: "descending", label: {position: "inside", color: "#f2f6fa", fontWeight: 600,
                    fontSize: 12.5, width: Math.max(60, width * 0.5), overflow: "truncate",
@@ -460,7 +460,7 @@
     var deep = spec.items.some(function (x) { return x.children; }), top = Math.max.apply(null, spec.items.map(function (x) { return x.value; })) || 1;
     var plain = !deep && spec.items.length > 8;             // many tiles of one kind: size and depth of one hue say "how much"
     var data = spec.items.map(function (x, i) {
-      var color = plain ? along(["#1a4a75", "#338ced", "#7dbdf5"], x.value / top) : hue(i), node = {name: x.label, value: Math.max(0, x.value), itemStyle: {color: color, borderColor: color}, label: {color: inkOn(color)}, upperLabel: {color: inkOn(color)}};
+      var color = plain ? along(["#054f67", "#009ac7", "#77c2e3"], x.value / top) : hue(i), node = {name: x.label, value: Math.max(0, x.value), itemStyle: {color: color, borderColor: color}, label: {color: inkOn(color)}, upperLabel: {color: inkOn(color)}};
       if (x.children) node.children = x.children.map(function (c, j) { var tone = AV.mix(color, "#0b1016", 0.12 + 0.3 * j / Math.max(1, x.children.length)); return {name: c.label, value: Math.max(0, c.value), itemStyle: {color: tone}, label: {color: inkOn(tone)}}; });
       return node;
     });

@@ -207,6 +207,8 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * Colours come from `ui/palette.py` (0.83): hue, spread and strength are chosen, lightness is solved so that any two of the eight steps stay
   apart, also for colour-blind eyes. `fit.CATEGORIES` holds steps of the default palette as plain values (a test compares them). A ninth
   group is grey; an order (how sure, how new) is one hue from dim to bright. Never pick a new colour for a group by hand.
+* Charts take `palette.CHART` (0.91): the same eight hues, lightness in the middle because a bar fills an area, in an order that keeps
+  neighbours and any two of the first four apart. `web/core.js` holds the same eight as `AV.PALETTE`; a test compares them.
 * **In a turn (0.73)**, `turn.py` is the only door between the chat and the vault. `may_read(services, reader, kind)`: the switches
   `knowledge.core` and `knowledge.cortex`; an API model only with both `privacy.share_profile_with_api` and `knowledge.share_with_api`.
 

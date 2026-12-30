@@ -21,9 +21,9 @@
   "use strict";
   var AV = window.AV = window.AV || {};
   AV.renderers = AV.renderers || {};
-  /* Categories of data: eight hues in a fixed order. The order keeps neighbours apart for colour-blind
+  /* Categories of data: the application's own eight (ui/palette.py, CHART; a test compares them). The order keeps neighbours apart for colour-blind
      readers and every step has at least 3:1 contrast on the dark stage (checked with a palette validator). */
-  AV.PALETTE = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
+  AV.PALETTE = ["#3facd6", "#cf9e4c", "#8f66ad", "#4a8c4e", "#e088ab", "#6375be", "#b36043", "#2eb5a4"];
   /* Light on dark: brighter inks for glowing lines and marks that also carry a written label. */
   AV.GLOW = ["#8fd0ff", "#ffc46b", "#5ee0c4", "#ff8fb1", "#b39dff", "#ff9b73", "#9be38a", "#7fa8ff"];
   AV.ACCENT = "#9bdfff";
@@ -197,9 +197,9 @@
     var parts = String(s == null ? "" : s).split("~");
     return lang === "pt" && parts.length > 1 ? parts[1] : parts[0];
   };
-  /* Magnitude: one hue, dark to light for low to high (the sequential blue of the dataviz palette, stepped
+  /* Magnitude: one hue, dark to light for low to high (Arnold's blue, stepped
      for a dark stage). Surfaces and maps read "more" the same way; never a rainbow. */
-  AV.RAMP = ["#0f4a96", "#1757ac", "#2370cd", "#338ced", "#6aabf1", "#9dc8f7", "#cce3fd"];
+  AV.RAMP = ["#025570", "#076381", "#0a7da1", "#009ac7", "#56b3da", "#95cde7", "#cce3fd"];
   AV.ramp = function (t) {                          // [r, g, b] at t in 0..1
     t = Math.max(0, Math.min(1, isFinite(t) ? t : 0.5)) * (AV.RAMP.length - 1);
     var i = Math.min(AV.RAMP.length - 2, Math.floor(t)), f = t - i;

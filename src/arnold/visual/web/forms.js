@@ -131,8 +131,8 @@
     var q = flat ? plane(P, {y: {cats: P.cats}, x: {lo: s.lo, hi: s.hi, zero: 1}, right: 58, xname: P.spec.unit}) : plane(P, {x: {cats: P.cats}, y: {lo: s.lo, hi: s.hi, zero: 1}, yname: P.spec.y_label || P.spec.unit});
     v.forEach(function (x, i) {
       var g = P.g.append("g"), band = flat ? q.y.bandwidth() : q.x.bandwidth(), r = AV.clamp(band * 0.42, 3, 7), at = (flat ? q.y(i) : q.x(i)) + band / 2, c = P.hue(0);
-      if (flat) { line(g, q.x(0), at, q.x(x), at, "#3f6f9c", 2); dot(g, q.x(x), at, r, c); if (band > 8) P.text(q.x(x) + (x < 0 ? -r - 6 : r + 6), at, AV.short(x), {g: g, a: x < 0 ? "end" : "start", size: 11.5}); }
-      else { line(g, at, q.y(0), at, q.y(x), "#3f6f9c", 2); dot(g, at, q.y(x), r, c); }
+      if (flat) { line(g, q.x(0), at, q.x(x), at, "#36748d", 2); dot(g, q.x(x), at, r, c); if (band > 8) P.text(q.x(x) + (x < 0 ? -r - 6 : r + 6), at, AV.short(x), {g: g, a: x < 0 ? "end" : "start", size: 11.5}); }
+      else { line(g, at, q.y(0), at, q.y(x), "#36748d", 2); dot(g, at, q.y(x), r, c); }
       box(g, flat ? q.l : at - band / 2, flat ? at - band / 2 : q.t, flat ? q.r - q.l : band, flat ? band : q.b - q.t, "transparent");
       P.on(g, i, P.cats[i], P.val(x));
     });
@@ -335,7 +335,7 @@
     var ends = P.series.map(function (s) { return d3.extent(s.values); });
     P.cats.forEach(function (c, i) {
       var tr = AV.el("tr"); tr.setAttribute("data-i", i); tr.appendChild(AV.el("td", "", c)); tr.style.animationDelay = Math.min(400, i * 18) + "ms";
-      P.series.forEach(function (s, j) { var td = AV.el("td", "num", AV.fmt(s.values[i])), e = ends[j], both = e[0] < 0 && e[1] > 0, far = Math.max(-e[0], e[1]), k = both ? (s.values[i] + far) / (2 * far) : e[1] > e[0] ? (s.values[i] - e[0]) / (e[1] - e[0]) : 0.5, color = K.along(both ? K.DIV : ["#0e151c", "#143450", "#1f5f98", "#3385cd"], k); td.style.background = color; td.style.color = K.inkOn(color); tr.appendChild(td); });
+      P.series.forEach(function (s, j) { var td = AV.el("td", "num", AV.fmt(s.values[i])), e = ends[j], both = e[0] < 0 && e[1] > 0, far = Math.max(-e[0], e[1]), k = both ? (s.values[i] + far) / (2 * far) : e[1] > e[0] ? (s.values[i] - e[0]) / (e[1] - e[0]) : 0.5, color = K.along(both ? K.DIV : ["#0e151c", "#0c3747", "#056584", "#0d8db6"], k); td.style.background = color; td.style.color = K.inkOn(color); tr.appendChild(td); });
       tr.addEventListener("click", function () { P.pick(i); }); body.appendChild(tr);
     });
     head.appendChild(h); t.appendChild(head); t.appendChild(body); hold.appendChild(t); P.el.appendChild(hold);
@@ -343,7 +343,7 @@
 
   /* A dial with named bands and a needle, for one reading that is good, fair or poor. */
   shape("gauge_bands", function (P) {
-    var s = P.spec, lo = s.min == null ? 0 : s.min, hi = s.max == null ? 100 : s.max, H = P.bottom - P.top, R = Math.min(P.w / 2 - 60, (H - 62) / 1.08), cx = P.w / 2, cy = P.top + (H + R * 0.94) / 2 - 8, a = function (v) { return -Math.PI / 2 + Math.PI * (AV.clamp(v, lo, hi) - lo) / ((hi - lo) || 1); }, g0 = P.g.append("g").attr("transform", "translate(" + cx + "," + cy + ")"), from = lo, B = s.bands.slice(), ramp = ["#1a4a75", "#2f7fcc", "#8cc4f4"], here = B.filter(function (b) { return s.value <= b.to; })[0];
+    var s = P.spec, lo = s.min == null ? 0 : s.min, hi = s.max == null ? 100 : s.max, H = P.bottom - P.top, R = Math.min(P.w / 2 - 60, (H - 62) / 1.08), cx = P.w / 2, cy = P.top + (H + R * 0.94) / 2 - 8, a = function (v) { return -Math.PI / 2 + Math.PI * (AV.clamp(v, lo, hi) - lo) / ((hi - lo) || 1); }, g0 = P.g.append("g").attr("transform", "translate(" + cx + "," + cy + ")"), from = lo, B = s.bands.slice(), ramp = ["#054f67", "#0d88b0", "#88c8e4"], here = B.filter(function (b) { return s.value <= b.to; })[0];
     if (B[B.length - 1].to < hi) B.push({to: hi});
     B.forEach(function (b, i) {
       var g = g0.append("g"), m = (a(from) + a(b.to)) / 2, c = K.along(ramp, B.length > 1 ? i / (B.length - 1) : 0.5), side = Math.abs(Math.sin(m)) < 0.2 ? "middle" : m < 0 ? "end" : "start";
@@ -374,7 +374,7 @@
     }
     placed.forEach(function (p) {
       var k = top === lo ? 0.6 : (p.d.v - lo) / (top - lo), g = P.g.append("g");
-      g.append("text").attr("x", W / 2 + p.cx).attr("y", P.top + H / 2 + p.cy).attr("text-anchor", "middle").attr("dominant-baseline", "central").attr("font-size", p.size).attr("font-weight", 600).attr("fill", K.along(["#6f8ba5", "#7fb9ee", "#e4f1fd"], k)).text(p.d.t);
+      g.append("text").attr("x", W / 2 + p.cx).attr("y", P.top + H / 2 + p.cy).attr("text-anchor", "middle").attr("dominant-baseline", "central").attr("font-size", p.size).attr("font-weight", 600).attr("fill", K.along(["#6d8d9c", "#78bedd", "#e4f1fd"], k)).text(p.d.t);
       P.on(g, p.d.i, p.d.t, P.val(p.d.v));
     });
   });

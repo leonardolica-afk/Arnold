@@ -105,7 +105,11 @@ class VaultPage(QWidget):
         self.lock_error = label("", "error")
         self.lock_error.hide()
         card.box.addWidget(self.lock_error)
-        lv.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
+        middle = QHBoxLayout()               # (centred by an alignment, it got the height of its text at the page's width)
+        middle.addStretch(1)
+        middle.addWidget(card)
+        middle.addStretch(1)
+        lv.addLayout(middle)
         lv.addStretch(2)
         self.stack.addWidget(locked)                 # index 0
 

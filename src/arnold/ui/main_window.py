@@ -169,6 +169,7 @@ class MainWindow(QMainWindow):
         self.header.mark.set_source(self.stage)
         self.float_chat = FloatingChat(self.desk, services, self.visuals.submit)
         self.bubble.clicked.connect(self.float_chat.toggle)
+        self.float_chat.opened.connect(self.bubble.hold)
         self.float_chat.go_home.connect(self._float_to_home)
         self.monitor = MonitorPanel(self.content, services)
         self.monitor.asked.connect(self._take_advice)
@@ -320,8 +321,7 @@ class MainWindow(QMainWindow):
     def _place_floating(self) -> None:
         """The chat bubble lives on every page but Home (Home has the chat pane)."""
         on_home = self.stack.currentWidget() is self.home
-        r = self.desk.rect()
-        self.bubble.move(r.width() - self.bubble.width() - 24, r.height() - self.bubble.height() - 24)
+        self.bubble.place()
         self.bubble.setVisible(not on_home)
         self.bubble.raise_()
         if on_home and self.float_chat.is_open:

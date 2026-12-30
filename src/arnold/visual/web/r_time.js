@@ -277,15 +277,16 @@
     }
     /* One lane per group, bars for spans and dots for moments, stacked where they would overlap. */
     function strips() {
-      var names = G.names.length > 1 ? G.names.concat(E.some(function (x) { return !x.e.group; }) ? [null] : []) : [null], named = names[0] !== null, side = named && W > 700 ? 128 : 0, left = side + 14, width = Math.max(W, W * zoom), room = width - left - (W > 700 ? 150 : 90), between = named && !side ? 26 : 6, y = named && !side ? 26 : 8, k = 0;
+      var names = G.names.length > 1 ? G.names.concat(E.some(function (x) { return !x.e.group; }) ? [null] : []) : [null], named = names[0] !== null, side = named && W > 700 ? 128 : 0, left = side + (side ? 14 : 24), width = Math.max(W, W * zoom), room = width - left - (W > 700 ? 150 : 90), between = named && !side ? 26 : 6, y = named && !side ? 26 : 8, k = 0;
       pins.textContent = ""; wide = width; sheet.style.width = width + "px";
       // first find how many rows every lane needs, then give them the height there is
       var plan = names.map(function (g) {
         var ends = [], put = [];
         order.filter(function (x) { return !named || (x.e.group || null) === g; }).forEach(function (x) {
           var a = X(x, room, left), len = scale ? Math.max(0, room * (x.u - x.t) / (hi - lo)) : 0, text = AV.textWidth(x.e.label, 13, 500) + 22, inside = len > text + 8, need = inside ? len : len + text + (len ? 6 : 14), r = 0;
-          while (ends[r] != null && ends[r] > a - 8) r++; ends[r] = a + need;
-          put.push({x: x, a: a, len: len, inside: inside, r: r});
+          var back = !inside && a + need > width - 4 && a - text > left, from = back ? a - text - 8 : a;      // no room to the right of it: its name stands at the left
+          while (ends[r] != null && ends[r] > from - 8) r++; ends[r] = back ? a + len + 8 : a + need;
+          put.push({x: x, a: a, len: len, inside: inside, back: back, r: r});
         });
         return {g: g, put: put, rows: Math.max(1, ends.length)};
       });
@@ -294,8 +295,8 @@
         var g = lane.g, y0 = y;
         lane.put.forEach(function (q) {
           var x = q.x, a = q.a, len = q.len, inside = q.inside, r = q.r;
-          var b = node(x, "strip", function (q) { q.appendChild(AV.el("i")); q.appendChild(AV.el("b", null, x.e.label)); }); b.classList.toggle("in", inside); b.classList.toggle("point", !len); b.firstChild.style.width = (len ? Math.max(6, len) : 12) + "px"; b.title = x.e.date + (x.e.end ? " – " + x.e.end : "") + "  " + x.e.label;
-          place(b, len ? a : a - 6, y + r * ROW + 4, k++);
+          var b = node(x, "strip", function (q) { q.appendChild(AV.el("i")); q.appendChild(AV.el("b", null, x.e.label)); }); b.classList.toggle("in", inside); b.classList.toggle("back", q.back); b.classList.toggle("point", !len); b.firstChild.style.width = (len ? Math.max(6, len) : 12) + "px"; b.title = x.e.date + (x.e.end ? " – " + x.e.end : "") + "  " + x.e.label;
+          place(b, q.back ? a + (len || 6) - b.offsetWidth : len ? a : a - 6, y + r * ROW + 4, k++);
         });
         var h = lane.rows * ROW + 8, band = AV.el("u"); band.style.cssText = "top:" + (y0 - 4) + "px;height:" + h + "px"; pins.appendChild(band);
         if (named) { var t = AV.el("s", null, g || T("Other~Outros")); t.style.cssText = side ? "top:" + (y0 - 4) + "px;height:" + h + "px;width:" + (side - 12) + "px" : "top:" + (y0 - 24) + "px"; t.style.setProperty("--c", g ? G.color({group: g}) : AV.color(0)); pins.appendChild(t); }

@@ -6,6 +6,7 @@ from test_monitor_panel import feed, window  # noqa: F401 - the window fixture
 from arnold.core import effort
 from arnold.core.config import ConfigStore
 from arnold.models.names import quant_of, short_name
+from arnold.ui import floating_chat
 from arnold.ui.model_bubble import Bubble
 
 
@@ -104,7 +105,7 @@ def test_a_docked_panel_moves_the_pages_over(window, qapp):  # noqa: F811
     assert window.desk.width() == p.x() == whole - p.width() and p.height() == window.content.height()
     window.show_page("models", animated=False)
     pump(qapp, 0.02)
-    assert window.bubble.x() + window.bubble.width() < p.x()                         # what floats on the page moves with it
+    assert window.bubble.x() + floating_chat.PEEK <= p.x() and window.bubble.parent() is window.desk      # what floats on the page moves with it (0.91: it rests half behind the desk's edge)
     p.set_width(p.width() + 60)
     assert window.desk.width() == whole - p.width()
     window._escape()

@@ -282,7 +282,7 @@ class ThoughtPanel(QWidget):
         self.legend = QLabel("", self.map)
         self.legend.setStyleSheet(f"color: {theme.FAINT}; font-size: 11px; background: transparent;")
         self.legend.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.view.behind, self.view.pad = theme.CHAT, (16, 16, 16, 30)
+        self.view.behind, self.view.pad = theme.CHAT, (16, 10 + self.switch.height() + 6, 16, 30)     # no bubble under the switch
         self.view.picked.connect(self.go_to)
         self.view.opened.connect(_open)
         self.map.installEventFilter(self)

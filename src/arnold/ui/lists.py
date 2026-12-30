@@ -14,7 +14,12 @@ from PySide6.QtWidgets import QListWidget, QStyle, QStyledItemDelegate, QStyleOp
 from . import theme
 
 SIDE, TOP, BETWEEN = 12, 9, 3
-WRAP = int(Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere)
+
+
+def _wrap(fm: QFontMetrics, text: str, width: int) -> int:
+    """Lines break between words; inside one only when it is wider than the whole line (a path, a link)."""
+    whole = max((fm.horizontalAdvance(w) for w in text.split()), default=0) <= width
+    return int(Qt.TextFlag.TextWordWrap if whole else Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere)
 
 
 class TwoLines(QStyledItemDelegate):
@@ -30,8 +35,9 @@ class TwoLines(QStyledItemDelegate):
     def _heights(self, index, width: int) -> tuple[int, int]:
         head, tail = self._parts(index)
         room = QRect(0, 0, max(40, width - 2 * SIDE), 10000)
-        a = QFontMetrics(self.first).boundingRect(room, WRAP, head).height()
-        return a, QFontMetrics(self.rest).boundingRect(room, WRAP, tail).height() if tail else 0
+        one, two = QFontMetrics(self.first), QFontMetrics(self.rest)
+        a = one.boundingRect(room, _wrap(one, head, room.width()), head).height()
+        return a, two.boundingRect(room, _wrap(two, tail, room.width()), tail).height() if tail else 0
 
     def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:  # noqa: N802
         view = self.parent()
@@ -55,11 +61,11 @@ class TwoLines(QStyledItemDelegate):
         at = QRect(r.left() + SIDE, r.top() + TOP, r.width() - 2 * SIDE, a + 2)
         p.setFont(self.first)
         p.setPen(QColor(theme.TEXT if live else theme.MUTED))
-        p.drawText(at, WRAP, head)
+        p.drawText(at, _wrap(p.fontMetrics(), head, at.width()), head)
         if tail:
             p.setFont(self.rest)
             p.setPen(QColor(theme.TEXT_2 if chosen else theme.MUTED))
-            p.drawText(QRect(at.left(), at.top() + a + BETWEEN, at.width(), b + 2), WRAP, tail)
+            p.drawText(QRect(at.left(), at.top() + a + BETWEEN, at.width(), b + 2), _wrap(p.fontMetrics(), tail, at.width()), tail)
         p.restore()
 
 
@@ -70,3 +76,9 @@ def two_lines(widget: QListWidget) -> QListWidget:
     widget.setResizeMode(QListWidget.ResizeMode.Adjust)            # a new width: new heights
     widget.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
     return widget
+
+
+def nothing_to_scroll(widget: QListWidget, empty: bool) -> None:
+    """A list that only says that it is empty has no scroll bar, however low the window makes it."""
+    policy = Qt.ScrollBarPolicy
+    widget.setVerticalScrollBarPolicy(policy.ScrollBarAlwaysOff if empty else policy.ScrollBarAsNeeded)

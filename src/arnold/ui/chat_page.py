@@ -697,7 +697,9 @@ class ChatPage(QWidget):
         selected = 0
         for choice in core_choices(self.s.config, self.s.registry):     # the Overview's CORE lists the same
             self.selector.addItem(choice.label, choice)
-            if choice.kind == "local":
+            if choice.kind == "off":
+                self.selector.setItemData(self.selector.count() - 1, "No model", SHORT)
+            elif choice.kind == "local":
                 e = self.s.registry.get(choice.ident)
                 self.selector.setItemData(self.selector.count() - 1, f"{short_name(display_name(e))} · {quant_of(e)}".rstrip(" ·"), SHORT)
             if choice.current:

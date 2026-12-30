@@ -1,5 +1,7 @@
 """The floating chat: on every page but Home, a round button with Arnold's mark in the bottom-right
-corner opens a compact chat (360 × 480) anchored above it.
+corner opens a compact chat (360 × 480) anchored above it. At rest the button stands half behind the window's
+edge, inside the margin every page keeps, so it covers nothing; under the pointer, with the keyboard or while
+its chat is open it comes out whole.
 
 It is the same conversation as Home's chat pane (``services.chat``): messages typed here go through
 the same ``submit`` path, replies stream in here and in the pane alike. "Go to Home Visuals" switches
@@ -17,13 +19,14 @@ from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect, 
 
 from ..visual import claims
 from . import at_work, icons, motion, theme
-from .animated import driver, reduced_motion
+from .animated import Anim, driver, reduced_motion
 from .blocks import BlockView
 from .chrome import IconButton
 from .widgets import ScrollColumn, label
 
 STIFFNESS, DAMPING, MASS = 340.0, 24.0, 0.9
 POP_W, POP_H, BUBBLE = 360, 480, 52
+PEEK = 28                                   # what shows of the button at rest: less than the margin of a page (theme.PAGE)
 
 
 def spring_step(x: float, v: float, target: float, dt: float) -> tuple[float, float]:
@@ -35,7 +38,8 @@ def spring_step(x: float, v: float, target: float, dt: float) -> tuple[float, fl
 
 
 class ChatBubble(QAbstractButton):
-    """52 px round button: Arnold's eye, small (the home eye's own state and motion), and a status dot."""
+    """52 px round button: Arnold's eye, small (the home eye's own state and motion), and a status dot. ``place`` puts it
+    in its corner; how far it is out follows the pointer, the keyboard and the chat it opens (``held``)."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -45,18 +49,45 @@ class ChatBubble(QAbstractButton):
         self.eye = MiniEye(BUBBLE - 10, self)
         self.eye.move(5, 5)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setToolTip("Chat with Arnold")
         self.setAccessibleName("Open the chat")
         self.status = theme.GOOD
-        self._hover = False
+        self._hover = self._held = False
+        self.anim = Anim(self, on_frame=lambda _now: self.place())
+        self.anim.track("out", 0.0)
 
     def enterEvent(self, e) -> None:  # noqa: N802
         self._hover = True
-        self.update()
+        self._turn()
 
     def leaveEvent(self, e) -> None:  # noqa: N802
         self._hover = False
+        self._turn()
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        super().focusInEvent(e)
+        self._turn()
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802
+        super().focusOutEvent(e)
+        self._turn()
+
+    def hold(self, on: bool) -> None:
+        """Its chat is open: the button stays out."""
+        self._held = on
+        self._turn()
+
+    def _turn(self) -> None:
+        self.anim.go("out", 1.0 if self._hover or self._held or self.hasFocus() else 0.0, 200, motion.RELEASE)
         self.update()
+
+    def place(self) -> None:
+        """Out, it touches the edge: the pointer that called it stays on it."""
+        parent = self.parentWidget()
+        if parent is not None:
+            shown = PEEK + (BUBBLE - PEEK) * self.anim.value("out")
+            self.move(round(parent.width() - shown), parent.height() - BUBBLE - 24)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -71,7 +102,7 @@ class ChatBubble(QAbstractButton):
             icons.paint_mark(p, QRectF(15, 14, 22, 22), QColor(theme.TEXT))
         p.setPen(QPen(QColor("#111620"), 2))
         p.setBrush(QColor(self.status))
-        p.drawEllipse(QPointF(BUBBLE - 11, 11), 5, 5)
+        p.drawEllipse(QPointF(11, 11), 5, 5)            # at the side that is always seen
 
 
 class _Reply(QWidget):
@@ -97,6 +128,7 @@ class _Reply(QWidget):
 
 class FloatingChat(QFrame):
     go_home = Signal()
+    opened = Signal(bool)
 
     def __init__(self, parent: QWidget, services, submit: Callable[[str], bool]) -> None:
         super().__init__(parent)
@@ -228,6 +260,7 @@ class FloatingChat(QFrame):
     # -- open / close on a spring --------------------------------------------------------------------
     def open_popover(self) -> None:
         self.is_open = True
+        self.opened.emit(True)
         if self._dirty:
             self.render()
         self.show()
@@ -237,6 +270,7 @@ class FloatingChat(QFrame):
 
     def close_popover(self) -> None:
         self.is_open = False
+        self.opened.emit(False)
         self._animate(0.0)
 
     def toggle(self) -> None:

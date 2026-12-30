@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetI
 from ..core.memory import human_bytes
 from . import theme
 from .forms import Group, SwitchRow
-from .lists import two_lines
+from .lists import nothing_to_scroll, two_lines
 from .widgets import button, label, page_header
 
 
@@ -128,10 +128,10 @@ class MemoryPage(QWidget):
             return
         rules = [m for m in mems if m["kind"] == "procedural"]
         facts = [m for m in mems if m["kind"] != "procedural"]
-        for widget, items, none in ((self.rules, rules, "No standing rules yet: say \u201cnever \u2026\u201d or "
-                                     "\u201calways \u2026\u201d and Arnold keeps it."),
-                                    (self.memories, facts, "No memories yet: tell Arnold about yourself (\u201cmy "
-                                     "name is \u2026\u201d, \u201cremember that \u2026\u201d).")):
+        for widget, items, none in ((self.rules, rules, "No rules yet: say \u201cnever \u2026\u201d or "
+                                     "\u201calways \u2026\u201d."),
+                                    (self.memories, facts, "No memories yet: say \u201cremember "
+                                     "that \u2026\u201d.")):
             widget.clear()
             for m in items:
                 how = "learned" if m.get("origin") == "auto" else m["kind"]
@@ -145,6 +145,7 @@ class MemoryPage(QWidget):
                 empty = QListWidgetItem(none if not query else "Nothing matches.")
                 empty.setFlags(Qt.ItemFlag.NoItemFlags)
                 widget.addItem(empty)
+            nothing_to_scroll(widget, not items)
         self.events.clear()
         for e in events:
             text = (e.get("text") or "").strip().replace("\n", " ")
@@ -155,6 +156,7 @@ class MemoryPage(QWidget):
                                     "replies and browser tasks appear here as they happen.")
             empty.setFlags(Qt.ItemFlag.NoItemFlags)
             self.events.addItem(empty)
+        nothing_to_scroll(self.events, not events)
         text = (f"{_count(len(rules), 'rule')} · {_count(len(facts), 'memory', 'memories')} · "
                 f"{_count(stats['events'], 'event')}"
                 + (f" · since {stats['first_event'][:10]}" if stats.get("first_event") else ""))

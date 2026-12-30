@@ -21,10 +21,10 @@ from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 from . import icons, motion, theme
 from .animated import ms, reduced_motion
 from .motion import GestureTrack
+from .palette import CHART
 
-PART_COLORS = {"window": "#338ced", "drawing": "#e76624", "core": "#00a888", "cortex": "#d28e05", "voice": "#e24d8b",
-               "decision": "#0aac23", "browser": "#9887ef", "other": "#eb6263", "rest": "#4b5763"}
-CPU_INK, GPU_INK = "#c58f4e", "#29a3bf"          # two series, never the colours of parts
+PART_COLORS = dict(zip(("window", "drawing", "core", "cortex", "voice", "decision", "browser", "other"), CHART), rest="#4b5763")
+CPU_INK, GPU_INK = "#e6c48f", "#a5def2"          # two series, lighter than any part: never taken for one
 TRACK = QColor(255, 255, 255, 15)
 LINE = QColor(255, 255, 255, 20)
 GLIDE_MS = 620

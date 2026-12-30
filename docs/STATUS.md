@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-30 (cj): 0.91 pre-alpha — nothing in the way
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's eye on it in the running app.**
+
+| item | result |
+|---|---|
+| Asked by the owner | "Fix them all": the list of interface points found on pictures of every page (960x620 and 1600x900) |
+| Chat button | rests in the page's margin (`floating_chat.PEEK`), comes out for pointer, Tab and its open chat; compared with everything visible on every page |
+| Charts | `palette.CHART`: the hues of the notes map, in the page, the previews and the Performance panel; first four colours 19.2 apart (9.8 before), for colour-blind eyes 10.4 (3.5 before) |
+| Timeline | names turn to the left where the right edge would cut them |
+| Small windows | empty lists (words whole, no scroll bar), thought map (strip under the switch free), vault (card had the height of its text at the page's width), chat box ("No model") |
+| Not a fault | the Home icon looked lit on other pages only in the pictures (their clock stands still); a jump without animation now sets it at once |
+| Not proven | the running app; WebGL charts on the real graphics card |
+| Tests | `tests/test_interface_points.py`, 13 checks, all failed on 0.90; full suite 4706 of 4707, the one left was a test that expected the old place of the button (corrected, passes) |
+
 ## Checkpoint 2026-12-30 (ci): 0.90 pre-alpha — a history that keeps up
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's eye on the page in the running app.**

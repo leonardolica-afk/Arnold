@@ -51,7 +51,7 @@
   shape("pyramid", function (P) {
     var it = P.spec.items, n = it.length, H = P.bottom - P.top - 4, flat = it.every(function (x) { return x.value === it[0].value; }), wide = Math.min(P.w * (P.compact ? 0.96 : 0.62), H * 1.35), cx = P.compact ? P.w / 2 : wide / 2 + 8, row = H / n;
     it.forEach(function (x, i) {
-      var g = P.g.append("g"), y0 = P.top + row * i, y1 = y0 + row - 3, a = wide * i / n / 2, b = wide * (i + (row - 3) / row) / n / 2, color = K.along(["#9ccbf7", "#338ced", "#1b4f7d"], n > 1 ? i / (n - 1) : 0.5), room = a + b - 22, label = x.label;
+      var g = P.g.append("g"), y0 = P.top + row * i, y1 = y0 + row - 3, a = wide * i / n / 2, b = wide * (i + (row - 3) / row) / n / 2, color = K.along(["#97cfe8", "#009ac7", "#03546e"], n > 1 ? i / (n - 1) : 0.5), room = a + b - 22, label = x.label;
       g.append("path").attr("d", "M" + (cx - a) + "," + y0 + "L" + (cx + a) + "," + y0 + "L" + (cx + b) + "," + y1 + "L" + (cx - b) + "," + y1 + "Z").attr("fill", color).attr("stroke", color).attr("stroke-width", 3).attr("stroke-linejoin", "round");
       var y = (y0 + y1) / 2 + (i ? 0 : row * 0.12), said = flat ? label : label + "  " + AV.short(x.value) + P.unit;
       if (AV.textWidth(said, 13) <= room) P.text(cx, y, said, {g: g, a: "middle", size: 13, bold: 1, fill: K.inkOn(color)});
@@ -64,7 +64,7 @@
   // -- stacks --------------------------------------------------------------------------------------------------------
   shape("bar_diverging", function (P) {
     var n = P.series.length, signed = P.series.some(function (s) { return s.values.some(function (v) { return v < 0; }); }), odd = n % 2 === 1;
-    var colors = signed ? hues(P) : P.series.map(function (_, i) { var t = n === 1 ? 1 : i / (n - 1); return odd && i === (n - 1) / 2 ? "#5b6874" : t < 0.5 ? K.along(["#e2712f", "#a5562c"], t * 2) : K.along(["#2f6ea8", "#4ba0f5"], t * 2 - 1); });
+    var colors = signed ? hues(P) : P.series.map(function (_, i) { var t = n === 1 ? 1 : i / (n - 1); return odd && i === (n - 1) / 2 ? "#5b6874" : t < 0.5 ? K.along(["#d57958", "#9f5940"], t * 2) : K.along(["#187596", "#29aad8"], t * 2 - 1); });
     P.legend(names(P), colors);
     var rows = P.cats.map(function (_, i) {
       var v = P.series.map(function (s) { return s.values[i]; }), left = 0, right = 0, out = [];
@@ -171,7 +171,7 @@
     var it = P.spec.items.filter(function (x) { return x.value > 0; }), sum = d3.sum(it, function (x) { return x.value; }), H = P.bottom - P.top, R = Math.min(H, P.w) / 2 - 4, g0 = P.g.append("g").attr("transform", "translate(" + P.w / 2 + "," + (P.top + H / 2) + ")"), many = it.length > 8, top = d3.max(it, function (x) { return x.value; });
     AV.cells(it.map(function (x) { return x.value; }), R, 140).forEach(function (poly, k) {
       if (poly.length < 3) return;
-      var i = P.spec.items.indexOf(it[k]), c = many ? K.along(["#1a4a75", "#338ced", "#7dbdf5"], it[k].value / top) : P.hue(i), g = g0.append("g"), m = d3.polygonCentroid(poly), hit = poly.map(function (p, j) { return [p, poly[(j + 1) % poly.length]]; }).filter(function (e) { return e[0][1] < m[1] !== e[1][1] < m[1]; }).map(function (e) { return e[0][0] + (m[1] - e[0][1]) / (e[1][1] - e[0][1]) * (e[1][0] - e[0][0]); }), room = 2 * Math.min(m[0] - d3.min(hit), d3.max(hit) - m[0]) - 12;
+      var i = P.spec.items.indexOf(it[k]), c = many ? K.along(["#054f67", "#009ac7", "#77c2e3"], it[k].value / top) : P.hue(i), g = g0.append("g"), m = d3.polygonCentroid(poly), hit = poly.map(function (p, j) { return [p, poly[(j + 1) % poly.length]]; }).filter(function (e) { return e[0][1] < m[1] !== e[1][1] < m[1]; }).map(function (e) { return e[0][0] + (m[1] - e[0][1]) / (e[1][1] - e[0][1]) * (e[1][0] - e[0][0]); }), room = 2 * Math.min(m[0] - d3.min(hit), d3.max(hit) - m[0]) - 12;
       g.append("path").attr("d", "M" + poly.map(function (p) { return p[0].toFixed(1) + "," + p[1].toFixed(1); }).join("L") + "Z").attr("fill", c).attr("stroke", SURFACE).attr("stroke-width", 3).attr("stroke-linejoin", "round");
       if (room > 34) { P.text(m[0], m[1] - 7, it[k].label, {g: g, a: "middle", bold: 1, max: room, size: 12.5, fill: K.inkOn(c)}); P.text(m[0], m[1] + 10, share(it[k].value, sum), {g: g, a: "middle", size: 12, fill: K.inkOn(c)}); }
       P.on(g, i, it[k].label, [P.val(it[k].value), share(it[k].value, sum)]);
@@ -247,7 +247,7 @@
   });
 
   shape("tile_map", function (P) {
-    var it = P.spec.tiles, v = it.map(function (t) { return t.value; }), lo = d3.min(v), hi = d3.max(v), both = lo < 0 && hi > 0, far = Math.max(-lo, hi), c0 = d3.min(it, function (t) { return t.col; }), r0 = d3.min(it, function (t) { return t.row; }), cols = d3.max(it, function (t) { return t.col; }) - c0 + 1, rows = d3.max(it, function (t) { return t.row; }) - r0 + 1, ramp = both ? K.DIV : ["#12304a", "#1f5f98", "#3f93dc", "#8cc4f4", "#d9ecfc"];
+    var it = P.spec.tiles, v = it.map(function (t) { return t.value; }), lo = d3.min(v), hi = d3.max(v), both = lo < 0 && hi > 0, far = Math.max(-lo, hi), c0 = d3.min(it, function (t) { return t.col; }), r0 = d3.min(it, function (t) { return t.row; }), cols = d3.max(it, function (t) { return t.col; }) - c0 + 1, rows = d3.max(it, function (t) { return t.row; }) - r0 + 1, ramp = both ? K.DIV : ["#0b3342", "#056584", "#269bc5", "#88c8e4", "#d9ecfc"];
     P.ramp(ramp, AV.short(both ? -far : lo), AV.short(both ? far : hi) + P.unit);
     var H = P.bottom - P.top, s = Math.min(P.w / cols, H / rows, 92), x0 = (P.w - s * cols) / 2, y0 = P.top + (H - s * rows) / 2;
     it.forEach(function (t, i) {

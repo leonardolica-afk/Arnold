@@ -16,11 +16,12 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
 
 from ..visual import charts
 from . import icons, theme
+from .palette import CHART
 
 log = logging.getLogger(__name__)
 
 # the page's categorical colours, in their fixed order (web/core.js, AV.PALETTE)
-PALETTE = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263")
+PALETTE = CHART
 LINE, FAINT, INK = "#8fd0ff", "#33404c", "#afb9c3"
 
 _PLOTS = {"bar": "Bar chart~Gráfico de barras", "bar_horizontal": "Ranking~Ranking", "bar_grouped": "Grouped bars~Barras agrupadas",
@@ -701,7 +702,7 @@ def _lab_prism(p: QPainter, r: QRectF) -> None:
     c, h = r.center(), r.height()
     top, left, right = (c.x(), r.top() + 2), (c.x() - h * 0.5, r.bottom() - 2), (c.x() + h * 0.5, r.bottom() - 2)
     _line(p, [(r.left(), c.y() + h * 0.18), (c.x() - h * 0.2, c.y() + h * 0.02)], "#ffffff", 1.5)
-    for i, color in enumerate(("#eb6263", "#ffc46b", "#0aac23", "#338ced", "#9887ef")):
+    for i, color in enumerate(("#eb6263", "#ffc46b", "#4a8c4e", "#3facd6", "#8f66ad")):
         _line(p, [(c.x() + h * 0.18, c.y() + h * (0.0 + 0.02 * i)), (r.right(), c.y() + h * (0.06 + 0.09 * i))], color, 1.3)
     _line(p, [top, left, right, top], INK, 1.3)
 

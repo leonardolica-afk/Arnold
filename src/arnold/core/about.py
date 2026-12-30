@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.90"
+VERSION = "0.91"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.91", "2026-12-30", [
+        "The round chat button covers nothing any more: at rest it stands half behind the window's edge, in the margin every page keeps, and it comes out for the pointer, the Tab key and as long as its chat is open",
+        "Charts have the colours I use everywhere else, eight of them in an order that colour-blind eyes can tell apart; scales for \"how much\", the parts in the Performance panel and the small previews follow",
+        "On a timeline drawn to scale, a name that would run over the right edge stands at the left of its mark",
+        "Fixed in small windows: empty lists in Memory broke a word in two and showed scroll bars, a bubble of the thought map lay under the 2D and 3D switch, the two password fields of a new vault almost touched, and the chat's box could not say \"No model\"",
+    ]),
     ("0.90", "2026-12-30", [
         "Updates opens on the newest version, and a version has three views: a summary, an explanation in depth, and every change. Its pictures stand right under the words, and \"Show me how it works\" plays the first one on the stage",
         "My history is whole again: it had stopped at 0.67. Eight new chapters tell it up to today, every version since 0.68 has a summary, and 0.68 and 0.69 have the reports they never had",
@@ -852,7 +858,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.90 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.91 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "
