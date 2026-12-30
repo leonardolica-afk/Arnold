@@ -233,7 +233,7 @@ def _entry_text(e: Entry, how: str, room: int) -> str:
     kind = KINDS[e.kind][0]
     when = ", ".join(x for x in (e.version if e.version not in ("", "0", "0.0") else "", e.date) if x)
     head = f"## {kind}: {e.title}" + (f" ({when})" if when else "")
-    body = [e.deep or e.plain] if how == DEEP else [e.plain]
+    body = [e.short, e.deep or e.plain] if how == DEEP else [e.short, e.plain]
     if how == NORMAL and e.deep:
         body.append("In detail: " + _cut(e.deep.replace("\n", " "), 320))
     if how != SIMPLE:
@@ -286,7 +286,7 @@ def for_cortex(text: str, library: Library, room: int = CORTEX_ROOM) -> str:
     found = find(text, library, 2)
     out, left = [], room
     for e in found.entries:
-        piece = _cut(e.plain.replace("\n", " "), min(left, 620))
+        piece = _cut((e.short or e.plain).replace("\n", " "), min(left, 620))
         if len(piece) > left or left < 160:
             break
         out.append(f"{e.title}: {piece}")
@@ -374,5 +374,6 @@ def answer(text: str, library: Library, portuguese: bool = False) -> str:
     out = []
     for e in found.entries[:1 if how != DEEP else 2]:
         body = e.deep or e.plain if how == DEEP else e.plain
+        body = f"{e.short}\n\n{body}" if e.short else body
         out.append(f"**{e.title}**\n\n{body}" + (f"\n\n{e.why}" if e.why and how != SIMPLE else ""))
     return lead + "\n\n".join(out)

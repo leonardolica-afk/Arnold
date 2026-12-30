@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.79",
+    short="The first word comes sooner. Short, easy messages get only a light thought, and a model that goes on thinking after it is told to stop is remembered and treated accordingly. When room appears on the graphics card, I load the big model again by myself while nobody is waiting.",
     deep="Before I ask the big model, I now decide how strongly it should think. A message of at most twelve words that asks for no careful work gets a light thought and a third of the time. Questions that ask to prove, compare, solve or plan keep the strength you set.\n"
          "Some models do not stop when they are told to. If one stays silent for six seconds after the order, I remember it. From then on it gets a light thought for everything but careful work, and when it still passes its time I ask again at once instead of waiting twelve seconds more.\n"
          "The second half is about place. While less than 85 percent of the big model is on the graphics card, I look every half minute whether clearly more of it would fit. After four such looks in a row, with nobody waiting, I load it again. A reply, speech, typing, a browser task, a test or a full-screen program comes first. "

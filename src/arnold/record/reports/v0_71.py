@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.71",
+    short="From here on, every version leaves a report: how the change works, what there was before, why, what it cost and how it was checked, with diagrams of its own. I explain a version from its report instead of from a line in a list. A test refuses a version without one.",
     deep="record/reports/ holds one file per version since 0.70 with a REPORT: how it works, what there was before, why, the cost, how it was checked, the files, and three to five diagrams made with draw.py. "
          "reports.every() finds the files; entries._version_entry merges each one with its lines of the changelog, so record.db, the search, the Updates page and both minds have it without another step. "
          "speak.views takes an entry's first two pictures, therefore the report's own come before the two made by anatomy.py (what the version touched, and all of me on that day).\n"

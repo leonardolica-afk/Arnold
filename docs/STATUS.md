@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-30 (ci): 0.90 pre-alpha — a history that keeps up
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's eye on the page in the running app.**
+
+| item | result |
+|---|---|
+| Asked by the owner | Updates showed nothing after 0.67: build the history from the data there is, and a RULE that every new version ends with its entry (release notes, summary, in depth, every change, visuals of its own) |
+| Cause | the page opened on the story, whose last chapter was 0.67; the reports of 0.70 to 0.89 stood one shelf further |
+| Page (`ui/updates_page.py`) | opens on the newest version; three views (Summary, In depth, All changes); pictures right under the words; "Show me how it works" plays the first one on the stage |
+| History | eight chapters for 0.69 to 0.90 (`record/story.py`), 22 summaries (`Report.short`), reports for 0.68 and 0.69 written from the checkpoints and commits of their days |
+| The rule | `record/complete.py`; asked by `tests/test_reports.py` for every version since 0.68 and by a hook before `git commit` (`.claude/settings.json`, `scripts/check_version_entry.py`); written in `AGENTS.md`, `CLAUDE.md` and the skill `version-report` |
+| Limit | the hook sees only commits made with Claude Code; versions 0.01 to 0.67 have chapters and changes, no summary |
+| Fixed on the way | in a wide window the page cut off long texts and hid the names of the pictures (height taken from the full width) |
+| Not proven | the page in the running app; a chapter told by a real model |
+| Tests | full suite 4690 of 4690 |
+
 ## Checkpoint 2026-12-30 (ch): 0.89 pre-alpha — easy questions, answered at once
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's own conversations in the running app.**

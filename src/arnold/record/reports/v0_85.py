@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.85",
+    short="Answers from online models arrive whole. A model that thinks first gets room for its thoughts on top of the reply, the thinking knob works for Google's and OpenAI's models, and a busy provider is waited for instead of ending the answer.",
     deep="A model that thinks before it answers spends its thoughts from the same allowance as its words. My allowance for a reply is 1,024 tokens, so a large online model could use all of it before the first word. "
          "Now such a model gets room for its thoughts on top: about 2,000, 8,000 or 24,000 tokens, by the position of the thinking knob, and never more than half of the context.\n"
          "The knob itself now speaks the word that Google and OpenAI use for it, reasoning_effort. Easy messages ask for little thought. Google's third and fourth generation cannot be told not to think at all, so \u201cat once\u201d means \u201cas little as possible\u201d there. A provider that refuses the word is asked again without it, once, and is not offered it again until I restart.\n"

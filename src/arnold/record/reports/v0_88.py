@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.88",
+    short="\u201cAnswer now\u201d works on the big model at last. This model cannot follow an order to stop thinking, so I begin its reply myself, and it can only go on from there. Before, you waited twelve seconds and then it thought again.",
     deep="My big model always thinks before it writes, and I used to ask it to stop in three ways: a budget of tokens, an order while it thinks, and a second request \u201cwithout thinking\u201d. Reading the source of llama.cpp b12977 showed that for this family none of them can work: the server knows no mark that ends its thoughts. It answers \u201csuccess\u201d to the order and does nothing.\n"
          "The same source shows a way that does work: when the list of messages ends with a reply that is already begun, the server closes the thought and lets the model go on from there. So I write the first line break of the answer myself (llm/answer_now.py).\n"
          "I do this only where the model shall not think at all: after \u201cAnswer now\u201d, after a thought that used up its time, in a greeting, and with \u201cAt once\u201d in Settings, Reasoning. An ordinary question still thinks first. If a begun reply brings nothing, I ask the usual way and do not try again until the next start.",

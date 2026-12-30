@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.74",
+    short="I can draw 80 types of chart, 52 of them new, and I choose better among them: the figures and the question both give points, and the menu says why a form was chosen. Charts that would mislead are refused. Any chart can be turned into every other form its data honestly allows.",
     deep="charts.py describes 52 new chart types by the shape of the data they need: a table, amounts, points, a grid, links, loose measurements, targets, sets, tasks or states. It holds their names, what they are for, what a model may write for them, and "
          "what is refused because it would mislead: a slope with three moments, a share below zero, a price whose low is above its close. chart_normalize.py reads what a model wrote loosely into those shapes.\n"
          "best.py picks the form. It first drops what cannot be drawn, then gives points for the shape of the data (time or names, how many, how far apart, whether it adds up to a hundred) and for what the question asks (a change, a rank, a share, a "

@@ -16,7 +16,7 @@ from arnold.core.config import ConfigStore
 from arnold.core.conversations import ConversationStore
 from arnold.core.credentials import CredentialStore
 from arnold.core.identity import Brain
-from arnold.record import ahead, anatomy, entries, speak, story
+from arnold.record import ahead, anatomy, complete, entries, speak, story
 from arnold.record import turn as self_turn
 from arnold.record.library import Library
 from arnold.record.model import KINDS
@@ -332,6 +332,27 @@ def test_the_story_and_the_map_of_today_are_current():
     assert checked_proposal(story.timeline()) and about.VERSION in ahead.now()["title"]
 
 
+def test_the_story_reaches_the_newest_version():
+    """Until 0.90 the last chapter told 0.67, and twenty-two versions stood behind it untold."""
+    assert complete.told_in_story(about.VERSION)
+    newest = story.CHAPTERS[-1]
+    assert story.shelf(newest).endswith(about.VERSION) and max(newest.date, newest.until) == about.RELEASED
+    told = [i for _name, ids in story.AGES for i in ids]
+    assert told == [c.id for c in story.CHAPTERS]                                            # each once, in order
+    events = story.timeline()["events"]
+    assert len(events) == len(story.AGES) <= about.TIMELINE_MAX and about.VERSION in events[-1]["detail"]
+    dates = [c.date for c in story.CHAPTERS]
+    assert dates == sorted(dates)
+    assert story.GROWTH[-1][0] in {v for v, _d, _n in about.CHANGELOG[:6]}                   # the figures of size are not months old
+
+
+def test_both_minds_start_a_version_from_its_summary(lib):
+    e = entries.by_id()[f"version.{about.VERSION}"]
+    assert e.short[:60] in speak.for_cortex(f"what changed in {about.VERSION}?", lib)
+    assert e.short[:60] in speak.for_core(f"what changed in {about.VERSION}?", lib)
+    assert e.short[:60] in speak.answer(f"what changed in {about.VERSION}?", lib)
+
+
 # -- the page, the map and the route ------------------------------------------------------------------------------------
 @pytest.fixture
 def services(qapp, isolated_data_dir, keyring_backend):
@@ -359,24 +380,70 @@ def _titles(page):
     return [page.list.item(i).text() for i in range(page.list.count())]
 
 
-def test_the_page_opens_on_the_newest_chapter_and_every_shelf_has_entries(page):
+def test_the_page_opens_on_the_newest_version_and_every_shelf_has_entries(page):
     from arnold.ui.updates_page import SHELVES
 
-    assert page.entry is entries.of_kind("chapter")[-1]
+    assert page.entry.id == f"version.{about.VERSION}" and page.tabs.current == "version"
     for shelf in SHELVES:
         page.tabs.select(shelf)
         assert page.list.count() == len(entries.of_kind(shelf)) and page.entry.kind == shelf
     page.tabs.select("version")
     assert page.entry.version == about.VERSION
+    page.tabs.select("chapter")
+    assert page.entry is entries.of_kind("chapter")[-1]                                     # the newest chapter first as well
 
 
 def test_an_entry_in_plain_words_and_in_depth(page):
     e = entries.by_id()["part.memory"]
     assert page.open_entry("part.memory") and page.tabs.current == "part" and page.text.text() == e.plain
+    assert [k for k, _n in page.views.items] == ["plain", "deep"]
     pictures = list(page._pictures)
-    page._set_deep("deep")
+    page.views.select("deep")
     assert page.text.text() == e.deep and page._pictures == pictures                  # only the words changed
     assert not page.where.isHidden() and not page.open_entry("part.none")
+
+
+def test_a_version_as_a_summary_in_depth_and_with_every_change(page):
+    e = entries.by_id()[f"version.{about.VERSION}"]
+    page.open_entry(e.id)
+    assert [n for _k, n in page.views.items] == ["Summary", "In depth", "All changes"]
+    pictures = list(page._pictures)
+    assert page.text.text() == e.short and not page.text.isHidden() and page.told.isHidden() and page.where.isHidden() and len(pictures) >= 5
+    page.views.select("deep")
+    assert page.text.text() == e.deep and page.told.isHidden() and not page.where.isHidden()
+    page.views.select("plain")
+    assert page.text.isHidden() and not page.told.isHidden()
+    page.show_entry("version.0.88")                                                          # the choice holds for the next version
+    assert page.views.current == "plain" and not page.told.isHidden()
+    page.show_entry("part.memory")
+    assert page.views.current == "plain" and page.text.text() == entries.by_id()["part.memory"].plain
+    page.open_entry("version.0.33")                                                          # from before the reports: its changes, no choice
+    assert page.views is None and not page.told.isHidden() and page.text.isHidden()
+
+
+def test_the_first_picture_of_a_version_has_a_button_of_its_own(page):
+    shown = []
+    page.show_visual.connect(lambda spec, ident: shown.append((spec["title"], ident)))
+    page.open_entry(f"version.{about.VERSION}")
+    page.play.click()
+    assert shown == [(page._pictures[0].spec["title"], f"version.{about.VERSION}")]
+    page.open_entry("version.0.33")
+    assert page.play is None
+
+
+def test_nothing_is_cut_on_a_wide_page(qapp, page):
+    """The column took its height from its full width, its text was narrower: the end of long texts and the names of the pictures were hidden."""
+    page.resize(1900, 1000)
+    page.open_entry(f"version.{about.VERSION}")
+    for view in ("short", "deep", "plain"):
+        page.views.select(view)
+        pump(qapp, 0.1)
+        shown = [w for w in [page.text, *page._pictures] if w.isVisible()]
+        assert all(w.height() >= (w.heightForWidth(w.width()) if w is page.text else w.minimumHeight()) for w in shown), view
+        boxes = [p.geometry() for p in page._pictures]
+        assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:]), view
+        holder = page._pictures[0].parentWidget()
+        assert boxes[-1].bottom() <= holder.rect().bottom() and holder.width() <= 760, view
 
 
 def test_reading_on_and_back(page):

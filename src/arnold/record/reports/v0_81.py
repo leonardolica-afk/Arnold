@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.81",
+    short="While my small mind makes its first guess, or while I search the web, the big one already reads the conversation. So it begins to think or to answer some seconds sooner. It does this only when it sits mostly on the graphics card and is in nobody's way.",
     deep="A reply of the big model has three waits: reading the conversation, thinking, writing. Up to now the reading began only when the small model had said its first take. Now the conversation goes to the big model at once, with the request to write a single word that nobody uses. "
          "The server keeps what it has read. When the first take is there, the real question goes out; it is the same text with a few lines more at the end, so only those lines are left to read. The same happens while I search the web.\n"
          "I read ahead only when it cannot make anything slower: the model runs here, at least half of it is on the graphics card, the small model is on the processor, and no test and no visual is using the big one. If the reading is not over when the take comes, the question waits behind it and nothing is read twice; the take then gets a little more time too. Stopping a reply stops the reading.\n"

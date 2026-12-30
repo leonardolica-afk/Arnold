@@ -4,13 +4,15 @@ Sources: the Git history, ``docs/STATUS.md``, ``docs/history/`` (the documents f
 Every figure here was measured or counted there; a figure without a source does not belong in this file."""
 from __future__ import annotations
 
+from ..core import about
 from . import anatomy, draw
 from .model import Entry
 
 # counted from the repository at each commit: (label, date, lines of source, test functions, tests that passed that day)
 GROWTH = (("Dec 14", "2026-12-14", 9299, 276, 300), ("Rebuild", "2026-12-15", 10002, 234, 305), ("0.01", "2026-12-17", 23998, 448, 760), ("0.03", "2026-12-18", 29629, 616, 983),
           ("0.06", "2026-12-23", 34360, 668, 1103), ("0.22", "2026-12-23", 37481, 742, 1227), ("0.35", "2026-12-25", 39851, 934, 1641), ("0.56", "2026-12-26", 41755, 1066, 1910),
-          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237), ("0.67", "2026-12-28", 66269, 1503, 3263), ("0.68", "2026-12-28", 66482, 1519, 3285))
+          ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237), ("0.67", "2026-12-28", 66269, 1503, 3263), ("0.68", "2026-12-28", 66482, 1519, 3285),
+          ("0.73", "2026-12-28", 71228, 1613, 3446), ("0.77", "2026-12-29", 74865, 1662, 3939), ("0.83", "2026-12-29", 78048, 1738, 4126), ("0.87", "2026-12-29", 79347, 1797, 4586), ("0.89", "2026-12-30", 79520, 1828, 4633))
 
 _ASK = draw.system(
     "What happens when you ask me something", "Two minds, one memory and a stage. Everything inside the frame runs on this computer.",
@@ -59,8 +61,8 @@ SCOPE = (
                "profile, and it receives only validated data, never your history, memory or keys. Logs pass a redaction filter.",
           words="privacy private data cloud internet offline safe secure privacidade dados seguro nuvem", see=("decision.local-first", "part.vault", "decision.data-not-code"),
           files=("src/arnold/core/credentials.py", "src/arnold/core/vault.py", "src/arnold/core/childproc.py"), draw=(_WHERE,)),
-    Entry("scope.numbers", "scope", "Me in numbers", date="2026-12-28",
-          plain="I grew from about 9,300 lines of program to about 58,000 in two weeks. More telling is the other curve: the number of automatic checks that must pass before a change counts, from 300 to over 3,000. "
+    Entry("scope.numbers", "scope", "Me in numbers", date="2026-12-30",
+          plain="I grew from about 9,300 lines of program to about 80,000 in sixteen days. More telling is the other curve: the number of automatic checks that must pass before a change counts, from 300 to over 4,600. "
                 "They are why I can change every day without falling over every day.",
           deep="Source lines and test functions are counted from the Git history at each version; many test functions run once per case, which is why far more tests pass than there are functions. The whole suite takes "
                "about a minute in 16 processes. It runs without a real model, on fakes that speak the same protocols; real models are only run when my owner starts such a check.",
@@ -260,13 +262,153 @@ CHAPTERS = (
                             [("reply", "The reply", "Written as you watch.", "document"), ("names", "Names", "Which parts does it name, and where?", "lens"), ("voice", "Voice", "Which word is being said?", "speaker"), ("part", "The part", "The last one that was named.", "idea"), ("light", "The light", "Goes to the next step at that part.", "wave"), ("hand", "Your hand", "A click always wins.", "person")],
                             [("reply", "names"), ("reply", "voice"), ("names", "part"), ("voice", "part"), ("part", "light"), ("hand", "light", "", "control")],
                             [("While I speak", [("reply", "Read", "The pump pushes the water up."), ("names", "Find", "Pump, at the second word."), ("voice", "Listen", "I am saying it now."), ("part", "Choose", "The pump."), ("light", "Move", "To the pump, and wait for me.")])]),)),
+    Entry("chapter.books", "chapter", "Keeping my own books", date="2026-12-28", version="0.69",
+          plain="Whoever repairs a machine wants to know what was done to it before. So I began to keep proper books: a letter for the next one who works on me, and for every version a report with drawings. "
+                "My tests, which took seven minutes, now take one. And two small things for the eye: my memory shown in colour wherever a model is weighed, and a glance that follows your hand as fast as a human one.",
+          deep="In 0.69 HANDOFF.md was written anew and scripts/run_tests.py shared the suite over up to 16 processes. In 0.70 the Resource Profile took the live colours of the hardware panel, and the eye's delay after a press went from 0.2 to 0.08 seconds. "
+               "In 0.71 record/reports/ began: one file per version, merged into its entry here, with three diagrams or more, and tests that refuse a version without one.",
+          why="My owner wanted every finished step explained, with pictures, so that I can explain it later.", cost="Every version takes a little longer to finish.",
+          words="handoff report tests minute resource profile eye 0.69 0.70 0.71 relatório testes entrega olho memória", see=("part.record", "decision.own-record", "part.eye"), files=("scripts/run_tests.py", "src/arnold/record/reports/__init__.py", "src/arnold/ui/resource_profile.py"),
+          draw=(draw.system("From a change to my books", "What happens to a change before I may call it finished.",
+                            [("change", "A change", "New code, with its tests.", "code", "work"), ("suite", "All tests", "Every one of them, in about a minute.", "gear", "work"), ("report", "Its report", "How, why, at what cost, with drawings.", "document", "books"),
+                             ("record", "My record", "Where I look things up about myself.", "database", "books"), ("page", "Updates", "Where you can read it.", "screen", "use"), ("chat", "The chat", "Where you can ask me.", "speaker", "use")],
+                            [("change", "suite"), ("suite", "report", "all passed"), ("report", "record"), ("record", "page"), ("record", "chat"), ("chat", "change", "your next wish", "back")],
+                            [("One finished step", [("change", "Build", "Something about me is changed."), ("suite", "Test", "More than three thousand checks run side by side."), ("report", "Write it down", "What was done, why, and what nobody has checked yet."),
+                                                    ("record", "Keep it", "It goes into my record with its drawings."), ("chat", "Explain it", "Months later you ask, and I know.")])],
+                            [("work", "The work"), ("books", "The books"), ("use", "For you")]),
+                draw.bars("How long all my tests take", "In minutes, before and after they were shared over up to 16 processes.", [("One after another", 7), ("Side by side", 1)], unit="min", name="Minutes, about"),
+                lambda: anatomy.at("0.71"))),
+    Entry("chapter.notes", "chapter", "A folder we both read", date="2026-12-28", version="0.72",
+          plain="You had written about yourself long before you met me, in a folder of notes. Now that folder is a part of me. I show it, search it and draw how the notes are linked, and both of my minds may read the few lines a question is about. The files stay yours. "
+                "I write into them only what you allowed, and I never write over a word that changed behind my back.",
+          deep="0.72 brought knowledge/ and its page: Markdown files are the truth, an index in SQLite can be thrown away, a watcher sees changes made in other programs, and a conflict is asked about. "
+               "0.73 opened the only door between chat and notes, turn.py: passages are found by words, without a model; up to 2,600 characters go to the big mind and 480 to the small one. New facts wait under Review; passwords and documents are refused.",
+          why="My owner wanted notes and conversations to know of each other.", cost="Finding goes by words, not by meaning: a note that says the same in other words may stay unseen.",
+          words="knowledge notes obsidian vault markdown folder 0.72 0.73 notas pasta conhecimento", see=("part.memory",), files=("src/arnold/knowledge/service.py", "src/arnold/knowledge/turn.py", "src/arnold/ui/knowledge_page.py"),
+          draw=(draw.system("How a note helps an answer", "Your files stay where they are. I only read the lines that matter.",
+                            [("files", "Your notes", "Plain files in your own folder.", "document", "yours"), ("editor", "Another program", "You may go on writing there.", "screen", "yours"), ("index", "The index", "A copy for searching. It can be thrown away.", "database", "mine"),
+                             ("door", "One door", "Picks the lines a question is about.", "filter", "mine"), ("minds", "Both minds", "A few lines for each.", "brain", "mine"), ("review", "Review", "What I would like to add waits here.", "queue", "mine")],
+                            [("editor", "files"), ("files", "index", "changes"), ("index", "door"), ("door", "minds"), ("minds", "review", "something new"), ("review", "files", "your yes", "control")],
+                            [("A question", [("files", "Write", "Long ago you wrote down how you like things explained."), ("index", "Find", "I find the lines that share words with your question."), ("door", "Choose", "Only those lines pass, never the whole folder."), ("minds", "Answer", "The reply names the note it used.")]),
+                             ("Something new", [("minds", "Notice", "You tell me something your notes do not say."), ("review", "Wait", "It waits until you have read it."), ("files", "Write", "Only then does it become a line in your file.")])],
+                            [("yours", "Yours"), ("mine", "Mine")]),
+                draw.versus("What may be written, and by whom", "The rule for every line in the folder.", ["What happens", "Why"],
+                            [("You dictate a line", "Written at once", "It is your word"), ("I learned something", "Waits for your yes", "I may have misheard"), ("It contradicts a note", "Both shown side by side", "Only you know which is true"), ("A password or a document", "Refused", "It belongs in the vault"), ("The file changed meanwhile", "You are asked", "Nobody's words are lost")]),
+                lambda: anatomy.at("0.73"))),
+    Entry("chapter.forms", "chapter", "The right form for things", date="2026-12-28", until="2026-12-29", version="0.74",
+          plain="A picture can be correct and still be the wrong picture. I learned 52 more kinds of chart, and, more important, to choose: the numbers have a say, your question has a say, and I tell you why I took this one. "
+                "Then I tidied the rest of what you see: a panel that no longer covers the page, two knobs instead of a wall of words, models as cards, and a library of everything I can draw.",
+          deep="0.74: visual/charts.py describes 52 new types by the shape of their data, 80 in all; best.py gives points for figures and question. 0.75: the hardware panel can be docked, a second knob sets how long the big mind may think, the model in use is a bubble. "
+               "0.76: model_deck.py paints models in four views; fifty results are there in 26 ms instead of 276. 0.77: the Library shows 113 types and 55 labs, each with an example; docs/PRIORITIES.md began to count what goes wrong in real conversations.",
+          why="My owner asked for more forms, chosen to fit the data, and for a calmer window.", cost="The points for choosing a chart are judgement, not measured with readers.",
+          words="charts library knobs dial models cards logos 0.74 0.75 0.76 0.77 gráficos biblioteca modelos cartões botões", see=("part.visual", "part.window"), files=("src/arnold/visual/best.py", "src/arnold/ui/model_deck.py", "src/arnold/ui/library_page.py"),
+          draw=(draw.system("How a form is chosen", "The figures and the question both give points.",
+                            [("ask", "Your question", "Compare, follow, or find a share?", "person"), ("data", "The figures", "How many, over time, or parts of a whole?", "table"), ("points", "Points", "Every form that fits gets some.", "filter", "choice"),
+                             ("honest", "Is it honest?", "What would mislead is refused.", "lock", "choice"), ("stage", "The stage", "The best one, drawn.", "chart", "out"), ("menu", "The menu", "Why this one, and the others.", "queue", "out")],
+                            [("ask", "points"), ("data", "points"), ("points", "honest"), ("honest", "stage"), ("points", "menu"), ("menu", "stage", "your choice", "control")],
+                            [("Sales by month", [("ask", "Ask", "How did sales go this year?"), ("data", "Look", "Twelve months, one after another."), ("points", "Weigh", "Something over time: a line gets the most points."), ("honest", "Check", "The scale begins where it should."), ("stage", "Draw", "A line, and the menu says why.")])],
+                            [("choice", "The choice"), ("out", "What you get")]),
+                draw.bars("Types of chart I can draw", "Counted in the catalogue before and after 0.74.", [("Until 0.73", 28), ("Since 0.74", 80)], name="Types"),
+                draw.bars("Until fifty models are on the page", "Milliseconds for fifty search results, offscreen, 1300 by 820.", [("0.75", 276), ("0.76", 26)], unit="ms", name="Milliseconds"),
+                lambda: anatomy.at("0.77"))),
+    Entry("chapter.clock", "chapter", "Watching my own clock", date="2026-12-29", version="0.78",
+          plain="I had been slow without knowing it. Now I time every reply, give it a mark, and say what held me back. The first list was a surprise: my writing was steady, but the first word could take over a minute, because I was thinking and would not stop. "
+                "So I think less about easy things, read while my small mind is still talking, and move back onto the graphics card when there is room. In the same days the vault got a lock whose key only you know.",
+          deep="0.78: selfwatch.py writes one line of numbers per reply, performance.py judges it against the best measured speed. 0.79: easy questions get a light thought, a model known to run on is not waited for twice, placer.py loads the model again when room appears. "
+               "0.80: the vault's built-in password, which stood in the public source, is gone. 0.81: ahead.py sends the same prompt before it is needed, so that the server has read it when the real request comes.",
+          why="A late first word is what goes wrong most often in real conversations.", cost="These steps shorten the wait; the thought itself remained until 0.88.",
+          words="performance speed slow first word score vault password reading ahead 0.78 0.79 0.80 0.81 desempenho velocidade lento cofre senha", see=("part.governor", "part.vault", "decision.thinking-ends"),
+          files=("src/arnold/core/selfwatch.py", "src/arnold/core/performance.py", "src/arnold/core/placer.py", "src/arnold/llm/ahead.py"),
+          draw=(draw.system("Where a reply spends its time", "Three waits, and what I do about each.",
+                            [("ask", "Your question", "The clock starts.", "person"), ("read", "Reading", "The whole conversation, once more.", "document", "waits"), ("think", "Thinking", "The longest wait of all.", "brain", "waits"), ("write", "Writing", "Steady, as fast as the card allows.", "text", "waits"),
+                             ("log", "The log", "Numbers only, never your words.", "database", "watch"), ("judge", "The mark", "Against what this computer can do.", "clock", "watch")],
+                            [("ask", "read"), ("read", "think"), ("think", "write"), ("write", "log"), ("log", "judge"), ("judge", "think", "think less", "control")],
+                            [("One reply", [("ask", "Start", "The clock runs from the moment you send."), ("read", "Read", "I read ahead while my small mind talks."), ("think", "Think", "Only a little, if the question is easy."), ("write", "Write", "As fast as the graphics card allows."),
+                                            ("log", "Note", "One line of numbers, none of your words."), ("judge", "Judge", "If something held me back, I say so.")])],
+                            [("waits", "The three waits"), ("watch", "Watching myself")]),
+                draw.bars("The first replies I ever timed", "Seconds until the first word, five replies of a 30-billion model, 43 of its 53 layers on the card.", [("Reply 1", 13), ("Reply 2", 58), ("Reply 3", 86), ("Reply 4", 65), ("Reply 5", 70)], unit="s", name="Seconds", form="bar"),
+                draw.bars("Reading the same text again", "Seconds for 2,864 tokens on the processor, with random weights.", [("Read when asked", 15.4), ("Read ahead", 0.8)], unit="s", name="Seconds"),
+                lambda: anatomy.at("0.81"))),
+    Entry("chapter.pen", "chapter", "A pen of my own", date="2026-12-29", version="0.82",
+          plain="Until now I could read your notes. Then you said 'note this', and I learned to write one: a title, a summary, the points, and what stayed open. It goes into a folder of my own, signed by me, so that nobody takes my words for yours. "
+                "On the map my notes are small eyes and what I learned about you are small rings around the note they belong to. And its colours now follow a rule that works for every pair of eyes.",
+          deep="0.82: scribe.py recognises an order only when the whole message is one; the model answers with five fields and code writes the file, with author: arnold and confidence: mixed. 0.83: the map stands beside the note, ui/palette.py makes eight colours of equal strength in OKLCH, "
+               "with the distance between the two most alike as large as it can be, also without red or green cones.",
+          why="My owner wanted conversations to leave something behind, and a map worth looking at.", cost="How good a note is depends on the model that writes it, and nobody has judged one by a real model yet.",
+          words="note this write notes map colours palette colour blind 0.82 0.83 anota nota mapa cores daltonismo", see=("part.memory",), files=("src/arnold/knowledge/scribe.py", "src/arnold/ui/palette.py", "src/arnold/ui/knowledge_graph.py"),
+          draw=(draw.system("From 'note this' to a file", "The model finds the words. Code holds the pen.",
+                            [("order", "Your order", "The whole message has to be one.", "person"), ("talk", "The conversation", "Its newest part.", "text"), ("model", "The big mind", "Title, summary, points, questions.", "brain"), ("guard", "The guard", "Takes out passwords and document numbers.", "lock"),
+                             ("file", "A note", "Signed: Arnold.", "document", "folder"), ("map", "The map", "A small eye among your dots.", "network", "folder")],
+                            [("order", "talk"), ("talk", "model"), ("model", "guard", "five fields"), ("guard", "file"), ("file", "map")],
+                            [("Note this", [("order", "Ask", "Note this."), ("talk", "Read", "I go back over what we just said."), ("model", "Sum up", "A title, a summary, the points, and what is still open."), ("guard", "Check", "Anything secret is left out, and I say so."), ("file", "Write", "One new file in my own folder."), ("map", "Place", "It appears on the map as a small eye.")])],
+                            [("folder", "Your folder of notes")]),
+                draw.chart("bar_grouped", "Can the colours be told apart?", "Distance between the two most alike colours of the map. More is better; below about 4 they look the same.", ["All eyes", "Without red", "Without green"],
+                           [("Before", [6.5, 1.4, 0.4]), ("Since 0.83", [11.5, 8.6, 8.0])], y="Distance (OKLab x 100)"),
+                lambda: anatomy.at("0.83"))),
+    Entry("chapter.honest", "chapter", "What I can do, and since when", date="2026-12-29", version="0.84",
+          plain="A helper who says yes to everything is no help. I used to promise reminders I could not keep and forget what day it was between two talks. Now I look up whether I can do a thing at this very moment, and say no when it is no. "
+                "I know how long you were away. I wait politely when an online model is busy. And every change I went through has its drawer, so you can ask for just one kind.",
+          deep="0.84: record/sections.py gives every note of the changelog one of eleven sections, and docs/ROADMAP.md leads to 1.0 in seven stages. 0.85: llm/remote.py gives thinking models room of their own and waits at most twice, 45 seconds each, when a provider asks for it. "
+               "0.86: core/clock.py adds one line about a pause of three hours or more. 0.87: core/abilities.py holds 22 abilities and limits, each with a check of its state at this moment.",
+          why="It was the first stage on the road to 1.0: be dependable before being clever.", cost="The lists are made by hand. An unusual way of asking is missed, and then I answer as before.",
+          words="honest abilities limits time clock reminders online providers sections roadmap 0.84 0.85 0.86 0.87 honesto capacidades limites tempo", see=("decision.knows-itself", "next.phase-one"),
+          files=("src/arnold/core/abilities.py", "src/arnold/core/clock.py", "src/arnold/llm/remote.py", "src/arnold/record/sections.py"),
+          draw=(draw.system("Before I say yes", "Three things I look up instead of guessing.",
+                            [("ask", "Can you ...?", "A question about what I can do.", "person"), ("list", "My list", "What I can do, and what I cannot.", "table", "look"), ("now", "This moment", "Is the switch on? Is a folder open?", "gear", "look"), ("clock", "The clock", "When did we last talk?", "clock", "look"),
+                             ("answer", "The answer", "Yes, no, or yes but.", "speaker")],
+                            [("ask", "list"), ("list", "now"), ("ask", "clock"), ("now", "answer"), ("clock", "answer")],
+                            [("Search the web for me", [("ask", "Ask", "Can you look something up?"), ("list", "Look", "Yes, that is on my list."), ("now", "Check", "But the switch is off right now."), ("answer", "Say so", "Yes, once you switch Web search on.")]),
+                             ("Remind me tomorrow", [("ask", "Ask", "Remind me tomorrow."), ("list", "Look", "That is on the list of what I cannot do."), ("answer", "Say so", "Not possible yet. Here is what I can do instead.")]),
+                             ("Back after a week", [("ask", "Return", "You come back to an old talk."), ("clock", "Count", "Seven days have passed."), ("answer", "Mind it", "The tomorrow you spoke of is over by now.")])],
+                            [("look", "What I look up")]),
+                draw.versus("The same questions, before and after", "What changed in these four versions.", ["Before", "Since then"], [("Remind me tomorrow", "Sure, I will!", "Not possible yet"), ("How long since we talked?", "A guess", "Looked up on this computer"), ("A busy online model", "The reply ended there", "I wait and ask again"), ("Your latest fixes?", "The whole list", "Only the fixes")]),
+                lambda: anatomy.at("0.87"))),
+    Entry("chapter.direct", "chapter", "Straight to the answer", date="2026-12-29", until="2026-12-30", version="0.88",
+          plain="My big mind cannot be told to stop thinking. I tried three ways, and it nodded and went on. Then I found one that works: I write the first empty line of the answer myself, and a mind that is already answering does not stop to think. "
+                "So 'Answer now' means now. After a trial, easy questions go the same way. Puzzles do not: the one in the trial came out wrong when it was hurried.",
+          deep="0.88: answer_now.py sends the reply begun with a line break; llama.cpp's server then writes the end of the thought before it. 0.89: thinking.at_once lets questions of at most twelve words with nothing to count, check, weigh or program take that way. "
+               "In the trial of 18 answers with the real model the median first word came after 0.13 seconds instead of 3.32.",
+          why="The late first word was the most frequent trouble in real conversations.", cost="A short question that is harder than it looks may get a hasty answer.",
+          words="answer now at once thinking stop first word trial 0.88 0.89 responder agora na hora pensar", see=("decision.thinking-ends", "part.model", "part.chat"), files=("src/arnold/llm/answer_now.py", "src/arnold/llm/thinking.py", "scripts/answer_now_trial.py"),
+          draw=(draw.bars("The first word of an easy answer", "Median of five easy questions, one run each, real 30-billion model.", [("It thinks first", 3.32), ("I begin the reply", 0.13)], unit="s", name="Seconds", source="scripts/answer_now_trial.py, 2026-12-30"),
+                draw.graph("Hurry, or think?", "How a question finds its way since 0.89.", [("a", "Your question", "For the big mind.", "start"), ("b", "Did you press Answer now?", "Then there is nothing to weigh.", "decision"), ("c", "Short and easy?", "Nothing to count, compare or program.", "decision"), ("d", "Begin the reply", "One empty line, and it goes on."), ("e", "Think first", "Seconds, for a better answer."), ("f", "The answer", "Shown as it is written.", "end")],
+                           [("a", "b"), ("b", "d", "yes"), ("b", "c", "no"), ("c", "d", "yes"), ("c", "e", "no"), ("d", "f"), ("e", "f")]),
+                lambda: anatomy.at("0.89"))),
+    Entry("chapter.pointed", "chapter", "Putting right what was pointed at", date="2026-12-30", version="0.90",
+          plain="My owner opened my story and found that it ended twenty-two versions ago. They were right: I had written a report for almost every version and never told the story on. So I went back to my books and wrote the missing chapters, the one you are reading among them. "
+                "And there is a rule now, so that it cannot happen quietly again: a version is not finished before it is told.",
+          deep="0.90: eight chapters from 0.69 on, reports for 0.68 and 0.69 written from the checkpoints and commits of their day, a summary for every version since 0.68. record/complete.py says what an entry must have; the tests ask it, and a hook asks it before a commit.",
+          why="A history that stops is worse than none: it looks as if nothing had happened since.", cost="Versions 0.01 to 0.67 keep their changes and their chapters, but no summary and no report of their own.",
+          words="history updates chapters rule summary 0.90 história atualizações capítulos regra resumo", see=("part.record", "decision.own-record"), files=("src/arnold/record/complete.py", "src/arnold/record/story.py", "scripts/check_version_entry.py"),
+          draw=(lambda: timeline(), lambda: anatomy.at("0.90"))),
 )
 
-_SHELF = {"chapter.sketch": "An idea and four pages", "chapter.audit": "Rebuilt in two days", "chapter.face": "Eye, voice, notebook", "chapter.seeing": "Published as 0.01", "chapter.mirror": "0.04 to 0.06",
-          "chapter.world": "0.07 to 0.26", "chapter.bugs": "0.27 to 0.32", "chapter.minds": "0.33 to 0.51", "chapter.route": "0.52 to 0.58", "chapter.lab": "0.59 and 0.60", "chapter.manners": "0.60 to 0.62", "chapter.record": "0.63", "chapter.open": "0.64", "chapter.dress": "0.65", "chapter.formulas": "0.66", "chapter.pace": "0.67 and 0.68"}
+# the chapters on one line: a timeline holds 16 events, so older chapters that belong together share one
+AGES = (("The first sketch", ("chapter.sketch",)), ("Rebuilt, with a face and a voice", ("chapter.audit", "chapter.face")), ("Learning to draw", ("chapter.seeing",)),
+        ("Knowing myself, reading the world", ("chapter.mirror", "chapter.world", "chapter.bugs")), ("Two minds, and how I got there", ("chapter.minds", "chapter.route")),
+        ("A laboratory and good manners", ("chapter.lab", "chapter.manners")), ("My story, thinking in the open", ("chapter.record", "chapter.open")),
+        ("A new dress and smooth pictures", ("chapter.dress", "chapter.formulas", "chapter.pace")), ("Keeping my own books", ("chapter.books",)), ("A folder we both read", ("chapter.notes",)),
+        ("The right form for things", ("chapter.forms",)), ("Watching my own clock", ("chapter.clock",)), ("A pen of my own", ("chapter.pen",)), ("What I can do, and since when", ("chapter.honest",)),
+        ("Straight to the answer", ("chapter.direct",)), ("Putting right what was pointed at", ("chapter.pointed",)))
+_EARLY = {"chapter.sketch": "An idea and four pages", "chapter.audit": "Rebuilt in two days", "chapter.face": "Eye, voice, notebook"}      # before there were versions
+
+
+def shelf(chapter: Entry) -> str:
+    """The versions a chapter tells: "0.72 and 0.73", "0.74 to 0.77"."""
+    from .entries import chapter_of
+    own = sorted((v for v, _d, _n in about.CHANGELOG if chapter_of(v) == chapter.id), key=anatomy.key)
+    return _EARLY.get(chapter.id) or (own[0] if len(own) == 1 else f"{own[0]} {'and' if len(own) == 2 else 'to'} {own[-1]}")
 
 
 def timeline() -> dict:
     """The whole story on one line."""
-    return draw.timeline("My story so far", "Sixteen chapters from the first sketch to this day. Select one for a word about it.",
-                         [(c.date, c.title, f"{_SHELF[c.id]}. " + c.plain.split(". ")[0] + ".", c.until if c.until != c.date else "") for c in CHAPTERS])()
+    known = {c.id: c for c in CHAPTERS}
+    events = []
+    for name, ids in AGES:
+        told = [known[i] for i in ids]
+        end = max(c.until or c.date for c in told)
+        what = told[0].plain.split(". ")[0].rstrip(".") + "." if len(told) == 1 else "Chapters: " + "; ".join(c.title for c in told) + "."
+        first, last = shelf(told[0]), shelf(told[-1])
+        span = first if len(told) == 1 or told[0].id in _EARLY else f"{first.split()[0]} to {last.split()[-1]}"
+        events.append((told[0].date, name, f"{span}. {what}", end if end != told[0].date else ""))
+    return draw.timeline("My story so far", f"{len(CHAPTERS)} chapters from the first sketch to {about.VERSION}. Select one for a word about it.", events)()

@@ -22,6 +22,7 @@ class Entry:
     kind: str
     title: str
     plain: str                                # for somebody who has never seen Arnold; first person
+    short: str = ""                           # a version in two to four sentences; its ``plain`` holds every change
     deep: str = ""                            # how it works, with names, numbers and limits
     date: str = ""                            # 2026-12-24, or "2026-10" when only the month is known
     until: str = ""                           # a chapter's last day; the day a thing was left behind

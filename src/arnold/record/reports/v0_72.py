@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.72",
+    short="A folder of notes on your computer becomes a part of me: I show it, search it, let you write in it and draw its links as a map. The files stay where they are and stay yours, and a change made in another program appears a moment later. No written word is ever written over in silence.",
     deep="knowledge/ reads a folder of Markdown notes. The files are the truth; index.py keeps a copy in SQLite (full-text search over sections, links, tags, properties) that can be thrown away. watch.py waits in a thread for "
          "Windows to report a change, lets 0.12 seconds of quiet pass, compares time and size of every file and reads only what differs; two files with the same content, one gone and one new, are a rename. files.py refuses every path "
          "that leaves the folder, writes to a temporary file and swaps it in, and keeps the replaced text as an earlier version. Each write names the text it was made from; if the file says something else by then, nothing is written and the "

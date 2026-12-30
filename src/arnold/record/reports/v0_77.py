@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.77",
+    short="A new page, the Library, shows everything I can draw: 113 kinds of picture and 55 live labs, each with a small real example. One click puts an example on the stage. In the same version, what goes wrong in real conversations began to decide what is worked on next.",
     deep="The Library page shows 168 cards: one for each of the 113 types in the visual catalogue and one for each of the 55 live labs. Twelve shelves sort them by what they are for: comparing, change over time, parts of a whole, spread, relations, flows, maps, sheets, maths, 3D, simulations and labs. "
          "The search looks through names, uses and the other names a chart goes by, in English and Portuguese.\n"
          "The picture on a card is a miniature drawn from the example's own data, once for each size. A click checks the example like any visual and puts it on the stage, where it moves and answers the pointer. 'Ask for one' writes the beginning of a question into the chat, in words that lead to exactly this type.\n"

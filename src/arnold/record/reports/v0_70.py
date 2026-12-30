@@ -6,6 +6,7 @@ SOURCE = "Measured from the eye's pose, offscreen, at 120 pictures a second, 202
 
 REPORT = Report(
     version="0.70",
+    short="The memory bars of the hardware panel now stand wherever a model's needs are shown, live and in the colours of my parts: beside the big mind and on every model's page. A model that is not running shows its estimated share next to what is measured now. And my eye follows a press in about 0.13 seconds, as quickly as a human glance.",
     deep="ui/resource_profile.py (ResourceProfile) reuses the hardware panel's own parts: monitor_panel.figures for the numbers, meters.MemoryBar and PartsTable for the drawing. core/monitor.py looks at the "
          "computer once a second in a worker thread, and only while the profile is on screen. It stands in the Core inspector of the Overview and on every model's page. For a model that is not running, "
          "with_planned puts its estimate from models/fit.py in place of what that part holds now, keeps the dial's reserve free, and moves what does not fit to ordinary memory.\n"

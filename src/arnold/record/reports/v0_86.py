@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.86",
+    short="I have a sense of time. When you come back after hours or days, I know how long it was, and that “tomorrow” said back then is over by now. Ask when we last talked and I look it up. What I remember about you carries the day it was told, where that matters.",
     deep="Three things together make my sense of time, and none of them needs me to be awake in between: every message and every remembered fact has always been stored with its moment, I only never looked.\n"
          "First, the pause. When you come back to a conversation after three hours or more, the model gets one line beside your message: how long it was, on which day you last wrote, and that \u201ctoday\u201d or \u201ctomorrow\u201d from back then count from that day. It gets the line once, and it is told to speak of it only if it matters.\n"
          "Second, the question. \u201cWhen did we last talk?\u201d is answered from the records: the message before this one, and the end of the conversation before this one. My small mind is not asked, because it would guess.\n"

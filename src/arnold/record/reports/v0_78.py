@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.78",
+    short="I measure every reply I write with a local model: speed, the wait for the first word, the share on the graphics card, load and heat. Each reply gets a score against what this computer can do. When something holds me back I say so at once, and I can answer why I am slow from the figures.",
     deep="While I answer with a local model, I note the figures of the reply: tokens written a second, the wait for the first word, how long I thought, how many of the model's layers are on the graphics card, and its memory, load and temperature. When I finish, one line goes into a log on this computer. It holds numbers and the model's name, never a word of the conversation.\n"
          "Two figures say what to expect. The target is the best this model has shown here, or a calculation from the speed of the memory. The expected speed is the same for the way the model is loaded now. "
          "The score runs from 0 to 100: half of it is speed against the target, half the wait for the first word, where 2 seconds earn everything and 60 nothing.\n"

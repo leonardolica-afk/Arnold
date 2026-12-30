@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.75",
+    short="The hardware panel can be docked, so that the page beside it stays in sight. A second knob says how long my big mind may think, and the model in use became one small bubble in the header. Text now steps back in five shades instead of being almost white everywhere.",
     deep="The pages now stand on a desk of their own inside the window. The hardware panel floats over it as frosted glass, or it is docked: then the desk gives up exactly the panel's width, and the page, the chat button and the notices on it move over. "
          "On Home the stage and the chat follow frame by frame; any other page moves over once, before the panel slides in. With less than 560 pixels left for a page the panel floats again by itself.\n"
          "The second knob is one setting with four positions: at once, brief (256 tokens of thought), careful (1,024) and deep (3,072). 'At once' asks the model not to think; a model whose template has no such switch is held to 96 tokens. "

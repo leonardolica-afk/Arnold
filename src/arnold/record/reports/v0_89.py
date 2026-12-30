@@ -6,6 +6,7 @@ TRIAL = "scripts/answer_now_trial.py, 2026-12-30: six questions once each, the r
 
 REPORT = Report(
     version="0.89",
+    short="Short, easy questions are answered at once by the big model as well. In a trial with the real model the first word came after 0.13 seconds instead of 3.3, and the answers were as good. Anything that needs care, such as counting, code or comparing, still gets a thought first.",
     deep="My big model always thinks before it writes, and nothing I send can stop it. Since 0.88 I can begin its reply with a line break; then the server skips the thought. Now I do that for easy questions as well.\n"
          "What is easy is decided by words alone (thinking.at_once): at most twelve words, and nothing to count, to check again, to weigh up, to prove or to program. Everything else thinks first, as before. So does a question for which I search the web or draw first, because the trial had none of those. \u201cDeep\u201d in Settings, Reasoning always thinks; so does the model's own default.\n"
          "Where the reply comes at once, I leave out the small model's first guess: the big one would only wait for it. If a begun reply brings nothing, I ask the usual way until the next start.",

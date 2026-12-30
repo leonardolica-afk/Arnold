@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.87",
+    short="Ask whether I can do something and I answer from an exact list with the state of the moment, such as \u201cyes, but Web search is off right now\u201d. I no longer promise what I cannot do: reminders, opening your files or taking a screenshot get a plain \u201cnot possible yet\u201d.",
     deep="A message that asks whether I can do something now brings the exact line about just that. Twenty-two abilities and limits stand in core/abilities.py, each with one plain sentence, how to ask for it, and a small check that reads its state at this moment: is Web search on, is a notes folder open, is the vault locked, is there a voice engine.\n"
          "A sentence is first cut down to what is asked for: from \u201ccan you please open my files\u201d the part \u201copen my files\u201d remains, and only its beginning is compared. So \u201chow do I take a screenshot?\u201d stays a question about Windows. Limits are also looked for in plain orders such as \u201cremind me tomorrow at nine\u201d, because that is where a model pretends.\n"
          "At most three lines and 700 characters go beside the message, never into the conversation as it is stored. What I am already doing in this turn is left out. My small mind does not answer such a question alone.",

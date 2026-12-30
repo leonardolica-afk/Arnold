@@ -1,6 +1,6 @@
 ---
 name: version-report
-description: Use when a change to Arnold is finished and gets its version number, before the commit - also when tests/test_reports.py says a version has no report, or the owner asks for a report, diagrams or a presentation of what a version changed.
+description: Use when a change to Arnold is finished and gets its version number, before the commit - also when tests/test_reports.py or the commit hook says a version is not finished, or the owner asks for a report, diagrams or a presentation of what a version changed.
 ---
 
 # The report of a version
@@ -8,6 +8,10 @@ description: Use when a change to Arnold is finished and gets its version number
 Every version leaves a report in Arnold's own record: `src/arnold/record/reports/v0_NN.py` with one `REPORT`. Arnold explains
 the version from it, in the chat and on the Updates page, with its diagrams. The reader is somebody who asks months later "what
 changed, why, and how does it work?"; Arnold, not you, will be answering, and it knows only what stands there.
+
+**The owner's rule (2026-12-30): every new version ends with its whole entry in Arnold Updates.** That is: release notes, a summary,
+an explanation in depth, every change in detail, interactive visuals of its own, and its place in the story. The rule in code is
+`src/arnold/record/complete.py`. A hook asks it before `git commit` and names what is missing; write that, never go round it.
 
 `entries.py` merges the report into the entry `version.0.NN`, and `record.db` is rebuilt at the next start. Nothing is registered
 by hand. `tests/test_reports.py` fails while a version has no report.
@@ -18,13 +22,19 @@ by hand. `tests/test_reports.py` fails while a version has no report.
    measured, with how. A number you cannot point to does not go in.
 2. **Bump the version** as `AGENTS.md` says (`about.py`, `record/titles.py`, `record/sections.py`: one letter per note, `docs/STATUS.md`).
 3. **Write `v0_NN.py`.** Copy the shape of the newest file in the folder.
-4. **Look at every picture** (below) and correct what is cut, crowded or untrue.
-5. **Tests:** `scripts\run_tests.py test_reports test_record test_about`, then the whole suite, then commit report and change together.
+4. **Tell it in the story:** `record/story.py`. The newest chapter goes on with a sentence that names the version (`deep`), its `until`
+   becomes today; `plain` changes when the chapter means something new by now. A new subject starts a new chapter (three or more
+   versions are usual for one), with two pictures and a line in `AGES`. More than sixteen `AGES`: let older ones share a line.
+   Now and then add a row to `GROWTH`, counted from the repository.
+5. **Look at every picture** (below) and correct what is cut, crowded or untrue.
+6. **What is missing?** `.venv\Scripts\python.exe -I scripts\check_version_entry.py`
+7. **Tests:** `scripts\run_tests.py test_reports test_record test_about`, then the whole suite, then commit report and change together.
 
 ## What each field says
 
 | field | content |
 |---|---|
+| `short` | The summary the reader meets first: what changed and what it means for them, in two to four sentences (120 to 520 letters), no module names |
 | `deep` | How it works now: modules, numbers, limits, how the parts work together. 400 to 1,500 characters |
 | `before` | What there was, concretely |
 | `why` | The reason, from the owner's request or from a measurement |

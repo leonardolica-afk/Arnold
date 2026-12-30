@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.76",
+    short="Models are shown as cards with their maker's logo, in four views: a grid, a carousel, one large card, or a list. The cards glide to their new places when something changes. Fifty search results appear in about a tenth of the time they took.",
     deep="My models and Discover hand their models to one surface, the deck. It works out where every card belongs for the chosen view: columns of at least 236 pixels in the grid, a fan with one in front in the carousel, one large card over a strip of small ones, or lines. "
          "A card has a place it goes to and a place it comes from. When the number of columns changes, a filter is applied or another view is chosen, every card glides from where it stands on the screen to its new place in a third of a second. "
          "A change of width that keeps the columns is followed at once, without a glide.\n"

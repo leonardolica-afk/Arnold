@@ -22,9 +22,12 @@ Each step must end with:
    Each version gets a short name in `src/arnold/record/titles.py` and one letter per note in `src/arnold/record/sections.py` (its section); an important change also its entry in Arnold's own record (`src/arnold/record/`: a decision with its
    reason and cost, a part, a chapter; what no longer holds is corrected). `tests/test_record.py` checks that every
    diagram is valid, every file named exists, every link leads somewhere and nothing personal about the owner is in it.
-6. The version's report written with the skill `version-report` (`.claude/skills/version-report/SKILL.md`): one file in
-   `src/arnold/record/reports/` with how it works, why, how it was checked, and three or more diagrams from which Arnold
-   explains the version later. `tests/test_reports.py` fails without it.
+6. **THE RULE: no version without its entry in Arnold Updates.** At the end of every new version, write with the skill
+   `version-report` (`.claude/skills/version-report/SKILL.md`) all of: the release notes (every change, item 5), a short
+   summary, an explanation in depth, three or more interactive visuals of its own for the visual engine (the first a walk through
+   how it works), and its sentence in the newest chapter of the story (`src/arnold/record/story.py`; a new subject gets a new chapter).
+   `src/arnold/record/complete.py` is the rule in code. `tests/test_reports.py` asks it for every version, and a hook
+   (`.claude/settings.json`, `scripts/check_version_entry.py`) holds back `git commit` until it finds nothing missing. Never go round it.
 7. Then stop - wait for next instruction
 
 ### Task Status Labels

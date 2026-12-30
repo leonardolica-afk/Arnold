@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.80",
+    short="The vault for private details no longer has a built-in password: you choose your own the first time you open it. A vault from an earlier version opens once more with the old one, and shows nothing until you have replaced it.",
     deep="The vault is one encrypted file. Until now it opened for the first time with a password that stood in my source code, and my source code is public. That password is gone. The first time you open the vault, the page asks for a password twice, at least eight characters, and only then makes the file.\n"
          "The password itself is never stored: a slow calculation turns it into the key, and wrong attempts must wait longer and longer. "
          "A vault made by an earlier version may still be on the old temporary password. It opens with that one, because nothing else can decrypt it, but then it shows a single page: choose a new password. Until that is done no detail is shown, saved or given to a model. The mark that says so is protected by the encryption, so editing the file does not remove it.",

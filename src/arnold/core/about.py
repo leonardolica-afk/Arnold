@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.89"
+VERSION = "0.90"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,12 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.90", "2026-12-30", [
+        "Updates opens on the newest version, and a version has three views: a summary, an explanation in depth, and every change. Its pictures stand right under the words, and \"Show me how it works\" plays the first one on the stage",
+        "My history is whole again: it had stopped at 0.67. Eight new chapters tell it up to today, every version since 0.68 has a summary, and 0.68 and 0.69 have the reports they never had",
+        "A rule from now on: a version is finished only when its whole entry is written, from the release notes to its place in the story. The tests check it, and a commit waits for it",
+        "Fixed: in a wide window the Updates page cut off the end of long texts and hid the names of the pictures",
+    ]),
     ("0.89", "2026-12-30", [
         "Short, easy questions are answered at once by the big model too: in a trial with the real model the first word came after 0.13 seconds instead of 3.3, and the answers were as good",
         "What needs care still thinks first: counting, puzzles, code, \"are you sure?\", \"which is better?\", anything longer, and what a web search found. In the trial the one puzzle was answered wrong without a thought. \"Deep\" in Settings always thinks",
@@ -846,7 +852,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.89 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.90 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "

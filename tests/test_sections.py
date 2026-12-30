@@ -79,7 +79,7 @@ def test_the_updates_page_shows_one_section_at_a_time(qapp, isolated_data_dir):
     from arnold.core.config import ConfigStore
 
     page = UpdatesPage(SimpleNamespace(config=ConfigStore(), record=None))
-    page.tabs.select("version")
+    page.refresh()                                        # as when it is first looked at; versions are its first shelf
     everything = page.list.count()
     page.section.setCurrentIndex(page.section.findData("guard"))
     shown = [page.list.item(i).text().split(":")[0] for i in range(page.list.count())]

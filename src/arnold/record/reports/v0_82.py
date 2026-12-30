@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.82",
+    short="Say \u201cnote this\u201d and I write a note about what we just talked about: a title, a summary, the points and the open questions, in a folder of my own among your notes. I do it only when you ask. Passwords and document numbers are left out, and private lines wait for your review.",
     deep="When your whole message is an order such as \u201cnote this\u201d, \u201ccreate me a note\u201d, \u201ccreate a note about the garden\u201d or \u201canota isso\u201d, I write a note from what we talked about. The big model gets the newest 9,000 letters of the conversation, without the greeting and without earlier orders. "
          "It does not write the file. It answers with five fields: a title, a summary, the points, the questions left open, and a few tags.\n"
          "Code does the rest. It takes headings, links, web code and properties out of the model's words, so that nothing hidden gets into your notes. Every line goes past the keeper: passwords and numbers of documents or accounts are left out, and I tell you so; private lines are not written but wait under Review. "

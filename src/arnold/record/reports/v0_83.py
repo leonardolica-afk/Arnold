@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.83",
+    short="The map of your notes stands beside the open note, and what I wrote or learned looks different from what you wrote. All colours now follow one rule, so that colour-blind eyes can tell them apart too. There are five palettes and one of your own.",
     deep="The map of your notes now stands beside the note you read. Drag the line at its left to make it wider, press the square or Ctrl and G to give it the whole room, or put it away with the button in the header. In a small window it moves under the files.\n"
          "What I did looks different from what you did. A note I wrote is a small eye, whatever colours you choose. What I learned in our conversations without writing a note is a small ring that circles the note it belongs to, or my own dot where no note speaks of it. A click on a ring shows it in Memory, where you can forget it.\n"
          "The colours follow one rule. You choose a hue, how far the others spread from it, and how strong they are. Every colour is equally strong, and I work out how light each one must be, so that the two most alike of the eight are as far apart as possible, for colour-blind eyes too. "

@@ -1,9 +1,10 @@
-"""The report of each version since 0.70: one file per version (``v0_70.py``) with one ``REPORT``.
+"""The report of each version since 0.68: one file per version (``v0_70.py``) with one ``REPORT``.
 
-The changelog (``core/about.py``) says what changed in plain words. A report adds what somebody needs to explain it later: how it
+The changelog (``core/about.py``) says what changed in plain words. A report adds what somebody needs to explain it later: a summary, how it
 works, what there was before, why, what it cost, how it was checked, and its own diagrams. ``entries.py`` puts both into the
 version's entry of the record, so the Updates page, ``record.db`` and both minds have it without anything else to do.
-Written with the skill ``.claude/skills/version-report``; ``tests/test_reports.py`` fails while a version has none.
+Written with the skill ``.claude/skills/version-report``; ``tests/test_reports.py`` fails while a version has none, and ``record/complete.py``
+is the rule for what belongs in it. 0.68 and 0.69 were written afterwards, in 0.90, from the checkpoints and commits of their day.
 """
 from __future__ import annotations
 
@@ -13,12 +14,13 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Callable
 
-FIRST = "0.70"
+FIRST = "0.68"
 
 
 @dataclass(frozen=True)
 class Report:
     version: str
+    short: str                                # what changed and what it means for the reader, in two to four sentences
     deep: str                                 # how it works now, with names, numbers and limits
     before: str
     why: str

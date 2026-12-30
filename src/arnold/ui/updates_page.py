@@ -1,8 +1,9 @@
 """Updates: Arnold's record of its own development, to browse (``record/``).
 
-Shelves on top (the story, the decisions, the parts, every version, what comes next, proposals, what was left behind),
+Shelves on top (every version, the story, the decisions, the parts, what comes next, proposals, what was left behind),
 the entries of a shelf on the left, the open entry on the right: in plain words or in depth, with what there was before,
-why it changed and what it cost, its pictures (one click puts them on the stage) and where to read on. "Ask Arnold" takes
+why it changed and what it cost, its pictures (one click puts them on the stage) and where to read on. A version has three
+views, a summary, in depth and all its changes, and its pictures stand right under them: the page opens on the newest one. "Ask Arnold" takes
 the entry to the chat. The two switches decide which of the two minds may read the record; the Overview shows the same.
 """
 from __future__ import annotations
@@ -24,11 +25,18 @@ from .model_detail import Switch
 from .visual_cards import _Miniature, _surface
 from .widgets import Choice, ScrollColumn, button, label
 
-SHELVES = ("chapter", "decision", "part", "version", "next", "idea", "retired")
+SHELVES = ("version", "chapter", "decision", "part", "next", "idea", "retired")
 LIST_W = 316
 READ_W = 760                                  # a line of text stays readable on a wide screen
 PICTURE_W, PICTURE_H = 226, 150
 _ID, _META = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1
+
+
+def views_of(e: Entry) -> list[tuple[str, str]]:
+    """The ways an entry can be read, the first one first; with only one there is nothing to choose."""
+    if e.short:
+        return [("short", "Summary"), ("deep", "In depth"), ("plain", "All changes")]
+    return [("plain", "In plain words"), ("deep", "In depth")] if e.deep else [("plain", "")]
 
 
 def meta_of(e: Entry) -> str:
@@ -202,7 +210,7 @@ class UpdatesPage(QWidget):
     def __init__(self, services) -> None:
         super().__init__()
         self.setObjectName("page")
-        self.s, self.entry, self._deep, self._trail = services, None, False, []
+        self.s, self.entry, self._view, self._trail = services, None, "short", []
         outer = QVBoxLayout(self)
         outer.setContentsMargins(*theme.PAGE)
         outer.setSpacing(12)
@@ -266,6 +274,7 @@ class UpdatesPage(QWidget):
             side.addLayout(line)
         cols.addLayout(side)
         self.read = ScrollColumn(spacing=16)
+        self.read.body.setMaximumWidth(READ_W)             # the whole column: its height is then that of the text at this width
         self.read.width_changed.connect(lambda _w: self._place_pictures())
         cols.addWidget(self.read, 1)
         outer.addLayout(cols, 1)
@@ -367,27 +376,32 @@ class UpdatesPage(QWidget):
             self.entry = entries.by_id()[ident]
             self._build(self.entry)
 
-    def _set_deep(self, key: str) -> None:
+    def _set_view(self, key: str) -> None:
         """The same entry in other words: only the text changes, everything else stays where it is."""
-        self._deep = key == "deep"
-        if self.entry is not None:
-            self.text.setText(self._words(self.entry))
-            if self.told is not None:
-                self.told.setVisible(not self._deep)
-                self.text.setVisible(self._deep)
-            if self.where is not None:
-                self.where.setVisible(self._deep)
+        self._view = key
+        self._show_words()
 
-    def _words(self, e: Entry) -> str:
-        """A version in plain words is told by ``self.told`` instead, section by section."""
-        return e.deep if self._deep and e.deep else e.plain
+    def _show_words(self) -> None:
+        """The words of the chosen view. Every change of a version is told by ``self.told`` instead, section by section."""
+        e, view = self.entry, self._shown_view()
+        self.text.setText(getattr(e, view))
+        listed = self.told is not None and view == "plain"
+        if self.told is not None:
+            self.told.setVisible(listed)
+        self.text.setVisible(not listed)
+        if self.where is not None:
+            self.where.setVisible(view == "deep" or not e.deep)
+
+    def _shown_view(self) -> str:
+        """The view that was chosen last, where this entry has it."""
+        keys = [k for k, _n in views_of(self.entry)]
+        return self._view if self._view in keys else keys[0]
 
     def _build(self, e: Entry) -> None:
         self.read.clear()
         made: list[QWidget] = []
 
         def add(w: QWidget) -> None:
-            w.setMaximumWidth(READ_W)
             self.read.add(w)
             made.append(w)
 
@@ -400,17 +414,18 @@ class UpdatesPage(QWidget):
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: {theme.TITLE}px; font-weight: 600; letter-spacing: -0.3px;")
         box.addWidget(title)
         add(top)
-        if e.deep:
+        self.views = None
+        if len(views_of(e)) > 1:
             line = QWidget()
             row = QHBoxLayout(line)
             row.setContentsMargins(0, 0, 0, 0)
-            tabs = _Tabs([("plain", "In plain words"), ("deep", "In depth")], 13)
-            tabs.select("deep" if self._deep else "plain", tell=False)
-            tabs.changed.connect(self._set_deep)
-            row.addWidget(tabs)
+            self.views = _Tabs(views_of(e), 13)
+            self.views.select(self._shown_view(), tell=False)
+            self.views.changed.connect(self._set_view)
+            row.addWidget(self.views)
             row.addStretch(1)
             add(line)
-        self.text = label(self._words(e), selectable=True)
+        self.text = label("", selectable=True)
         self.text.setStyleSheet(f"color: {theme.TEXT}; font-size: 15px;")
         add(self.text)
         self.told = None
@@ -418,11 +433,10 @@ class UpdatesPage(QWidget):
             notes = next(n for v, _d, n in about.CHANGELOG if v == e.version)
             self.told = self._sections(sections.grouped(e.version, notes))
             add(self.told)
-            self.told.setVisible(not (self._deep and e.deep))
-            self.text.setVisible(self._deep and bool(e.deep))
         rows = [(n, v) for n, v in (("Before", e.before), ("Why", e.why), ("What it cost", e.cost), ("Still open", e.ask)) if v]
-        if rows:
-            add(self._facts(rows))
+        facts = self._facts(rows) if rows else None
+        if facts is not None and e.kind != "version":
+            add(facts)
         pictures = e.visuals
         if pictures:
             holder = QWidget()
@@ -438,10 +452,12 @@ class UpdatesPage(QWidget):
             self._place_pictures()
         else:
             self._grid, self._pictures = None, []
+        if facts is not None and e.kind == "version":           # what a version did is seen before it is explained
+            add(facts)
         self.where = self._facts([("Where", "\n".join(e.files))], mono=True) if e.files else None
         if self.where is not None:
             add(self.where)
-            self.where.setVisible(self._deep or not e.deep)
+        self._show_words()
         known = entries.by_id()
         see = [known[i] for i in e.see if i in known]
         if see:
@@ -461,6 +477,10 @@ class UpdatesPage(QWidget):
         bar.setContentsMargins(0, 4, 0, 16)
         bar.setSpacing(8)
         bar.addWidget(button("Ask Arnold about this", "primary", lambda: self.asked.emit(self.question())))
+        self.play = None
+        if e.kind == "version" and e.short:                    # its first picture is always how it works, step by step
+            self.play = button("Show me how it works", None, lambda s=pictures[0], i=e.id: self.show_visual.emit(s, i), "The first picture, on the stage, with its walk")
+            bar.addWidget(self.play)
         if self._trail:
             bar.addWidget(button("Back", None, self._back))
         bar.addStretch(1)

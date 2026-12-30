@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.84",
+    short="The changes of every version are sorted into eleven sections, such as Interface, Fixes or Performance, so you can ask for the latest improvements of just one of them. A roadmap in seven stages now leads to version 1.0.",
     deep="Every change of every version now belongs to one of eleven sections, such as Interface, Visual engine or Fixes. The changelog itself is as it was; a small table beside it (record/sections.py) holds one letter for each note, so a change has exactly one section and nothing is written twice.\n"
          "Four places read this table. The Updates page tells a version section by section, and a choice above the list of versions leaves only those that changed one section. My two minds find the section when somebody asks for \u201cyour latest interface improvements\u201d, and get its newest notes, as many whole ones as fit. "
          "The diagram of the newest version has a level for the sections. And each section can draw a line of its versions, with a chart of all sections.\n"

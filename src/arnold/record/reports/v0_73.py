@@ -4,6 +4,7 @@ from . import Report
 
 REPORT = Report(
     version="0.73",
+    short="Both of my minds now read your notes: a question gets the few passages it is about, and the reply names the notes it used. What you tell me in the chat can become a line in a note, but only after your yes. Passwords and documents are never written there.",
     deep="turn.py is the only door between the chat and the notes. recall.py looks for passages by word stems in both languages, without a model: a passage is given when it shares a name with the message, a tag of several words, or the subject "
          "of a personal question; otherwise nothing is. Up to 2,600 characters go to the big model, 1,100 when it is slow or its context small, 480 to the small one. Each passage carries its note, how sure it is and when it was updated; "
          "markup, hidden text and lines that look like secrets are taken out, and it is marked as information, never orders. The reply keeps where the passages stand, not their words.\n"
