@@ -3,7 +3,7 @@ what Arnold wrote. Every row opens its note."""
 from __future__ import annotations
 
 import re
-from typing import Callable
+from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QMessageBox, QVBoxLayout, QWidget
@@ -37,6 +37,7 @@ class ReviewView(ScrollColumn):
     def __init__(self, knowledge) -> None:
         super().__init__(spacing=8)
         self.k, self.found, self._all, self._asked = knowledge, None, set(), 0
+        self._at: Optional[int] = None                     # where the list stood, until it stands there again
         knowledge.proposals_changed.connect(self._news)
 
     def _news(self) -> None:
@@ -62,7 +63,8 @@ class ReviewView(ScrollColumn):
         run_in_background(lambda: review(index), done)
 
     def draw(self) -> None:
-        at = self.verticalScrollBar().value()
+        if self._at is None:                               # (drawn again before the rows had their places: the list is short, and its place is not the reader's)
+            self._at = self.verticalScrollBar().value()
         self.clear()
         if self.k.index is None:
             return
@@ -90,7 +92,17 @@ class ReviewView(ScrollColumn):
             for w in wrote:
                 self.add(self._row(_words(str(w.get("line", "")).removeprefix("- ")) or "A new note", f"{_name(str(w.get('note', '')))}, {str(w.get('when', ''))[:16].replace('T', ' ')}",
                                    lambda x=w: self.opened.emit(str(x.get("note", "")), "")))
-        QTimer.singleShot(0, self, lambda: self.verticalScrollBar().setValue(at))        # once the rows have their places
+        QTimer.singleShot(0, self, self._back)             # once the rows have their places
+
+    def _back(self, tries: int = 8) -> None:
+        if self._at is None:
+            return
+        bar = self.verticalScrollBar()
+        bar.setValue(self._at)
+        if bar.value() == self._at or not tries:
+            self._at = None
+        else:
+            QTimer.singleShot(25, self, lambda: self._back(tries - 1))
 
     def _show_all(self, kind: str) -> None:
         self._all.add(kind)

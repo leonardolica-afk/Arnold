@@ -32,6 +32,7 @@ from ..visual.spec import VisualError, from_legacy_diagram
 from . import at_work, mdlite, motion, theme, visual_sketch
 from .animated import driver, ms, reduced_motion
 from .at_work import AtWork
+from ..knowledge import pictures
 from .blocks import BlockView
 from .chrome import IconButton
 from .tuning import T
@@ -203,6 +204,8 @@ class MessageBubble(QFrame):
     regenerate = Signal(str)         # message id: ask the question of this reply again
     debug_copy = Signal(str)         # message id: copy the whole conversation with a debug header
     act = Signal(str, str)           # message id, action id (a button on a reply: "Enable Web Search")
+    keep = Signal(str, str)          # message id, visual id: it is wanted in a note
+    picture = Signal(str, str)       # a picture of the vault inside the reply was clicked: its name, its words
     note = Signal(str, str)          # a note of the owner's vault and its heading: open it
     thoughts = Signal(str)           # message id: show the chain of thought behind this reply
 
@@ -231,6 +234,7 @@ class MessageBubble(QFrame):
         self.opener.hide()
         if self.role == "assistant":
             self.body = BlockView(theme.TEXT, 15, 13, T.text.unspoken_alpha)
+            self.body.picture.connect(self.picture)
         else:
             self.body = QLabel("")
             self.body.setWordWrap(True)
@@ -243,6 +247,7 @@ class MessageBubble(QFrame):
         self.footer = label("", "faint")
         self.visuals = VisualStrip()
         self.visuals.opened.connect(lambda vid, panel: self.show_visual.emit(self.message_id, vid, panel))
+        self.visuals.keep.connect(lambda vid: self.keep.emit(self.message_id, vid))
         self.sources = QLabel("")
         self.sources.setWordWrap(True)
         self.sources.setTextFormat(Qt.TextFormat.RichText)
@@ -287,7 +292,9 @@ class MessageBubble(QFrame):
             self.btn_debug.clicked.connect(lambda: self.debug_copy.emit(self.message_id))
             self.btn_mind = IconButton("mind", "Show how I got here: the chain of thought", size=QSize(28, 28))
             self.btn_mind.clicked.connect(lambda: self.thoughts.emit(self.message_id))
-            for b in (self.btn_copy, self.btn_repeat, self.btn_regen, self.btn_mind, self.btn_debug):
+            self.btn_keep = IconButton("image", "Keep the picture in a note", size=QSize(28, 28))
+            self.btn_keep.clicked.connect(self._keep_shown)
+            for b in (self.btn_copy, self.btn_repeat, self.btn_regen, self.btn_keep, self.btn_mind, self.btn_debug):
                 row.addWidget(b)
             row.addStretch(1)
             policy = self.tools.sizePolicy()
@@ -476,6 +483,13 @@ class MessageBubble(QFrame):
         self.notes.setText("From your notes: " + ", ".join(rows) if rows else "")
         self.notes.setVisible(bool(rows))
 
+    def _keep_shown(self) -> None:
+        """The visual on the stage when it is one of this reply's, else its first one."""
+        cards = self.visuals.cards
+        vid = next((v for v, c in cards.items() if c.on_screen), next(iter(cards), ""))
+        if vid:
+            self.keep.emit(self.message_id, vid)
+
     def _open_note(self, link: str) -> None:
         if link.isdigit() and int(link) < len(self._note_refs):
             ref = self._note_refs[int(link)]
@@ -485,6 +499,7 @@ class MessageBubble(QFrame):
     def enterEvent(self, event) -> None:  # noqa: N802
         super().enterEvent(event)
         if self.tools is not None and self._content.strip():
+            self.btn_keep.setVisible(bool(self.visuals.cards))
             self.btn_mind.setVisible(self.has_thoughts is not None and self.has_thoughts())
             self.tools.show()
 
@@ -532,6 +547,8 @@ class ChatPage(QWidget):
     close_requested = Signal()
     visual_requested = Signal(str, str, int)  # message id, visual id, board view: a card was clicked
     mic_requested = Signal()
+    keep_requested = Signal(str, str)         # message id, visual id: it goes into a note
+    picture_requested = Signal(str, str)      # a picture of the vault inside a reply: its path, its words
     note_requested = Signal(str, str)         # a note this reply was given, its heading
     thoughts_requested = Signal(str)          # message id: show the way to this reply
 
@@ -812,6 +829,19 @@ class ChatPage(QWidget):
         if not self.session.act(message_id, action):
             QToolTip.showText(QCursor.pos(), "That button only works on the latest reply, when nothing is running.")
 
+    def _vault_picture(self, name: str):
+        """The file of a picture a reply names. Only the vault is looked in: a reply can name no other file."""
+        vault = getattr(self.s, "knowledge", None)
+        if vault is None or not vault.ready:
+            return None
+        rel = pictures.where(vault.files, name)
+        return vault.files.full(rel) if rel else None
+
+    def _open_picture(self, name: str, words: str) -> None:
+        rel = pictures.where(self.s.knowledge.files, name) if self._vault_picture(name) is not None else ""
+        if rel:
+            self.picture_requested.emit(rel, words)
+
     def _add_message(self, message: dict, scroll: bool = True, animate: bool = True) -> None:
         if not self._bubbles:
             self.transcript.clear()
@@ -825,7 +855,10 @@ class ChatPage(QWidget):
         bubble.debug_copy.connect(self._copy_debug)
         bubble.act.connect(self._act)
         bubble.note.connect(self.note_requested.emit)
+        bubble.keep.connect(self.keep_requested.emit)
         if message.get("role") == "assistant":
+            bubble.body.look_in(self._vault_picture)
+            bubble.picture.connect(self._open_picture)
             heard = self._heard(message["id"])
             if heard is not None:
                 bubble.update_from(message, heard)

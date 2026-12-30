@@ -11,12 +11,16 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QSizePolicy, QToolTip, QVBoxLayout, QWidget
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QHBoxLayout, QMenu, QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
+from ..visual import images
 from . import icons, motion, theme, visual_sketch
 from .animated import Anim, driver, reduced_motion
 from .chrome import _mixc
+from .picture import Picture
+from .widgets import OneLine
 
 PAD = 8                       # inside the card, and between it and its miniature
 THUMB = QSize(78, 50)
@@ -63,6 +67,7 @@ class VisualCard(QWidget):
     """A visual that is there: click, Enter or Space opens it. No model is asked."""
 
     opened = Signal(int)                  # the board view clicked, -1 for the visual as a whole
+    keep = Signal()                       # it is wanted in a note
 
     def __init__(self, title: str, spec: dict, lang: str = "", made: Optional[dict] = None, new: bool = False) -> None:
         super().__init__()
@@ -191,6 +196,13 @@ class VisualCard(QWidget):
         if event.button() == Qt.MouseButton.LeftButton and QRectF(self.rect()).contains(event.position()):
             self.opened.emit(self._panel_at(event.position()))
 
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        menu = QMenu(self)
+        menu.addAction("Show on the stage", lambda: self.opened.emit(-1))
+        menu.addAction("Keep in a note\u2026", self.keep.emit)
+        menu.exec(event.globalPos())
+        menu.deleteLater()
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             self.opened.emit(-1)
@@ -215,6 +227,55 @@ def written_by(made: dict, pt: bool = False) -> str:
     took = (f" em {seconds:.0f} s" if pt else f" in {seconds:.0f} s") if isinstance(seconds, (int, float)) and seconds >= 1 else ""
     why = why.split("~")[-1 if pt else 0]
     return f"{'Escrito por' if pt else 'Written by'} {model}{took}" + (f" ({why})" if why else "")
+
+
+class PictureCard(QWidget):
+    """Photographs and other pictures of a reply, as they are: one large, several side by side at one height, with their words."""
+
+    opened = Signal(int)
+    keep = Signal()
+
+    def __init__(self, title: str, spec: dict, lang: str = "", made: Optional[dict] = None, new: bool = False) -> None:
+        super().__init__()
+        self.title, self.spec, self.made, self.new, self.on_screen, self.panels = title, spec, made or {}, bool(new), False, []
+        self.kind = visual_sketch.name(spec, lang)
+        self.meta = " \u00b7 ".join(dict.fromkeys(x for x in (spec["images"][0].get("credit") or spec.get("source", ""),) if x))
+        self.setAccessibleName(f"{title}. {self.kind}")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(4)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        box.addLayout(row)
+        self.pictures: list[Picture] = []
+        for one in spec["images"]:
+            raw = images.raw_of(one["ref"]) or b""
+            size = _measure(raw)
+            pic = Picture(lambda r=raw: QImage.fromData(r), size, one.get("caption", ""), tall=ALONE if len(spec["images"]) == 1 else BESIDE)
+            pic.opened.connect(lambda: self.opened.emit(-1))
+            pic.menu.connect(lambda menu: menu.addAction("Keep in a note\u2026", self.keep.emit))
+            row.addWidget(pic, max(1, round(100 * size.width() / max(1, size.height()))) if size.isValid() else 100, Qt.AlignmentFlag.AlignTop)
+            self.pictures.append(pic)
+        said = " \u00b7 ".join(dict.fromkeys(str(i.get("caption") or "") for i in spec["images"])) or title
+        for words, name in ((said, "muted"), (self.meta, "faint")):
+            if words:
+                box.addWidget(OneLine(words, name, Qt.TextElideMode.ElideRight))
+
+    def set_new(self, new: bool) -> None:
+        self.new = bool(new)
+
+    def set_on_screen(self, on: bool, panel: int = -1) -> None:
+        self.on_screen = on
+
+
+ALONE, BESIDE = 340, 200                  # how tall a picture may be under a reply: alone, beside others
+
+
+def _measure(raw: bytes) -> QSize:
+    data = QByteArray(raw)
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+    return QImageReader(buffer).size()
 
 
 class PendingCard(QWidget):
@@ -332,6 +393,7 @@ class VisualStrip(QWidget):
 
     opened = Signal(str, int)             # visual id, board view (-1: as a whole)
     dismissed = Signal()                  # the visual that is being prepared is not wanted
+    keep = Signal(str)                    # visual id: it is wanted in a note
 
     def __init__(self) -> None:
         super().__init__()
@@ -358,8 +420,9 @@ class VisualStrip(QWidget):
                 if r["id"] in self.cards:
                     continue
                 spec = r["spec"]
-                card = VisualCard(str(spec.get("title") or visual_sketch.name(spec, lang)), spec, lang, r.get("made"), r.get("new", False))
+                card = (PictureCard if spec.get("kind") == "image" and spec.get("images") else VisualCard)(str(spec.get("title") or visual_sketch.name(spec, lang)), spec, lang, r.get("made"), r.get("new", False))
                 card.opened.connect(lambda panel, vid=r["id"]: self.opened.emit(vid, panel))
+                card.keep.connect(lambda vid=r["id"]: self.keep.emit(vid))
                 self.cards[r["id"]] = card
                 self.box.insertWidget(i, card)
             self.set_on_screen(*self._here)

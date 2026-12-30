@@ -220,6 +220,18 @@ class Stage(QWidget):
         self.kick()
         return True
 
+    def picture_of(self, message_id: str, visual_id: str):
+        """What the stage shows of this visual, as an image; None while it is not (yet) there, or nothing but one colour came back."""
+        if self.owner is None or self._pending is not None or self.host is None or not self.graphic_visible:
+            return None
+        if (self.owner.get("message_id"), self.owner.get("visual_id")) != (message_id, visual_id) or self.host.view is None:
+            return None
+        image = self.host.view.grab().toImage()
+        w, h = image.width(), image.height()
+        if len({image.pixel(x * w // 24, y * h // 24) for x in range(24) for y in range(24)} if w > 24 and h > 24 else {0}) < 2:
+            return None
+        return image
+
     @staticmethod
     def _same(a: dict, b: dict) -> bool:
         keys = ("conversation_id", "message_id", "visual_id", "rev")

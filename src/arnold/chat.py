@@ -97,6 +97,7 @@ def _hosts(found) -> list:
 
 
 _visual_record = records.new
+_FROM_WEB = re.compile(r"\b(?:web|internet|online|wikipedia|wikimedia|google)\b", re.I)      # not the owner's own pictures
 
 
 def _found_summary(found, full: bool = False) -> str:
@@ -738,6 +739,8 @@ class ChatSession(QObject):
             theirs = next((str(m["content"]) for m in reversed(history) if m["role"] == "user"), "")
             done = scribe.write(vault, draft, self.conversation.id, looks_portuguese_text(theirs), about)
             words, refs = scribe.reply(done, pt), knowledge_turn.ref(vault, done.path) if done.path else []
+            if done.path:
+                self._note_pictures(done.path)
         except VaultError as exc:
             words = str(exc)
         except Exception:  # noqa: BLE001 - the vault was closed in between: say so, the conversation goes on
@@ -751,6 +754,46 @@ class ChatSession(QObject):
             self._remember(message)
         self._save()
         self.busy_changed.emit(False)
+
+    def _note_pictures(self, path: str) -> None:
+        """The photographs of the reply that was noted go into the note too."""
+        from .visual import images
+
+        last = next((m for m in reversed(self.conversation.messages) if m["role"] == "assistant" and m["id"] != self._assistant_id), None)
+        shown = [i for r in records.of(last) if r["spec"].get("kind") == "image" for i in r["spec"].get("images", [])][:4] if last else []
+        if not shown:
+            return
+        vault, source = self.s.knowledge, self.conversation.id
+
+        def work() -> None:
+            found = [(images.raw_of(i["ref"]), i.get("caption") or "Picture", i.get("caption", ""), i.get("credit", "")) for i in shown]
+            vault.add_pictures(path, [x for x in found if x[0]], source)
+
+        run_in_background(work, lambda _r: None, lambda e: log.warning("the pictures of a noted reply were not kept: %s", e))
+
+    def _vault_picture(self, text: str, subject: str, extra: dict) -> bool:
+        """"Show me a picture of X" when a note has one. The pictures are read and shown a moment after the reply stands."""
+        from .knowledge import pictures
+
+        vault = getattr(self.s, "knowledge", None)
+        if vault is None or not vault.ready:
+            return False
+        found = pictures.find(vault.index, subject)
+        if not found:
+            return False
+        refs = []
+        for one in found:
+            refs += [r for r in knowledge_turn.ref(vault, one.note) if r not in refs]
+        many, pt = len(found) > 1, looks_portuguese_text(text)
+        words = (("Das suas notas: " if pt else "From your notes: ") + "; ".join(dict.fromkeys(p.caption.rstrip(".") for p in found)) + ".")
+        user = self.conversation.add("user", text, status="ok", **extra)
+        self.message_added.emit(user)
+        self._say_at_once(words, None, user, refs)
+        conv_id, message_id = self.conversation.id, self.conversation.messages[-1]["id"]
+        title = subject[:1].upper() + subject[1:]
+        run_in_background(lambda: vault.picture_visual(found, title), lambda spec: self._attach_picture(conv_id, message_id, spec) if spec else None,
+                          lambda e: log.warning("%s of the notes could not be shown: %s", "pictures" if many else "a picture", e))
+        return True
 
     def _reopen_turn(self, text: str, plan, extra: dict) -> bool:
         """"Where is the diagram?" when the reply has one: it is put on the stage again, afresh."""
@@ -870,6 +913,8 @@ class ChatSession(QObject):
         if drawing:
             return self._generate_image(text, drawing, extra)     # local, no model request
         picture = images.wants_picture(text) if self.visual_mode != "off" else None
+        if picture and not _FROM_WEB.search(text) and self._vault_picture(text, picture, extra):
+            return True                                   # the owner's own picture: no web, no model
         person = not picture and self.visual_mode != "off" and images.wants_person(text)
         later = ideas.wants_later(text)              # "... in the background": the same request, made after the answer
         plan = planner.plan(ideas.without_later(text) if later else text, self.visual_mode, current, endpoint.kind if endpoint else "none",
@@ -1169,8 +1214,8 @@ class ChatSession(QObject):
         message = conv.find(message_id) if conv is not None else None
         if message is None:
             return
-        records.add(message, _visual_record(spec, "web pictures" if spec.get("source", "").startswith("Wikimedia")
-                                            else "generated"))
+        source = str(spec.get("source", ""))
+        records.add(message, _visual_record(spec, "web pictures" if source.startswith("Wikimedia") else "your notes" if source == "Your notes" else "generated"))
         if content is not None:
             message["content"] = content
         if current:

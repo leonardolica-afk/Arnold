@@ -9,19 +9,24 @@ from __future__ import annotations
 import datetime as _dt
 import difflib
 import re
+import sys
+from pathlib import Path
 from typing import Optional
 from urllib.parse import quote, unquote
 
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImageReader, QKeySequence, QPixmap, QShortcut, QSyntaxHighlighter, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QPlainTextEdit, QSplitter, QToolButton, QToolTip, QVBoxLayout,
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QGuiApplication, QImage, QKeySequence, QShortcut, QSyntaxHighlighter, QTextCharFormat, QTextCursor
+from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLineEdit, QListWidget, QMenu, QPlainTextEdit, QSplitter, QToolButton, QToolTip, QVBoxLayout,
                                QWidget)
 
+from ..core.background import run_in_background
 from ..knowledge import note as N
+from ..knowledge import pictures as P
 from ..knowledge.files import Conflict, Text, VaultError
 from . import codetext, theme
 from .blocks import BlockView
 from .chrome import IconButton
+from .picture import Picture
 from .prose import Prose
 from .updates_page import _Tabs
 from .widgets import OneLine, Pill, ScrollColumn, button, flow, label
@@ -125,6 +130,7 @@ class NoteText(QPlainTextEdit):
     """The Markdown itself."""
 
     follow = Signal(str)                                  # a link's target, Ctrl+click
+    pictures = Signal(list)                               # pasted or dropped: (a file's path or a QImage, a name) each
     names = staticmethod(lambda: [])                      # the notes a "[[" can be completed with
 
     def __init__(self) -> None:
@@ -238,6 +244,16 @@ class NoteText(QPlainTextEdit):
         else:
             self.wrap("`")
 
+    def canInsertFromMimeData(self, source) -> bool:  # noqa: N802
+        return bool(brought(source)) or super().canInsertFromMimeData(source)
+
+    def insertFromMimeData(self, source) -> None:  # noqa: N802
+        found = brought(source)
+        if found:
+            self.pictures.emit(found)
+        else:
+            super().insertFromMimeData(source)
+
     # -- keys --------------------------------------------------------------------------------------------------------
     def keyPressEvent(self, e) -> None:  # noqa: N802
         key, offered = e.key(), self.offered
@@ -324,6 +340,17 @@ class NoteText(QPlainTextEdit):
                     return
 
 
+def brought(source) -> list[tuple]:
+    """The pictures in what is pasted or dropped: files, or the picture itself. Words that come with one (cells of a table) go first."""
+    files = [Path(u.toLocalFile()) for u in source.urls() if u.isLocalFile() and P.is_picture(u.toLocalFile())] if source.hasUrls() else []
+    if files:
+        return [(f, f.stem) for f in files[:20]]
+    if source.hasImage() and not (source.hasText() and source.text().strip()):
+        image = QImage(source.imageData())
+        return [] if image.isNull() else [(image, "")]
+    return []
+
+
 def _units(text: str) -> int:
     """Qt counts UTF-16 units: an emoji is two."""
     return len(text) + sum(ch > "\uffff" for ch in text)
@@ -334,6 +361,7 @@ class Reader(ScrollColumn):
 
     follow = Signal(str)
     tag = Signal(str)
+    picture = Signal(str, str)                            # a picture was clicked: its path in the vault, its words
 
     def __init__(self) -> None:
         super().__init__(spacing=10)
@@ -341,12 +369,13 @@ class Reader(ScrollColumn):
         self.files, self.note, self._heads = None, None, []
         self._views: list[BlockView] = []
         self.known = lambda _target: True
+        self._path = ""
 
     def show_text(self, path: str, text: str) -> None:
-        note = N.parse(path, text)
+        note, self._path = N.parse(path, text), path
         keep = self.verticalScrollBar().value() if self.note is not None and self.note.path == path else 0
         parts = self._parts(note, text)
-        kinds = [k for k, _t in parts]
+        kinds = [k if k == "text" else (k, t) for k, t in parts]
         chips = (note.front, note.tags, note.front_error)
         if self.note is None or self.note.path != path or kinds != getattr(self, "_kinds", None) or chips != self._chips:
             self.clear()
@@ -378,9 +407,9 @@ class Reader(ScrollColumn):
                 continue
             words, before = words + text[at:k.start], text[text.rfind("\n", 0, k.start) + 1:k.start]
             after = text[k.end:].split("\n", 1)[0]
-            picture = k.embed and re.search(r"\.(png|jpe?g|gif|webp|bmp)$", k.target, re.I)
+            picture = k.embed and P.is_picture(k.target)
             if picture and not before.strip() and not after.strip():
-                out += [("text", words), ("picture", k.target)]
+                out += [("text", words), ("picture", text[k.start:k.end])]
                 words = ""
             else:
                 shown = (k.label or (f"{k.target} › {k.heading}" if k.heading else k.target)).replace("[", "(").replace("]", ")")
@@ -410,24 +439,17 @@ class Reader(ScrollColumn):
             holder.setLayout(flow(*chips, spacing=8))
             self.add(holder)
 
-    def _add_picture(self, target: str) -> None:
-        where = QLabel()
-        self.add(where)
-        path = None
-        if self.files is not None and self.path_of is not None:
-            path = next((p for p in map(self.files.picture, self.path_of(target)) if p is not None), None)
-        if path is None:
-            where.setText(f"The picture \u201c{target}\u201d is not in the vault.")
-            where.setProperty("role", "faint")
+    def _add_picture(self, words: str) -> None:
+        target, said, wide = P.of_line(words) or (words, "", 0)
+        rel = P.where(self.files, target, self._path) if self.files is not None else ""
+        if not rel:
+            where = label(f"The picture \u201c{target}\u201d is not in the vault.", "faint")
+            where.setTextFormat(Qt.TextFormat.PlainText)
+            self.add(where)
             return
-        reader = QImageReader(str(path))
-        size, room = reader.size(), max(200, min(760, self.viewport().width() - 24))
-        if size.isValid() and size.width() > room:
-            reader.setScaledSize(size.scaled(room, 4000, Qt.AspectRatioMode.KeepAspectRatio))
-        where.setPixmap(QPixmap.fromImage(reader.read()))
-        where.setAccessibleName(f"Picture: {target}")
-
-    path_of = None                                        # target -> the places a picture may have
+        pic = Picture.of_file(self.files.full(rel), said or target.rsplit("/", 1)[-1], wide)
+        pic.opened.connect(lambda: self.picture.emit(rel, said))
+        self.add(pic)
 
     def go(self, heading: str) -> None:
         """Scroll to a heading."""
@@ -462,11 +484,17 @@ class NoteView(QWidget):
     tag = Signal(str)
     menu = Signal(object)                                 # a QMenu about to open: the page adds what it knows
     changed = Signal()                                    # another note, or its state
+    picture = Signal(str, str)                            # a picture of the note was clicked: its path, its words
 
     def __init__(self, knowledge) -> None:
         super().__init__()
         self.k, self.path, self.base = knowledge, "", None
         self._job, self._gone, self._filling, self._theirs = None, False, False, None
+        self.web = None                                   # opens the search for a picture on the web (the page gives it)
+        self._shot: Optional[str] = None                  # the note that waits for a piece of the screen
+        self._shot_over = QTimer(self, singleShot=True)
+        self._shot_over.timeout.connect(self._no_shot)
+        self.setAcceptDrops(True)
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(8)
@@ -494,7 +522,7 @@ class NoteView(QWidget):
         t = self.text
         for words, tip, do in (("H", "Heading (again: smaller, then none)", t.heading), ("B", "Bold   Ctrl+B", lambda: t.wrap("**")), ("I", "Italic   Ctrl+I", lambda: t.wrap("*")),
                                ("Code", "Code", t.code), ("Link", "Link to a note   Ctrl+K", t.link), ("List", "List", lambda: t.prefix("- ")),
-                               ("Task", "Task, done, open   Ctrl+L", t.task), ("Quote", "Quotation", lambda: t.prefix("> ")), ("Table", "Table", t.table)):
+                               ("Task", "Task, done, open   Ctrl+L", t.task), ("Quote", "Quotation", lambda: t.prefix("> ")), ("Table", "Table", t.table), ("Picture", "Picture   Ctrl+V", self._open_pictures)):
             b = QToolButton()
             b.setText(words)
             b.setToolTip(tip)
@@ -504,6 +532,8 @@ class NoteView(QWidget):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _c=False, f=do: f())
             bar.addWidget(b)
+            if words == "Picture":
+                self.picture_button = b
         bar.addStretch(1)
         self.find = QLineEdit()
         self.find.setPlaceholderText("Find in this note")
@@ -535,8 +565,9 @@ class NoteView(QWidget):
         self.reader.follow.connect(self.follow)
         self.reader.tag.connect(self.tag)
         self.reader.known = lambda target: bool(self.k.index and self.k.index.resolve(target.partition("#")[0], self.path))
-        self.reader.path_of = lambda target: [x for x in (f"{self.path.rpartition('/')[0]}/{target}".lstrip("/"), target, *self._pictures(target)) if x]
+        self.reader.picture.connect(self.picture)
         self.text.follow.connect(self.follow)
+        self.text.pictures.connect(self.add_pictures)
         self.split.addWidget(self.text)
         self.split.addWidget(self.reader)
         self.split.setSizes([500, 500])
@@ -554,12 +585,102 @@ class NoteView(QWidget):
         self.modes.select("read", tell=False)                              # a note is read more often than written
         self._show_mode()
 
-    def _pictures(self, target: str) -> list[str]:
-        """Obsidian finds a picture by its name wherever it is."""
-        root, name = self.k.files.root, target.rsplit("/", 1)[-1]
-        if re.search(r"[*?\[\]]", name):
-            return []
-        return [p.relative_to(root).as_posix() for p in list(root.rglob(name))[:3]]
+    # -- pictures -------------------------------------------------------------------------------------------------------
+    def picture_menu(self, menu: QMenu) -> None:
+        """The ways a picture comes into the note."""
+        menu.addAction("From a file\u2026", self._from_file)
+        clip = menu.addAction("From the clipboard\tCtrl+V", lambda: self.add_pictures(brought(QGuiApplication.clipboard().mimeData())))
+        clip.setEnabled(bool(brought(QGuiApplication.clipboard().mimeData())))
+        if sys.platform == "win32":
+            menu.addAction("A piece of the screen", self.take_shot)
+        if self.web is not None:
+            menu.addAction("From the web\u2026", lambda: self.web(self.title.whole))
+
+    def _open_pictures(self) -> None:
+        menu = QMenu(self)
+        self.picture_menu(menu)
+        menu.exec(self.picture_button.mapToGlobal(self.picture_button.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _from_file(self) -> None:
+        names, _kind = QFileDialog.getOpenFileNames(self, "Pictures for this note", "", "Pictures (*.png *.jpg *.jpeg *.webp *.gif *.bmp)")
+        self.add_pictures([(Path(n), Path(n).stem) for n in names])
+
+    def take_shot(self) -> None:
+        """Windows cuts a piece of the screen into the clipboard; the next picture that lies there within two minutes is it."""
+        clip = QGuiApplication.clipboard()
+        if self._shot is None:
+            clip.dataChanged.connect(self._look_for_shot)
+        self._shot = self.path
+        self._shot_over.start(120_000)
+        QDesktopServices.openUrl(QUrl("ms-screenclip:"))
+
+    def _look_for_shot(self) -> None:
+        found, path = brought(QGuiApplication.clipboard().mimeData()), self._shot
+        if found:
+            self._no_shot()
+            if path == self.path:
+                self.add_pictures(found)
+
+    def _no_shot(self) -> None:
+        if self._shot is not None:
+            self._shot = None
+            self._shot_over.stop()
+            QGuiApplication.clipboard().dataChanged.disconnect(self._look_for_shot)
+
+    def add_pictures(self, found: list[tuple]) -> None:
+        """Into the vault, and into the note: where the cursor is, or at the end while it is only read. ``found``: (a path, a QImage or
+        a file's bytes, a name[, caption, source]) each."""
+        path, name = self.path, self.title.whole
+        if self.base is None or not found:
+            return
+        self._state("Adding the picture\u2026" if len(found) == 1 else "Adding the pictures\u2026")
+        k = self.k
+
+        def work():
+            out, wrong = [], []
+            for raw, called, *more in found:
+                try:
+                    raw = raw.read_bytes() if isinstance(raw, Path) else raw
+                    out.append(k.keep_picture(raw, called or name, path, *more))
+                except (OSError, VaultError) as exc:
+                    wrong.append(str(exc) if isinstance(exc, VaultError) else f"{called} could not be read.")
+            return out, wrong
+
+        run_in_background(work, lambda got: self._put(path, *got), lambda e: self._say(f"The picture could not be added ({e}).", choices=False))
+
+    def _put(self, path: str, words: list[str], wrong: list[str]) -> None:
+        try:
+            if path != self.path or self.base is None:                         # another note is open by now: it goes where it was meant for
+                if words:
+                    self.k.add_words(path, words)
+                return
+            self._state("Not saved yet" if self.dirty else "Saved")
+            if words:
+                c = self.text.textCursor()
+                if self.modes.current == "read":
+                    c.movePosition(QTextCursor.MoveOperation.End)
+                c.clearSelection()
+                line = c.block().text()
+                c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+                before = "\n\n" if line.strip() else "\n" if c.block().previous().isValid() and c.block().previous().text().strip() else ""
+                c.insertText(before + "\n\n".join(words) + "\n")
+                self.text.setTextCursor(c)
+                self._preview()
+                if self.modes.current == "read":
+                    QTimer.singleShot(60, self.reader.scroll_to_bottom)
+            if wrong:
+                self._say(" ".join(dict.fromkeys(wrong)), choices=False)
+        except (RuntimeError, VaultError):                                         # the page is gone; the picture is in the vault
+            pass
+
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if self.base is not None and brought(e.mimeData()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        self.add_pictures(brought(e.mimeData()))
+        e.acceptProposedAction()
 
     # -- open and closed ----------------------------------------------------------------------------------------------
     @property
@@ -660,6 +781,7 @@ class NoteView(QWidget):
             return
         menu = QMenu(self)
         self.menu.emit(menu)
+        self.picture_menu(menu.addMenu("Add a picture"))
         old = menu.addMenu("Earlier versions")
         versions = self.k.files.versions(self.path)
         for when, file in versions[:20]:

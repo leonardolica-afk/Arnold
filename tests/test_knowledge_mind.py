@@ -339,6 +339,11 @@ def test_the_review_on_the_page(qapp, known, vault):
     assert "5000" in (vault / "Career.md").read_text(encoding="utf-8")
     pump(qapp, 0.3)
     assert wait_until(qapp, lambda: view.verticalScrollBar().value() == 60, 3)       # the list does not jump away
+    view.draw()
+    view.verticalScrollBar().setRange(0, 0)                                          # (a busy computer: the rows have no places yet)
+    view.draw()                                                                      # news again: the list's place is still the reader's
+    pump(qapp, 0.3)
+    assert view.verticalScrollBar().value() == 60
     next(b for b in view.findChildren(QPushButton) if b.isVisible() and b.text() == "Not this").click()
     assert known.proposals() == []
     pump(qapp, 0.1)

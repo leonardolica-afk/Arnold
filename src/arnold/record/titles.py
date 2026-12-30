@@ -2,6 +2,7 @@
 takes the beginning of its first change (``anatomy._name``)."""
 
 TITLES = {
+    "0.95": "Notes with pictures",
     "0.94": "A map that lives",
     "0.93": "Nothing cut off",
     "0.92": "The last five layers",

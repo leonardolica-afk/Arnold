@@ -12,7 +12,7 @@ from .model import Entry
 GROWTH = (("Dec 14", "2026-12-14", 9299, 276, 300), ("Rebuild", "2026-12-15", 10002, 234, 305), ("0.01", "2026-12-17", 23998, 448, 760), ("0.03", "2026-12-18", 29629, 616, 983),
           ("0.06", "2026-12-23", 34360, 668, 1103), ("0.22", "2026-12-23", 37481, 742, 1227), ("0.35", "2026-12-25", 39851, 934, 1641), ("0.56", "2026-12-26", 41755, 1066, 1910),
           ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237), ("0.67", "2026-12-28", 66269, 1503, 3263), ("0.68", "2026-12-28", 66482, 1519, 3285),
-          ("0.73", "2026-12-28", 71228, 1613, 3446), ("0.77", "2026-12-29", 74865, 1662, 3939), ("0.83", "2026-12-29", 78048, 1738, 4126), ("0.87", "2026-12-29", 79347, 1797, 4586), ("0.89", "2026-12-30", 79520, 1828, 4633))
+          ("0.73", "2026-12-28", 71228, 1613, 3446), ("0.77", "2026-12-29", 74865, 1662, 3939), ("0.83", "2026-12-29", 78048, 1738, 4126), ("0.87", "2026-12-29", 79347, 1797, 4586), ("0.89", "2026-12-30", 79520, 1828, 4633), ("0.94", "2026-12-30", 80544, 1873, 4744))
 
 _ASK = draw.system(
     "What happens when you ask me something", "Two minds, one memory and a stage. Everything inside the frame runs on this computer.",
@@ -62,7 +62,7 @@ SCOPE = (
           words="privacy private data cloud internet offline safe secure privacidade dados seguro nuvem", see=("decision.local-first", "part.vault", "decision.data-not-code"),
           files=("src/arnold/core/credentials.py", "src/arnold/core/vault.py", "src/arnold/core/childproc.py"), draw=(_WHERE,)),
     Entry("scope.numbers", "scope", "Me in numbers", date="2026-12-30",
-          plain="I grew from about 9,300 lines of program to about 80,000 in sixteen days. More telling is the other curve: the number of automatic checks that must pass before a change counts, from 300 to over 4,600. "
+          plain="I grew from about 9,300 lines of program to about 80,000 in sixteen days. More telling is the other curve: the number of automatic checks that must pass before a change counts, from 300 to over 4,700. "
                 "They are why I can change every day without falling over every day.",
           deep="Source lines and test functions are counted from the Git history at each version; many test functions run once per case, which is why far more tests pass than there are functions. The whole suite takes "
                "about a minute in 16 processes. It runs without a real model, on fakes that speak the same protocols; real models are only run when my owner starts such a check.",
@@ -380,12 +380,14 @@ CHAPTERS = (
                 "Then they asked me to find what was wrong with my pages myself. I took a picture of each of them, made a list, and worked through it: the chat button that lay over everything now waits in the margin, and my charts wear my own colours. "
                 "Last came five layers. My big model had 48 of its 53 on the graphics card, and I had called that good enough, although it wrote at about half its speed. Now I bring the rest home when nobody is waiting. "
                 "Four versions of tidying, and still two panels had their ends cut off when they were made narrow. The hand moved the edge, and the page behind it did not follow. It does now. "
-                "And the map of my notes: my owner found it stiff, and crowded with names. Now it breathes, lights wander along its links, and from far away the groups speak for their notes.",
+                "And the map of my notes: my owner found it stiff, and crowded with names. Now it breathes, lights wander along its links, and from far away the groups speak for their notes. "
+                "And pictures: my notes were words only. Now they hold photographs, drawings and pieces of the screen, each with its source, and I can show them again in a conversation.",
           deep="0.90: eight chapters from 0.69 on, reports for 0.68 and 0.69 written from the checkpoints and commits of their day, a summary for every version since 0.68. record/complete.py says what an entry must have; the tests ask it, and a hook asks it before a commit. "
                "0.91: nine points of the interface, found on pictures of every page at two window sizes, each with a test that failed before; the eight colours of charts come from ui/palette.py. "
                "0.92: core/placer.py also moves when all of the model fits, and core/advice.py says what keeps the last layers off the card. "
                "0.93: ui/layout_host.py and SideHost in ui/thought_panel.py give a panel the width of its edge while it is dragged; the body of a ScrollColumn is never wider than what one sees. "
-               "0.94: ui/knowledge_graph.py drifts, sends lights and keeps still layers; names need room around their dot (CROWDED), groups take over far out; the map's share of the height is kept.",
+               "0.94: ui/knowledge_graph.py drifts, sends lights and keeps still layers; names need room around their dot (CROWDED), groups take over far out; the map's share of the height is kept. "
+               "0.95: knowledge/pictures.py names and finds them, visual/images.redraw makes them anew, ui/picture.py shows them in notes and replies; a reply may name only what lies in the vault.",
           why="A history that stops is worse than none: it looks as if nothing had happened since.", cost="Versions 0.01 to 0.67 keep their changes and their chapters, but no summary and no report of their own.",
           words="history updates chapters rule summary 0.90 história atualizações capítulos regra resumo", see=("part.record", "decision.own-record"), files=("src/arnold/record/complete.py", "src/arnold/record/story.py", "scripts/check_version_entry.py"),
           draw=(lambda: timeline(), lambda: anatomy.at("0.90"))),

@@ -188,6 +188,7 @@ class MainWindow(QMainWindow):
         self.presence = Presence(services.governor, parent=self)
         self.overview.navigate.connect(self.open_target)
         self.knowledge.navigate.connect(self.open_target)
+        self.knowledge.on_stage.connect(lambda spec: self._show_record_visual(spec, "note-picture"))
         self.settings.navigate.connect(self.open_target)
         self.overview.open_model.connect(self._open_model_info)
 
@@ -204,6 +205,8 @@ class MainWindow(QMainWindow):
         self.chat.open_models.connect(lambda: self.show_page("models"))
         self.chat.visual_requested.connect(self._show_visual)
         self.chat.thoughts_requested.connect(self.show_thoughts)
+        self.chat.keep_requested.connect(self._keep_visual)
+        self.chat.picture_requested.connect(lambda rel, words: self.knowledge.show_picture(rel, words))
         self.chat.note_requested.connect(lambda path, heading: self.open_target({"page": "knowledge", "note": path, "heading": heading}))
         self.stage.graphic_failed.connect(lambda msg: self.header.activity.setText(f"Visual not shown: {msg}"))
         self.stage.graphic_shown.connect(self._on_visual_shown)
@@ -474,6 +477,55 @@ class MainWindow(QMainWindow):
 
     def _show_visual(self, message_id: str, visual_id: str = "", panel: int = -1) -> None:
         self.visuals.open_message(message_id, visual_id, panel)
+
+    def _keep_visual(self, message_id: str, visual_id: str) -> None:
+        """A picture or a visual of a reply goes into a note of the owner's choice."""
+        from ..visual import records
+        from .keep_picture import KeepInNote
+
+        vault = self.s.knowledge
+        record = records.find(self.s.chat.conversation.find(message_id), visual_id)
+        if record is None:
+            return
+        if not vault.ready:
+            self.s.notices.post("warning", "Knowledge", "There is no folder of notes yet", "Choose or make one on the Knowledge page.", target={"page": "knowledge", "action": "Open it"})
+            return
+        spec = record["spec"]
+        if spec.get("kind") != "image":
+            self._show_visual(message_id, visual_id)           # it is kept as it stands on the stage
+        ask = KeepInNote(vault, str(spec.get("title") or "Picture"), self)
+        ask.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        ask.chosen.connect(lambda path, new: self._keep_in(path, new, spec, message_id, visual_id))
+        ask.open()
+
+    def _keep_in(self, path: str, new: str, spec: dict, message_id: str, visual_id: str) -> None:
+        from ..core.background import run_in_background
+        from ..visual import images
+
+        vault, title, source = self.s.knowledge, str(spec.get("title") or "Picture"), self.s.chat.conversation.id
+        if spec.get("kind") == "image":
+            found = [(images.raw_of(i["ref"]), i.get("caption") or title, i.get("caption", ""), i.get("credit", "")) for i in spec["images"]]
+            found = [x for x in found if x[0]]
+        else:
+            seen = self.stage.picture_of(message_id, visual_id)
+            found = [(seen, title, str(spec.get("summary") or title), "Drawn by Arnold")] if seen is not None else []
+
+        def failed(why) -> None:
+            self.s.notices.post("warning", "Knowledge", "The picture was not kept", str(why), target={"page": "knowledge", "action": "Open the notes"})
+
+        if not found:
+            failed("It is not on the stage yet, or its file is gone. Open it and try again.")
+            return
+
+        def work() -> str:
+            where = path or vault.create(new)
+            vault.add_pictures(where, found, source)
+            return where
+
+        def done(where: str) -> None:
+            self.s.notices.post("info", "Knowledge", f"Kept in \u201c{where.rsplit('/', 1)[-1].removesuffix('.md')}\u201d", target={"page": "knowledge", "note": where, "action": "Open the note", "asked": True})
+
+        run_in_background(work, done, failed)
 
     def _show_record_visual(self, spec: dict, entry: str) -> None:
         """A picture from the Updates page goes on the stage; no message owns it."""

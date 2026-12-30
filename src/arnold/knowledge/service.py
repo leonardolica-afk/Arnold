@@ -20,7 +20,7 @@ from PySide6.QtCore import QObject, Signal
 from ..core import learn
 from ..core.background import run_in_background
 from ..core.paths import data_dir, data_dir_is_default
-from . import gate
+from . import gate, pictures
 from . import note as N
 from .files import Conflict, Files, Text, VaultError, clean
 from .index import Changes, Hit, Index
@@ -183,6 +183,55 @@ class Knowledge(QObject):
         today = _dt.date.today().isoformat()
         self.write(rel, text if text is not None else f"---\ncreated: {today}\nupdated: {today}\ntags: []\n---\n\n# {rel.rsplit('/', 1)[-1][:-3]}\n\n", None)
         return rel
+
+    def keep_picture(self, raw, name: str, note: str = "", caption: str = "", credit: str = "") -> str:
+        """A picture (a file's bytes, or a ``QImage``) into the vault, made anew. Returns the words that show it in a note."""
+        from ..visual.images import redraw
+
+        done = redraw(raw)
+        if done is None:
+            raise VaultError("This is not a picture I can read.")
+        rel = pictures.keep(self._open_files(), done[0], done[1], name, note)
+        return pictures.words(rel, caption, credit)
+
+    def add_pictures(self, path: str, found: list[tuple], source: str = "") -> int:
+        """Pictures at the end of a note: (raw, name, caption, credit) each. Asked again of the note as it is when somebody changed
+        it in between. Returns how many."""
+        new = [self.keep_picture(raw, name, path, caption, credit) for raw, name, caption, credit in found]
+        self.add_words(path, new)
+        self.log_write({"note": path, "line": "; ".join(n for _r, n, _c, _k in found), "how": "picture", "source": source})
+        return len(new)
+
+    def picture_visual(self, found: list, title: str) -> Optional[dict]:
+        """Pictures of the vault (``pictures.Picture``) as a visual for a reply and the stage. Not for the window's thread."""
+        from ..visual import images
+        from ..visual.spec import checked_proposal
+
+        out = []
+        for one in found[:4]:
+            try:
+                done = images.redraw(self.files.full(one.path).read_bytes(), images.MAX_SIDE)
+            except (OSError, VaultError):
+                continue
+            info = images.put(done[0]) if done else None
+            if info:
+                name = one.note.rsplit("/", 1)[-1].removesuffix(".md")
+                out.append(dict(info, caption=one.caption, credit=f"From your note {name}" if name else "From your notes"))
+        return checked_proposal(images.image_spec(title, f"From your notes: {title}.", out, "Your notes")) if out else None
+
+    def add_words(self, path: str, new: list[str]) -> None:
+        """What shows a picture, at the end of a note."""
+        for _try in range(4):
+            old = self.read(path)
+            text = old.text
+            for one in new:
+                text = pictures.append(text, one)
+            try:
+                self.write(path, text, old.digest)
+                return
+            except Conflict:
+                continue
+        raise VaultError("The note is being changed by another program. The picture is in the vault, but not in the note yet.")
 
     def make_folder(self, rel: str) -> None:
         self._open_files().make_folder(rel)

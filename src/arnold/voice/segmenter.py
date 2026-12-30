@@ -22,6 +22,8 @@ _ABBREV = {"e.g", "i.e", "etc", "vs", "mr", "mrs", "ms", "dr", "sr", "jr", "st",
 _END = re.compile(r"[.!?…]+[\"')\]]*(?=\s)|\n")
 _FENCE = re.compile(r"^[ \t]*```", re.M)
 _LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_SHOWN = re.compile(r"!\[\[[^\]\n]*\]\]|!\[[^\]\n]*\]\([^)\n]*\)")               # a picture is seen, not said
+_WIKI = re.compile(r"\[\[([^\]|\n]+)(?:\|([^\]\n]*))?\]\]")
 _URL = re.compile(r"https?://\S+")
 _EMPH = re.compile(r"(\*\*|__|\*|~~|`)")
 _LIST = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+", re.M)
@@ -141,7 +143,8 @@ def speakable(raw: str, lang: str = "en") -> str:
     found = formulas(raw)
     for f in reversed(found):
         raw = f"{raw[:f.start]} {say(f.of(raw), L)} {raw[f.end:]}"
-    text = _LINK.sub(r"\1", raw)
+    text = _WIKI.sub(lambda m: m.group(2) or m.group(1).replace("#", ", "), _SHOWN.sub(" ", raw))
+    text = _LINK.sub(r"\1", text)
     text = _URL.sub("link", text)
     text = _TAG.sub(" ", text)
     text = _EMOJI.sub(" ", text)

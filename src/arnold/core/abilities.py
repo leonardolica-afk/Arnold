@@ -105,9 +105,10 @@ def _visuals(s) -> State:
 def _pictures(s) -> State:
     if _cfg(s, "visual.mode", "auto") == "off":
         return _visuals(s)
-    if not _cfg(s, "visual.web_images", True):
-        return OFF, "see Settings, Voice & appearance."
-    return (OFF, "Web search is off.") if _web(s)[0] == OFF else (READY, "")
+    why = "see Settings, Voice & appearance." if not _cfg(s, "visual.web_images", True) else "Web search is off." if _web(s)[0] == OFF else ""
+    if why and s.knowledge.ready:                      # those in the notes need no web
+        return READY, "Now only those in the notes."
+    return (OFF, why) if why else (READY, "")
 
 
 def _images(s) -> State:
@@ -434,7 +435,7 @@ ABILITIES: tuple[Ability, ...] = (
        _memory),
     _a("visuals", "I can draw charts, diagrams, maps and 3D scenes and run live labs.", "say \u201cdraw \u2026\u201d; the Library page has examples.",
        _visuals),
-    _a("pictures", "I can show photos from Wikimedia Commons.", "with the Web search switch on, say \u201cshow me a picture of \u2026\u201d.",
+    _a("pictures", "I can show pictures from notes and Wikimedia.", "say \u201cshow me a picture of \u2026\u201d; the web needs the Web search switch.",
        _pictures),
     _a("images", "I can generate images with a local image model.", "say \u201cgenerate an image of \u2026\u201d.", _images),
     _a("voice", "I can speak aloud and listen.", "press Ctrl+Space to talk; switches: Settings, Voice & appearance.", _voice),

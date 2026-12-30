@@ -17,6 +17,8 @@ from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetricsF, QGuiAp
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QBoxLayout, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QMessageBox, QStackedWidget, QStyle, QStyledItemDelegate, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
+from ..core.background import run_in_background
+from ..knowledge import pictures as P
 from ..knowledge.files import VaultError
 from . import icons, motion, palette, theme
 from .animated import Anim
@@ -26,6 +28,7 @@ from .knowledge_graph import GraphView, mark
 from .knowledge_review import ReviewView
 from .map_look import MapLook
 from .note_editor import NoteView
+from .picture_search import PictureSearch
 from .thought_panel import _Grip
 from .updates_page import _Tabs
 from .widgets import ScrollColumn, button, label
@@ -222,6 +225,7 @@ class _Tall(QWidget):
 
 class KnowledgePage(QWidget):
     navigate = Signal(dict)
+    on_stage = Signal(dict)                                                       # a picture of a note, as a visual
 
     def __init__(self, services) -> None:
         super().__init__()
@@ -302,6 +306,8 @@ class KnowledgePage(QWidget):
         self.note.tag.connect(lambda t: self.q.setText(f"tag:{t}"))
         self.note.menu.connect(self._note_menu)
         self.note.changed.connect(self._on_note)
+        self.note.picture.connect(self._show_picture)
+        self.note.web = self.search_picture
         blank = QWidget()
         inner = QVBoxLayout(blank)
         inner.addStretch(1)
@@ -707,6 +713,23 @@ class KnowledgePage(QWidget):
         self._show_view()
         self._mark()
         self._show_info()
+
+    # -- pictures ---------------------------------------------------------------------------------------------------------
+    def search_picture(self, words: str) -> PictureSearch:
+        look = PictureSearch(self.s, words, self)
+        look.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        look.picked.connect(lambda raw, name, caption, credit: self.note.add_pictures([(raw, name, caption, credit)]))
+        look.open()
+        return look
+
+    def _show_picture(self, rel: str, words: str) -> None:
+        """A picture of the open note, large, on the stage."""
+        said = words or next((c for t, c in P.in_text(self.note.text.toPlainText()) if t.rsplit("/", 1)[-1] == rel.rsplit("/", 1)[-1]), "")
+        self.show_picture(rel, said, self.note.path)
+
+    def show_picture(self, rel: str, words: str = "", note: str = "") -> None:
+        name = P.tidy(rel.rsplit("/", 1)[-1])
+        run_in_background(lambda: self.k.picture_visual([P.Picture(rel, words or name, note)], name), lambda spec: self.on_stage.emit(spec) if spec else None)
 
     # -- changing the folder ------------------------------------------------------------------------------------------
     def _try(self, do) -> bool:

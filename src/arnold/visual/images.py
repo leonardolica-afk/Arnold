@@ -41,6 +41,7 @@ log = logging.getLogger(__name__)
 
 MAX_SIDE = 1600
 MAX_FETCH = 4_000_000
+MAX_OWN = 60_000_000                  # a picture file of the owner's own
 THUMB = 960
 IMAGE_HOSTS = ("upload.wikimedia.org", "thumb.wikimedia.org")  # Wikipedia moved thumbnails to thumb.
 GENERATE_TIMEOUT_S = 900
@@ -188,6 +189,52 @@ def normalize(raw: bytes) -> Optional[tuple[bytes, str, int, int]]:
     return (data, "image/png" if alpha else "image/jpeg", img.width(), img.height()) if data else None
 
 
+def redraw(raw, side: int = 2560) -> Optional[tuple[bytes, str, int, int]]:
+    """A picture for the owner's notes, made anew from its pixels: (bytes, mime, width, height), or None when it is none. ``raw``: a
+    file's bytes, or a ``QImage`` (the clipboard). A photo stands upright and loses what its camera wrote into it, the place among it.
+    Letters stay sharp: a screenshot remains a PNG as long as that is not too large."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSize, Qt
+    from PySide6.QtGui import QImage, QImageReader
+
+    plain = isinstance(raw, QImage)
+    if plain:
+        img, sharp = raw, True
+    else:
+        if not raw or len(raw) > MAX_OWN:
+            return None
+        inside = QBuffer()
+        inside.setData(QByteArray(raw))
+        inside.open(QIODevice.OpenModeFlag.ReadOnly)
+        reader = QImageReader(inside)
+        reader.setAutoTransform(True)
+        size = reader.size()
+        sharp = bytes(reader.format()).lower() in (b"png", b"bmp", b"gif")
+        if size.isValid() and max(size.width(), size.height()) > side and not sharp:
+            reader.setScaledSize(size.scaled(QSize(side, side), Qt.AspectRatioMode.KeepAspectRatio))
+        img = reader.read()
+    if img.isNull() or img.width() < 8 or img.height() < 8:
+        return None
+    if max(img.width(), img.height()) > side:
+        img = img.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    alpha = img.hasAlphaChannel()
+    img = img.convertToFormat(QImage.Format.Format_ARGB32 if alpha else QImage.Format.Format_RGB32)
+    for key in img.textKeys():
+        img.setText(key, "")
+
+    def write(form: str, quality: int) -> bytes:
+        buf = QByteArray()
+        dev = QBuffer(buf)
+        dev.open(QIODevice.OpenModeFlag.WriteOnly)
+        img.save(dev, form, quality)
+        dev.close()
+        return bytes(buf.data())
+
+    data, mime = (write("PNG", -1), "image/png") if sharp or alpha else (write("JPEG", 90), "image/jpeg")
+    if mime == "image/png" and not alpha and len(data) > MAX_FETCH:
+        data, mime = write("JPEG", 92), "image/jpeg"
+    return (data, mime, img.width(), img.height()) if data else None
+
+
 def put(raw: bytes) -> Optional[dict]:
     """Store an image (normalised); {"ref", "mime", "width", "height"} or None."""
     done = normalize(raw)
@@ -202,6 +249,13 @@ def put(raw: bytes) -> Optional[dict]:
         tmp.write_bytes(data)
         os.replace(tmp, path)
     return {"ref": ref, "mime": mime, "width": w, "height": h}
+
+
+def raw_of(ref: str) -> Optional[bytes]:
+    """A stored picture as it lies there."""
+    if not _REF.match(ref or ""):
+        return None
+    return next((p.read_bytes() for p in (store_dir() / f"{ref}{ext}" for ext in (".jpg", ".png")) if p.is_file()), None)
 
 
 def data_uri(ref: str) -> Optional[str]:
@@ -330,7 +384,7 @@ def wikimedia(subject: str, lang: str = "en", limit: int = 3, open_url: Opener =
             continue
         title = str(page.get("title", ""))
         desc, _n = websearch.sanitize(str(page.get("description", "") or ""))
-        out.append({"bytes": raw, "caption": f"{title}: {desc}" if desc else title,
+        out.append({"bytes": raw, "title": title, "caption": f"{title}: {desc}" if desc else title,
                     "credit": f"Wikimedia Commons, from the Wikipedia article \u201c{title}\u201d"})
         if len(out) >= limit:
             break

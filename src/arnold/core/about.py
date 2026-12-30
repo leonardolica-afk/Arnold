@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.94"
+VERSION = "0.95"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,16 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.95", "2026-12-30", [
+        "A note can hold pictures. Paste one, drop files on the note, or press Picture above the text: a file, the clipboard, a piece of the screen, or the web. In a note that is being read, a picture goes to its end",
+        "Pictures from the web are looked for in a window of their own, with words you see and send yourself. They come from Wikipedia, only while Web search is on, and their source is written under them",
+        "Photographs in a reply are shown as photographs: one large, several side by side at one height, with their words. Until now they were a small card with a sign on it. A click puts a picture on the stage, in the notes as well as in the chat",
+        "\"Keep in a note\" under a reply puts its picture, or a drawing as it stands on the stage, into a note you choose or a new one. \"Note this\" takes the photographs of the reply along by itself",
+        "\"Show me a picture of ...\" looks in your notes first, and then needs neither the web nor a model. A model that is given a note with a picture is told how to show it in its reply",
+        "A picture is made anew before it is kept: the place where a photo was taken and other hidden data stay out. It never replaces a file, never leaves the notes folder, and an address in a note is never opened",
+        "Links to notes and pictures are no longer read aloud as signs and file names",
+        "Fixed: the list under Review could jump to its top after an answer, when it was drawn twice in a row",
+    ]),
     ("0.94", "2026-12-30", [
         "The line between the map of the notes and the list under it can be dragged, so the map gets as much of the panel's height as you like. In a narrow window the same goes for the line between the files and the map. Both heights are kept",
         "The map is quietly alive: its dots drift a little around their places, a light goes along a link now and then and is answered by a ring, what I learned goes round its note, and the glow behind the groups breathes",
@@ -877,7 +887,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.94 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut, a map of the notes that lives", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.95 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut, a map of the notes that lives, pictures in the notes and in the chat", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "
@@ -923,6 +933,8 @@ CAN = [
     "recommend Hub models for this computer by category, with strengths, pros and cons from their model cards",
     "remember facts about the user and the standing rules the user gives (\"never ...\", \"always ...\"), "
     "learned as they talk and reviewable on the Memory page",
+    "keep pictures in the notes: pasted, dropped, from a file, a piece of the screen or Wikipedia, with their source under them; show them in the chat and on the stage, "
+    "and keep a picture or a drawing of a reply in a note",
     "show pictures from Wikimedia Commons while Web search is on, and generate images when a stable-diffusion.cpp model is set up",
     "answer small talk and simple questions at once with a small local model (the Conversational Cortex), and on a harder "
     "one give its first take while the big model works on the full answer; sums, conversions and the time need no model",

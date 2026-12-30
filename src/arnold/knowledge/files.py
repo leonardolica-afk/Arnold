@@ -208,6 +208,25 @@ class Files:
             return None
         return path if path.suffix.lower() in PICTURES and path.is_file() and path.stat().st_size < 40 * 1024 * 1024 else None
 
+    def add_picture(self, rel: str, data: bytes) -> bool:
+        """A new picture file. True when it is there with these bytes, False when another one has the name: nothing is ever replaced."""
+        path = self.full(rel)
+        if path.suffix.lower() not in PICTURES:
+            raise VaultError("Only pictures can be kept here.")
+        with self.lock:
+            if path.exists():
+                return path.is_file() and path.stat().st_size == len(data) and digest(path.read_bytes()) == digest(data)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f".{path.stem[:40]}.{os.getpid()}-{threading.get_ident()}.tmp")
+            try:
+                tmp.write_bytes(data)
+                _patient(lambda: os.rename(tmp, path))
+            except OSError as exc:
+                raise VaultError(f"The picture could not be kept in the vault ({type(exc).__name__}).") from None
+            finally:
+                tmp.unlink(missing_ok=True)
+        return True
+
     # -- earlier versions ---------------------------------------------------------------------------------------
     def _shelf(self, rel: str) -> Optional[Path]:
         return self.history_dir / hashlib.sha256(clean(rel).lower().encode()).hexdigest()[:20] if self.history_dir else None

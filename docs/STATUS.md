@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-30 (cn): 0.95 pre-alpha — notes with pictures
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a piece of the screen, a search on the real web, and a drawing kept from the stage, all in the running app.**
+
+| item | result |
+|---|---|
+| Asked by the owner | pictures in the notes, in the chat and on the stage; from the web or the notes; screenshots, photographs, diagrams, formulas, code |
+| Form | Obsidian's own: `![[Name.jpg]]` with `*Caption. Source.*` under it, the file in the folder Obsidian is told to use, else a pictures folder that is there, else `Pictures` |
+| Ways in | paste, drop, file, clipboard, `ms-screenclip:` (the next picture in the clipboard within two minutes), Wikipedia (`ui/picture_search.py`), a reply (`ui/keep_picture.py`), "note this" |
+| Safety | `images.redraw`: only pixels are kept, at most 2560 a side, 60 MB in; nothing is replaced; a reply can name only files of the vault; no address is opened |
+| In the chat | `PictureCard` for photographs, the block kind `picture` for `![[...]]` in a reply, the vault before the web for "show me a picture of" |
+| Limits | a moving GIF becomes a still picture; models cannot see pictures, so one pasted into the chat box is not understood |
+| Not proven | the running app: the three things above, and whether a model uses the line it is told |
+| Tests | `tests/test_note_pictures.py` and `tests/test_chat_pictures.py`; full suite 4795 of 4795 |
+
 ## Checkpoint 2026-12-30 (cm): 0.94 pre-alpha — a map that lives
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's eye on the movement in the running app.**

@@ -9,15 +9,19 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
+from ..knowledge import pictures
 from ..maths.find import formulas
 from . import theme
 from .codetext import CodeBlock
+from .picture import Picture
 from .prose import Prose
 from .wide import RULE, Equation, Table
+from .widgets import label
 
 _FENCE = re.compile(r"^[ \t]*(```+|~~~+)[ \t]*([\w+#.-]*)")
 _LISTED = re.compile(r"\s*(?:[-*+•]|\d+[.)])\s|\s{2,}\S")
@@ -28,7 +32,7 @@ PATIENCE = 240                  # characters: half a formula inside a sentence w
 
 @dataclass(frozen=True)
 class Block:
-    kind: str                   # text | code | math | table
+    kind: str                   # text | code | math | table | picture (a line that shows one of the vault)
     text: str
     start: int = 0              # where it begins in the source
     lang: str = ""
@@ -118,6 +122,14 @@ def split(raw: str, streaming: bool = False) -> list[Block]:
             pos = here.end if rest.strip() else end + 1
             begin = pos
             continue
+        if line.lstrip().startswith("!["):
+            if last and streaming:                            # its name is still being written
+                break
+            if pictures.of_line(line):
+                close()
+                out.append(Block("picture", line.strip(), pos))
+                begin = pos = end + 1
+                continue
         if not text:
             begin = pos
         text.append(line)
@@ -128,7 +140,45 @@ def split(raw: str, streaming: bool = False) -> list[Block]:
     return out
 
 
+class _Shown(QWidget):
+    """A picture of the vault inside a text, or a word about one that is not there. Nothing outside the vault is ever opened."""
+
+    def __init__(self, view: "BlockView") -> None:
+        super().__init__()
+        self.view, self.line, self.pic = view, "", None
+        self.box = QVBoxLayout(self)
+        self.box.setContentsMargins(0, 2, 0, 2)
+
+    def set_source(self, line: str, again: bool = False) -> None:
+        if line == self.line and not again:
+            return
+        self.line = line
+        while self.box.count():
+            old = self.box.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
+        target, said, wide = pictures.of_line(line)
+        path = self.view.where(target) if self.view.where is not None else None
+        if path is None:
+            self.pic = None
+            words = label(f"(No picture called \u201c{target}\u201d in the notes.)", "faint")
+            words.setTextFormat(Qt.TextFormat.PlainText)
+            self.box.addWidget(words)
+            return
+        self.pic = Picture.of_file(path, said or path.stem, wide, 340)
+        self.pic.opened.connect(lambda: self.view.picture.emit(target, said))
+        self.box.addWidget(self.pic)
+
+    def set_heard(self, _heard) -> None:
+        pass
+
+    def set_color(self, _color: str) -> None:
+        pass
+
+
 class BlockView(QWidget):
+    picture = Signal(str, str)                                # one was clicked: what the text calls it, its words
+
     def __init__(self, color: str = theme.TEXT, size: int = 14, code_size: int = 13, dim: float = 0.5, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.color, self.size_px, self.code_size, self.dim = color, size, code_size, dim
@@ -138,6 +188,7 @@ class BlockView(QWidget):
         self.raw = ""
         self.streaming = False
         self.heard: Optional[int] = None
+        self.where: Optional[Callable] = None                 # a picture's name -> its file in the vault, or None
         self.code_limit, self.code_note = 0, ""
         self.shown: list[tuple[Block, QWidget]] = []
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
@@ -165,6 +216,13 @@ class BlockView(QWidget):
         if len(self.shown) > len(blocks):
             self._drop(len(blocks))
         self._say()
+
+    def look_in(self, where: Callable) -> None:
+        """Where the pictures a text names are looked up."""
+        self.where = where
+        for block, widget in self.shown:
+            if block.kind == "picture":
+                widget.set_source(block.text, True)
 
     def text(self) -> str:
         """What is on screen, as plain letters (formulas as they were written)."""
@@ -215,6 +273,8 @@ class BlockView(QWidget):
             return Equation("", self.color, self.size_px, self.dim)
         if block.kind == "table":
             return Table("", self.color, max(12, self.size_px - 1), self.dim)
+        if block.kind == "picture":
+            return _Shown(self)
         return Prose(self.color, self.size_px, self.dim)
 
     def _fill(self, widget: QWidget, block: Block, open_end: bool) -> None:
