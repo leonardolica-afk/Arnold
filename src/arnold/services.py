@@ -271,6 +271,10 @@ class Services(QObject):
         if task is None or self._shut_down:
             return
         try:
+            here, ident = self.chat.conversation, task.get("conversation_id", "")
+            conv = here if ident == here.id else self.conversations.load(ident) if ident else None
+            if conv is not None and conv.private:
+                return                            # off the record
             self.memory.record_task(task)
         except Exception:  # noqa: BLE001 - memory problems never break task handling
             log.exception("could not record a task event")

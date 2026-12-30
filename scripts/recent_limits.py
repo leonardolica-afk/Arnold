@@ -74,7 +74,10 @@ def review(folder: Path, since: float) -> tuple[int, list[tuple[str, dict]]]:
         try:
             if path.stat().st_mtime <= since:
                 continue
-            messages = [m for m in json.loads(path.read_text(encoding="utf-8")).get("messages", []) if isinstance(m, dict)]
+            talk = json.loads(path.read_text(encoding="utf-8"))
+            if talk.get("private"):                          # off the record: nobody reads it
+                continue
+            messages = [m for m in talk.get("messages", []) if isinstance(m, dict)]
         except (OSError, ValueError, AttributeError):
             continue
         new = [m for m in messages if when(m.get("ts", "")) > since]

@@ -50,6 +50,7 @@ class Conversation:
         self.updated: str = _said(data, "updated") or self.created
         self.messages: list[dict[str, Any]] = [_whole(m) for m in _messages(data) if isinstance(m, dict) and isinstance(m.get("role"), str)]
         self.project: str = str(data.get("project") or "")       # core/projects.py id, "" = none
+        self.private: bool = data.get("private") is True          # off the record: never recalled, learned from or summarised
 
     def add(self, role: str, content: str, **meta: Any) -> dict:
         message = {"id": uuid.uuid4().hex[:12], "role": role, "content": content, "ts": _now(), **meta}
@@ -90,7 +91,7 @@ class Conversation:
 
     def to_dict(self) -> dict:
         return {"id": self.id, "title": self.title, "created": self.created,
-                "updated": self.updated, "project": self.project, "messages": self.messages}
+                "updated": self.updated, "project": self.project, "private": self.private, "messages": self.messages}
 
 
 class ConversationStore:
@@ -115,7 +116,7 @@ class ConversationStore:
             data = read_json(path)
             if isinstance(data, dict) and _said(data, "id"):
                 items.append({"id": data["id"], "title": _said(data, "title"), "updated": _said(data, "updated"), "project": _said(data, "project"),
-                              "messages": len(_messages(data))})
+                              "private": data.get("private") is True, "messages": len(_messages(data))})
         return sorted(items, key=lambda item: item["updated"], reverse=True)
 
     def set_project(self, conv_id: str, project_id: str) -> bool:

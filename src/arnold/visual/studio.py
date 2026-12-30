@@ -186,7 +186,7 @@ class Studio(QObject):
                 self._timer.start(AGAIN_MS)
             return
         p.state, p.since, p.tries = WORKING, time.monotonic(), p.tries + 1
-        log.info("studio: writing a %s for %r", p.type_id or "visual", p.question[:60])
+        log.info("studio: writing a %s", p.type_id or "visual")
         self.changed.emit(p.message_id)
         self.composer.run(p.id, endpoint, job)
 

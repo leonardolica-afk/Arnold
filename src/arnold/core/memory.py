@@ -566,15 +566,21 @@ class MemoryStore:
         if self._meta("import.v1"):
             return {"conversations": 0, "events": 0, "skipped": True}
         imported_conversations = imported_events = 0
+        private = set()
         for item in conversations.list():
             conv = conversations.load(item["id"])
             if conv is None:
+                continue
+            if conv.private:                       # off the record: not a word of it, nor of its browser tasks
+                private.add(conv.id)
                 continue
             imported_conversations += 1
             for message in conv.messages:
                 if self.record_message(message, conv.id, source="import"):
                     imported_events += 1
         for task in reversed(tasks.recent(10_000)):
+            if task.get("conversation_id") in private:
+                continue
             imported_events += len(self.record_task(task, source="import"))
         self._set_meta("import.v1", now())
         log.info("memory: imported %d conversations, %d events", imported_conversations, imported_events)

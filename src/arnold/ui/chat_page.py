@@ -590,7 +590,7 @@ class ChatPage(QWidget):
         self.btn_history = IconButton("history", "History", size=QSize(32, 32))
         self.btn_history.clicked.connect(self._show_history)
         self.btn_new = IconButton("plus", "New chat", size=QSize(32, 32))
-        self.btn_new.clicked.connect(self._new_chat)
+        self.btn_new.clicked.connect(lambda: self._new_chat())      # (the click's own "checked" took the chat out of its project)
         self.btn_close = IconButton("close", "Close chat (Esc)", size=QSize(32, 32))
         self.btn_close.clicked.connect(self.close_requested.emit)
         top = QHBoxLayout()
@@ -803,7 +803,8 @@ class ChatPage(QWidget):
         self._bubbles.clear()
         conv = self.session.conversation
         if not conv.messages:
-            hint = label(f"Talk or type to {self.s.brain.name}. Conversations stay on this computer and can be "
+            hint = label("Off the record: nothing said here is remembered, learned or summed up. The chat stays in History until you "
+                         "delete it." if conv.private else f"Talk or type to {self.s.brain.name}. Conversations stay on this computer and can be "
                          "reopened from History.", "muted")
             hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.transcript.add(hint)
@@ -1060,9 +1061,14 @@ class ChatPage(QWidget):
         self.session.globe = on if mode == "auto" else None
         self.session.search_next = on and mode == "ask"
 
-    def _new_chat(self, project_id: Optional[str] = None) -> None:
-        self.session.new_conversation(project_id)
+    def _new_chat(self, project_id: Optional[str] = None, private: bool = False) -> None:
+        self.session.new_conversation(project_id, private)
         self.input.setFocus()
+
+    def _off_record(self) -> None:
+        if QMessageBox.question(self, "Off the record", "Take this chat off the record? What Arnold remembered from it is forgotten, and nothing "
+                                "more is kept. The chat stays in History until you delete it. This cannot be undone.") == QMessageBox.StandardButton.Yes:
+            self.session.go_off_record()
 
     def _show_history(self) -> None:
         menu = QMenu(self)
@@ -1079,7 +1085,8 @@ class ChatPage(QWidget):
         def add_chat(target: QMenu, item: dict) -> None:
             when = item["updated"][:16].replace("T", " ")
             mark = "• " if item["id"] == current.id else ""
-            action = target.addAction(f"{mark}{item['title'][:48]}  —  {when}")
+            quiet = "  ·  off the record" if item.get("private") else ""
+            action = target.addAction(f"{mark}{item['title'][:48]}  —  {when}{quiet}")
             action.triggered.connect(lambda _c=False, cid=item["id"]: self.session.open(cid))
 
         if store is not None:
@@ -1121,6 +1128,10 @@ class ChatPage(QWidget):
             none.setCheckable(True)
             none.setChecked(not current.project)
             none.triggered.connect(lambda _c=False: self.session.move_to_project(""))
+        menu.addAction("New chat off the record").triggered.connect(lambda _c=False: self._new_chat(private=True))
+        if not current.private:
+            menu.addAction("Take this chat off the record…").triggered.connect(self._off_record)
+        menu.addSeparator()
         menu.addAction("Delete this conversation").triggered.connect(self._delete_current)
 
     def _new_project(self) -> None:
@@ -1163,7 +1174,9 @@ class ChatPage(QWidget):
     def _update_title(self) -> None:
         project = self.session.project
         name = "" if project is None else project["name"]
-        self.title.setText("Chat" if not name else f"Chat · {name if len(name) <= 22 else name[:21] + '…'}")
+        quiet = " · off the record" if self.session.conversation.private else ""
+        room = 12 if quiet else 22
+        self.title.setText("Chat" + (f" · {name if len(name) <= room else name[:room - 1] + '…'}" if name else "") + quiet)
         self.title.setToolTip("" if project is None else as_text(f"Project: {project['name']}"))
 
     def _delete_current(self) -> None:

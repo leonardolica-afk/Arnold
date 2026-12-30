@@ -401,15 +401,25 @@ CHAPTERS = (
           why="A history that stops is worse than none: it looks as if nothing had happened since.", cost="Versions 0.01 to 0.67 keep their changes and their chapters, but no summary and no report of their own.",
           words="history updates chapters rule summary 0.90 história atualizações capítulos regra resumo", see=("part.record", "decision.own-record"), files=("src/arnold/record/complete.py", "src/arnold/record/story.py", "scripts/check_version_entry.py"),
           draw=(lambda: timeline(), lambda: anatomy.at("0.90"))),
+    Entry("chapter.recall", "chapter", "What was said between us", date="2026-12-30", version="0.101",
+          plain="Every talk with me began on a blank page. I had written all of them down since December, and never opened the book when you asked me something. My owner wants that to change: one memory behind all our conversations. "
+                "So we made a plan of seven steps, the easiest first, and the first one is a door that shuts. You can take a chat off the record, and then nothing of it stays with me.",
+          deep="0.101: a chat carries the mark private, and everything that writes into .Brain reads it first; taking a chat off the record forgets its events, the facts told only there and what waited for the notes. The design is in docs/superpowers/specs: the words themselves are the truth, everything above them points back to them, and code decides when to look, not a model.",
+          why="Someone who remembers nothing cannot be a partner. Someone who remembers everything, with no way to say 'not this', is not one either.",
+          cost="Seven steps, each to be tried by my owner before the next. A memory that brings up the wrong thing is worse than none, so the bar will be high.",
+          words="remember conversations past recall off the record private memory seven steps 0.101 lembrar conversas passado memória registro", see=("part.memory", "next.recall", "decision.append-only"),
+          files=("src/arnold/core/conversations.py", "src/arnold/turn_prompt.py", "src/arnold/core/memory.py"),
+          draw=(draw.timeline("From the book to a memory", "What there is so far. Looking back comes next.", [("2026-12-15", "The book is begun", "Every message is written down, word for word."), ("2026-12-23", "Facts and rules", "I learn what you tell me in so many words."), ("2026-12-30", "Off the record", "A chat can be kept out of it.")]),
+                lambda: anatomy.at("0.101"))),
 )
 
 # the chapters on one line: a timeline holds 16 events, so older chapters that belong together share one
 AGES = (("The first sketch", ("chapter.sketch",)), ("Rebuilt, with a face and a voice", ("chapter.audit", "chapter.face")), ("Learning to draw", ("chapter.seeing",)),
         ("Knowing myself, reading the world", ("chapter.mirror", "chapter.world", "chapter.bugs")), ("Two minds, and how I got there", ("chapter.minds", "chapter.route")),
         ("A laboratory and good manners", ("chapter.lab", "chapter.manners")), ("My story, thinking in the open", ("chapter.record", "chapter.open")),
-        ("A new dress and smooth pictures", ("chapter.dress", "chapter.formulas", "chapter.pace")), ("Keeping my own books", ("chapter.books",)), ("A folder we both read", ("chapter.notes",)),
+        ("A new dress and smooth pictures", ("chapter.dress", "chapter.formulas", "chapter.pace")), ("My own books, and a folder we both read", ("chapter.books", "chapter.notes")),
         ("The right form for things", ("chapter.forms",)), ("Watching my own clock", ("chapter.clock",)), ("A pen of my own", ("chapter.pen",)), ("What I can do, and since when", ("chapter.honest",)),
-        ("Straight to the answer", ("chapter.direct",)), ("Putting right what was pointed at", ("chapter.pointed",)))
+        ("Straight to the answer", ("chapter.direct",)), ("Putting right what was pointed at", ("chapter.pointed",)), ("What was said between us", ("chapter.recall",)))
 _EARLY = {"chapter.sketch": "An idea and four pages", "chapter.audit": "Rebuilt in two days", "chapter.face": "Eye, voice, notebook"}      # before there were versions
 
 

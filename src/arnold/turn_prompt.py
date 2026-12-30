@@ -1,0 +1,78 @@
+"""What a model is told in a turn: the system prompt, and what stands beside the message.
+
+``system`` is who Arnold is, the day, the project, how the owner likes to be helped, what it remembers and what its notes and its own
+record say. ``beside`` is what only this message needs: what was just learned from it, how long it has been, what Arnold can do.
+The chat (``chat.ChatSession``) asks for both before a request; nothing here sends anything.
+"""
+from __future__ import annotations
+
+import logging
+
+from .core import abilities, about, clock, learn, websearch
+from .core.projects import project_prompt
+from .core.vault import vault_prompt
+from .knowledge import turn as knowledge_turn
+from .record import turn as self_turn
+
+log = logging.getLogger(__name__)
+
+
+def system(chat, local: bool = False, asked: str = "", context_tokens: int = 8192, greeting: bool = False, **kwargs) -> str:
+    # today's date in every prompt, the minute only when asked (0.43: Arnold guessed the date)
+    s = chat.s
+    parts = [s.brain.system_prompt(**kwargs), clock.now_line(asked), project_prompt(chat.project)]
+    here = local or greeting                       # (only a local model is asked for a greeting)
+    guide, notes, chat._knew = knowledge_turn.for_prompt(s, "local" if here else "api", asked, chat.conversation.messages, tight(chat, here, context_tokens))
+    parts.append(guide)
+    if kwargs.get("include_private") and chat.memory is not None and s.config.get("memory.recall", True):
+        # learned memories, the same gate as the profile; the facts matched against this message and the two
+        # before it ("and next weekend?" keeps the facts the plan needed)
+        recent = [str(m.get("content") or "") for m in chat.conversation.messages if m.get("role") == "user"]
+        context = " ".join(recent[-3:] + [asked]) if asked else ""
+        rules, facts = learn.recall(chat.memory, asked=context)
+        chat._recall = (rules, facts)
+        parts.append(learn.section(rules, learn.with_age(chat.memory, facts)))
+    parts.append(notes)
+    subject = (chat._subject or (asked if about.about_me(asked) else "")) if asked else ""
+    library = chat._library("core")
+    if subject and library is not None:
+        # "what version are you?", "why?" after it: the entries of Arnold's own record the question is about
+        parts.append(self_turn.for_core(subject, library, chat._lived(), context_tokens, chat._speed() if local else None))
+    elif subject:
+        parts.append(about.details(subject, lived=chat._lived()))
+    if chat._turn_search_mode() == "auto":
+        parts.append(websearch.MODEL_HINT)
+    if local:
+        parts.append(vault_section(s))
+    return "\n\n".join(p for p in parts if p)
+
+
+def tight(chat, here: bool, context_tokens: int) -> bool:
+    """Every word read costs time: a small window, or a model on this computer that is slow."""
+    return context_tokens < 6000 or here and (chat._speed() or 99.0) < 6.0
+
+
+def vault_section(services) -> str:
+    """The unlocked vault, for local models only and only when the user allowed it."""
+    vault = getattr(services, "vault", None)
+    if vault is None or not vault.unlocked or not services.config.get("vault.share_with_local", False):
+        return ""
+    try:
+        return vault_prompt(vault.profile_lines())
+    except Exception:  # noqa: BLE001 - locked in between: simply nothing
+        return ""
+
+
+def beside(chat, text: str, doing: set) -> tuple[str, str]:
+    """(what this message needs beside it, how long the pause before it was). ``doing``: abilities the turn uses already."""
+    memo = chat._learn_first(text)                 # before the prompt: the reply sees what it was just taught
+    doing = doing | ({"memory"} if memo else set())
+    said, passed = chat.conversation.messages, ""
+    if clock.asks_the_gap(text):                   # facts the small model does not have: the big one answers
+        ended = next((c["updated"] for c in chat.store.list() if c["id"] != chat.conversation.id and c["updated"]), "")
+        memo = "\n\n".join(x for x in (memo, clock.gap_answer(said, ended)) if x)
+    else:
+        passed = clock.pause(said)
+    # "can you ...?", "remind me ...": what Arnold can and cannot do, with its state now (beside the message: the big one says it)
+    memo = "\n\n".join(x for x in (memo, abilities.for_prompt(chat.s, text, doing)) if x)
+    return memo, passed

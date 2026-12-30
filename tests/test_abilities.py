@@ -103,6 +103,7 @@ def test_a_limit_is_found_when_it_is_asked_about_or_simply_ordered(text, wanted)
     ("can you take notes?", "notes"), ("are you able to write notes?", "notes"), ("você consegue anotar coisas?", "notes"), ("can you read my notes?", "notes"), ("você sabe criar notas?", "notes"),
     ("can you keep my passwords?", "vault"), ("você consegue guardar minhas senhas?", "vault"),
     ("can you remember things about me?", "memory"), ("do you have a memory?", "memory"), ("você consegue lembrar do meu nome?", "memory"), ("can you follow rules I give you?", "memory"),
+    ("can you keep this chat off the record?", "memory"), ("can you forget this conversation?", "memory"), ("você consegue esquecer esta conversa?", "memory"),
     ("do you know how to draw charts?", "visuals"), ("can you simulate a pendulum?", "visuals"), ("você consegue desenhar gráficos?", "visuals"), ("dá para você fazer um mapa?", "visuals"),
     ("can you show me pictures?", "pictures"), ("você consegue mostrar fotos?", "pictures"), ("can you generate images?", "images"), ("você consegue gerar imagens?", "images"),
     ("can you speak?", "voice"), ("can you hear me?", "voice"), ("can you read this aloud?", "voice"), ("você consegue falar em voz alta?", "voice"),

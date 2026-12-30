@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.100"
+VERSION = "0.101"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,15 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.101", "2026-12-30", [
+        "A chat off the record: History, \"New chat off the record\". Nothing said there is remembered, learned or summed up; the chat stays in History, marked, until you delete it",
+        "\"Take this chat off the record\u2026\" does it in the middle of a chat: what Arnold remembered from it is forgotten, with every fact told only there. It cannot be undone",
+        "The greeting does not name such a chat, the log does not quote it, and its browser tasks are not remembered either",
+        "Fixed: a suggestion for the notes went on waiting after the chat it came from was deleted",
+        "Fixed: the + button took a new chat out of the project you were in",
+        "What a model is told in a turn is put together in a file of its own now (turn_prompt.py). It is the first piece out of chat.py, before recall goes in",
+        "New tests/test_off_record.py: 15 checks with stand-in models",
+    ]),
     ("0.100", "2026-12-30", [
         "A photograph arrives whole, or you are told why not. A file that was cut off or damaged on the disk is fetched again instead of shown broken",
         "A look for a photograph ends after 45 seconds and says so; a passing fault of the network is tried once more; what was just found is not fetched twice",
@@ -980,6 +989,7 @@ CAN = [
     "recommend Hub models for this computer by category, with strengths, pros and cons from their model cards",
     "remember facts about the user and the standing rules the user gives (\"never ...\", \"always ...\"), "
     "learned as they talk and reviewable on the Memory page",
+    "leave a chat out of its memory: a chat off the record is not remembered, learned from or summed up (History, at the top of the chat)",
     "keep pictures in the notes: pasted, dropped, from a file, a piece of the screen or Wikipedia, with their source under them; show them in the chat and on the stage, "
     "and keep a picture or a drawing of a reply in a note",
     "show pictures from Wikimedia Commons while Web search is on, and generate images when a stable-diffusion.cpp model is set up",

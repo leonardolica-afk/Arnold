@@ -16,13 +16,12 @@ from typing import Callable, Optional
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .core import tasks as task_states
-from .core import abilities, about, clock, learn, websearch
+from . import turn_prompt
+from .core import about, clock, learn, websearch
 from .core.about import FOLLOW_UP as _FOLLOW_UP
 from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
-from .core.projects import project_prompt
 from .core.quick import answer as quick_answer
-from .core.vault import vault_prompt
 from .cortex import guard as cortex_guard
 from .cortex import narration
 from .cortex import prompts as cortex_prompts
@@ -313,7 +312,7 @@ class ChatSession(QObject):
         """An explicit visual request is being drawn before Arnold answers."""
         return bool(self._visual_job and self._visual_job.get("first"))
 
-    def new_conversation(self, project_id: Optional[str] = None) -> None:
+    def new_conversation(self, project_id: Optional[str] = None, private: bool = False) -> None:
         self._set_aside()
         self.stop()
         if self.conversation.messages:
@@ -321,7 +320,32 @@ class ChatSession(QObject):
         project = self.conversation.project if project_id is None else project_id
         self.conversation = Conversation()
         self.conversation.project = project            # a new chat stays in the project you are in
+        self.conversation.private = private            # ... but not off the record: that is said for each one
         self.conversation_changed.emit()
+
+    def go_off_record(self) -> tuple[int, int]:
+        """Take this chat off the record, for good: what the memory has of it is forgotten, and nothing more is kept. It stays in the
+        list until it is deleted. Returns (events, memories) forgotten."""
+        if self.conversation.private:
+            return 0, 0
+        self.conversation.private, self._learned_first = True, ""
+        gone = self._forget()
+        if self.conversation.messages:
+            self.store.save(self.conversation)
+        self.conversation_changed.emit()
+        return gone
+
+    def _forget(self) -> tuple[int, int]:
+        """What the memory has of this conversation, and what waits from it for the notes, goes."""
+        gone = 0, 0
+        try:
+            if self.memory is not None:
+                gone = self.memory.forget_conversation(self.conversation.id)
+            if getattr(self.s, "knowledge", None) is not None:
+                self.s.knowledge.forget_source(self.conversation.id)
+        except Exception:  # noqa: BLE001 - logged; the conversation goes its way
+            log.exception("could not forget a conversation")
+        return gone
 
     @property
     def project(self) -> Optional[dict]:
@@ -360,33 +384,7 @@ class ChatSession(QObject):
         return self_talk.subject(text, said)
 
     def _system(self, local: bool = False, asked: str = "", context_tokens: int = 8192, greeting: bool = False, **kwargs) -> str:
-        # today's date in every prompt, the minute only when asked (0.43: Arnold guessed the date)
-        parts = [self.s.brain.system_prompt(**kwargs), clock.now_line(asked), project_prompt(self.project)]
-        here = local or greeting                       # (only a local model is asked for a greeting)
-        tight = context_tokens < 6000 or here and (self._speed() or 99.0) < 6.0        # every word read costs time
-        guide, notes, self._knew = knowledge_turn.for_prompt(self.s, "local" if here else "api", asked, self.conversation.messages, tight)
-        parts.append(guide)
-        if kwargs.get("include_private") and self.memory is not None and self.s.config.get("memory.recall", True):
-            # learned memories, the same gate as the profile; the facts matched against this message and the two
-            # before it ("and next weekend?" keeps the facts the plan needed)
-            recent = [str(m.get("content") or "") for m in self.conversation.messages if m.get("role") == "user"]
-            context = " ".join(recent[-3:] + [asked]) if asked else ""
-            rules, facts = learn.recall(self.memory, asked=context)
-            self._recall = (rules, facts)
-            parts.append(learn.section(rules, learn.with_age(self.memory, facts)))
-        parts.append(notes)
-        subject = (self._subject or (asked if about.about_me(asked) else "")) if asked else ""
-        library = self._library("core")
-        if subject and library is not None:
-            # "what version are you?", "why?" after it: the entries of Arnold's own record the question is about
-            parts.append(self_turn.for_core(subject, library, self._lived(), context_tokens, self._speed() if local else None))
-        elif subject:
-            parts.append(about.details(subject, lived=self._lived()))
-        if self._turn_search_mode() == "auto":
-            parts.append(websearch.MODEL_HINT)
-        if local:
-            parts.append(self._vault_section())
-        return "\n\n".join(p for p in parts if p)
+        return turn_prompt.system(self, local, asked, context_tokens, greeting, **kwargs)
 
     def _lived(self) -> list:
         """The versions Arnold has run as, newest first (``MemoryStore.versions``), or none without a store."""
@@ -396,16 +394,6 @@ class ChatSession(QObject):
             return self.memory.versions(2)
         except Exception:  # noqa: BLE001 - a closed store: the record simply says less
             return []
-
-    def _vault_section(self) -> str:
-        """The unlocked vault, for local models only and only when the user allowed it."""
-        vault = getattr(self.s, "vault", None)
-        if vault is None or not vault.unlocked or not self.s.config.get("vault.share_with_local", False):
-            return ""
-        try:
-            return vault_prompt(vault.profile_lines())
-        except Exception:  # noqa: BLE001 - locked in between: simply nothing
-            return ""
 
     def open(self, conv_id: str) -> bool:
         self._set_aside()
@@ -422,20 +410,17 @@ class ChatSession(QObject):
         self.stop()
         self.desk.forget(self.conversation.id)
         self.store.delete(self.conversation.id)
-        if self.memory is not None:
-            try:
-                self.memory.forget_conversation(self.conversation.id)   # deleting means forgetting
-            except Exception:  # noqa: BLE001 - logged; the conversation file is gone either way
-                log.exception("could not forget the conversation's events")
+        self._forget()                             # deleting means forgetting
         self.conversation = Conversation()
         self.conversation_changed.emit()
 
     def _remember(self, message: dict, conversation: Optional[Conversation] = None) -> None:
-        """Append a message that reached its final state to the event log (never breaks the chat)."""
-        if self.memory is None or message is None:
+        """Append a message that reached its final state to the event log (never breaks the chat). Nothing of a chat off the record."""
+        conversation = conversation or self.conversation
+        if self.memory is None or message is None or conversation.private:
             return
         try:
-            event_id = self.memory.record_message(message, (conversation or self.conversation).id)
+            event_id = self.memory.record_message(message, conversation.id)
         except Exception:  # noqa: BLE001
             log.exception("could not record a chat event")
             return
@@ -458,7 +443,7 @@ class ChatSession(QObject):
         saved: learning ran after the reply). ``_remember`` links the message once recorded. Returns the note
         for the model, or ""."""
         self._learned_first = ""
-        if self.memory is None or not self.s.config.get("memory.auto", True):
+        if self.memory is None or self.conversation.private or not self.s.config.get("memory.auto", True):
             return ""
         try:
             changes = learn.learn(self.memory, text, None)
@@ -1010,17 +995,8 @@ class ChatSession(QObject):
                 followed = websearch.topic_of(query, title)
             query = followed
         self.search_next = False
-        memo = self._learn_first(text)               # before the prompt: the reply sees what it was just taught
-        learnt, said, passed = bool(memo), self.conversation.messages, ""
-        if clock.asks_the_gap(text):                 # facts the small model does not have: the big one answers
-            ended = next((c["updated"] for c in self.store.list() if c["id"] != self.conversation.id and c["updated"]), "")
-            memo = "\n\n".join(x for x in (memo, clock.gap_answer(said, ended)) if x)
-        else:
-            passed = clock.pause(said)
-        # "can you ...?", "remind me ...": what Arnold can and cannot do, with its state now (beside the message: the big one says it)
-        doing = ({"web"} if query else set()) | ({"memory"} if learnt else set()) \
-            | ({"visuals", "pictures", "images"} if plan.action not in ("none", "maybe") or picture or person else set())
-        memo = "\n\n".join(x for x in (memo, abilities.for_prompt(self.s, text, doing)) if x)
+        doing = ({"web"} if query else set()) | ({"visuals", "pictures", "images"} if plan.action not in ("none", "maybe") or picture or person else set())
+        memo, passed = turn_prompt.beside(self, text, doing)
         include_private = endpoint.kind == "local" or bool(self.s.config.get("privacy.share_profile_with_api"))
         system = self._system(local=endpoint.kind == "local", asked=text, include_private=include_private,
                               spoken=self._spoken(), diagrams=self.visual_mode != "off", context_tokens=endpoint.context_tokens)
@@ -2056,7 +2032,7 @@ class ChatSession(QObject):
             line = ""                                # said already
         if not line:
             if result.get("ok"):
-                log.info("a line of the Cortex was refused by the guard: %r", (result.get("text") or "")[:120])
+                log.info("a line of the Cortex was refused by the guard%s", "" if self.conversation.private else f": {(result.get('text') or '')[:120]!r}")
             if first:
                 line = cortex_guard.fallback(op["slow"], op["pt"], self._takes())
             elif not result.get("ok"):
@@ -2351,9 +2327,11 @@ class ChatSession(QObject):
             try:
                 gap = _dt.datetime.now(_dt.timezone.utc) - _dt.datetime.fromisoformat(last_seen)
                 ago = clock.ago(gap.total_seconds())
-                title = previous[0]["title"] if previous and not self.conversation.messages else self.conversation.title
+                other = bool(previous) and not self.conversation.messages
+                title = previous[0]["title"] if other else self.conversation.title
+                named = "" if (previous[0]["private"] if other else self.conversation.private) else f" (conversation: \"{title[:60]}\")"
                 # 0.44: given the title, a 27B greeted "I've been thinking about that last message of mine"
-                history = (f"You last talked {ago} ago (conversation: \"{title[:60]}\"). Between talks you were not "
+                history = (f"You last talked {ago} ago{named}. Between talks you were not "
                            "running: never say that you were thinking about anything since then.")
             except ValueError:
                 history = ""

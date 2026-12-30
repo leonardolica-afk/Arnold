@@ -384,6 +384,16 @@ class Knowledge(QObject):
         self._keep()
         return done
 
+    def forget_source(self, conversation_id: str) -> int:
+        """Drop what waits from one conversation, without a trace: it was deleted or taken off the record. Returns how many."""
+        kept = self._kept()
+        stay = [p for p in kept["open"] if not conversation_id or p.get("source") != conversation_id]
+        gone = len(kept["open"]) - len(stay)
+        if gone:
+            kept["open"] = stay
+            self._keep()
+        return gone
+
     def dismiss(self, ident: str) -> None:
         kept = self._kept()
         p = next((x for x in kept["open"] if x["id"] == ident), None)

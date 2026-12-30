@@ -92,7 +92,7 @@ def _memory(s) -> State:
     if not _cfg(s, "memory.recall", True):
         return OFF, "I am not given them (Memory page)."
     kept_back = _cfg(s, "reasoning.mode", "disabled") == "api" and not _cfg(s, "privacy.share_profile_with_api", False)
-    return READY, "The API model in use is not given them." if kept_back else ""
+    return READY, "The API model in use is not given them." if kept_back else "A chat can stay off the record: see History."
 
 
 def _visuals(s) -> State:
@@ -353,7 +353,8 @@ _CUES = {
               r"|everything\b|anything\b|information\b|who i am\b)|(?:learn|know|save|store|keep|find out)\b.{0,30}?\b(?:about me|facts"
               r"|my (?:name|preferences|birthday)|memories)\b|have (?:an? )?(?:\w+ )?memory\b|(?:follow|keep|obey) .{0,12}?\brules?\b"
               r"|(?:se |me )?(?:lembr|memoriz|guard|aprend|record)\w* (?:(?:de|d[oa]s?|as?|os?|que|sobre)\s+)*(?:mim|coisas|fatos|isso"
-              r"|minhas? \w+|meus? \w+|o que eu)\b|(?:tem|ter) memoria\b",
+              r"|minhas? \w+|meus? \w+|o que eu)\b|(?:tem|ter) memoria\b|(?:keep|take|make|have|go|leave|talk|chat)\b.{0,30}?\boff the record\b"
+              r"|(?:forget|esquec\w*) (?:(?:de|d?est[ae]|d?ess[ae]|this|our|the|a|nossa)\s+)*(?:chat|conversation|conversa)\b",
     "visuals": r"(?:draw|make|create|show|plot|generate|build|produce|display|visuali[sz]e|animate|render|sketch|give"
                r"|do)\b (?:\S+ ){0,6}?(?:charts?|graphs?|diagrams?|timelines?|mind ?maps?|maps?|globes?|flow ?charts?|plots?|histograms?|visuals?"
                r"|visuali[sz]ations?|animations?|3d|molecules?|simulations?|labs?|infographics?)\b|draw\b(?! (?:(?:an?|the|any"

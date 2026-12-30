@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-30 (ct): 0.101 pre-alpha — a chat off the record
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**
+
+Step 1 of seven towards a memory across conversations (`docs/superpowers/specs/2026-12-30-persistent-memory-design.md`; the plan of steps 1 and 2 is beside it in `plans/`).
+
+| item | result |
+|---|---|
+| The mark | `Conversation.private`, only `true` counts. Read by `chat._remember`, `_learn_first`, `services._record_task`, `MemoryStore.import_existing`, the greeting, `scripts/recent_limits.py` |
+| In the middle of a chat | `ChatSession.go_off_record`: forgets events, facts told only there and suggestions waiting for the notes. For good. A reply still being written is not kept either |
+| On the screen | History: "New chat off the record", "Take this chat off the record…"; a mark in the list and in the title |
+| Found on the way | the + button passed its own `checked` as the project, so a new chat left it; suggestions for the notes outlived a deleted chat (`Knowledge.forget_source`) |
+| The first piece out of `chat.py` | `turn_prompt.py`: what a model is told in a turn. Moved without a change of behaviour |
+| What it is not | secrecy: the chat is a readable file until it is deleted, and an online model's provider reads what is sent |
+| Tests | full suite 5611 of 5611, 95 s; 0.100 had 5589. New: `test_off_record.py` (15) |
+
 ## Checkpoint 2026-12-30 (cs): 0.100 pre-alpha — safeguards for pictures, code that stood twice, attacks
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**
