@@ -134,6 +134,14 @@ def mime(**what) -> QMimeData:
     return m
 
 
+def on_disk(path) -> str:
+    """The note as it stands in its file; "" in the instant in which Windows puts the new one in its place and lets nobody read."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except PermissionError:
+        return ""
+
+
 def test_a_pasted_picture_stands_where_the_cursor_is(qapp, page):  # noqa: F811
     p = page
     p.open_note("Home.md")
@@ -147,7 +155,7 @@ def test_a_pasted_picture_stands_where_the_cursor_is(qapp, page):  # noqa: F811
     assert wait_until(qapp, lambda: "![[" in t.toPlainText(), 5)
     lines = t.toPlainText().split("\n")
     assert lines[:2] == ["First line", ""] and P.of_line(lines[2]) and lines[-1] == "Last line"
-    assert wait_until(qapp, lambda: "![[" in (p.root / "Home.md").read_text(encoding="utf-8"), 5)
+    assert wait_until(qapp, lambda: "![[" in on_disk(p.root / "Home.md"), 5)
     t.undo()
     assert t.toPlainText() == "First line\nLast line"
 
@@ -180,7 +188,7 @@ def test_a_picture_that_comes_late_goes_to_the_note_it_was_meant_for(qapp, page)
     p.note.add_pictures([(picture(), "Late")])
     other = next(x for x in p.k.index.notes if x != "Home.md")
     p.open_note(other)
-    assert wait_until(qapp, lambda: "![[Late.png]]" in (p.root / "Home.md").read_text(encoding="utf-8"), 5)
+    assert wait_until(qapp, lambda: "![[Late.png]]" in on_disk(p.root / "Home.md"), 5)
     assert "Late" not in p.note.text.toPlainText()
 
 

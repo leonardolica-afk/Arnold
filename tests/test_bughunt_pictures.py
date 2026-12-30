@@ -20,7 +20,7 @@ from arnold.core.config import ConfigStore
 from arnold.core.conversations import ConversationStore
 from arnold.core.credentials import CredentialStore
 from arnold.core.identity import Brain
-from arnold.visual import images
+from arnold.visual import finder, images
 from helpers import FakeRuntime, pump, wait_until
 
 
@@ -94,12 +94,12 @@ def world(qapp, fake_openai, keyring_backend, monkeypatch):
     chat.search_fn = lambda *a, **k: W.Search("x", provider="the web")
     looked = []
 
-    def wikimedia(subject, lang="en", limit=3, **kw):
+    def find(subject, lang="en", avoid=(), **kw):
         looked.append(subject)
         if "khrushchev" not in subject.lower():
-            return [], f"Wikipedia has no picture for \u201c{subject}\u201d."
-        return [{"bytes": _png(), "caption": "Nikita Khrushchev: Soviet leader", "credit": "Wikimedia Commons"}], ""
-    monkeypatch.setattr(images, "wikimedia", wikimedia)
+            return finder.Found("none", subject)
+        return finder.Found("shown", subject, "Nikita Khrushchev", "Soviet leader", _png(), step="title")
+    monkeypatch.setattr(finder, "find", find)
     return SimpleNamespace(s=services, chat=chat, server=fake_openai, looked=looked)
 
 
@@ -109,11 +109,19 @@ def settle(qapp, w):
     assert wait_until(qapp, lambda: isinstance(w.chat.conversation.messages[-1].get("visual"), dict), 5), w.looked
 
 
-def test_a_misspelled_picture_request_finds_the_name_the_reply_used(qapp, world):
+def test_a_misspelled_name_is_found_by_wikipedias_own_near_titles(qapp):
+    """Since 0.97 no reply is needed for it: the nearest titles are asked for, spelling mistakes forgiven (seen live, 2026-12-30)."""
+    open_url, asked = opener([{"query": {"pages": [{"title": "Nikita krushev", "missing": True}]}}, PAGE])
+    found = finder.find("nikita krushev", open_url=open_url, resolve=public, pause=0)
+    assert (found.state, found.title, found.respelled) == ("shown", "Nikita Khrushchev", True)
+    assert "gpsprofile=fuzzy" in asked[1]
+
+
+def test_a_thing_that_was_described_is_looked_for_by_the_name_the_reply_gives(qapp, world):
     world.server.script = ["Nikita Khrushchev led the Soviet Union during the 1950s and 1960s."]
-    world.chat.send("show me a image of nikita krushev")
+    world.chat.send("show me a image of the soviet leader after stalin")
     settle(qapp, world)
-    assert world.looked == ["nikita krushev", "Nikita Khrushchev"]
+    assert world.looked == ["the soviet leader after stalin", "Nikita Khrushchev"]
     assert world.chat.conversation.messages[-1]["visual"]["spec"]["kind"] == "image"
 
 

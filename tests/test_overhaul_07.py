@@ -21,7 +21,7 @@ from arnold.core.conversations import ConversationStore
 from arnold.core.credentials import CredentialStore
 from arnold.core.identity import Brain
 from arnold.core.memory import MemoryStore
-from arnold.visual import images, planner
+from arnold.visual import finder, images, planner
 from arnold.visual.spec import checked_proposal
 from helpers import FakeRuntime, front, instructions, pump, wait_until
 
@@ -861,13 +861,20 @@ def test_the_model_is_told_when_pictures_are_shown(qapp, fake_openai, keyring_ba
                                conversations=ConversationStore(), tasks=T.TaskStore(),
                                runtime=FakeRuntime(fake_openai.url, ready=True), web_search=True)
     chat = ChatSession(services)
-    fetched = []
-    monkeypatch.setattr(chat, "_fetch_pictures", lambda subject, mid: fetched.append(subject))
+    looked = []
+
+    def find(subject, lang="en", avoid=(), **kw):
+        looked.append((subject, len(fake_openai.posts())))
+        return finder.Found("shown", subject, "Eiffel Tower", "tower in Paris", _png(), step="title")
+    monkeypatch.setattr(finder, "find", find)
     monkeypatch.setattr(chat, "search_fn", lambda *a, **k: W.Search("x", provider="the web"))
-    chat.send("show me a picture of the Eiffel Tower")
+    chat.send("show me a picture of the Eiffel Tower and tell me how tall it is")
     assert wait_until(qapp, lambda: fake_openai.posts(), 10)
     last = json.dumps(fake_openai.posts()[-1])
-    assert fetched and "showing photos of" in last and "never say that you cannot show pictures" in last
+    # since 0.97 the look comes first, and the model is told what is there (it was told "showing photos of" before anything was looked for)
+    assert looked == [("the Eiffel Tower", 0)]
+    assert "is showing one photo" in last and "Eiffel Tower" in last and "never say that you cannot show pictures" in last
+    assert wait_until(qapp, lambda: not chat.busy, 10)
 
 
 def test_voice_and_system1_models_show_no_meaningless_fit_pill():

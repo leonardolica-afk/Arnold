@@ -1,0 +1,220 @@
+"""The photograph of one named person or thing: the lead picture of its own Wikipedia article, or nothing.
+
+A search always finds something: for a word such as "his" it finds articles that have nothing to do with anybody. So a page counts only when its
+title says what was asked for. In this order, and no further than needed:
+
+1. the article of that name (Wikipedia knows many other spellings and leads them to the right one);
+2. the nearest titles, spelling mistakes forgiven;
+3. the full-text search.
+
+What comes from 2 and 3 has to share its words with the subject (``fits``). Nothing fits: nothing is shown, and the nearest names
+are given back so that Arnold can ask.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from typing import Callable, Optional
+
+from ..core import websearch
+from . import images, photos
+
+log = logging.getLogger(__name__)
+
+# pages about a subject that are not the subject
+_BESIDE = re.compile(r"\b(?:lists? of|bibliography|discography|filmography|in popular culture|death of|early life of|family of|timeline of|history of|outline of|awards?|"
+                     r"disambiguation|lista de|bibliografia|discografia|filmografia|morte de|desambigua\w+|pr[e\u00ea]mio)\b", re.I)
+
+
+_AROUND = re.compile(r"\s+(?:in|at|on|near|with|by|during|from|as|under|over|next to|em|n[oa]s?|com|perto d[eoa]|durante|ao|[a\u00e0])\s+", re.I)
+
+
+@dataclass
+class Found:
+    """``state``: "shown" (``raw`` is there), "bare" (an article without a free picture), "none", "error"."""
+    state: str
+    subject: str = ""
+    title: str = ""
+    about: str = ""                 # the article's short description
+    raw: bytes = b""
+    near: list = field(default_factory=list)
+    respelled: bool = False
+    error: str = ""
+    step: str = ""                  # which of the three ways found it
+
+    def record(self) -> dict:
+        """What is kept with the reply: a later question about the picture is answered from it."""
+        out = {"subject": self.subject, "state": self.state, "titles": [self.title] if self.state == "shown" else []}
+        if self.error:
+            out["error"] = self.error
+        return out
+
+
+class Busy(Exception):
+    pass
+
+
+def _apart(x: str, y: str) -> int:
+    """How many letters have to be put in, taken out or changed to get from one word to the other."""
+    row = list(range(len(y) + 1))
+    for i, c in enumerate(x, 1):
+        last, row[0] = row[0], i
+        for j, d in enumerate(y, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (c != d))
+    return row[-1]
+
+
+def _same(x: str, y: str) -> bool:
+    """One word, spelling mistakes forgiven: a letter in a short one, up to three in a long one ("krushev", "khrushchev"). By the
+    share of equal letters alone "Marie" passed for "Maurice"."""
+    if x == y or min(len(x), len(y)) > 3 and x.rstrip("s") == y.rstrip("s"):
+        return True
+    short = min(len(x), len(y))
+    if short < 2 or x[0] != y[0]:
+        return False
+    return _apart(x, y) <= (0 if short < 3 and len(x) == len(y) else 1 if short < 6 else 2 if short < 7 else 3) and SequenceMatcher(None, x, y).ratio() >= 0.75
+
+
+def _words(text: str) -> list[str]:
+    from .labs import fold
+
+    return sorted(images._names(fold(text)))
+
+
+def fits(subject: str, title: str) -> Optional[int]:
+    """How many words of the title were not asked for; None when the title is of something else. Every word asked for has to stand in
+    the title ("curie", "Marie Curie"). Only where or when may be missing, and then the title says nothing more ("the Colosseum in
+    Rome", "Colosseum"): with half the words an article on a surname passed for a person of that name."""
+    if photos.points(subject) or photos.of_somebody(subject):       # "his" stands in the title "His-tag", "his wife" is not "Wife"
+        return None
+    b = _words(re.sub(r"\s*\(.*?\)$", "", title or ""))
+    for part, spare in ((subject, len(b)), (_AROUND.split(subject, maxsplit=1)[0], 0)):
+        a = _words(part)
+        extra = [y for y in b if not any(_same(x, y) for x in a)]
+        if a and b and len(extra) <= spare and all(any(_same(x, y) for y in b) for x in a):
+            return len(extra)
+    return None
+
+
+def _misspelled(subject: str, title: str) -> bool:
+    """Every word was meant and one was written differently ("Franz Kafca"): the reply says how it was read."""
+    a, b = _words(subject), _words(re.sub(r"\s*\(.*?\)$", "", title))
+    other = [x for x in a if x not in b and x.rstrip("s") not in {y.rstrip("s") for y in b}]
+    return bool(other) and all(any(_same(x, y) for y in b) for x in other)
+
+
+def _ask(lang: str, params: dict, open_url: Callable, pause: float) -> dict:
+    url = websearch.wiki_api(lang) + "?" + urllib.parse.urlencode(dict(
+        params, action="query", format="json", formatversion=2, prop="pageimages|description|pageprops", ppprop="disambiguation",
+        piprop="thumbnail", pithumbsize=images.THUMB, pilimit=10))
+    for attempt in range(2):
+        status, body = 0, b""
+        try:
+            status, _type, body = open_url(urllib.request.Request(url, headers={"User-Agent": websearch.USER_AGENT}), websearch.TIMEOUT_S)
+        except urllib.error.HTTPError as exc:               # "too many requests" is a pause, not the end
+            if exc.code not in (429, 503):
+                raise
+            status = exc.code
+        data = json.loads(body.decode("utf-8", errors="replace")) if status == 200 else {}
+        code = str((data.get("error") or {}).get("code", "")) if isinstance(data, dict) else ""
+        if status not in (429, 503) and "busy" not in code:
+            return data.get("query") or {} if isinstance(data, dict) else {}
+        if attempt == 0:
+            time.sleep(pause)
+    raise Busy()
+
+
+def _pages(got: dict) -> list[dict]:
+    return sorted((p for p in got.get("pages") or [] if isinstance(p, dict) and p.get("title") and not p.get("missing") and not p.get("invalid")),
+                  key=lambda p: p.get("index", 99))
+
+
+def _mixed(page: dict) -> bool:
+    return "disambiguation" in (page.get("pageprops") or {})
+
+
+def find(subject: str, lang: str = "en", avoid: tuple = (), open_url: Optional[Callable] = None, resolve: Optional[Callable] = None, pause: float = 1.5) -> Found:
+    """The picture of ``subject``. ``avoid``: titles that were shown and were wrong."""
+    open_url, resolve = open_url or websearch._default_open, resolve or websearch.socket.getaddrinfo
+    subject = " ".join(str(subject or "").replace("|", " ").split())[:120]
+    if not images._names(subject) or photos.points(subject) or photos.of_somebody(subject):
+        return Found("none", subject)
+    plain = re.sub(r"^(?:the|an?|some|os?|as?|uma?|uns|umas)\s+(?=\S)", "", subject, flags=re.I)
+    wrong = {t.casefold() for t in avoid}
+    near: list[str] = []
+    chosen, step = None, ""
+    try:
+        names = list(dict.fromkeys(n for n in (plain, plain.title() if plain.islower() else plain, subject, _AROUND.split(plain, maxsplit=1)[0])))
+        got = _ask(lang, {"titles": "|".join(names), "redirects": 1}, open_url, pause)
+        mixed = False
+        steps = {x.get("from"): x.get("to") for kind in ("normalized", "redirects") for x in got.get(kind) or [] if isinstance(x, dict)}
+        by_title = {p["title"]: p for p in _pages(got)}
+        for name in names:                                    # the plain name first
+            title = name
+            for _ in range(3):
+                title = steps.get(title, title)
+            page = by_title.get(title) or by_title.get(title[:1].upper() + title[1:])
+            if page is None or page["title"].casefold() in wrong or mixed:
+                continue
+            if _mixed(page):
+                mixed = True
+                continue
+            chosen, step = page, "title"
+            break
+        for kind, params in (("spelling", {"generator": "prefixsearch", "gpssearch": plain, "gpsprofile": "fuzzy", "gpslimit": 5}),
+                             ("search", {"generator": "search", "gsrsearch": plain, "gsrlimit": 6})):
+            if chosen is not None or (mixed and kind == "spelling"):
+                continue
+            pages = [p for p in _pages(_ask(lang, params, open_url, pause)) if not _mixed(p) and p["title"].casefold() not in wrong]
+            fitting = [(p, fits(plain, p["title"])) for p in pages if not _BESIDE.search(p["title"]) or _BESIDE.search(plain)]
+            good = [(p, n) for p, n in fitting if n is not None]
+            if good:
+                chosen = next((p for p, n in good if n == 0), good[0][0])
+                step = kind
+                if mixed:                                     # several bear the name: the others are offered
+                    near = [p["title"] for p, _n in good if p is not chosen]
+            elif not near:                                    # close, not close enough: a question, never a picture
+                near = [p["title"] for p, _n in fitting if any(_same(x, y) for x in _words(plain) for y in _words(p["title"]))][:3]
+    except Busy:
+        return Found("error", subject, error="Wikipedia is busy right now; ask again in a moment.")
+    except Exception as exc:  # noqa: BLE001
+        return Found("error", subject, error=f"Wikipedia could not be reached ({websearch._reason(exc)}).")
+    if chosen is None:
+        return Found("none", subject, near=near)
+    title = str(chosen["title"])
+    about = websearch.sanitize(str(chosen.get("description") or ""))[0].strip()
+    respelled = _misspelled(plain, title)
+    out = Found("bare", subject, title, about, near=near, respelled=respelled, step=step)
+    thumb = (chosen.get("thumbnail") or {}).get("source", "")
+    if not images._image_url_ok(thumb) or not websearch.public_url(thumb, resolve):
+        return out
+    try:
+        status, kind, raw = open_url(urllib.request.Request(thumb, headers={"User-Agent": websearch.USER_AGENT}), websearch.TIMEOUT_S)
+    except Exception as exc:  # noqa: BLE001
+        out.state, out.error = "error", f"the picture could not be loaded ({websearch._reason(exc)})."
+        return out
+    if status == 200 and str(kind).lower().startswith("image/") and len(raw) <= images.MAX_FETCH:
+        out.state, out.raw = "shown", raw
+    return out
+
+
+def look(subject: str, langs: tuple = ("en",), avoid: tuple = ()) -> Found:
+    """``find`` in the Wikipedia of the words asked in, then in the one of the settings ("Cristo Redentor" is an article of the
+    Portuguese one only)."""
+    first = None
+    for lang in dict.fromkeys(langs):
+        found = find(subject, lang, avoid)
+        if found.state in ("shown", "error"):
+            return found if found.state == "shown" or first is None else first
+        first = first or found
+    return first or Found("none", subject)
+
+
+__all__ = ["Found", "find", "fits", "look"]

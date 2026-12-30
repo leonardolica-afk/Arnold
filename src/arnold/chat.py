@@ -11,7 +11,7 @@ import dataclasses
 import logging
 import re
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -45,7 +45,7 @@ from .llm.thinking import LEAST, NONE, allowed_s, at_once, no_thinking, strength
 from .llm.thinking import budget as thinking_budget
 from .record import speak as self_talk
 from .record import turn as self_turn
-from .visual import asks, claims, ensemble, grounding, ideas, labs, onstage, planner, records, sets, tours
+from .visual import asks, claims, ensemble, grounding, ideas, labs, onstage, photos, planner, records, sets, tours
 from .visual.composer import VisualComposer
 from .visual.desk import VisualDesk
 from .visual.spec import VisualError, checked_proposal, describe, item_ids
@@ -912,10 +912,11 @@ class ChatSession(QObject):
         drawing = images.wants_generation(text) if self.visual_mode != "off" else None
         if drawing:
             return self._generate_image(text, drawing, extra)     # local, no model request
-        picture = images.wants_picture(text) if self.visual_mode != "off" else None
-        if picture and not _FROM_WEB.search(text) and self._vault_picture(text, picture, extra):
-            return True                                   # the owner's own picture: no web, no model
-        person = not picture and self.visual_mode != "off" and images.wants_person(text)
+        wish = photos.read(text, self.conversation.messages) if self.visual_mode != "off" else None
+        if wish is not None and wish.kind in ("look", "whom", "why") and self._picture_at_hand(text, wish, extra):
+            return True                                   # answered from the conversation or the notes: no web, no model
+        picture = wish.subject if wish is not None and wish.kind == "look" else ""
+        person = self.visual_mode != "off" and (images.wants_person(text) or wish is not None and wish.kind == "person")
         later = ideas.wants_later(text)              # "... in the background": the same request, made after the answer
         plan = planner.plan(ideas.without_later(text) if later else text, self.visual_mode, current, endpoint.kind if endpoint else "none",
                             previous, self._recent_visual(), records.labs_shown(self.conversation.messages), said, showed)
@@ -925,21 +926,20 @@ class ChatSession(QObject):
             # "show me what you remember": the memory store drawn on the stage (local, no model, nothing sent)
             spec = checked_proposal(learn.memory_visual(self.memory, looks_portuguese_text(text)))
             plan = planner.Plan("show", spec["kind"], spec, explicit=True, note=planner.shown_note(spec))
-        if (picture or person) and endpoint is not None:
+        if picture and person:
+            picture = ""                              # "show me who was ...": the answer names whom
+        if picture or person and endpoint is not None:
             if getattr(self.s, "web_search", None) is False and not self._skip_web_check:
                 return self._ask_for_web(text, extra)  # a photo comes from the web
-            if self.s.config.get("visual.web_images", True) and self._turn_search_mode() != "off":
-                plan = planner.Plan()                 # pictures of it, not a drawing
-                # the model is told: a real 4B model answered "I can't show pictures" beside the photos
-                plan.note = (f"[Arnold is showing photos of {picture} from Wikimedia Commons beside this reply. "
-                             f"Say a few words about {picture}; never say that you cannot show pictures.]"
-                             if picture else
-                             # "show me who was the president of the USSR in 1960" drew a one-bar chart
-                             "[Arnold will show a photo of the person your answer names, from Wikimedia Commons, "
-                             "beside this reply. Start with the person's full name; never say that you cannot "
-                             "show pictures.]")
-            else:
+            if not self._may_fetch_pictures():
                 picture = person = None
+            elif picture and (endpoint is None or not (wish.rest or wish.looks or photos.described(picture))):
+                return self._look_turn(text, wish, extra)       # a picture and no more: looked for, then said what it is
+            else:
+                plan = planner.Plan()                 # pictures of it, not a drawing
+                plan.note = "" if picture else photos.PERSON_NOTE       # what a look found is told once it is known
+        else:
+            picture = person = None
         if plan.pictures and not self._may_fetch_pictures():
             if getattr(self.s, "web_search", None) is False and not self._skip_web_check:
                 return self._ask_for_web(text, extra)  # pictures come from the web
@@ -1028,7 +1028,7 @@ class ChatSession(QObject):
             plan.note = planner.with_views(plan.note, whole, len(sets.views(ready[0])))
         # The note reaches the model only. A visual drawn first gets its note (what is on screen) once drawn.
         told = "" if self._visual_first(plan, current) else plan.note
-        if not told and plan.action == "none" and self.visual_mode != "off":
+        if not told and plan.action == "none" and self.visual_mode != "off" and not picture:
             told = self.desk.note(text) or onstage.stage_note(self.on_stage(), text)
         prompt = f"{text}\n\n{told}" if told else text
         prompt = "\n\n".join(x for x in (prompt, memo, passed) if x)
@@ -1041,7 +1041,8 @@ class ChatSession(QObject):
             return False
         # The bicameral mind: small talk goes to the Conversational Cortex alone; on a slow turn it says one
         # guarded line at once while the reasoning model works (cortex/route.py).
-        cortex_ep, route, slow = self._cortex_endpoint(), None, ""
+        # (a first take beside a photograph guessed about the photograph: "I don't have any", "it is right there")
+        cortex_ep, route, slow = None if picture or person else self._cortex_endpoint(), None, ""
         direct = not query and not self._visual_first(plan, current) and self._answers_at_once(endpoint, text)
         if cortex_ep is not None:
             waits = self._local_thinks() and not direct if endpoint.kind == "local" else self._remote_waits(endpoint)
@@ -1082,9 +1083,7 @@ class ChatSession(QObject):
                                           backend=cortex_ep.label if quick else endpoint.label,
                                           endpoint_kind=endpoint.kind, dropped_context=dropped, **meta)
         self.message_added.emit(assistant)
-        if picture:
-            self._fetch_pictures(picture, assistant["id"])
-        elif person:
+        if person:
             self._pictures[assistant["id"]] = {"person": True}   # whom: the name the reply gives
         self._user_id, self._assistant_id = user["id"], assistant["id"]
         # "now in 3D", "make it a line chart": the visual pass reads the request with the subject it borrowed
@@ -1109,6 +1108,9 @@ class ChatSession(QObject):
                 self._cortex_system(), self.conversation.context_messages(), text,
                 portuguese=cortex_route.portuguese(text) or looks_portuguese_text(text), own=self.s.brain.name),
                 120, think=False)
+        elif picture:
+            self._turn_plan = None                   # looked for before the answer, which is then told what is there
+            self._look_up(wish, text)
         elif self._visual_first(plan, current) and query:
             # search first, so the visual and the answer are both built from what the web says
             self._turn_plan = None
@@ -1225,55 +1227,167 @@ class ChatSession(QObject):
         else:
             self.store.save(conv)
 
-    def _no_pictures(self, conv_id: str, message_id: str, subject: str) -> None:
-        """Nothing found for the subject as typed ("nikita krushev"): once the reply is written, search again
-        with its spelling ("Nikita Khrushchev")."""
-        self._pictures.setdefault(message_id, {})["subject"] = subject
-        message = self.conversation.find(message_id) if conv_id == self.conversation.id else None
-        if message is not None and message.get("status") == "ok" and message.get("content"):
-            self._picture_followup(message)               # the reply finished first
+    def _picture_at_hand(self, text: str, wish, extra: dict) -> bool:
+        """What a message about photographs gets without the web and without a model: what happened with the last one, the last
+        one put on the stage again, whom it means, or a picture of the owner's notes."""
+        pt, last = looks_portuguese_text(text), photos.last_look(self.conversation.messages)
+        words, record = "", None
+        if wish.kind == "why" and last is not None:
+            words = photos.why_words(last, pt)
+        elif wish.kind == "whom":
+            words = photos.whom_words(pt)
+        elif wish.again and not wish.wrong and last is not None and last.get("state") == "shown":
+            shown = next((m for m in reversed(self.conversation.messages) if photos.record_of(m) is last or photos.record_of(m) == last), None)
+            old = next((r for r in records.of(shown) if r["spec"].get("kind") == "image"), None) if shown is not None else None
+            if old is not None:
+                words = photos.again_words(last, pt)
+                record = _visual_record(old["spec"], old.get("origin", "web pictures"), old["id"], int(old["rev"]) + 1)
+        elif (not wish.again or last is None) and not _FROM_WEB.search(text) and self._vault_picture(text, wish.subject, extra):
+            return True                                   # the owner's own picture
+        elif wish.notes:
+            words = photos.no_note_words(wish.subject, pt)
+        elif photos.private(wish.subject):
+            words = photos.private_words(wish.subject, pt)
+        if not words:
+            return False
+        user = self.conversation.add("user", text, status="ok", **extra)
+        self.message_added.emit(user)
+        self._say_at_once(words, record, user)
+        return True
+
+    def _look_turn(self, text: str, wish, extra: dict) -> bool:
+        """"Show me a picture of X": it is looked for, and the reply says what was found. No model takes part."""
+        self._skip_web_check = self.search_next = self._harder = False
+        user = self.conversation.add("user", text, status="pending", **extra)
+        self.message_added.emit(user)
+        assistant = self.conversation.add("assistant", "", status="streaming", backend="Arnold (local)")
+        self.message_added.emit(assistant)
+        self._user_id, self._assistant_id = user["id"], assistant["id"]
+        self._turn_plan = self._turn_ctx = None
+        self._look_up(wish, text)
+        return True
+
+    def _find_picture(self, subject: str, avoid: tuple, then: Callable, portuguese: bool = False) -> None:
+        """Look for the picture of ``subject`` in the background; ``then(found, spec)`` with the visual, or None."""
+        from .visual import finder, images
+
+        own = str(self.s.config.get("search.language", "en") or "en")
+        langs, began = ("pt", own) if portuguese else (own,), time.monotonic()
+
+        def work() -> tuple:
+            found = finder.look(subject, langs, avoid)
+            info = images.put(found.raw) if found.state == "shown" else None
+            if found.state == "shown" and info is None:
+                found.state = "bare"
+            found.raw = b""
+            if info is None:
+                return found, None
+            caption = f"{found.title}: {found.about}" if found.about else found.title
+            return found, images.image_spec(found.title, f"The lead picture of the Wikipedia article \u201c{found.title}\u201d.", [dict(
+                info, caption=caption, credit=f"Wikimedia Commons, from the Wikipedia article \u201c{found.title}\u201d")], "Wikimedia Commons (via Wikipedia)")
+
+        def done(result: tuple) -> None:
+            found, spec = result
+            log.info("a picture was looked for: %s%s, %.1f s%s", found.state, f" by {found.step}" if found.step else "", time.monotonic() - began,
+                     f" ({found.error})" if found.error else "")
+            then(found, spec)
+
+        def failed(err) -> None:
+            log.warning("looking for a picture failed: %s", err)
+            then(finder.Found("error", subject, error="the search broke off."), None)
+
+        run_in_background(work, done, failed)
+
+    def _look_up(self, wish, text: str) -> None:
+        """The look comes first and the reply after it, so that no reply speaks of a picture that is not there."""
+        message, token = self.conversation.find(self._assistant_id), object()
+        last = photos.last_look(self.conversation.messages) if wish.wrong else None
+        self._search_token = token
+        message["searching"] = wish.subject
+        self.message_updated.emit(message["id"])
+        self.searching.emit(wish.subject)
+        self.busy_changed.emit(True)
+        self._find_picture(wish.subject, tuple((last or {}).get("titles") or ()), lambda found, spec: self._looked(token, wish, text, found, spec),
+                           looks_portuguese_text(text))
+
+    def _looked(self, token: object, wish, text: str, found, spec: Optional[dict]) -> None:
+        if token is not self._search_token:
+            return                                       # stopped, or superseded by a new turn
+        self._search_token = None
+        self.searching.emit("")
+        message, user = self.conversation.find(self._assistant_id), self.conversation.find(self._user_id)
+        if message is None:
+            self.busy_changed.emit(False)
+            return
+        message.pop("searching", None)
+        message["picture"] = found.record()
+        if spec is not None:
+            self._attach_picture(self.conversation.id, message["id"], spec)
+        missing = found.state != "shown" and (wish.looks or photos.described(wish.subject))
+        if self._turn_ctx is not None and (wish.rest or missing):
+            if missing:
+                self._pictures[message["id"]] = {"subject": wish.subject}      # the answer may know its name
+            self._answer_after_visual(photos.note_for(wish, found))
+            return
+        for key in ("route", "knowledge"):
+            message.pop(key, None)                       # no model spoke
+        message.update(content=photos.words_for(wish, found, looks_portuguese_text(text)), status="ok", backend="Arnold (local)")
+        if user is not None:
+            user["status"] = "ok"
+        self.message_updated.emit(message["id"])
+        self._remember(user)
+        self._remember(message)
+        self._save()
+        self.busy_changed.emit(False)
 
     def _picture_followup(self, message: dict) -> None:
-        """After the reply: pictures of the person it names, or of the subject as the reply spells it."""
+        """After the reply: the picture of the person it names, or of a thing that was described and that the reply gives a name.
+        What came of it is written under the reply by Arnold, not by the model."""
         from .visual import images
 
-        entry = self._pictures.get(message["id"])
-        if entry is None or (not entry.get("person") and not entry.get("subject")):
-            return                                         # nothing waiting, or the first search still running
-        self._pictures.pop(message["id"], None)
+        entry = self._pictures.pop(message["id"], None)
         if message.get("status") != "ok":
             return
-        content = message.get("content", "")
-        better = images.person_in(content) if entry.get("person") else images.respell(entry["subject"], content)
-        if better:
-            self._fetch_pictures(better, message["id"], retried=True)
+        content, conv_id = message.get("content", ""), self.conversation.id
+        pt = looks_portuguese_text(content)
+        if entry is None:
+            stage = self.on_stage()
+            if self.visual_mode != "off" and not records.of(message) and not any(v.get("kind") == "image" for v in sets.views(stage)) \
+                    and photos.claims_photo(content):
+                log.info("the reply spoke of a photograph that is not there; corrected under it")
+                self._add_line(conv_id, message["id"], photos.no_photo_line(pt))
+            return
+        name = images.person_in(content) or ("" if entry.get("person") else images.respell(entry["subject"], content))
+        if not name:
+            if entry.get("person"):
+                self._add_line(conv_id, message["id"], photos.no_photo_line(pt))
+            return
 
-    def _fetch_pictures(self, subject: str, message_id: str, retried: bool = False) -> None:
-        from .visual import images
+        def then(found, spec: Optional[dict]) -> None:
+            conv = self.conversation if conv_id == self.conversation.id else self.store.load(conv_id)
+            reply = conv.find(message["id"]) if conv is not None else None
+            if reply is None:
+                return
+            reply["picture"] = found.record()
+            if conv is not self.conversation:
+                self.store.save(conv)
+            self._add_line(conv_id, message["id"], photos.after_line(found, pt))
+            if spec is not None:
+                self._attach_picture(conv_id, message["id"], spec)
 
-        conv_id = self.conversation.id
-        lang = str(self.s.config.get("search.language", "en") or "en")
+        self._find_picture(name, (), then, pt)
 
-        def work() -> Optional[dict]:
-            found, _error = images.wikimedia(subject, lang)
-            stored = []
-            for item in found:
-                info = images.put(item["bytes"])
-                if info is not None and info["ref"] not in {s["ref"] for s in stored}:
-                    stored.append(dict(info, caption=item["caption"], credit=item["credit"]))
-            if not stored:
-                return None
-            return images.image_spec(subject[:1].upper() + subject[1:], f"Pictures of {subject} from Wikimedia "
-                                     "Commons, the free media library behind Wikipedia.", stored,
-                                     "Wikimedia Commons (via Wikipedia)")
-
-        def done(spec: Optional[dict]) -> None:
-            if spec:
-                self._attach_picture(conv_id, message_id, spec)
-            elif not retried:
-                self._no_pictures(conv_id, message_id, subject)
-
-        run_in_background(work, done, lambda err: log.warning("pictures failed: %s", err))
+    def _add_line(self, conv_id: str, message_id: str, line: str) -> None:
+        """Arnold's own line under a finished reply, in whichever conversation it stands."""
+        current = conv_id == self.conversation.id
+        conv = self.conversation if current else self.store.load(conv_id)
+        message = conv.find(message_id) if conv is not None else None
+        if message is None:
+            return
+        message["content"] = f"{message.get('content', '').rstrip()}\n\n{line}"
+        self.store.save(conv)
+        if current:
+            self.message_updated.emit(message_id)
 
     def _generate_image(self, text: str, subject: str, extra: dict) -> bool:
         """"Generate an image of …": stable-diffusion.cpp on this computer, or a clear "not set up"."""

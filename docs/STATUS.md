@@ -1,5 +1,26 @@
 # Status
 
+## Checkpoint 2026-12-30 (cp): 0.97 pre-alpha — the right photograph, or none
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner asking for photographs in the running app.**
+
+| item | result |
+|---|---|
+| Asked by the owner | explain why a photograph that was asked for did not come and three strangers came instead; read the code, design alternatives, test them, make it reliable |
+| Cause 1 | the subject was cut out of the sentence by one loose pattern: words around the name went along, "him" and "his" were looked up as words, and a complaint was taken as an order |
+| Cause 2 | whatever Wikipedia's search returned was shown; no check that an article is about the subject |
+| Cause 3 | the model was told "Arnold is showing photos" before anything was looked for; an empty search was dropped without a word, in the reply and in the log |
+| Cause 4 | what had been looked up was kept nowhere, so the model invented a reason when it was asked |
+| Compared | on 26 requests with recorded answers of the real Wikipedia, exactly the right picture (or rightly none): 0.96: 6; better reading only: 8; and the conversation: 8, now with the right one among others in 14; check of the title only: 11; all together: 24, then 26 |
+| Measured | four tables, 104 requests in English and Portuguese: 31 right before, 101 now; strangers in the answer 31 before, 2 now. The tables were also used to find gaps: on the first run the third gave 15 of 24, with 2 wrong, and the fourth 21 of 24, with none wrong |
+| `visual/photos.py` | `read(text, messages)` gives a `Wish`: look, person, whom, why. All sentences about a look are written there from what was found |
+| `visual/finder.py` | the article of that name, then near titles (`gpsprofile=fuzzy`), then the search; `fits` wants every word of the name in the title. A Portuguese request asks the Portuguese Wikipedia first |
+| `chat.py` | `_look_turn` (no model), `_look_up` before the answer when the message asks more, `_picture_at_hand`, `_picture_followup`; Stop ends a look |
+| Left as it is | one of the three misses: "I'd like to see him", without a word for picture, is no request. Another shows the right mountain under a longer title |
+| Test mended | `test_note_pictures.py` read a note in the instant Windows replaced it; that is "not yet" now |
+| Not proven | the owner's own window; a real model answering the rest of such a message |
+| Tests | `tests/test_photo_requests.py`; three older tests that held "promise first, look after" now hold the new order; full suite 4970 of 4970 |
+
 ## Checkpoint 2026-12-30 (co): 0.96 pre-alpha — notes read aloud
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real voice reading a real note.**

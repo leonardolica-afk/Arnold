@@ -1,8 +1,9 @@
 """Pictures in the visual engine: photos from Wikimedia Commons and images Arnold generates.
 
 * **From the web** (web search on, ``visual.web_images``): "show me a picture of the Eiffel Tower",
-  "what does a pangolin look like?" looks the subject up with Wikipedia's public API (``pageimages``)
-  and fetches the page's lead image as a thumbnail from Wikimedia's own image hosts only.
+  "what does a pangolin look like?": ``photos`` reads whom or what is meant, ``finder`` gets the lead picture of
+  that one article from Wikimedia's own image hosts only. ``wikimedia`` here is the open search of the picture
+  chooser, where the owner picks.
 * **Generated** (``visual.image_runtime`` + ``visual.image_model``): "generate an image of a red
   fox in the snow" runs stable-diffusion.cpp's ``sd`` executable the user chose, on this computer,
   with the prompt as one argument (never a shell), and shows the PNG it writes.
@@ -47,14 +48,6 @@ IMAGE_HOSTS = ("upload.wikimedia.org", "thumb.wikimedia.org")  # Wikipedia moved
 GENERATE_TIMEOUT_S = 900
 _REF = re.compile(r"^[0-9a-f]{16}$")
 
-# "show me a picture of …", "what does … look like?", "mostre uma foto de …"
-_PICTURE = re.compile(
-    r"\b(?:show|find|get|give|display|see)\b[^.?!]{0,20}\b(?:a |an |some |the )?(?:picture|photo|photograph|image|"
-    r"pic|illustration)s?\s+(?:of|from|showing)\s+(.{2,120}?)\s*[.?!]*$|"
-    r"\bwhat (?:does|do|did) (.{2,80}?) look like\b|"
-    r"\b(?:mostre|mostra|me mostre|veja|busque)\b[^.?!]{0,20}\b(?:uma |a |umas )?(?:foto|imagem|figura)s?\s+"
-    r"(?:de|do|da|dos|das)\s+(.{2,120}?)\s*[.?!]*$|\bcomo [eé] (?:o |a |um |uma )?(.{2,80}?)\s*\?",
-    re.I)
 # "generate an image of …", "draw me a picture of …", "gere uma imagem de …"
 _GENERATE = re.compile(
     r"\b(?:generate|create|make|render|paint|draw|imagine)\b[^.?!]{0,12}\b(?:me )?(?:an? |the )?(?:new )?"
@@ -64,11 +57,11 @@ _GENERATE = re.compile(
 
 
 def wants_picture(text: str) -> Optional[str]:
-    m = _PICTURE.search((text or "").strip())
-    if not m:
-        return None
-    subject = next((g for g in m.groups() if g), "").strip(" \"'“”")
-    return subject or None
+    """The subject of a request for a photograph, when the message names one (``photos.read`` also knows the conversation)."""
+    from .photos import read
+
+    wish = read(text)
+    return wish.subject if wish is not None and wish.kind == "look" else None
 
 
 # "show me who was the president of the USSR in 1960" (typed "show me a ho was ..."): a person, never a chart

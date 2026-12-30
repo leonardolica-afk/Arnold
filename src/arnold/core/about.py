@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.96"
+VERSION = "0.97"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,15 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.97", "2026-12-30", [
+        "Fixed: asked for a photograph, Arnold said that the pictures were there while nothing was shown, and then showed three strangers. A word such as \"his\" had been looked up as if it were a name",
+        "It looks first and speaks after. A picture that was asked for comes with a sentence made from what was found, without a model: a real look took 0.4 seconds. Nothing found is said plainly, with the nearest names",
+        "\"Him\", \"her\", \"it\", \"dele\" are whom the conversation spoke of. When nobody was named, Arnold asks whom you mean",
+        "\"I see no photo\", \"that's the wrong picture\" and \"no, I meant ...\" are understood as being about the last picture, and never as a new order. Asked why, it answers from the record of what it looked up",
+        "One picture instead of three: the lead picture of the article of that name. Spelling mistakes are forgiven and told; an article whose title does not carry the name is never shown",
+        "What is private (\"my mother\", \"in my notes\") is never looked up on the web. A reply of a model that speaks of a photograph which is not there gets a line under it that says so",
+        "Every look is written into the log: found or not, by which way, how long. 153 checks with a stand-in Wikipedia",
+    ]),
     ("0.96", "2026-12-30", [
         "A button beside Edit, Split and Read reads the open note aloud, and ends it again (Ctrl+Shift+R). When something is chosen in the note, only that is read",
         "The page follows the voice: while reading, what is not said yet is pale, as in the chat; while writing, the sentence being said has a light behind it. The view goes along until you move it yourself",
@@ -894,7 +903,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.96 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut, a map of the notes that lives, pictures in the notes and in the chat, notes read aloud", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.97 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut, a map of the notes that lives, pictures in the notes and in the chat, notes read aloud, photographs that are the right ones or none", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "

@@ -229,6 +229,9 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * `pictures.py` (0.95): a picture is a file of the vault, named in the note as Obsidian does (`![[Name.jpg]]`, `*Caption. Source.*` under it).
   `visual.images.redraw` makes every one anew from its pixels before `Files.add_picture` keeps it; nothing is replaced. A reply that holds such
   a line shows the file (`blocks.BlockView.look_in`), and can name nothing outside the vault. `find` serves "show me a picture of" before the web.
+* A photograph that is asked for (0.97): `visual/photos.py` reads whom the message means (its words, then the conversation), `visual/finder.py` takes the lead
+  picture of the one article whose title carries that name, and only then is anything said: by `photos.words_for`, or by the model, which is told what was
+  found. The reply keeps the look (`message["picture"]`), so a later "why?" is answered from it.
 * `aloud.py` (0.96): a note as it is said, with every letter in its place. `SpeechDirector.read` takes any text in pieces, four sentences ahead.
 * `ui/note_editor.py` never drops words: autosave off the window's thread, a bar for conflicts, `rescue()` writes beside the note when
   Arnold closes during one. Notes are shown as data: no HTML, pictures only from the vault, only http(s) and mailto links leave it.
