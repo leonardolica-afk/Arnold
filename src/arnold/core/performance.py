@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 KEEP = 3000                                 # samples kept
 QUICK_S, SLOW_S = 2.0, 60.0                 # a first word that earns the full mark, and one that earns nothing
 PARTLY = 0.85                               # less of the model on the card than this costs speed one can feel
+SPARE_MB = 200.0                            # to say "all of it fits": room for the error of the estimate
 WEAK = 0.6                                  # below this share of what is expected something is wrong
 WAIT_S = 20.0                               # a first word later than this is worth a sentence
 OVERRUN = 1.35                              # thinking longer than its limit by this much: the limit did not hold
@@ -101,6 +102,11 @@ def fitting_share(model: dict, room_mb: float, ctx: int) -> float:
     return max(0.0, min(1.0, room_mb / need)) if need > 0 else 0.0
 
 
+def missing_mb(on: int, total: int, own_mb: float) -> float:
+    """What the layers that are not on the card would take there, by what the others take (measured, not calculated)."""
+    return (total - on) * own_mb / on if on > 0 else math.inf
+
+
 def target(samples: Iterable[Sample], model: dict, gpu: str, room_mb: float, ctx: int, bench: Optional[float] = None) -> Optional[float]:
     from ..models.fit import speed_at
 
@@ -148,12 +154,12 @@ def diagnose(s: Sample, fits_now: Optional[float] = None) -> list[Issue]:
         out.append(Issue("overfull", "bad", "The graphics card is overfull, so Windows keeps moving its memory out and back. Loading the model again leaves room.~"
                          "A placa de vídeo está cheia demais, e o Windows fica movendo a memória dela. Carregar o modelo de novo deixa espaço.", *again))
     slow = bool(s.tok_s and s.target and s.tok_s < WEAK * s.target) or (not s.tok_s and bool(s.layers))
-    if s.layers and s.share < PARTLY and slow:
+    if s.layers and slow and (s.share < PARTLY or s.tok_s and s.layers_on < s.layers):     # (before the first reply only a bad place is worth a word)
         v = {"on": s.layers_on, "all": s.layers, "could": _n(s.target) if s.target else "", "gb": _n((s.vram_others_mb or 0) / 1024)}
         en, pt = "Only {on} of the model's {all} layers are on the graphics card; the processor computes the rest.", "Só {on} das {all} camadas do modelo estão na placa de vídeo; o processador calcula o resto."
         if (s.vram_others_mb or 0) > 3000:
             en, pt = en + " Other programs hold {gb} GB of it.", pt + " Outros programas ocupam {gb} GB dela."
-        if fits_now is not None and fits_now >= s.share + 0.15:
+        if fits_now is not None and (fits_now >= s.share + 0.15 or fits_now >= 1.0):
             if s.target:
                 en, pt = en + " There is room now: loaded again it can come close to {could} tokens a second.", pt + " Agora há espaço: carregado de novo, pode chegar perto de {could} tokens por segundo."
             out.append(Issue("room", "warn", _both(en, pt, **v), *again))

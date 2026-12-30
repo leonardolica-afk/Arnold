@@ -27,7 +27,9 @@ After 1.0: reviewed changes to its own personality, measuring continuity (steps 
 | A sense of time | 0.86 |
 | Arnold knows what it can and cannot do | 0.87 |
 | The big model starts its answer at once | 0.88 where the model shall not think at all ("Answer now", too long a thought, "At once"); 0.89 for short, easy questions, after the trial with the real model on 2026-12-30. Harder ones and web searches still think |
-| Interface repairs | waits for the owner's list and pictures |
+| The history on Updates, and the rule that keeps it complete | 0.90 |
+| Interface repairs | 0.91: the list made from pictures of every page; the owner's own eye is still missing |
+| The last layers of the big model | 0.92; not yet seen with the real model |
 | Checks by hand: a visible browser session, a real API, a remembered key after a restart, the real window from 0.75 on | the owner |
 
 ## Decisions already made

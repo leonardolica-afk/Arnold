@@ -9,10 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
-from .governor import Level, overfull
+from .governor import LEVELS, Level, overfull
 
 GOOD, NOTE, WARN, BAD = "good", "note", "warn", "bad"
 MEMORY_FULL = 0.93                          # share of the ordinary memory in use from which Windows starts to swap
+SMALL_USE_MB = 700.0                        # what Windows and its programs hold of the card at least: less is no advice
 BETTER = 0.12                               # another size is worth a word when this much more of it fits on the card
 
 
@@ -62,6 +63,26 @@ def lighter(entry: dict, library: Iterable[dict], room_mb: float, ctx: int) -> O
     return best
 
 
+def almost(name: str, on: int, total: int, gpu, core, level: Level) -> Optional[Advice]:
+    """The model would fit as a whole, and something keeps its last layers off the card: what it is. None: it is too big."""
+    from .performance import SPARE_MB, missing_mb
+
+    own = core.vram_mb if core else 0.0
+    if not on or not own:
+        return None
+    miss, others = missing_mb(on, total, own) + SPARE_MB, gpu.used_mb - own
+    head = f"{on} of the {total} layers of {name} are on the graphics card. The missing ones cost a good part of its speed. "
+    if gpu.free_mb - level.reserve_mb >= miss:
+        return Advice(NOTE, head + "There is room for them now: loaded again, it takes them along.", "reload", "Load it again")
+    higher = next((x for x in LEVELS if x.reserve_mb < level.reserve_mb and gpu.free_mb - x.reserve_mb >= miss), None)
+    if higher is not None:
+        return Advice(WARN, head + f"At \u201c{level.name}\u201d the dial keeps {level.reserve_mb / 1024:.1f} GB of the card free; at \u201c{higher.name}\u201d there is room for all of them.")
+    most = gpu.total_mb - level.reserve_mb - own - miss
+    if most >= SMALL_USE_MB:
+        return Advice(WARN, head + f"Other programs hold {others / 1024:.1f} GB of the card; below {most / 1024:.1f} GB there is room for all of them.")
+    return None
+
+
 def advise(shot, parts: Iterable, level: Level, model: Optional[dict] = None, info: Optional[dict] = None,
            library: Iterable[dict] = (), ctx: int = 8192, asleep: bool = False) -> list[Advice]:
     """The two or three sentences worth reading, the most urgent first."""
@@ -80,8 +101,11 @@ def advise(shot, parts: Iterable, level: Level, model: Optional[dict] = None, in
         room = gpu.total_mb - level.reserve_mb - (gpu.used_mb - (core.vram_mb if core else 0.0))
         text = (f"{name} is too big for the graphics card: {on} of its {total} layers are on it, the processor computes "
                 f"the rest. That is why it answers slowly.")
-        better = lighter(model, library, room, ctx)
-        if better is None:
+        nearly = almost(name, on, total, gpu, core, level)
+        better = None if nearly else lighter(model, library, room, ctx)
+        if nearly is not None:
+            out.append(nearly)
+        elif better is None:
             out.append(Advice(WARN, text))
         else:
             file, share = better

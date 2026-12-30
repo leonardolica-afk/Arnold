@@ -333,12 +333,12 @@ def test_the_review_on_the_page(qapp, known, vault):
     pump(qapp, 0.2)
     assert view.body.width() <= view.viewport().width()                             # nothing is cut off on a narrow page
     page.resize(1200, 420)
-    pump(qapp, 0.1)
+    assert wait_until(qapp, lambda: view.verticalScrollBar().maximum() >= 60, 3)    # (laid out at the new size: before that there is nothing to scroll)
     view.verticalScrollBar().setValue(60)
     next(b for b in view.findChildren(QPushButton) if b.isVisible() and b.text() == "Replace the old line").click()
     assert "5000" in (vault / "Career.md").read_text(encoding="utf-8")
     pump(qapp, 0.3)
-    assert view.verticalScrollBar().value() == 60                                  # the list does not jump away
+    assert wait_until(qapp, lambda: view.verticalScrollBar().value() == 60, 3)       # the list does not jump away
     next(b for b in view.findChildren(QPushButton) if b.isVisible() and b.text() == "Not this").click()
     assert known.proposals() == []
     pump(qapp, 0.1)

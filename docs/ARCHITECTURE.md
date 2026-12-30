@@ -164,7 +164,7 @@ version. **Numbers and model names only, never a word of the conversation**; the
   levels of the dial; the dial goes back however the test ends. Only the user starts it.
 * In tests (a data folder that is not the default) no real hardware is read.
 
-`core/placer.py` (0.79) loads the big model again by itself: `tick` every 30 s while less than 85 % of it is on the card, `quiet` lists who
+`core/placer.py` (0.79) loads the big model again by itself: `tick` every 30 s while a layer of it is not on the card (0.92; before: under 85 %), when 15 % more or all of it would fit, `quiet` lists who
 comes first, `settled` lets go a message the chat held (`ChatSession.model_is_back`). How strongly a model is asked to think: `llm/thinking.strength`.
 
 ## Arnold's record of itself (`record/`, 0.63)

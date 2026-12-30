@@ -16,8 +16,8 @@ def bad(window, monkeypatch):
     """A model with 13 of 65 layers on the card, and a card that has room now."""
     s = window.s
     s.runtime.model, s.runtime.load_info, s.runtime.n_ctx = dict(MODEL), {"gpu_layers": "13/65"}, 8192
-    room, loads = {"mb": 11500.0}, []
-    s.placer._look = lambda: room["mb"]
+    room, loads = {"mb": 11500.0, "own": 1600.0}, []
+    s.placer._look = lambda: room["mb"] and P.Room(room["mb"], room["own"])
     monkeypatch.setattr(s, "reload_local_model", lambda: loads.append(1))
     monkeypatch.setattr(P, "QUIET_S", 0.0)
     s.placer._ready()
@@ -63,6 +63,63 @@ def test_room_that_comes_and_goes_or_is_small_moves_nothing(qapp, bad):
     bad.room["mb"] = None
     looks(qapp, bad, 2)
     assert not bad.loads
+
+
+# -- the last few layers (0.92) ---------------------------------------------------------------------------------------------
+@pytest.fixture
+def almost(bad):
+    """48 of 53 layers on the card, 9,600 MB of it: the five that are missing need 1,000 MB, and 2,048 stay free."""
+    bad.s.runtime.load_info = {"gpu_layers": "48/53"}
+    bad.room.update(mb=9600.0 + 2048 + 1000 + P.SPARE_MB + 1, own=9600.0)
+    bad.p._ready()
+    return bad
+
+
+def test_the_last_layers_are_worth_a_move_when_all_of_them_fit(qapp, almost):
+    assert almost.s.governor.level.reserve_mb == 2048 and almost.p._timer.isActive()              # it used to look away from 85 % on
+    looks(qapp, almost, P.LOOKS)
+    assert almost.loads == [1] and almost.p.moving
+    almost.s.runtime.load_info = {"gpu_layers": "53/53"}
+    almost.p._ready()
+    told = almost.s.notices.items()[0]
+    assert "53 of its 53 layers" in told.detail and "48" in told.detail
+    assert almost.p._pause == P.PAUSE_S and not almost.p._timer.isActive()
+
+
+def test_a_little_more_that_does_not_finish_it_moves_nothing(qapp, almost):
+    almost.room["mb"] -= 2                                                       # one more layer or four: not worth a minute without a model
+    looks(qapp, almost, 2 * P.LOOKS)
+    assert not almost.loads
+
+
+def test_a_guess_that_was_wrong_is_not_tried_again_with_the_same_room(qapp, almost, monkeypatch):
+    monkeypatch.setattr(P, "PAUSE_S", 0.0)
+    almost.p._pause = 0.0
+    looks(qapp, almost, P.LOOKS)
+    almost.s.runtime.load_info = {"gpu_layers": "49/53"}
+    almost.p._ready()                                                            # it said "all fit", and one more did
+    looks(qapp, almost, 3 * P.LOOKS)
+    assert almost.loads == [1] and almost.p._timer.isActive()
+    almost.room["mb"] += P.MORE_MB + 1                                           # something else was closed: now it is worth another try
+    looks(qapp, almost, P.LOOKS)
+    assert almost.loads == [1, 1]
+
+
+def test_room_that_was_taken_in_the_same_second_may_come_back(qapp, almost, monkeypatch):
+    monkeypatch.setattr(P, "PAUSE_S", 0.0)
+    almost.p._pause = 0.0
+    looks(qapp, almost, P.LOOKS)
+    almost.s.runtime.load_info = {"gpu_layers": "40/53"}
+    almost.room.update(mb=8000.0 + 2048 + 2600 + P.SPARE_MB + 1, own=8000.0)
+    almost.p._ready()
+    looks(qapp, almost, P.LOOKS)
+    assert almost.loads == [1, 1]
+
+
+def test_a_model_that_is_whole_is_left_alone(qapp, almost):
+    almost.s.runtime.load_info = {"gpu_layers": "53/53"}
+    almost.p._ready()
+    assert not almost.p._timer.isActive()
 
 
 @pytest.mark.parametrize("what", ["switch", "layers", "asleep", "test", "film", "typing", "api"])

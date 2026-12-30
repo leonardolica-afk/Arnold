@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-30 (ck): 0.92 pre-alpha — the last five layers
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a real move of the real model.**
+
+| item | result |
+|---|---|
+| Asked by the owner | "the missing layers": 48 of 53 on the card stayed like that for good |
+| Cause | `core/placer.py` looked only below 85 % and moved only for 15 % more; `core/advice.py` called the model too big, which was wrong |
+| Now | looks while any layer is missing; also moves when all of them fit: free memory less the dial's reserve covers the missing ones (measured by what the others take) and 200 MB |
+| No circles | a move that would not finish it is left alone; one that brought less than promised waits for 300 MB more room |
+| The panel | names the dial (and the step that has room), other programs (and how much would be fine), or the size. The dial itself is never changed |
+| Figures | the owner's log, 26 replies of one file: 43 layers 8.8 to 10.2 tokens a second, 45: 11.6 to 12.3, 48: 11.4 to 14.9, 50: 16.1 to 18.9, 53: 24.4 to 29.8 |
+| Not proven | the move with the real model; how smooth the screen stays at "Strong" (1.5 GB free) |
+| Tests | 8 new ones (stand-in model, invented card); full suite 4718 of 4718, after the unsteady `test_the_review_on_the_page` was put right (it scrolled before the page was laid out; now it waits) |
+
 ## Checkpoint 2026-12-30 (cj): 0.91 pre-alpha — nothing in the way
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's eye on it in the running app.**

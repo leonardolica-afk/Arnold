@@ -49,6 +49,14 @@ def test_a_model_off_the_card_is_named_with_its_cause_and_its_cure():
     assert ids(room)[0] == "room" and room[0].action == "reload" and "42 tokens" in room[0].said() and "42 tokens por segundo" in room[0].said(True)
 
 
+def test_a_few_missing_layers_count_when_the_speed_shows_it():
+    few = replace(SLOW, layers_on=48, layers=53, tok_s=13.0, target=32.0, expected=13.0, vram_others_mb=2500)
+    assert ids(P.diagnose(few, fits_now=0.95))[0] == "placement" and ids(P.diagnose(few, fits_now=1.0))[0] == "room"
+    assert "placement" not in ids(P.diagnose(replace(few, tok_s=28.0)))                   # it costs nothing one can feel
+    assert "placement" not in ids(P.diagnose(replace(few, tok_s=None)))                   # and before the first reply nobody knows
+    assert P.missing_mb(48, 53, 9600.0) == 1000.0 and P.missing_mb(0, 53, 100.0) == float("inf")
+
+
 @pytest.mark.parametrize("change, found", [
     ({}, []), ({"tok_s": 12.0}, ["slower"]), ({"hot": True}, ["hot"]), ({"ram": 0.97}, ["memory"]), ({"spilled_mb": 900, "vram_used_mb": 12100}, ["overfull"]),
     ({"thought_s": 147.0, "first_word_s": 157.0}, ["overrun"]), ({"first_word_s": 46.0, "thought_s": 40.0}, ["thinking"]), ({"first_word_s": 40.0, "thought_s": 3.0}, [])])

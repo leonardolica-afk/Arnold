@@ -38,6 +38,19 @@ def test_a_model_that_does_not_fit_names_the_same_model_in_a_smaller_file():
     assert gone[0].action == ""
 
 
+def test_what_keeps_the_last_layers_away_is_named():
+    """48 of 53 layers, 9,000 MB: the five that are missing take about 940 (0.92; it used to say "too big for the card")."""
+    model, some = {**BIG, "n_layers": 52}, {"gpu_layers": "48/53"}
+    now = advice.advise(look(9000 + 50), core(9000), BALANCED, model, some, [BIG, SMALLER])[0]
+    assert now.action == "reload" and "room for them now" in now.text and "48 of the 53 layers" in now.text
+    dial = advice.advise(look(9000 + 600), core(9000), BALANCED, model, some, [BIG, SMALLER])[0]
+    assert "“Strong”" in dial.text and "2.0 GB" in dial.text and dial.action == ""
+    own = [monitor.Part("core", "Big", vram_mb=8000.0, shared_mb=100.0)]
+    others = advice.advise(look(8000 + 2600), own, BALANCED, model, some, [BIG, SMALLER])[0]
+    assert "Other programs hold 2.5 GB" in others.text and "below 1.2 GB" in others.text
+    assert "too big" not in now.text + dial.text + others.text
+
+
 def test_all_well_and_nothing_known():
     assert advice.advise(look(8000), core(7000), BALANCED, OTHER, {"gpu_layers": "37/37"})[0].level == advice.GOOD
     assert advice.advise(look(2000), [], BALANCED)[0].text == "The computer has room to spare."
