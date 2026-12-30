@@ -239,7 +239,7 @@ class MapLook(QFrame):
 
         self._head("On the map")
         self.dot_size = self._track("Dots", "size", 0.6, 1.6, lambda: [theme.HAIRLINE, theme.HAIRLINE], 0.1)
-        for key, words in (("names", "Names"), ("missing", "Notes that are not written yet"), ("learned", "What Arnold learned by itself")):
+        for key, words in (("names", "Names"), ("missing", "Notes that are not written yet"), ("learned", "What Arnold learned by itself"), ("alive", "Quiet movement")):
             s = SwitchRow(words)
             s.setChecked(bool(self.look[key]))
             s.toggled.connect(lambda on, k=key: self._set(**{k: on}))

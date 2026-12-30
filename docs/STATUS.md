@@ -1,5 +1,20 @@
 # Status
 
+## Checkpoint 2026-12-30 (cm): 0.94 pre-alpha — a map that lives
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's eye on the movement in the running app.**
+
+| item | result |
+|---|---|
+| Asked by the owner | a boundary of the map that can be dragged; "a little animation and idle animation love"; names that disappear once zoomed out enough to clutter |
+| Boundary | `_Grip` under the map (`knowledge.look.map_share`, 0.25 to 0.9) and over it in a narrow window (`map_low`, 0.25 to 0.75); a wish, no minimum: the window can still be made lower |
+| Movement | drift of 1 to 5 pixels, lights along links (four at most), circling facts, a breathing ground, leaning neighbours, gliding ground (`GraphView._live`) |
+| When it rests | hidden, minimised, another program in front, reduced motion, or "Quiet movement" off (`knowledge.look.alive`) |
+| Names | mean way to the three nearest neighbours on the screen (`_gaps`, `CROWDED`), with a margin against flicker; groups speak below 14 pixels (`FAR_OUT`) |
+| Cost of one picture | invented vault, off the screen: 45 notes 5.6 to 2.1 ms (small), 8.0 to 3.5 ms (large); 200 notes 23.8 to 8.9 and 30.1 to 11.4 ms. At most 30 a second and at most 12 % of one processor core (`_pace`) |
+| Not proven | the running app: how the movement feels, and its load beside the big model |
+| Tests | `tests/test_knowledge_map.py`, 14 checks; full suite 4744 of 4744 |
+
 ## Checkpoint 2026-12-30 (cl): 0.93 pre-alpha — nothing cut off
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner's hand on both edges in the running app.**

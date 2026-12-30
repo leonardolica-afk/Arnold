@@ -33,6 +33,7 @@ from .widgets import ScrollColumn, button, label
 SIDE_W, NOTE_W = 252, 400                                   # the files; what a note keeps at least while the map is beside it
 WIDE = 1020                                                 # from this page width on the map stands beside the note, below under the files
 MAP_LEAST, INFO_FROM = 240, 430                             # the map's narrowest; from this height on there is room for both under each other
+MAP_TALL, MAP_SHARE, MAP_LOW = 200, (0.25, 0.9), (0.25, 0.75)  # its lowest; how much of the height it may take beside the note, and under the files
 PATH, KIND, SUB = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 2
 FOLDER, NOTE, TAG, HIT, EMPTY = "folder", "note", "tag", "hit", "empty"
 
@@ -210,6 +211,15 @@ class _Side(QWidget):
         return QSize(200, 120)
 
 
+class _Tall(QWidget):
+    """Holds the map: as high as the owner made it while there is room, and no reason for the window to stay that high."""
+
+    tall = 0
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(super().sizeHint().width(), self.tall) if self.tall else super().sizeHint()
+
+
 class KnowledgePage(QWidget):
     navigate = Signal(dict)
 
@@ -225,7 +235,7 @@ class KnowledgePage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(*theme.PAGE)
         outer.setSpacing(12)
-        head = QHBoxLayout()
+        head = self._top = QHBoxLayout()
         head.setSpacing(16)
         words = QVBoxLayout()
         words.setSpacing(2)
@@ -330,7 +340,7 @@ class KnowledgePage(QWidget):
         self.map.learned.connect(lambda n: self.navigate.emit({"page": "memory", "memory": n}))
         self.map.slots_changed.connect(self._keep_slots)
         self.map.shown.connect(self._signs)
-        self.map_box = QWidget()
+        self.map_box = _Tall()
         inner = QVBoxLayout(self.map_box)
         inner.setContentsMargins(0, 0, 0, 0)
         inner.setSpacing(4)
@@ -359,9 +369,20 @@ class KnowledgePage(QWidget):
         row.addWidget(self.grip)
         self._beside = QBoxLayout(QBoxLayout.Direction.TopToBottom)
         self._beside.setSpacing(4)
-        self._beside.addWidget(self.map_box, 3)
-        self._beside.addWidget(self.info, 2)
+        self.sill = _Grip(self.right, False, "Height of the map")                          # between the map and what is joined with the note
+        self.sill.dragged.connect(lambda y: self._heighten(y - self._beside.geometry().top(), self._beside.geometry().height()))
+        self.sill.released.connect(lambda: self.s.config.set("knowledge.look.map_share", round(self._share, 3)))
+        self._beside.addWidget(self.map_box)
+        self._beside.addWidget(self.sill)
+        self._beside.addWidget(self.info, 1)
         row.addLayout(self._beside, 1)
+        self.low_sill = _Grip(self._files_side, False, "Height of the map")                # ... and in a narrow window between the files and the map
+        self.low_sill.dragged.connect(lambda y: self._heighten(self._files_side.height() - y, self._files_side.height()))
+        self.low_sill.released.connect(lambda: self.s.config.set("knowledge.look.map_low", round(self._low, 3)))
+        for sill in (self.sill, self.low_sill):
+            sill.setFixedHeight(9)
+        self._under_files.addWidget(self.low_sill)
+        self._share, self._low = (float(self.s.config.get(f"knowledge.look.{k}", v)) for k, v in (("map_share", 0.6), ("map_low", 0.5)))
         self.right.wide = int(self.s.config.get("knowledge.look.map_width", 330))
         return self.right
 
@@ -447,6 +468,19 @@ class KnowledgePage(QWidget):
         self.right.updateGeometry()
         if done:
             self.s.config.set("knowledge.look.map_width", self.right.wide)
+
+    def _heighten(self, height: float, of: int) -> None:
+        """The hand on the line under the map (over it in a narrow window): the map gets so much of the height."""
+        share = height / max(1, of)
+        if self.map_box.parentWidget() is self.right:
+            self._share = min(MAP_SHARE[1], max(MAP_SHARE[0], share))
+        else:
+            self._low = min(MAP_LOW[1], max(MAP_LOW[0], share))
+        self._place()
+
+    def _room(self) -> int:
+        """The height under the page's head."""
+        return self.height() - theme.PAGE[1] - theme.PAGE[3] - self._top.sizeHint().height() - self.layout().spacing()
 
     def _most(self) -> int:
         return max(MAP_LEAST, self.width() - theme.PAGE[0] - theme.PAGE[2] - SIDE_W - 2 * theme.GAP_L - NOTE_W - 25)
@@ -848,12 +882,12 @@ class KnowledgePage(QWidget):
         home = self.right if beside else self._files_side
         if self.map_box.parentWidget() is not home:
             if beside:
-                self._beside.insertWidget(0, self.map_box, 3)
+                self._beside.insertWidget(0, self.map_box)
             else:
                 self._under_files.addWidget(self.map_box)
-        low = 16777215 if beside else max(170, min(300, int(self.height() * 0.38)))
-        self.map_box.setMaximumHeight(low)
-        self.map_box.setMinimumHeight(0 if beside else low)
+        for held, name in ((self.sill, "map_share"), (self.low_sill, "map_low")):
+            if not held._held:
+                setattr(self, "_share" if held is self.sill else "_low", float(self.s.config.get(f"knowledge.look.{name}", 0.6 if held is self.sill else 0.5)))
         self._beside.setDirection(QBoxLayout.Direction.LeftToRight if across else QBoxLayout.Direction.TopToBottom)
         self._beside.setSpacing(theme.GAP_L if across else 4)
         self.info.setMaximumWidth(260 if across else 16777215)
@@ -861,7 +895,19 @@ class KnowledgePage(QWidget):
         self.right.updateGeometry()
         self.middle.setVisible(not self.big)
         self.map_box.setVisible(on)
-        self.info.setVisible(on and wide and on_note and (across or self.height() >= INFO_FROM))
+        joined = on and wide and on_note and (across or self.height() >= INFO_FROM)
+        self.info.setVisible(joined)
+        self.sill.setVisible(joined and not across)
+        self.low_sill.setVisible(on and not beside)
+        room, tall = self._room(), 0
+        if joined and not across:
+            tall = max(MAP_TALL, min(round(self._share * room), room - 90))
+        elif not beside:
+            tall = max(MAP_TALL, min(round(self._low * room), room - 190))
+        self.map_box.tall = tall
+        self.map_box.setMinimumHeight(min(tall, MAP_TALL))
+        self.map_box.setMaximumHeight(tall or 16777215)
+        self.map_box.updateGeometry()
         self.right.setVisible(on and beside)
         self.grip.setVisible(not self.big)
         self.map_button.setChecked(on)

@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.93"
+VERSION = "0.94"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,14 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.94", "2026-12-30", [
+        "The line between the map of the notes and the list under it can be dragged, so the map gets as much of the panel's height as you like. In a narrow window the same goes for the line between the files and the map. Both heights are kept",
+        "The map is quietly alive: its dots drift a little around their places, a light goes along a link now and then and is answered by a ring, what I learned goes round its note, and the glow behind the groups breathes",
+        "Zoomed out, the names of crowded dots go first and those of the best linked last; far out the groups say what they are instead. The open note, and the one under the pointer with its neighbours, always keep their names",
+        "The hand feels the map: what is linked leans after a dot you drag, the ground glides on when you let it go in motion, the lights run again while the pointer stays, and a note you open comes into view where you had zoomed in",
+        "A picture of the map costs about 60 % less, because names and glow are drawn once. A map with many notes is drawn less often, and not at all while another program is in front, the map is hidden or movement is reduced. \"Quiet movement\" in its appearance switches it off",
+        "Fixed: a very low map could not zoom out far enough to show all of its notes",
+    ]),
     ("0.93", "2026-12-30", [
         "The chat and the chain of thought keep all of their content while you drag them narrow. They used to keep their old width behind the edge, so text and map were cut, and the chain of thought stayed cut until it was closed and opened again",
         "One long model name under a reply no longer pushes every message past the right edge of the chat: the name ends in \"…\", and the whole of it is a hover away",
@@ -869,7 +877,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.93 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.94 brought updates in sections, whole answers from online models, a sense of time, exact abilities, an \"Answer now\" that works, easy questions answered at once, a history that keeps up, tidy pages, the last layers on the card, panels that are never cut, a map of the notes that lives", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "
@@ -1349,7 +1357,7 @@ def visual_spec(text: str, previous: str = "") -> Optional[dict]:
             nodes.append({"id": f"s{s}", "label": name, "detail": f"{len(group)} change{'s' * (len(group) != 1)} in this section."})
             edges.append({"source": "v", "target": f"s{s}"})
             for n in group:
-                nodes.append({"id": f"c{at}", "label": _short_label(n), "detail": n[:200]})
+                nodes.append({"id": f"c{at}", "label": _short_label(n), "detail": n[:200].strip()})
                 edges.append({"source": f"s{s}", "target": f"c{at}"})
                 at += 1
         return {"version": 1, "kind": "graph", "title": f"What's new in Arnold {ver}",
@@ -1357,7 +1365,7 @@ def visual_spec(text: str, previous: str = "") -> Optional[dict]:
     if _VISUAL_UPDATES.search(text):
         shown = CHANGELOG[:TIMELINE_MAX]              # a timeline holds 16 events: the latest versions
         events = [{"date": date, "label": f"v{ver}" + (" (now)" if ver == VERSION else ""),
-                   "detail": "; ".join(notes)[:200]} for ver, date, notes in reversed(shown)]
+                   "detail": "; ".join(notes)[:200].strip()} for ver, date, notes in reversed(shown)]
         older = len(CHANGELOG) - len(shown)
         summary = "What changed in each version. Select one for details." + (
             (" The earliest version is left out." if older == 1 else f" The {older} earliest versions are left out.")
@@ -1371,7 +1379,7 @@ def visual_spec(text: str, previous: str = "") -> Optional[dict]:
         dropped = set(done[:older])
         shown = [m for i, m in enumerate(MILESTONES) if i not in dropped][:TIMELINE_MAX]
         events = [{"date": date if date != "next" else ("Next" if state == "open" else "Planned"),
-                   "label": label, "detail": f"{detail} ({state})"[:200]} for date, label, detail, state in shown]
+                   "label": label, "detail": f"{detail} ({state})"[:200].strip()} for date, label, detail, state in shown]
         left = len(MILESTONES) - len(shown)
         summary = "What is done and what comes next. Select a milestone for details." + (
             (" The earliest milestone is left out." if left == 1 else f" The {left} earliest milestones are left out.")

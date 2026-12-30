@@ -6,17 +6,24 @@ own links light up, and a light runs along them the way they lead: those it make
 What Arnold did looks like nothing the owner did: a note it wrote is a small eye, whatever colours are chosen; a thing it learned
 without writing a note is a small ring that circles the note it belongs to, or Arnold's own dot; a click shows it in Memory.
 
-Everything moves once and then rests: notes appear from the middle outwards, glide when the vault changes, a new one sends out a
-ring. Between two such moments nothing is drawn.
+Notes appear from the middle outwards, glide when the vault changes, a new one sends out a ring. Between two such moments the map
+is quietly alive: the dots drift a little around their places, a light goes along a link now and then, what circles a note goes
+round. The names and the glow behind the groups stand still and are drawn once (``_layer``), so such a picture costs little; it is
+drawn less often where it costs more (``_pace``), and not at all while the map is not seen, another program is in front, movement
+is reduced, or the owner switched it off.
+
+A name shows while there is room around its dot: zoomed out, the names of crowded dots go first, those of the best linked last,
+and then the groups say what they are.
 """
 from __future__ import annotations
 
 import math
+import random
 import time
 from typing import Callable, Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 from ..core.background import run_in_background
@@ -24,24 +31,49 @@ from ..knowledge import gate
 from ..knowledge import graph as G
 from ..knowledge import note as N
 from . import motion, palette, theme
-from .animated import Anim, reduced_motion
+from .animated import Anim, driver, reduced_motion
 from .chrome import _mixc
 
 UNIT = 46.0                                               # pixels between neighbours at zoom 1
 OUT, IN = theme.FOCUS, theme.WARN                         # links it makes, links that lead to it
 MOST_LABELS = 90
+LEAST = 0.03                                              # the smallest zoom
 SMALL = 460                                               # narrower than this: the map beside a note, its key under it
 STEADY = motion.CubicBezier(1 / 3, 1 / 3, 2 / 3, 2 / 3)   # time itself; the parts have their own curves
 PLAIN = ("Index", "Other notes", "Top level", "Notes")    # what holds the vault together has no colour of its own
 SURE = [N.SURE[k] for k in (N.CONFIRMED, N.PREFERENCE, N.DATED, N.MIXED, N.INFERRED)]
 AGES = [("This week", 7), ("This month", 31), ("This quarter", 92), ("Older", 1e9)]
 RINGS = ((10, 9.0), (16, 15.0), (24, 21.0))               # how many facts circle a note, and how far out
+FRAME_S, SHARE = 1 / 30, 0.12                             # the quiet life: at most so often, and at most so much of one processor
+MOST_LIGHTS = 4                                           # on their way along links at a time
+CROWDED = ((38.0, 46.0), (15.0, 20.0))                    # pixels to its neighbours where a name goes, and where it comes: a dot with few links, one with many
+FAR_OUT = (14.0, 16.0)                                    # ... and where the groups say their names instead, and stop again
 
 
 def _out(t: float) -> float:
     """Quick, a little too far, back."""
     t = motion.clamp(t) - 1.0
     return 1.0 + 2.0 * t * t * t + 1.0 * t * t
+
+
+def _gaps(spots: list[tuple[float, float]]) -> list[float]:
+    """How much room each dot has: the mean way to its three nearest neighbours."""
+    if len(spots) < 2:
+        return [99.0] * len(spots)
+    by_x, out = sorted(range(len(spots)), key=lambda i: spots[i][0]), [99.0] * len(spots)
+    for at, i in enumerate(by_x):
+        x, y, best = *spots[i], [1e9] * min(3, len(spots) - 1)
+        for way in (range(at + 1, len(by_x)), range(at - 1, -1, -1)):          # outwards, until nothing nearer can come
+            for k in way:
+                a, b = spots[by_x[k]]
+                if abs(a - x) >= best[-1]:
+                    break
+                d = math.hypot(a - x, b - y)
+                if d < best[-1]:
+                    best[-1] = d
+                    best.sort()
+        out[i] = sum(best) / len(best)
+    return out
 
 
 def mark(p: QPainter, c: QPointF, r: float, color: QColor | str, own: bool = False, missing: bool = False, ground: str = theme.PANEL) -> None:
@@ -76,7 +108,7 @@ class GraphView(QWidget):
         self.over, self.chosen = -1, ""
         self.off: set[str] = set()                         # groups put out by a click on their name
         self.found: Optional[set[str]] = None              # what the search leaves lit
-        self.look: dict = {"preset": "arnold", "by": "group", "size": 1.0, "names": True, "missing": True, "learned": True, "slots": []}
+        self.look: dict = {"preset": "arnold", "by": "group", "size": 1.0, "names": True, "missing": True, "learned": True, "alive": True, "slots": []}
         self.memory: Callable[[], list[tuple[int, str]]] = lambda: []       # what Arnold learned: (number, words)
         self._places: dict[tuple[int, str], tuple[str, int]] = {}      # ... the note each belongs to, and how many notes there were
         self._from = self._to = (1.0, 0.0, 0.0)            # the view as it was and as it will be: zoom, right, down
@@ -92,6 +124,23 @@ class GraphView(QWidget):
         self._keys: list[str] = []                         # for each dot what its colour says
         self._colors: dict[str, str] = {}
         self._names: list[tuple[QRectF, str]] = []
+        self._gap: list[float] = []                        # the room around each dot, in units
+        self._rank: list[float] = []                       # how well linked it is among them, 0 to 1
+        self._ink: dict[int, float] = {}                   # how far each name has come out
+        self._side: dict[int, int] = {}                    # where it stands: it does not jump from side to side
+        self._inked, self._writing, self._far = 0.0, False, 0.0
+        self._rev, self._layers = 0, {}                    # what stands still, drawn once for each state of the map
+        self._t, self._life, self._last, self._cost = 0.0, 0.0, 0.0, 0.004
+        self._beats: Optional[int] = None
+        self._chance = random.Random(11)
+        self._sway: list[tuple[float, float]] = []         # how far each dot is from its place just now
+        self._lean: dict[int, list[float]] = {}            # the neighbours of a dot that is dragged come along a little
+        self._lights: list[tuple[int, float, float]] = []  # (link, when it set out, how long it takes)
+        self._next_light = 1.2
+        self._fling = (0.0, QPointF(), QPointF())          # the hand's speed on the ground
+        app = QGuiApplication.instance()
+        if app is not None:
+            app.applicationStateChanged.connect(self._front)
         self.anim = Anim(self)
         for name in ("in", "move", "cam", "seen", "news", "run", "pick"):
             self.anim.track(name, 1.0)
@@ -112,6 +161,8 @@ class GraphView(QWidget):
         """Another folder: nothing of the old one stays."""
         self.graph, self.spots, self._old, self._places = G.Graph(), [], [], {}
         self._keys, self._was_lit, self._seen, self.off, self._fit, self._at_path = [], [], [], set(), True, {}
+        self._gap, self._rank, self._sway, self._lean, self._lights, self._ink, self._side = [], [], [], {}, [], {}, {}
+        self._rev += 1
         self.refresh()
         self.update()
 
@@ -126,7 +177,7 @@ class GraphView(QWidget):
         self._run += 1
         run, missing = self._run, bool(self.look.get("missing", True))
         if index is None:
-            self._take(run, (G.Graph(), []))
+            self._take(run, (G.Graph(), [], []))
             return
         before = {d.key: self._spot(i) for i, d in enumerate(self.graph.dots)}
         facts, known = self.memory() if self.look.get("learned", True) else [], self._places
@@ -141,7 +192,8 @@ class GraphView(QWidget):
                     known[(n, text)] = (there, count)
                 placed.append((n, text, there))
             g = G.build(index, missing, placed)
-            return g, G.places(g, before)
+            spots = G.places(g, before)
+            return g, spots, _gaps(spots)
 
         run_in_background(work, lambda got: self._take(run, got))
 
@@ -153,8 +205,12 @@ class GraphView(QWidget):
             old = {d.key: self._spot(i) for i, d in enumerate(self.graph.dots)}
             was = {d.key: self._alpha(i) for i, d in enumerate(self.graph.dots)}
             chosen = self.graph.dots[self.over].key if 0 <= self.over < len(self.graph.dots) else None
-            self.graph, self.spots = got
+            self.graph, self.spots, self._gap = got
             dots = self.graph.dots
+            many = sorted((d.weight for d in dots), reverse=True)
+            self._rank = [1.0 - many.index(d.weight) / max(1, len(dots) - 1) for d in dots]
+            self._sway, self._lean, self._lights, self._ink, self._side = [], {}, [], {}, {}
+            self._rev += 1
             self._at_path = {d.path: i for i, d in enumerate(dots) if d.path}
             self._drag, self._moon = None, -1
             self.over = next((i for i, d in enumerate(dots) if d.key == chosen), -1) if chosen is not None else -1
@@ -210,7 +266,16 @@ class GraphView(QWidget):
         if path != self.chosen:
             self.chosen = path
             self._go("pick", 620)
+            self._bring()
             self.update()
+
+    def _bring(self) -> None:
+        """The open note is on the map one looks at: where the owner zoomed in, the view glides to it."""
+        i = self._at_path.get(self.chosen, -1)
+        if self._fit or i < 0 or i >= len(self.spots) or self._drag is not None or self.rect().adjusted(24, 24, -24, -24).contains(self._rest(i).toPoint()):
+            return
+        c, (zoom, x, y) = self._rest(i, self._to), self._to
+        self._look_at(zoom, QPointF(x + self.width() / 2 - c.x(), y + self.height() / 2 - c.y()), 520)
 
     def point(self, path: str) -> None:
         """The pointer is over this note elsewhere on the page: the map shows where it stands."""
@@ -225,6 +290,7 @@ class GraphView(QWidget):
 
     def _color(self) -> None:
         """What each dot's colour says, and which colour that is."""
+        self._rev += 1
         dots, by, now = self.graph.dots, self.by, time.time()
         if by == "sure":
             self._keys = [N.SURE.get(d.sure, "") if d.path else "" for d in dots]
@@ -261,6 +327,7 @@ class GraphView(QWidget):
         return self._keys[i] not in self.off and (self.found is None or d.path in self.found)
 
     def _relight(self) -> None:
+        self._rev += 1
         if len(self._seen) == len(self.graph.dots):
             self._was_lit = [self._alpha(i) for i in range(len(self._seen))]
         self._seen = [1.0 if self.lit(i) else 0.0 for i in range(len(self.graph.dots))]
@@ -319,7 +386,7 @@ class GraphView(QWidget):
         w, h = max(1.0, max(xs) - min(xs)) * UNIT, max(1.0, max(ys) - min(ys)) * UNIT
         low = self._key_height() if self.small else 0.0
         side, high = (64, 62 + low) if self.small else (150, 130)
-        zoom = max(0.08, min(1.8, (self.width() - side) / w, (self.height() - high) / h))
+        zoom = max(LEAST, min(1.8, (self.width() - side) / w, (self.height() - high) / h))
         key, aside = 0.0 if self.small else max((r.right() for r, _n, _k in self._key_rects()), default=0.0), 0.0
         if key:                                                # beside the key, as far as there is room for that
             free = (self.width() - w * zoom) / 2 - 60
@@ -334,10 +401,16 @@ class GraphView(QWidget):
         a, b = self._old[i]
         return motion.lerp(a, x, t), motion.lerp(b, y, t)
 
-    def at(self, i: int, view: Optional[tuple] = None) -> QPointF:
+    def _rest(self, i: int, view: Optional[tuple] = None) -> QPointF:
+        """Its place."""
         x, y = self._spot(i)
         zoom, px, py = view or self._view()
         return QPointF(self.width() / 2 + px + x * UNIT * zoom, self.height() / 2 + py + y * UNIT * zoom)
+
+    def at(self, i: int, view: Optional[tuple] = None) -> QPointF:
+        """Where it is seen: near its place."""
+        c = self._rest(i, view)
+        return c + QPointF(*self._sway[i]) if i < len(self._sway) else c
 
     def size_of(self, i: int, zoom: Optional[float] = None) -> float:
         zoom = self._view()[0] if zoom is None else zoom
@@ -372,7 +445,7 @@ class GraphView(QWidget):
             for room, away in RINGS:
                 now, mine = mine[:room], mine[room:]
                 for k, n in enumerate(now):
-                    a = -math.pi / 2 + math.tau * k / len(now) + 0.5 * away
+                    a = -math.pi / 2 + math.tau * k / len(now) + 0.5 * away + self._t * 0.9 / away       # (they go round, the outer ones slower)
                     out.append((n, c + QPointF(math.cos(a), math.sin(a)) * (r + away * near)))
         return out
 
@@ -392,7 +465,7 @@ class GraphView(QWidget):
 
     def _zoom_at(self, times: float, pos: QPointF) -> None:
         old, x, y = self._to
-        zoom = max(0.08, min(5.0, old * times))
+        zoom = max(LEAST, min(5.0, old * times))
         p = pos - QPointF(self.width() / 2, self.height() / 2)
         self._fit = False
         self._look_at(zoom, p - (p - QPointF(x, y)) * (zoom / old), 150)
@@ -410,6 +483,7 @@ class GraphView(QWidget):
             self.learned.emit(self.graph.facts[fact].id)
             return
         self._drag = (self.hit(e.position()), e.position(), self.pan, False)
+        self._fling = (motion.clock(), e.position(), QPointF())
 
     def _enter(self, i: int) -> None:
         self.over = i
@@ -442,11 +516,21 @@ class GraphView(QWidget):
         if i >= 0:
             zoom, px, py = self._view()
             self.anim.track("move").set(1.0)
+            was = self._rest(i)
             self.spots[i] = ((pos.x() - self.width() / 2 - px) / (UNIT * zoom), (pos.y() - self.height() / 2 - py) / (UNIT * zoom))
+            self._rev += 1
+            if self._life > 0:
+                for n in self._links[0] | self._links[1] if self._focus == i else ():
+                    lean = self._lean.setdefault(n, [0.0, 0.0, 0.0, 0.0])
+                    lean[2] += (pos.x() - was.x()) * 1.6
+                    lean[3] += (pos.y() - was.y()) * 1.6
             self.update()
         else:
             self._fit = False
             self._look_at(self.zoom, pan + (pos - start))
+            now, (then, there, speed) = motion.clock(), self._fling
+            if now - then > 0.004:
+                self._fling = (now, pos, speed * 0.4 + (pos - there) / (now - then) * 0.6)
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
@@ -454,6 +538,9 @@ class GraphView(QWidget):
             return
         i, _s, _p, moved = self._drag
         self._drag = None
+        then, _there, speed = self._fling
+        if i < 0 and moved and not reduced_motion() and motion.clock() - then < 0.08 and speed.manhattanLength() > 120:
+            self._look_at(self.zoom, self.pan + speed * 0.14, 460)                # let go in motion: it glides to a stop
         if i >= 0 and not moved and i != self.graph.arnold:
             d = self.graph.dots[i]
             self.opened.emit(d.path, d.name)
@@ -491,8 +578,109 @@ class GraphView(QWidget):
         out, back = self.graph.around(i)
         return f"{d.name}\n{'Written by Arnold' if d.own else self._keys[i]}\nLinks to {len(out)}, linked from {len(back)}{more}"
 
+    # -- the quiet life ------------------------------------------------------------------------------------------------------
+    def _front(self, _state=None) -> None:
+        """Another program came to the front, or this one again (the next picture wakes the map)."""
+        try:
+            self.update()
+        except RuntimeError:                               # the page is gone
+            pass
+
+    def _seen_now(self) -> bool:
+        return self.isVisible() and not self.window().isMinimized() and QGuiApplication.applicationState() == Qt.ApplicationState.ApplicationActive
+
+    def _wants_life(self) -> bool:
+        return bool(self.look.get("alive", True)) and not reduced_motion() and bool(self.graph.dots)
+
+    @property
+    def _pace(self) -> float:
+        """Seconds between two pictures while nothing happens."""
+        return min(0.2, max(FRAME_S, self._cost / SHARE))
+
+    def _wake(self) -> None:
+        if self._beats is None and self._seen_now() and (self._wants_life() or self._life > 0):
+            self._last = motion.clock()
+            self._beats = driver().register(self._beat)
+            driver().wake()
+
+    def _rest_now(self) -> bool:
+        if self._beats is not None:
+            driver().unregister(self._beats)
+            self._beats = None
+        return False
+
+    def _beat(self, now: float) -> bool:
+        try:
+            if not self._seen_now():
+                return self._rest_now()                    # it stands still where it is, and goes on from there
+            if now - self._last < (0.0 if self.anim._token is not None else self._pace):
+                return True
+            dt, self._last = min(0.1, now - self._last), now
+            wants = self._wants_life()
+            self._life = 0.0 if reduced_motion() else motion.clamp(self._life + dt * (1.1 if wants else -2.0))
+            if self._life <= 0 and not wants:
+                self._sway, self._lights, self._lean = [], [], {}
+                self.update()
+                return self._rest_now()
+            self._live(dt)
+            self.update()
+            return True
+        except RuntimeError:                               # the page is gone
+            return self._rest_now()
+
+    def _live(self, dt: float) -> None:
+        """One step of it: where the dots drift to, who leans, which lights are on their way."""
+        self._t += dt
+        t, dots, view = self._t, self.graph.dots, self._view()
+        crowd = sorted(self._gap)[len(self._gap) // 2] * UNIT * view[0] if self._gap else 40.0
+        wide = max(1.0, min(5.0, crowd * 0.075)) * self._life
+        turn = {g: k * 2.4 for k, g in enumerate([*self.graph.groups, ""])}
+        for n, lean in list(self._lean.items()):           # a soft spring back to the place
+            for k in (0, 1):
+                lean[k + 2] += (-90.0 * lean[k] - 11.0 * lean[k + 2]) * min(dt, 0.04)
+                lean[k] += lean[k + 2] * min(dt, 0.04)
+            if max(map(abs, lean)) < 0.05:
+                del self._lean[n]
+        calm, sway = self.anim.value("lit"), []
+        for i, d in enumerate(dots):
+            g, o = turn.get(d.group, 0.0), i * 2.399963
+            x = 0.55 * math.sin(t * 0.31 + g) + 0.65 * math.sin(t * (0.47 + 0.05 * (i % 5)) + o)
+            y = 0.55 * math.cos(t * 0.27 + g * 1.7) + 0.65 * math.cos(t * (0.41 + 0.04 * (i % 7)) + o * 1.3)
+            k = wide * (1.0 - calm) if i == self._focus else wide                 # what the pointer is on holds still
+            lx, ly = self._lean.get(i, (0.0, 0.0))[:2]
+            sway.append((x * k + lx, y * k + ly))
+        self._sway = sway
+        self._lights = [one for one in self._lights if t - one[1] < one[2] + 0.7]
+        if t >= self._next_light and self.graph.lines and self.anim.value("in", 1.0) >= 1.0:
+            self._next_light = t + self._chance.uniform(0.5, 1.9)
+            n = self._chance.randrange(len(self.graph.lines))
+            a, b = self.graph.lines[n]
+            c, e = self._rest(a, view), self._rest(b, view)
+            far, room = math.hypot(c.x() - e.x(), c.y() - e.y()), self.rect()
+            if len(self._lights) < MOST_LIGHTS and self.lit(a) and self.lit(b) and far > 16 and (room.contains(c.toPoint()) or room.contains(e.toPoint())):
+                self._lights.append((n, t, max(0.9, min(2.6, far / 90))))
+        if self.over >= 0 and self._drag is None and self.anim.value("run", 1.0) >= 1.0 and t - getattr(self, "_ran", 0.0) > 2.2:
+            self._ran = t                                  # while the pointer stays, the light goes along its links again
+            self._go("run", 900, STEADY)
+
     # -- the picture --------------------------------------------------------------------------------------------------------
+    def _layer(self, name: str, key: tuple, draw: Callable[[QPainter], None]) -> QPixmap:
+        """What stands still, drawn once for a state of the map."""
+        had = self._layers.get(name)
+        if had is None or had[0] != key:
+            k = self.devicePixelRatioF()
+            pic = QPixmap(max(1, math.ceil(self.width() * k)), max(1, math.ceil(self.height() * k)))
+            pic.setDevicePixelRatio(k)
+            pic.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pic)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            draw(p)
+            p.end()
+            had = self._layers[name] = (key, pic)
+        return had[1]
+
     def paintEvent(self, _e) -> None:  # noqa: N802
+        begun, quiet = time.perf_counter(), self.anim._token is None
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         whole = QRectF(self.rect())
@@ -509,14 +697,22 @@ class GraphView(QWidget):
             return
         view, glow = self._view(), self.anim.value("lit")
         n, focus = range(len(dots)), self._focus if glow > 0.001 else -1
-        at, sizes, come = [self.at(i, view) for i in n], [self.size_of(i, view[0]) for i in n], [self._come(i) for i in n]
+        rest, sizes, come = [self._rest(i, view) for i in n], [self.size_of(i, view[0]) for i in n], [self._come(i) for i in n]
+        at = [self.at(i, view) for i in n] if self._sway else rest
         near = {focus} | self._links[0] | self._links[1] if focus >= 0 else set()
         if focus >= 0 and focus == self.graph.arnold:
             near |= {b for _a, b in self.graph.ties}
         # how strongly each dot shows: put out by its name or the search, and set back while another one's links are shown
         ink = [(0.14 + 0.86 * self._alpha(i)) * (1.0 if focus < 0 or i in near else 1.0 - 0.78 * glow) for i in n]
-        self._ground(p, at, come, ink)
+        state = (self._rev, view, self.size(), self.devicePixelRatioF(), focus, glow, self.over, self.chosen)
+        p.setOpacity(1.0 - 0.22 * self._life * (0.5 - 0.5 * math.cos(self._t * 0.55)))                    # the ground breathes
+        if quiet:
+            p.drawPixmap(0, 0, self._layer("ground", state, lambda q: self._ground(q, rest, come, ink)))
+        else:
+            self._ground(p, rest, come, ink, p.opacity())
+        p.setOpacity(1.0)
         self._lines(p, at, sizes, come, ink, focus, glow)
+        self._pass(p, at, sizes, ink)
         moons = self._moons(view)
         for i in n:
             if come[i] <= 0:
@@ -524,11 +720,13 @@ class GraphView(QWidget):
             d, c, r = dots[i], at[i], sizes[i] * _out(come[i])
             if i == focus:
                 r *= 1.0 + 0.14 * glow
+            elif i == self.graph.arnold and self._life > 0:
+                r *= 1.0 + 0.07 * self._life * math.sin(self._t * 1.1)                                    # and Arnold with it
             color = QColor(self.color(self._keys[i]))
             p.setOpacity(ink[i] * min(1.0, come[i] * 1.6))
             strong = max(glow if i == focus else 0.0, 1.0 if d.path and d.path == self.chosen else 0.0)
             if strong:
-                self._halo(p, c, r, QColor(palette.ARNOLD) if d.own else color, strong)
+                self._halo(p, c, r, QColor(palette.ARNOLD) if d.own else color, strong * (1.0 - 0.3 * self._life * (0.5 + 0.5 * math.sin(self._t * 1.7)) * (i != focus)))
             mark(p, c, r, color, d.own, d.missing)
             if d.path and d.path == self.chosen:
                 t = self.anim.value("pick", 1.0)
@@ -538,15 +736,54 @@ class GraphView(QWidget):
             if i in self._born:
                 self._ring(p, c, r, QColor(palette.ARNOLD if d.own else color), self.anim.value("news", 1.0))
         self._facts(p, moons, ink, focus, glow)
-        if self.look.get("names", True):
-            self._labels(p, at, sizes, come, ink, near, focus)
-        elif focus >= 0:
-            self._labels(p, at, sizes, come, ink, near, focus, only=near)
         p.setOpacity(1.0)
-        self._key(p, glow)
-        p.end()
+        only = None if self.look.get("names", True) else near
 
-    def _ground(self, p: QPainter, at, come, ink) -> None:
+        def words(q: QPainter) -> None:
+            if only is None or focus >= 0:
+                self._labels(q, rest, sizes, come, ink, near, focus, only)
+            q.setOpacity(1.0)
+            self._key(q, glow)
+
+        if quiet and not self._writing:
+            p.drawPixmap(0, 0, self._layer("words", state, words))
+            if self._writing:                              # some are still coming out: this picture of them is not the last
+                del self._layers["words"]
+        else:
+            words(p)
+        p.end()
+        if quiet:
+            self._cost += 0.1 * (time.perf_counter() - begun - self._cost)
+        self._wake()
+
+    def _pass(self, p: QPainter, at, sizes, ink) -> None:
+        """The lights on their way: each goes the way its link goes, and the note it reaches answers with a ring."""
+        for n, since, takes in self._lights:
+            if n >= len(self.graph.lines):
+                continue
+            a, b = self.graph.lines[n]
+            t, color = (self._t - since) / takes, QColor(self.color(self._keys[a]))
+            strong = min(ink[a], ink[b]) * self._life
+            if t < 1.0:
+                u = motion.quintic(motion.clamp(t))
+                for back, r, k in ((0.0, 2.2, 1.0), (0.035, 1.8, 0.5), (0.07, 1.4, 0.25)):               # with a short tail
+                    c = at[a] + (at[b] - at[a]) * max(0.0, u - back)
+                    p.setOpacity(strong * k * math.sin(math.pi * motion.clamp(t)) ** 0.5)
+                    if not back:
+                        self._halo(p, c, 3.4, color, 1.0)
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(QColor(_mixc(color.name(), "#FFFFFF", 0.45)))
+                    p.drawEllipse(c, r, r)
+            else:
+                u = motion.clamp((self._t - since - takes) / 0.7)
+                p.setOpacity(strong * 0.55 * (1 - u))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(color, 1.3))
+                r = sizes[b] + 2 + 9 * motion.RELEASE(u)
+                p.drawEllipse(at[b], r, r)
+        p.setOpacity(1.0)
+
+    def _ground(self, p: QPainter, at, come, ink, breath: float = 1.0) -> None:
         """Behind each group a breath of its colour, so what belongs together is seen before anything is read."""
         if self.by != "group":
             return
@@ -565,7 +802,7 @@ class GraphView(QWidget):
             for stop, a in ((0.0, 0.115), (0.55, 0.06), (1.0, 0.0)):
                 color.setAlphaF(a * strong)
                 soft.setColorAt(stop, color)
-            p.setOpacity(1.0)
+            p.setOpacity(breath)
             p.setBrush(soft)
             p.drawEllipse(QPointF(x, y), wide, wide)
 
@@ -655,7 +892,7 @@ class GraphView(QWidget):
         p.drawPolygon([tip, tip - u * 8 + side * 3.6, tip - u * 8 - side * 3.6])
 
     def _labels(self, p: QPainter, at, sizes, come, ink, near, focus: int, only: Optional[set] = None) -> None:
-        """The names that find room: the pointer's and its neighbours' first, then the best linked."""
+        """The names that find room: the pointer's and its neighbours' first, then the best linked. Zoomed out, a crowd keeps none."""
         small = self.small
         font = theme.ui_font(theme.TINY if small else theme.SMALL, QFont.Weight.Medium)
         fm = QFontMetricsF(font)
@@ -666,6 +903,11 @@ class GraphView(QWidget):
         rings: dict[int, int] = {}
         for f in self.graph.facts:
             rings[f.at] = rings.get(f.at, 0) + 1
+        now, instant = motion.clock(), not self._ink or reduced_motion() or not self.isVisible()
+        dt, self._inked, self._writing, wanted = min(0.1, now - self._inked) / 0.2, now, False, set()
+        scale = UNIT * self._view()[0]
+        self._regions(p, at, come, ink, scale, taken, dt, instant)
+        p.setFont(font)
         order = sorted(range(len(dots)), key=lambda i: (i != self.over, dots[i].path != self.chosen or not self.chosen, i not in near, -dots[i].weight))
         for i in order:
             first = i == self.over or bool(self.chosen) and dots[i].path == self.chosen
@@ -673,13 +915,18 @@ class GraphView(QWidget):
                 continue
             if not -40 < at[i].x() < self.width() + 40 or not -20 < at[i].y() < low:
                 continue
+            if not (first or i in near and focus >= 0 or self._has_room(i, scale)):
+                continue
             words = fm.elidedText(dots[i].name, Qt.TextElideMode.ElideRight, (170 if first else 104) if small else 210 if first else 150)
             w = fm.horizontalAdvance(words) + 6
             below = next((away for room, away in reversed(RINGS) if rings.get(i, 0) > room - RINGS[0][0]), 0.0) if i in rings else 0.0      # under what circles it
             c, away = at[i], sizes[i] + 3 + below
-            for x, y in ((c.x() - w / 2, c.y() + away), (c.x() - w / 2, c.y() - away - high), (c.x() + away, c.y() - high / 2), (c.x() - away - w, c.y() - high / 2)):
+            places = ((c.x() - w / 2, c.y() + away), (c.x() - w / 2, c.y() - away - high), (c.x() + away, c.y() - high / 2), (c.x() - away - w, c.y() - high / 2))
+            for side in sorted(range(4), key=lambda k: k != self._side.get(i, 0)):
+                x, y = places[side]
                 r = QRectF(min(max(3.0, x), max(3.0, self.width() - w - 3)) if small else x, y, w, high)
                 if (not small or 2 < y < low - high) and not any(r.intersects(t) for t in taken):
+                    self._side[i] = side
                     break
             else:                                              # under it, above it, beside it: all taken
                 if not first:
@@ -687,7 +934,9 @@ class GraphView(QWidget):
                 r = QRectF(c.x() - w / 2, c.y() + away, w, high)
             taken.append(r)
             n += 1
-            here = min(1.0, (come[i] - 0.5) * 2) * (1.0 if first else ink[i])
+            wanted.add(i)
+            shown = self._ink[i] = 1.0 if instant else min(1.0, self._ink.get(i, 0.0) + dt)
+            here = shown * min(1.0, (come[i] - 0.5) * 2) * (1.0 if first else ink[i])
             p.setOpacity(here * 0.72)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(theme.PANEL))
@@ -695,6 +944,58 @@ class GraphView(QWidget):
             p.setOpacity(here)
             p.setPen(QColor(theme.TEXT if first or i == focus else theme.MUTED if dots[i].missing else theme.TEXT_2))
             p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), words)
+        for i in [i for i in self._ink if i not in wanted]:    # (its place may be another's by now: it goes at once)
+            del self._ink[i]
+        if self._writing or any(self._ink[i] < 1.0 for i in wanted):
+            self._writing = True
+            self.anim.go("names", 1.0 - round(self.anim.track("names").value(now)), 60)                 # one more picture, until all are out
+
+    def _has_room(self, i: int, scale: float) -> bool:
+        """May it say its name, or does it stand in a crowd? A well linked one keeps its name longer, and none flickers at the border."""
+        if i >= len(self._gap):
+            return True
+        few, many = (pair[0 if i in self._ink else 1] for pair in CROWDED)
+        return self._gap[i] * scale >= few + (many - few) * self._rank[i] ** 2
+
+    def _regions(self, p: QPainter, at, come, ink, scale: float, taken: list[QRectF], dt: float, instant: bool) -> None:
+        """Far out no name can be read: there the groups say what they are."""
+        if self.by != "group" or not self._gap:
+            return
+        want = float(sorted(self._gap)[len(self._gap) // 2] * scale < FAR_OUT[1 if self._far > 0 else 0])
+        self._far = far = want if instant else min(want, self._far + dt) if want > self._far else max(want, self._far - dt)
+        self._writing = self._writing or far != want
+        if far <= 0:
+            return
+        font = theme.ui_font(theme.SMALL if self.small else theme.BODY, QFont.Weight.DemiBold)
+        fm = QFontMetricsF(font)
+        p.setFont(font)
+        mine: dict[str, list[int]] = {}
+        for i, d in enumerate(self.graph.dots):
+            if d.path and d.group in self._colors and d.group not in PLAIN and d.group not in self.off:
+                mine.setdefault(d.group, []).append(i)
+        for group in sorted(mine, key=lambda g: -len(mine[g])):
+            here = mine[group]
+            if len(here) < 3:
+                continue
+            x, y, top = sum(at[i].x() for i in here) / len(here), sum(at[i].y() for i in here) / len(here), min(at[i].y() for i in here)
+            w, h = fm.horizontalAdvance(group) + 14, fm.height() + 4
+            low, left, right = max(at[i].y() for i in here), min(at[i].x() for i in here), max(at[i].x() for i in here)
+            for a, b in ((x - w / 2, top - h - 8), (x - w / 2, low + 8), (right + 10, y - h / 2), (left - w - 10, y - h / 2), (right + 10, top - h / 2), (right + 10, low - h / 2),
+                         (left - w - 10, top - h / 2), (left - w - 10, low - h / 2), (x - w / 2, top - 2 * h - 8), (x - w / 2, low + h + 8)):       # around it, where there is room
+                r = QRectF(min(max(4.0, a), max(4.0, self.width() - w - 4)), b, w, h)
+                if b > 2 and b + h < self.height() - self._key_height() - 2 and not any(r.intersects(t) for t in taken):
+                    break
+            else:
+                continue
+            taken.append(r)
+            strong = far * sum(come[i] * ink[i] for i in here) / len(here)
+            p.setOpacity(strong * 0.6)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.PANEL))
+            p.drawRoundedRect(r, 6, 6)
+            p.setOpacity(strong)
+            p.setPen(QColor(_mixc(self.color(group), "#FFFFFF", 0.25)))
+            p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), group)
 
     # -- the key ------------------------------------------------------------------------------------------------------------
     def _entries(self) -> list[tuple[str, str]]:

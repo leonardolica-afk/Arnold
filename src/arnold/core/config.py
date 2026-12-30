@@ -90,6 +90,8 @@ DEFAULTS: dict[str, Any] = {
         "look": {                         # how the map of the notes is drawn (ui/map_look.py, ui/palette.py)
             "map": True,                  # beside the note
             "map_width": 330,
+            "map_share": 0.6,             # how much of the height it has there, over what is joined with the note
+            "map_low": 0.5,               # ... and in a narrow window, under the files
             "preset": "arnold",           # a palette of ui/palette.PRESETS, or "own": the three numbers below
             "base": 228.0,                # hue the others step away from
             "spread": 1.0,                # how far
@@ -100,6 +102,7 @@ DEFAULTS: dict[str, Any] = {
             "names": True,
             "missing": True,              # names that are linked and have no note
             "learned": True,              # what Arnold learned by itself, around the notes it belongs to
+            "alive": True,                # it moves a little while nothing happens
         },
     },
     "record": {                           # Arnold Updates: its own development, record.db (the Overview's node)
@@ -385,6 +388,7 @@ class ConfigStore:
         g["new_chat_after_min"] = min(24 * 60, max(1, int(g["new_chat_after_min"])))
         look = self._data["knowledge"]["look"]
         look["map_width"] = min(700, max(240, int(look["map_width"])))
+        look["map_share"], look["map_low"] = min(0.9, max(0.25, float(look["map_share"]))), min(0.75, max(0.25, float(look["map_low"])))
         look["base"] = float(look["base"]) % 360
         look["spread"], look["strength"] = min(1.0, max(0.0, float(look["spread"]))), min(1.3, max(0.3, float(look["strength"])))
         look["size"] = min(1.6, max(0.6, float(look["size"])))
