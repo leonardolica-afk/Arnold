@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from . import clock
 from .paths import data_dir
 
 log = logging.getLogger(__name__)
@@ -149,6 +150,13 @@ CREATE TRIGGER IF NOT EXISTS card_of_chat AFTER DELETE ON events WHEN NOT EXISTS
 BEGIN DELETE FROM cards WHERE conversation_id = old.conversation_id; END;
 """
 
+# 0.107: Arnold's own few lines about a day of talk, and what it was told not to bring up by itself again. ``opinions``: [[what it held, the event it
+# was said after]]. A day with an empty text was erased, or had nothing worth a line: it is not written again.
+_DIARY = """
+CREATE TABLE IF NOT EXISTS diary (day TEXT PRIMARY KEY, text TEXT NOT NULL DEFAULT '', opinions TEXT NOT NULL DEFAULT '[]') WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS left_out (event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE);
+"""
+
 # The events that may be forgotten, least needed first. Never: what an accepted or proposed memory came from,
 # Arnold's own records (self.*), the last day. First what holds nothing (a failed reply, a task's start once
 # its end repeats the goal); then the oldest month first (deleting by age empties whole pages), and in it the
@@ -251,7 +259,7 @@ class MemoryStore:
         if version < 1:
             # one transaction: either the whole schema exists afterwards or none of it
             self._db.executescript("BEGIN;" + _SCHEMA_V1 + "PRAGMA user_version = 1; COMMIT;")
-        self._db.executescript("BEGIN;" + _USE_TABLES + _MEANING + _CARDS + "COMMIT;")
+        self._db.executescript("BEGIN;" + _USE_TABLES + _MEANING + _CARDS + _DIARY + "COMMIT;")
         # later versions: `if version < 2: ...`
 
     @property
@@ -479,6 +487,38 @@ class MemoryStore:
         with self._db:
             self._db.execute("UPDATE threads SET named = 1 WHERE id = ?", (int(thread_id),))
 
+    # -- the diary, and what is not brought up again --------------------------------------------------
+    def keep_page(self, day: str, text: str, opinions: Iterable[tuple[str, int]], events: Iterable[int]) -> bool:
+        """A day of the diary (``day``: 2026-12-30, on this computer's clock). Not when one of the ``events`` it was made of is gone meanwhile."""
+        events = list(events)
+        with self._db:
+            here = self._db.execute(f"SELECT COUNT(*) FROM events WHERE id IN ({','.join('?' * len(events))})", events).fetchone()[0]
+            if here != len(events):
+                return False
+            self._db.execute("INSERT OR REPLACE INTO diary(day, text, opinions) VALUES (?, ?, ?)", (day, text, json.dumps([list(o) for o in opinions], ensure_ascii=False)))
+        return True
+
+    def diary_days(self) -> set[str]:
+        """The days that are dealt with, also the erased ones."""
+        return {r[0] for r in self._db.execute("SELECT day FROM diary")}
+
+    def diary(self, since: str = "", until: str = "") -> list[dict]:
+        """The pages from one day to another, both included; the newest first."""
+        return [{"day": r["day"], "text": r["text"], "opinions": [(str(t), int(e)) for t, e in json.loads(r["opinions"])]}
+                for r in self._db.execute("SELECT * FROM diary WHERE text <> '' AND day >= ? AND day <= ? ORDER BY day DESC", (since, until or "9999"))]
+
+    def erase_page(self, day: str) -> None:
+        with self._db:
+            self._db.execute("UPDATE diary SET text = '', opinions = '[]' WHERE day = ?", (day,))
+
+    def leave_out(self, ref: str) -> None:
+        """What was said in this message is not brought up by itself any more. Asked for, it is still found."""
+        with self._db:
+            self._db.execute("INSERT OR IGNORE INTO left_out(event_id) SELECT id FROM events WHERE kind = 'chat.user' AND ref = ? AND ref <> ''", (ref,))
+
+    def left_out(self) -> set[int]:
+        return {r[0] for r in self._db.execute("SELECT event_id FROM left_out")}
+
     def exchanges(self) -> int:
         return int(self._db.execute("SELECT COUNT(*) FROM events WHERE kind = 'chat.user'").fetchone()[0])
 
@@ -702,6 +742,9 @@ class MemoryStore:
                 self._db.execute("UPDATE memories SET status = 'accepted' WHERE status = 'superseded' AND id IN (SELECT supersedes FROM memories "
                                  f"WHERE id IN ({marks}) AND origin = 'concluded' AND status = 'accepted')", orphaned)
                 self._db.execute(f"DELETE FROM memories WHERE id IN ({','.join('?' * len(orphaned))})", orphaned)
+            # the pages of the diary that tell of it; the keeper writes those days again from what is left of them
+            days = {moment.date().isoformat() for r in self._db.execute("SELECT DISTINCT ts FROM events WHERE conversation_id = ?", (conversation_id,)) if (moment := clock.parsed(r[0]))}
+            self._db.executemany("DELETE FROM diary WHERE day = ? AND text <> ''", [(d,) for d in days])
             cur = self._db.execute("DELETE FROM events WHERE conversation_id = ?", (conversation_id,))
         return cur.rowcount, len(orphaned)
 

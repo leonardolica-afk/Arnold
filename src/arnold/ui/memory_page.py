@@ -1,16 +1,19 @@
 """Memory page: what Arnold has on record (read-only views of ``.Brain/arnold.db``).
 
-Three lists: the standing rules Arnold follows ("never …", "always …": its skills), the memories
+Three lists (and in place of the third Arnold's diary, day by day): the standing rules Arnold follows ("never …", "always …": its skills), the memories
 it keeps about you (both learned as you talk, ``core.learn``, or proposed for review), and the
 append-only event log, all searchable with the store's full-text index. "Forget" rejects a
 memory or rule (it stops reaching the model at once); "Learn as we talk" turns learning off.
 """
 from __future__ import annotations
 
+import datetime as dt
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
                                QWidget)
 
+from ..core import clock
 from ..core.memory import human_bytes
 from ..past import meaning, search
 from ..past.keeper import ORIGIN
@@ -37,22 +40,24 @@ class MemoryPage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(*theme.PAGE)
         outer.setSpacing(10)
-        outer.addWidget(page_header("Memory", "Everything Arnold remembers lives in .Brain/arnold.db on this computer. "
-                                    "Arnold learns facts about you and the rules you give it (\u201cnever \u2026\u201d, "
-                                    "\u201calways \u2026\u201d) as you talk; forget any of them here. Near its size "
-                                    "limit (Settings) it forgets the least needed records first, never your facts and "
-                                    "rules."))
+        outer.addWidget(page_header("Memory", "What Arnold knows from your talks, kept on this computer. Forget anything here, at any time."))
         habits, earlier = Group(), Group()               # beside each other: under each other they take the lists' room in a low window
-        self.auto = SwitchRow("Learn memories and standing rules as we talk")
+        self.auto = SwitchRow("Learn facts and rules as we talk")
         self.auto.toggled.connect(lambda on: services.config.set("memory.auto", bool(on)))
         habits.add(self.auto)
-        self.recall = SwitchRow("Give them to the model (API models: only if you share your profile)")
+        self.recall = SwitchRow("Use them in replies")
+        self.recall.setToolTip("An API model gets them only if you share your profile with it (Settings, Identity & privacy).")
         self.recall.toggled.connect(lambda on: services.config.set("memory.recall", bool(on)))
         habits.add(self.recall)
-        self.past = SwitchRow("Look up earlier conversations when I ask about them")
+        self.past = SwitchRow("Look up earlier talks when I ask")
         self.past.toggled.connect(lambda on: services.config.set("memory.past", bool(on)))
         earlier.add(self.past)
-        self.past_api = SwitchRow("Give what is found there to API models too (it leaves this computer)")
+        self.unasked = SwitchRow("Bring one up when it fits")
+        self.unasked.setToolTip("Without being asked, once in a chat, and only with a local model. \u201cNot relevant\u201d under the reply stops it for that one.")
+        self.unasked.toggled.connect(lambda on: services.config.set("memory.unasked", bool(on)))
+        earlier.add(self.unasked)
+        self.past_api = SwitchRow("For API models too (goes online)")
+        self.past_api.setToolTip("What is found when you ask is then sent to the API model: it leaves this computer.")
         self.past_api.toggled.connect(lambda on: services.config.set("memory.past_api", bool(on)))
         earlier.add(self.past_api)
         switches = QHBoxLayout()
@@ -100,9 +105,21 @@ class MemoryPage(QWidget):
         left.addLayout(_row(self.btn_accept, self.btn_reject))
         right = QVBoxLayout()
         right.setSpacing(theme.GAP_S)
-        right.addWidget(label("Event log", "section"))
-        self.events = two_lines(QListWidget())
-        right.addWidget(self.events, 1)
+        self.heading = label("Event log", "section")
+        self.btn_diary = button("Diary", "quiet", self._turn_page, "Arnold's own few lines about the days you talked")
+        self.btn_diary.setStyleSheet("padding: 0 4px; min-height: 0")          # as high as the heading: the two lists begin on one line
+        top = QHBoxLayout()
+        top.addWidget(self.heading, 1)
+        top.addWidget(self.btn_diary)
+        right.addLayout(top)
+        self.events, self.diary = two_lines(QListWidget()), two_lines(QListWidget())
+        self.btn_erase = button("Forget this day", None, self._erase_page)
+        for w in (self.events, self.diary):
+            right.addWidget(w, 1)
+        right.addLayout(_row(self.btn_erase))
+        for w in (self.diary, self.btn_erase):
+            w.hide()
+        self.diary.currentItemChanged.connect(lambda cur, _p: self.btn_erase.setEnabled(cur is not None and cur.data(Qt.ItemDataRole.UserRole) is not None))
         cols.addLayout(left, 1)
         cols.addLayout(right, 1)
         outer.addLayout(cols, 1)
@@ -118,11 +135,12 @@ class MemoryPage(QWidget):
         """The switches follow the config: the Overview's Hippocampus link sets the first two, and without the second nothing is
         looked up either."""
         try:
-            for box, key in ((self.auto, "memory.auto"), (self.recall, "memory.recall"), (self.past, "memory.past"), (self.past_api, "memory.past_api")):
+            for box, key in ((self.auto, "memory.auto"), (self.recall, "memory.recall"), (self.past, "memory.past"), (self.unasked, "memory.unasked"), (self.past_api, "memory.past_api")):
                 box.blockSignals(True)
                 box.setChecked(bool(self.s.config.get(key, key != "memory.past_api")))
                 box.blockSignals(False)
             self.past.setEnabled(self.recall.isChecked())
+            self.unasked.setEnabled(self.recall.isChecked() and self.past.isChecked())
             self.past_api.setEnabled(self.recall.isChecked() and self.past.isChecked())
         except RuntimeError:                     # the page is gone; its subscription outlives it
             pass
@@ -210,6 +228,7 @@ class MemoryPage(QWidget):
             empty.setFlags(Qt.ItemFlag.NoItemFlags)
             self.events.addItem(empty)
         nothing_to_scroll(self.events, not events)
+        self._fill_diary(query.lower())
         text = (f"{_count(len(rules), 'rule')} · {_count(len(facts), 'memory', 'memories')} · "
                 f"{_count(stats['events'], 'event')}"
                 + (f" · since {stats['first_event'][:10]}" if stats.get("first_event") else ""))
@@ -221,6 +240,34 @@ class MemoryPage(QWidget):
                      f"the limit")
         self.summary.setText(text)
         self._update_buttons()
+
+    def _fill_diary(self, query: str) -> None:
+        self.diary.clear()
+        pages = [p for p in self.store.diary() if not query or query in " ".join([p["text"], *(t for t, _e in p["opinions"])]).lower()]
+        for p in pages:
+            item = QListWidgetItem(f"{p['text']}\n" + " \u00b7 ".join([clock.day_of(dt.datetime.fromisoformat(p["day"])), *(t for t, _e in p["opinions"])]))
+            item.setData(Qt.ItemDataRole.UserRole, p["day"])
+            self.diary.addItem(item)
+        if not pages:
+            empty = QListWidgetItem("Nothing matches." if query else "No page yet. Arnold writes one about a day of talk when the day is over and you are away.")
+            empty.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.diary.addItem(empty)
+        nothing_to_scroll(self.diary, not pages)
+        self.btn_erase.setEnabled(False)
+
+    def _turn_page(self) -> None:
+        diary = self.diary.isHidden()
+        self.heading.setText("Diary" if diary else "Event log")
+        self.btn_diary.setText("Event log" if diary else "Diary")
+        self.events.setVisible(not diary)
+        self.diary.setVisible(diary)
+        self.btn_erase.setVisible(diary)
+
+    def _erase_page(self) -> None:
+        item = self.diary.currentItem()
+        if item is not None and item.data(Qt.ItemDataRole.UserRole):
+            self.store.erase_page(str(item.data(Qt.ItemDataRole.UserRole)))
+            self.refresh()
 
     def _pick(self, widget: QListWidget, current) -> None:
         if current is not None:

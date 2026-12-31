@@ -67,6 +67,21 @@ def only_tells(text: str) -> bool:
     return bool(found) and all(tells(p) for p in found)
 
 
+# "The bus was late again.", "a internet caiu de novo": something happened, nobody is asked anything
+_HAPPENED = re.compile(rf"^\W*{_LEAD}(?:(?:the|an?|there|some|somebody|someone|everybody|nobody|o|os|as?|uma?|algu[e\u00e9]m|ningu[e\u00e9]m) (?:[\w'-]+ ){{0,4}}?)"
+                       r"(?:is|are|was|were|has|had|got|went|came|broke|fell|left|lost|won|died|stopped|started|closed|opened|called|arrived|bought|sold|rained|snowed|barked|[a-z]{3,}ed|"
+                       r"est[a\u00e1]|estava|foi|era|ficou|tem|teve|caiu|morreu|saiu|abriu|perdeu|quebrou|chegou|[a-z\u00e0-\u00ff]{3,}(?:ou|eu|iu|aram|eram|iram))\b", _F)
+_ABOUT_AN_ANSWER = re.compile(r"\b(?:wrong|incorrect|mistakes?|errors?|bugs?|answers?|results?|equations?|proof|code|numbers?|solutions?|crash\w*|fails?|failed|errad[oa]s?|erros?|respostas?|resultados?|c[o\u00f3]digo|conta)\b|[=<>{}]|\d", _F)
+
+
+def just_says(text: str) -> bool:
+    """A short remark, whoever it is about: nothing is asked, ordered or wanted, and it does not judge an answer. It gets a reply without
+    a long thought. (``only_tells`` decides more: that nothing in it is an order to draw or to note.)"""
+    found = parts(text)
+    return bool(found) and len(text) <= 200 and "\n" not in text and all(
+        tells(p) or _HAPPENED.match(p) is not None and not asks(p) and _WANTS.search(p) is None and _ABOUT_AN_ANSWER.search(p) is None for p in found)
+
+
 def asked_for(text: str) -> str:
     """The message without its remarks: what may be an order. The same text when there is none in it, "" when there is nothing else."""
     found = parts(text)

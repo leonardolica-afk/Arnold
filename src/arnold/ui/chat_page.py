@@ -194,6 +194,7 @@ class _Chip(QLabel):
         super().keyPressEvent(e)
 
 
+NOT_RELATED = "unrelated"                        # the link under a reply that had something earlier in mind
 PLACE_MS = 800                                   # so long an opened chat is held at the message it was opened for
 
 
@@ -214,6 +215,7 @@ class MessageBubble(QFrame):
     picture = Signal(str, str)       # a picture of the vault inside the reply was clicked: its name, its words
     note = Signal(str, str)          # a note of the owner's vault and its heading: open it
     earlier_chat = Signal(str, str)  # another conversation and the message in it that this reply was told from: open it
+    unrelated = Signal(str)          # message id: the earlier chats it had in mind do not belong to it
     thoughts = Signal(str)           # message id: show the chain of thought behind this reply
 
     def __init__(self, message: dict, assistant_name: str, chat_title: Callable[[str], str] = lambda _ident: "") -> None:
@@ -506,8 +508,12 @@ class MessageBubble(QFrame):
         deleted or taken off the record since has none to show."""
         if refs == self._earlier_refs:
             return                               # (this runs with every word of a reply)
-        self._earlier_refs, rows = [r for r in refs if isinstance(r, dict)], []
+        self._earlier_refs, rows = [dict(r) for r in refs if isinstance(r, dict)], []
+        by_itself, seen = any(r.get("unasked") for r in self._earlier_refs), set()
         for n, ref in enumerate(self._earlier_refs):
+            if ref.get("unrelated") or ref.get("conversation_id") in seen:
+                continue
+            seen.add(ref.get("conversation_id"))
             title = self.chat_title(str(ref.get("conversation_id", "")))
             try:
                 day = clock.day_of(dt.datetime.fromisoformat(str(ref.get("day", "")))).split(" ", 1)[1]
@@ -515,10 +521,15 @@ class MessageBubble(QFrame):
                 day = ""
             link = f'<a href="{n}" style="color:{theme.FOCUS}; text-decoration:none">{html.escape(title[:60])}</a>' if title else "a chat that is gone"
             rows.append(link + (f' <span style="color:{theme.FAINT}">({day})</span>' if day else ""))
-        self.earlier.setText("From earlier chats: " + ", ".join(rows) if rows else "")
+        words = "Related: " if by_itself else "From earlier chats: "      # (what nobody asked for was beside the message; whether the reply used it is seen in the reply)
+        no = f' \u00b7 <a href="{NOT_RELATED}" style="color:{theme.FAINT}; text-decoration:none">Not relevant</a>' if by_itself else ""
+        self.earlier.setText(words + ", ".join(rows) + no if rows else "")
         self.earlier.setVisible(bool(rows))
 
     def _open_earlier(self, link: str) -> None:
+        if link == NOT_RELATED:
+            self.unrelated.emit(self.message_id)
+            return
         if link.isdigit() and int(link) < len(self._earlier_refs):
             ref = self._earlier_refs[int(link)]
             self.earlier_chat.emit(str(ref.get("conversation_id", "")), str(ref.get("message_id", "")))
@@ -889,6 +900,7 @@ class ChatPage(QWidget):
             self.transcript.clear()
         bubble = MessageBubble(message, self.s.brain.name, self._chat_title)
         bubble.earlier_chat.connect(self._open_earlier)
+        bubble.unrelated.connect(self.session.not_related)
         bubble.authorize.connect(self._authorize_task)
         bubble.reject.connect(self._reject_task)
         bubble.watch.connect(self.open_browser.emit)

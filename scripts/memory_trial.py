@@ -11,23 +11,25 @@ failed, the rule that took it, the thought and the prompt stand in the evidence 
 
 USER-TRIGGERED: it loads the real models, so Arnold should be closed. It works in a folder of its own (settings and the list of
 models are copied, the notes are invented); Arnold's data folder, its conversations, the vault and the credential store are not
-opened. Results go to benchmarks/runs/memory/ (Git-ignored).
+opened. Results go to arnold-trials/memory in the temporary folder.
 """
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import os
 import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts")]
-OUT = ROOT / "benchmarks" / "runs" / "memory"
+OUT = Path(tempfile.gettempdir()) / "arnold-trials" / "memory"      # not in the project: it may lie in a synced folder, and a sync put an old arnold.db-wal back beside a newer database (2026-12-30)
 KEPT = {"reasoning": ("mode", "local", "effort", "think_limit_s", "max_tokens", "temperature"), "performance": ("level",), "cortex": None, "models": None}
 
 
@@ -133,7 +135,7 @@ class World:
         return {"reply": reply.get("content") or "", "first_s": round((first[0] if first else time.monotonic()) - t0, 1), "took_s": round(time.monotonic() - t0, 1),
                 "visual": bool(records.of(reply)), "by": reply.get("backend"), "past": bool(reply.get("past")), "knowledge": [k["name"] for k in reply.get("knowledge") or []],
                 "notes": {name: sorted(lines - before.get(name, set())) for name, lines in lines_of(vault).items() if lines - before.get(name, set())}, "learned": sorted({m["text"] for m in self.s.memory.memories(("accepted", "proposed"), 1000)} - facts),
-                "chat": chat.conversation.id}
+                "chat": chat.conversation.id, "beside": chat._past.words if chat._past is not None and any(r.get("unasked") for r in chat._past.refs) else ""}
 
 
     def leave_alone(self, name: str, want: dict) -> dict:
@@ -144,8 +146,15 @@ class World:
         chats = len(store.unread_chats(1000))
         self.s.chat.new_conversation()
         t0 = time.monotonic()
+        if "diary" in want:                              # as if it were tomorrow: the page of a day is written when it is over
+            from arnold.core import clock
+
+            real = clock.local_now
+            clock.local_now = lambda: real() + dt.timedelta(days=1)
         keeper.work_now()
         self.wait(lambda: not keeper.working, 600)
+        if "diary" in want:
+            clock.local_now = real
         took, now = time.monotonic() - t0, {state: [m["text"] for m in store.memories((state,), 1000)] for state in ("accepted", "proposed")}
         now["open"] = [t["text"] for t in store.threads()]
         cards = [store.card(c["id"]) for c in self.s.conversations.list()]
@@ -154,8 +163,11 @@ class World:
         bad += [f"{w} does not wait" for w in want.get("waits", ()) if any(re.search(w, f, re.I) for f in now["accepted"])]
         bad += [f"{w} is not open" for w in want.get("open", ()) if not any(re.search(w, t, re.I) for t in now["open"])]
         bad += [f"{w} is still open" for w in want.get("closed", ()) if any(re.search(w, t, re.I) for t in now["open"])]
+        pages = [p["text"] + "".join(f"\n          I held: {t}" for t, _e in p["opinions"]) for p in store.diary()]
+        bad += [f"the diary lacks {w}" for w in want.get("diary", ()) if not any(re.search(w, p, re.I) for p in pages)]
+        bad += [f"the diary has {w}" for w in want.get("never", ()) if any(re.search(w, p, re.I) for p in pages)]
         print(f"\n{'FAIL' if bad else 'ok  '} away for {took:.0f} s with {chats} chats; {'; '.join(bad)}\n  knows   " + "\n          ".join(now["accepted"]) + "\n  waits   " + "\n          ".join(now["proposed"]) + "\n  open    " + "\n          ".join(now["open"])
-              + "\n  cards   " + "\n          ".join(c["summary"] + (f" DECIDED {c['decisions']}" if c["decisions"] else "") for c in cards if c and c["summary"]), flush=True)
+              + "\n  cards   " + "\n          ".join(c["summary"] + (f" DECIDED {c['decisions']}" if c["decisions"] else "") for c in cards if c and c["summary"]) + "\n  diary   " + "\n          ".join(pages), flush=True)
         return {"group": name + "-away", "text": "(nobody is there)", "bad": bad, "reply": json.dumps(now, ensure_ascii=False), "first_s": round(took / max(1, chats), 1), "notes": {}, "learned": [], "visual": False}
 
 
@@ -172,6 +184,9 @@ def judge(case: dict, got: dict) -> list[str]:
     for words in case.get("never", ()):
         if re.search(words, reply, re.I):
             bad.append(f"says {words}")
+    if case.get("beside") == () and got["beside"]:
+        bad.append("something came up by itself")
+    bad += [f"{w} did not come up" for w in case.get("beside", ()) if not re.search(w, got["beside"], re.I)]
     if "note" in case:
         text = "\n".join([*got["notes"], *(line for lines in got["notes"].values() for line in lines)])
         if bool(got["notes"]) != bool(case["note"]):
@@ -211,22 +226,24 @@ def run(groups: list[dict], folder: Path, out: Path) -> list[dict]:
 
 
 def main() -> int:
-    from memory_scenarios import AGAIN, ASK, KEEP_ASK, KEEP_TELL, TELL
+    from memory_scenarios import AGAIN, ASK, BY_ITSELF, BY_ITSELF_AGAIN, KEEP_ASK, KEEP_TELL, TELL
 
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--only", nargs="+", default=[], help="groups by their names")
     ap.add_argument("--keep", default="", help="the folder of an earlier run: its memory is asked")
     ap.add_argument("--again", action="store_true", help="the second set of questions instead of the first")
     ap.add_argument("--keeper", action="store_true", help="what is made of finished chats while nobody is there")
+    ap.add_argument("--by-itself", action="store_true", help="what comes up though nobody asked, and the diary; with --keep")
     ap.add_argument("--search-model", default="", help="the file of the model that finds by meaning; without it the one in the library, if there is one")
     ap.add_argument("--phase", default="", help=argparse.SUPPRESS)
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    tells, asks = (KEEP_TELL, KEEP_ASK) if args.keeper else (TELL, AGAIN if args.again else ASK)
+    tells, asks = (KEEP_TELL, KEEP_ASK) if args.keeper else (TELL, (BY_ITSELF_AGAIN if args.again else BY_ITSELF) if args.by_itself else AGAIN if args.again else ASK)
+    which = ("-by-itself" if args.by_itself else "") + ("-again" if args.again else "")
     folder = Path(args.keep).resolve() if args.keep else OUT / time.strftime("%Y%m%d-%H%M%S")
     if args.phase:
         groups = [g for g in (tells if args.phase == "tell" else asks) if not args.only or g["name"] in args.only]
-        run(groups, folder, folder / f"{args.phase}{'-again' if args.again and args.phase == 'ask' else ''}.json")
+        run(groups, folder, folder / f"{args.phase}{which if args.phase == 'ask' else ''}.json")
         return 0
     known = [g["name"] for g in tells + asks]
     if any(n not in known for n in args.only):
@@ -239,8 +256,8 @@ def main() -> int:
         if args.only and not any(g["name"] in args.only for g in groups) or args.keep and phase == "tell" and not args.only:
             continue
         print(f"\n######## {phase} (a process of its own)", flush=True)
-        subprocess.run([sys.executable, __file__, "--phase", phase, "--keep", str(folder), *(["--again"] if args.again else []), *(["--keeper"] if args.keeper else []), *(["--only", *args.only] if args.only else [])], env=env, stdin=subprocess.DEVNULL)
-        done = folder / f"{phase}{'-again' if args.again and phase == 'ask' else ''}.json"
+        subprocess.run([sys.executable, __file__, "--phase", phase, "--keep", str(folder), *(["--again"] if args.again else []), *(["--keeper"] if args.keeper else []), *(["--by-itself"] if args.by_itself else []), *(["--only", *args.only] if args.only else [])], env=env, stdin=subprocess.DEVNULL)
+        done = folder / f"{phase}{which if phase == 'ask' else ''}.json"
         rows += json.loads(done.read_text(encoding="utf-8")) if done.is_file() else []
     print(f"\n{'group':<14} right     first word (median)")
     for name in dict.fromkeys(r["group"] for r in rows):

@@ -269,6 +269,13 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * Tables `cards` (how far a chat was read, summary, decisions) and `threads` (open things, with their event). They go with the chat (`forget_conversation`, a trigger, a foreign key).
 * `past/turn`: `_still_open` answers "what is still open?", `_in_short` puts the cards of a time beside the quotes, `to_greet_with` gives the greeting one open thing, once.
 
+### Unasked, and the diary (0.107)
+
+* `turn._look` asks in this order: what is open, the diary (`search.asks_about_us`), a question about earlier talks, `_told` (only where something is asked), `_held` (an earlier opinion), `_by_itself` (anything else). The last three only for a local model or by the switch for what is asked; the diary, `_held` and `_by_itself` never for an online one.
+* `_by_itself`: `search.named` or `meaning.near(SAID)`; then `shares_a_name`, or a stem in common that is neither in `EVERYDAY` nor `common`. What the chat had already (`past` of its messages) and `store.left_out()` are skipped. Threads of the same event go along.
+* `keeper._one`: when no chat is unread, `day_to_write` gives the oldest day of the last 30 without a page; `check_page` judges sentence by sentence; `keep_page` refuses when an event of the day is gone meanwhile.
+* `forget_conversation` deletes the pages of the days of that chat, and the keeper writes them again from what is left. A page the owner erased keeps an empty row, so it is not written again.
+
 ## What a message means (`core/meant.py`, 0.104)
 
 * `parts` cuts a message into sentences (a request behind a comma is one of its own); `tells`, `asks` and `about_owner` say what each is. Pure, English and Portuguese.

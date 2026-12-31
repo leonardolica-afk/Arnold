@@ -17,14 +17,25 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.106"
+VERSION = "0.107"
 STAGE = "pre-alpha"
-RELEASED = "2026-12-30"
+RELEASED = "2026-12-31"
 
 TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 events
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.107", "2026-12-31", [
+        "Arnold brings up something you told it, without being asked, when it belongs to what you say: \"I need a ladder\", and it says that yours is at the neighbour's (past/turn.py)",
+        "It needs two signs: near in meaning, and a name or a rare word in both. Once in a chat, at most two quotes. The reply shows \"Related\" with the chat; \"Not relevant\" stops it for good. Switch on the Memory page",
+        "A diary: a few lines about each day of talk, written while you are away, on the Memory page (\"Diary\"). Forget this day erases a page; deleting a chat takes its page along",
+        "\"How was your week?\", \"o que diz o seu di\u00e1rio?\" are answered from it, and \"what do you think of ...?\" remembers what Arnold held before. It never proves a fact about you",
+        "Online models get neither, whatever the switches say",
+        "Fixed: a statement with a name in it was treated like a question about it; a question about the world (\"what is oak used for?\") got your boat as the answer",
+        "Faster: a plain remark (\"The bus was late again.\") is answered after 0.2 s instead of 6, without a guess of the small model and a long thought about it (core/meant.py, just_says)",
+        "Fixed: a mood of the moment (\"is anxious about the new school\") is no lasting fact",
+        "scripts/memory_trial.py --by-itself tests it with the real models. The trials now work outside the project folder: a sync had put an old file back beside a newer database",
+    ]),
     ("0.106", "2026-12-30", [
         "While nobody is there, Arnold goes over the finished chats with the big model: what each was about, what was decided, what stayed open, and what you said about yourself (past/keeper.py). It begins after five quiet minutes and stops at the first key",
         "\"What did I still want to do?\", \"o que ficou em aberto?\": it names what you left open, with the day. A later chat that settles it closes it. The greeting may ask about one such thing, once",
@@ -1048,6 +1059,7 @@ CAN = [
     "and name the chat under the reply; with the search model from the Memory page also in other words or the other language; an API model is not given any of it",
     "go over finished chats while the user is away: what each was about, what stayed open, and facts about the user, each with their own words and an undo (Memory page); "
     "say what the user still wanted to do when they ask",
+    "bring up something the user told it earlier when it belongs to what they say now, without being asked (switch on the Memory page), and keep a diary of the days they talked, which the user can read and erase",
     "leave a chat out of its memory: a chat off the record is not remembered, learned from or summed up (History, at the top of the chat)",
     "keep pictures in the notes: pasted, dropped, from a file, a piece of the screen or Wikipedia, with their source under them; show them in the chat and on the stage, "
     "and keep a picture or a drawing of a reply in a note",
@@ -1066,7 +1078,6 @@ CAN = [
     "presets",
 ]
 CANNOT = [
-    "bring up an earlier conversation by itself: it looks back only when something is asked (stage C)",
     "keep running when the window is closed, or do something at a set time: no reminders, alarms or scheduled tasks (stage E)",
     "change between API models by itself (stage B), or know how reliable each is (stage E)",
     "read or change files outside the notes folder, take screenshots or look at a picture (stages B and D)",

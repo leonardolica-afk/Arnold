@@ -471,6 +471,18 @@ class ChatSession(QObject):
         if self.s.config.get("general.last_conversation", "") != self.conversation.id:
             self.s.config.set("general.last_conversation", self.conversation.id)
 
+    def not_related(self, message_id: str) -> None:
+        """ "Not relevant" under a reply: what Arnold had in mind there is not brought up by itself again."""
+        message = self.conversation.find(message_id)
+        for ref in (message or {}).get("past") or []:
+            if ref.get("unasked"):
+                ref["unrelated"] = True
+                if self.memory is not None:
+                    self.memory.leave_out(str(ref.get("message_id") or ""))
+        if message is not None:
+            self._save()
+            self.message_updated.emit(message_id)
+
     def prepare_regenerate(self, message_id: str) -> str:
         """The "Regenerate" action on Arnold's latest reply: take that exchange out and return the
         question to ask again ("" when it cannot: busy, not the latest reply, or no question before it).
@@ -1072,7 +1084,7 @@ class ChatSession(QObject):
         # The bicameral mind: small talk goes to the Conversational Cortex alone; on a slow turn it says one
         # guarded line at once while the reasoning model works (cortex/route.py).
         # (a first take beside a photograph guessed about the photograph: "I don't have any", "it is right there")
-        cortex_ep, route, slow = None if picture or person or self._past is not None or meant.only_tells(text) and not cortex_route.is_small_talk(text) else self._cortex_endpoint(), None, ""
+        cortex_ep, route, slow = None if picture or person or self._past is not None or (meant.only_tells(text) or meant.just_says(text)) and not cortex_route.is_small_talk(text) else self._cortex_endpoint(), None, ""
         direct = not query and not self._visual_first(plan, current) and self._answers_at_once(endpoint, text)
         if cortex_ep is not None:
             waits = self._local_thinks() and not direct if endpoint.kind == "local" else self._remote_waits(endpoint)
@@ -2259,7 +2271,7 @@ class ChatSession(QObject):
     def _answers_at_once(self, endpoint, text: str) -> bool:
         """An easy question for a model whose thinking cannot be ended: it answers without a thought, unless "Deep" or the
         model's own default is chosen in Settings."""
-        return endpoint.kind == "local" and not self._no_opening and self._deaf() and (at_once(text) or meant.only_tells(text) and len(text) <= 400) \
+        return endpoint.kind == "local" and not self._no_opening and self._deaf() and (at_once(text) or meant.only_tells(text) and len(text) <= 400 or meant.just_says(text)) \
             and self.s.config.get("reasoning.effort", "") in ("low", "medium")
 
     def _runs_on(self) -> bool:

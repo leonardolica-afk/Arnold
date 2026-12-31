@@ -1,5 +1,23 @@
 # Status
 
+## Checkpoint 2026-12-31 (cz): 0.107 pre-alpha — without being asked
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a week of real use.**
+
+Steps 5 and 7 of the memory design. All seven are built.
+
+| item | result |
+|---|---|
+| Brought up by itself | `past/turn._by_itself`: near in meaning (0.78) and a rare word in both, or a name in both (0.75); at most 2 quotes, 700 letters; once in a chat; local models only; `memory.unasked` |
+| Taken back | "Not relevant" under the reply: `ChatSession.not_related`, table `left_out`. Asked for, it is still found |
+| The bar | 22 messages that belong to something, 70 ordinary ones: near alone 16 and 11, near with a word or a name in common 13 and 5 (four of the five are about the same thing) |
+| The diary | `keeper.day_to_write`, `check_page`: a day that is over, 110 words, opinions with Arnold's own words behind them; table `diary`; on the Memory page. Not in the evidence: it is made of several chats |
+| Its trial | `memory_trial.py --by-itself`: 30 of 37 at the first run, 36 of 37 at the second; 21 of 21 on a second set written afterwards. After the last change 25 of 27 and 20 of 21: a letter about the insurance without its month, the name of the boat offered for a parrot, and bread and cheese that had been bought in the run before |
+| The older trials again | 29 of 29, 31 of 31 on the untuned questions, keeper 26 of 26; first word 0.6 to 1.25 s by group |
+| Plain remarks | `meant.just_says`: something that happened, whoever it is about, needs no long thought and no first take: 0.2 to 0.4 s instead of 6 |
+| A trap | the trial's folder lay in the project, which is synced: an old `arnold.db-wal` came back beside a newer database and hid 144 events. The database itself was whole. Trials now work in the temporary folder; Arnold's own data was never there |
+| Tests | full suite 6182 of 6182. New: `test_by_itself.py` |
+
 ## Checkpoint 2026-12-30 (cy): 0.106 pre-alpha — while you were away
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a few days of real use.**

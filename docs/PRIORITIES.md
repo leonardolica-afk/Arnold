@@ -31,7 +31,7 @@ The stages up to 1.0 stand in `docs/ROADMAP.md`; this page decides the order ins
 | what | state |
 |---|---|
 | Real figures in charts, with their source, instead of estimates | open |
-| Recall across conversations | design of 2026-12-30 (`docs/superpowers/specs`), seven steps; steps 1 (0.101) and 2 (0.102) are built, no real model has used them; the others wait for the owner's impression |
+| Recall across conversations | design of 2026-12-30 (`docs/superpowers/specs`), seven steps, all built (0.101 to 0.107) and tried with the real models and an invented person; weeks of real use are what is missing |
 | Arnold knows what it can do and says so | built 0.87 (exact lines with the state of the moment, `core/abilities.py`); a real model has to show that it follows them |
 | `chat.py` split into smaller files | open |
 

@@ -133,6 +133,25 @@ _STILL_OPEN = re.compile("|".join((
     r"\b(?:what|which (?:things?|tasks?|questions?|points?)|anything|something|is there)\b.{0,40}\b(?:still open(?! (?:on|at|now|today|until|in|near)\b)|left open|unfinished|not finished|pending|loose ends?|(?:left|still) to (?:do|finish|decide|find out))\b", r"\bopen threads?\b", r"\bloose ends\b",
     r"\bwhat (?:did|do) (?:i|we) still (?:have|need|want|mean)\b", r"\bwhat (?:have|did) (?:i|we) (?:not finish|n[eo]t finished|leave open|left open|forget to do|forgotten to do)\b", r"\bwhat was i (?:going|planning|meaning) to\b",
     r"\bo que\b.{0,30}\b(?:em aberto|pendente|por fazer|falta(?:va|ndo)?|faltou|ficou de)\b", r"\bo que (?:eu )?(?:ainda )?(?:queria|ia|tinha que|tenho que|preciso) (?:ainda )?(?:fazer|terminar|resolver|decidir)\b", r"\b(?:algo|alguma coisa|assuntos?|pendencias?)\b.{0,20}\b(?:em aberto|pendentes?)\b", r"\bpendencias?\b")))
+# "how was your week?", "what does your diary say?", "what do you think of our talks?": about the two of them (core/memory.py, diary)
+_OUR_DAYS = re.compile("|".join((
+    r"\byour (?:own )?(?:diary|journal)\b", r"\bhow (?:was|were|has|have|did) (?:your|our) (?:last )?(?:day|days|week|month|weekend|time together|talks?|chats?|conversations?)\b", r"\bhow (?:have|are) (?:we|you and (?:i|me)) (?:been |getting |doing )",
+    r"\bwhat (?:do|did) you (?:think|make) (?:of|about) (?:me|us|(?:our|the) (?:talks?|chats?|conversations?|time)(?: together)?|working with me)\s*(?:$|[?.!,])", r"\bwhat (?:have you been|were you) (?:up to|doing|thinking)\b", r"\bwhat did you (?:enjoy|like|learn|get wrong)\b.{0,40}\b(?:today|yesterday|week|with me|together|our|us)\b",
+    r"\b(?:seu|teu) diario\b", r"\bcomo (?:foi|foram|tem sido|anda|andam) (?:o |a |os |as )?(?:seu|sua|seus|suas|teu|tua|teus|tuas|nosso|nossa|nossos|nossas) (?:ultim[oa]s? )?(?:dias?|semana|mes|conversas?|papos?)\b",
+    r"\bo que (?:voce|vc|tu) (?:acha|achou|pensa|achas|pensas) (?:de mim|da gente|de nos|(?:d?as|sobre as) nossas conversas|dos nossos papos)\b", r"\bo que (?:voce|vc) (?:tem feito|andou fazendo|aprendeu comigo)\b")))
+_VIEW = re.compile(r"\b(?:what do you (?:think|recommend|suggest)|do you (?:still )?think|what(?:'s| is| was) your (?:opinion|view|take|advice|favou?rite)|your (?:opinion|view|take) on|would you (?:still )?(?:pick|choose|recommend|go for|take|say)|which (?:one )?(?:would|do) you"
+                   r"|o que (?:voce|vc) (?:acha|recomenda|sugere)|(?:voce|vc) (?:ainda )?(?:acha|recomenda)|qual (?:e |foi )?(?:a )?(?:sua|tua) opiniao|(?:sua|tua) opiniao sobre|qual (?:voce|vc) (?:escolheria|prefere|recomenda))\b")
+
+
+def asks_about_us(text: str) -> bool:
+    return any((found := _OUR_DAYS.search(clock.bare(p).replace("\u2019", "'"))) is not None and (meant.asks(p) or "diar" in found[0]) for p in meant.parts(learn._own_words(str(text or "")[:LONGEST])) if len(p) <= 160)
+
+
+def asks_a_view(text: str) -> bool:
+    """Is Arnold asked what it holds of something ("what do you think of larch?")?"""
+    return _VIEW.search(clock.bare(learn._own_words(str(text or "")[:LONGEST])).replace("\u2019", "'")) is not None
+
+
 THREAD_DAYS = 30                               # something older is not brought up
 
 
@@ -166,7 +185,7 @@ def told(store, text: str, without: str = "") -> list[Exchange]:
     terms = tuple(t for t in subject(text) if t not in _ASKS_A_NAME)
     if not terms:
         return []
-    known = _named(store, text, terms, without)
+    known = named(store, text, terms, without)
     if known or not own and len(terms) < 2:
         return known
     stems, out = {stem(t) for t in terms}, []
@@ -181,7 +200,7 @@ _CALLED = re.compile(rf"\b(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er|[Mm]eus?|[Mm]inhas?|[Nn]
                      rf"|\b[a-z]+, ({_NAME}) (?:and|e) ({_NAME})\b")
 
 
-def _named(store, text: str, terms: tuple, without: str) -> list[Exchange]:
+def named(store, text: str, terms: tuple, without: str) -> list[Exchange]:
     """What the owner told about somebody or something they gave a name ("My sister Nora can't eat shellfish"), when a message has that
     name: "Nora is coming for dinner" says enough, though nothing else in it was ever said."""
     out = []
@@ -193,6 +212,25 @@ def _named(store, text: str, terms: tuple, without: str) -> list[Exchange]:
             if word in names or any(word in x.asked and word in names for x in out):
                 out.append(e)
     return list({e.event_id: e for e in out}.values())[:3]
+
+
+# words that two remarks share by chance: "a good day at the office", "after a day at the desk"
+EVERYDAY = frozenset("""day days night nights morning afternoon evening week weeks weekend month year hour minute moment today tomorrow yesterday tonight soon later early late work job home house place people person man woman
+friend good great nice bad new big small little long start started finish finished buy bought sell get got make made bring brought put turn feel felt look looked lot bit part side end
+noite manha tarde semana fim mes ano hora minuto hoje amanha ontem cedo trabalho casa lugar pessoa pessoas homem mulher amigo amiga bom boa ruim novo nova grande pequeno pequena vou vai fui comprei comprar cheguei chegou
+comecei comecar terminei""".split())
+
+
+def common(store, term: str) -> bool:
+    """Was the word said so often that it tells nothing any more ("today", the name of the only project)?"""
+    forms = [w for w in store.spoken_words(term[:3]) if stem(w) == stem(term)]
+    return len(store.places(forms)) > max(5, store.exchanges() // 5)
+
+
+def shares_a_name(text: str, said: str) -> bool:
+    """Is somebody or something with a name of its own in both?"""
+    names = {n for n in re.findall(_NAME, text) if clock.bare(n) in subject(text)}
+    return any(re.search(rf"\b{re.escape(n)}\b", said) for n in names)
 
 
 def _terms(plain: str, span: Optional[clock.Span]) -> tuple[str, ...]:

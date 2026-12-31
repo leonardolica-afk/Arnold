@@ -26,6 +26,7 @@ _STREET = re.compile(r"\b(?:rua|avenida|av\.|travessa|alameda|street|avenue|road
 _PRIVATE = re.compile(r"\b(?:diagnos\w+|diagn[oó]stic\w+|depress\w+|bipolar|hiv|cancer|c[aâ]ncer|therap\w+|terapia|medicat\w+|medica[cç][aã]o|divorce\w*|div[oó]rcio|custody|cust[oó]dia|guarda (?:dos|das|do|da)|lawsuit|"
                       r"processo judicial|abuse\w*|abuso|affair|debts?|d[ií]vidas?)\b", re.I)
 _PASSING = re.compile(r"\b(?:right now|today|tonight|tomorrow|this (?:morning|afternoon|evening|week)|at the moment|currently (?:tired|hungry)|agora|hoje|amanh[aã]|esta (?:semana|tarde|noite)|neste momento|"
+                      r"(?:is|are|feels?) (?:anxious|upset|excited|nervous today|in a hurry)|est[a\u00e1] (?:ansios|nervos|trist|chatead|animad|atrasad|com pressa)\w*|"
                       r"tired|hungry|cansad[oa]|com fome|com sono)\b", re.I)
 _NOT = re.compile(r"\b(?:not|never|no longer|don't|doesn't|isn't|won't|stopped|dislikes?|hates?|avoids?|n[aã]o|nunca|parei|deixei|odei[oa]|detest[oa]|evit[oa])\b", re.I)
 _RULES = re.compile(r"index|moc|map|readme|guide|playbook|policy|privacy|framework|maintenance|glossary|architecture|agent|template", re.I)     # notes about notes or about Arnold: no place for facts

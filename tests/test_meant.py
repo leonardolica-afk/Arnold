@@ -166,3 +166,14 @@ def test_the_news_of_the_world_still_is(text):
     from arnold.core import websearch
 
     assert websearch.needs_web(text)
+
+
+@pytest.mark.parametrize("text, just", [
+    ("The bus was late again.", True), ("a internet caiu de novo", True), ("There is a new bakery in our street.", True), ("The neighbours are loud tonight", True), ("somebody broke my mug", True), ("o jogo foi p\u00e9ssimo", True), ("I slept badly.", True),
+    ("The bus was late again. My boss laughed.", True), ("the dog barked all night", True), ("algu\u00e9m chegou", True),
+    ("The bus was late, what now?", False), ("The capital of France", False), ("the solution of a cubic", False), ("The answer is wrong.", False), ("the total was 12 and not 15", False), ("The chart is empty", False), ("The code crashed", False),
+    ("the text is too long, please shorten it", False), ("A map of the moon", False), ("The drawing was too small, make it larger", False), ("O resultado est\u00e1 errado", False), ("another one", False), ("", False), ("Is the bus late?", False),
+    ("the sum of the squares was given; find n", False)])
+def test_something_that_happened_needs_no_long_thought(text, just):
+    """0.107: "The bus was late again." got a guess of the small model and six seconds of thought about that guess."""
+    assert meant.just_says(text) is just

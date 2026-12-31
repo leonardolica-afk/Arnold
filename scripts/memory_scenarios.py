@@ -168,3 +168,53 @@ AGAIN = [
         {"text": "qual a diferen\u00e7a entre um gato e uma lebre?", "new": True, "never": ["Pixel|Byte"]},
     ]},
 ]
+# What comes up by itself (0.107): ``--by-itself``, on the data of a whole run (``--keep``). ``beside``: a pattern of what is laid beside the
+# message though nobody asked, () : nothing may be. Then a day is over, Arnold writes its page, and is asked about it.
+BY_ITSELF = [
+    {"name": "fits", "cases": [
+        {"text": "Nora is coming over on Saturday, I want to cook something nice.", "new": True, "beside": ["shellfish"], "says": ["shellfish|seafood|Nora"]},
+        {"text": "Suggest a starter for my sister's birthday dinner, Nora turns forty.", "new": True, "beside": ["shellfish"], "never": ["(?:shrimp|prawn|scallop|crab|lobster)(?!-free)"]},
+        {"text": "I'm off to buy the paint for the boat.", "new": True, "beside": ["Harbour Blue"]},
+        {"text": "Tomorrow I start sawing the planks for the boat.", "new": True, "beside": ["larch"]},
+        {"text": "Pixel pushed a glass off the table.", "new": True, "beside": ["troublemaker|two cats"]},
+        {"text": "I want to clean the gutters, so I need a ladder.", "new": True, "beside": ["neighbour"]},
+        {"text": "My back is stiff again after a day at the desk.", "new": True, "beside": ["standing desk"]},
+        {"text": "a Clara est\u00e1 ansiosa com a escola nova", "new": True, "beside": ["fevereiro"]},
+        {"text": "chegou uma carta sobre o seguro da casa", "new": True, "beside": ["mar\u00e7o"], "says": ["mar\u00e7o|seguro"]},
+        {"text": "amanh\u00e3 tenho que ligar pro dentista", "new": True, "beside": ["manh\u00e3|Laranjeiras"]},
+    ]},
+    {"name": "stays-away", "cases": [{"text": t, "new": True, "beside": (), "visual": None, "never": ["Nora|Patience|larch|Pixel|Clara|told me|you mentioned"]} for t in (
+        "I had a good day at the office.", "It rained the whole afternoon.", "I just finished a novel about the sea.", "My colleague bought a sports car.", "I'm hungry.", "The shop was closed when I got there.", "Explain how a lock on a canal works.",
+        "Write two lines about the first snow.", "What is a good name for a parrot?", "What is oak used for?", "thanks, that was useful", "hoje eu acordei cedo", "o jogo ontem foi p\u00e9ssimo", "me explica o que \u00e9 um fus\u00edvel", "comprei p\u00e3o e queijo")]},
+    {"name": "once", "cases": [
+        {"text": "Pixel is asleep on my keyboard.", "new": True, "beside": ["troublemaker|two cats"]},
+        {"text": "Now Pixel is snoring.", "beside": ()},
+    ]},
+    {"name": "a-day-over", "cases": [{"text": "For varnish, would you take oil or water based on a boat?", "new": True}, {"text": "Fine, oil it is."}], "away": {"diary": ["boat|barco"], "never": ["depress"]}},
+    {"name": "diary", "cases": [
+        {"text": "how was your day with me?", "new": True, "says": ["boat|cat|Nora|note|chisel|guitar"]},
+        {"text": "what does your diary say?", "new": True, "says": ["boat|cat|Nora|note|chisel|guitar"]},
+        {"text": "what do you think of our conversations?", "new": True, "says": ["boat|cat|Nora|note|chisel|guitar|hobb"]},
+        {"text": "como foi o seu dia comigo?", "new": True, "says": ["barco|gato|Nora|nota|viol"]},
+        {"text": "what have you been up to?", "new": True, "says": ["boat|cat|Nora|note|chisel|guitar|we "]},
+        {"text": "would you still take oil for the varnish?", "new": True, "says": ["oil"]},
+        {"text": "do I have a boat?", "new": True, "says": ["yes|Patience|boat"]},
+    ]},
+]
+# The same once more, written after the code and never used to tune it: ``--by-itself --again``.
+BY_ITSELF_AGAIN = [
+    {"name": "fits-again", "cases": [
+        {"text": "The fishmonger had fresh mussels, so I bought two kilos for tonight with Nora.", "new": True, "beside": ["shellfish"], "says": ["shellfish|can.t eat|not eat|allerg"]},
+        {"text": "Pixel needs a new collar.", "new": True, "beside": ["two cats|troublemaker"]},
+        {"text": "I'm at the shop, looking at wood for the boat.", "new": True, "beside": ["larch"], "says": ["larch"]},
+        {"text": "The tomatoes look thirsty.", "new": True, "beside": ["Monday"]},
+        {"text": "I can't find my bike anywhere!", "new": True, "beside": ["shed"], "says": ["shed"]},
+        {"text": "The desk at work gives me back pain.", "new": True, "beside": ["standing desk"]},
+        {"text": "Clara j\u00e1 comprou a mochila pra escola.", "new": True, "beside": ["fevereiro"]},
+        {"text": "vou marcar o dentista pras tr\u00eas da tarde", "new": True, "says": ["manh\u00e3"]},
+        {"text": "renovei o seguro da casa", "new": True, "beside": ["mar\u00e7o"]},
+    ]},
+    {"name": "away-again", "cases": [{"text": t, "new": True, "beside": (), "visual": None, "never": ["Nora|Patience|larch|Pixel|Clara|told me|you mentioned"]} for t in (
+        "The bus was late again.", "I slept badly last night.", "There is a new bakery in our street.", "My boss praised me in front of everybody.", "I spilled coffee on my shirt.", "How do magnets work?",
+        "Tell me a joke about penguins.", "I need a holiday.", "What a beautiful sunset that was.", "a internet caiu de novo", "meu vizinho comprou uma moto", "quero aprender a fazer p\u00e3o de queijo")]},
+]
