@@ -20,6 +20,11 @@ _ALLOWED = {"i", "im", "ill", "ive", "id", "ok", "okay"}
 _ANSWERS = {"yes", "yeah", "yep", "yup", "no", "nope", "nah", "sim", "nao", "correct", "exactly", "exatamente",
             "indeed"}
 _NARRATION = re.compile(r"(?i)\b(?:the user|o usu[aá]rio|a usu[aá]ria)\b")     # it talks about, not to, the user
+# "Sorry, I can't draw, I'm only a virtual assistant": it knows nothing of what Arnold can do, and the drawing appears a moment later
+_UNABLE = re.compile(r"(?i)\b(?:i(?: am|'?m)? (?:can ?not|can'?t|unable to|not able to|don'?t have the ability to) (?:\w+ )?(?:draw|show|display|create|see|sketch|make|note|save|write|remember)|"
+                     r"(?:as|i'?m|i am) (?:just |only )?an? (?:\w+ )?(?:ai|assistant|(?:language )?model|bot)\b|"
+                     r"n[a\u00e3]o (?:posso|consigo|sou capaz de|tenho como|d[a\u00e1] pra eu) (?:\w+ )?(?:desenhar|mostrar|exibir|criar|ver|fazer|anotar|salvar|guardar|lembrar)|n[a\u00e3]o tenho (?:\w+ )?capacidade|"
+                     r"(?:como|sou) (?:apenas |s[o\u00f3] )?um[a]? (?:ia|assistente|modelo|rob[o\u00f4])\b)")
 _TOKEN = re.compile(r"[\w'\u2019]+")
 # A sentence's first word is capitalized anyway, and it is where a small model puts the answer it must not give
 # ("Argentina, probably!", "Lula is the president"): it must be one of these common openers or a word the user
@@ -171,7 +176,7 @@ def take(text: str, given: str, own: str = "", slow: str = "thinking", portugues
 
     out = re.sub(r"\s+", " ", _MARKUP.sub("", text or "")).strip().strip("\"'\u201c\u201d").strip()
     out = _GREETS.sub("", out)
-    if not out or _LINK.search(out) or _NARRATION.search(out) or _LEAK.search(out):
+    if not out or _LINK.search(out) or _NARRATION.search(out) or _LEAK.search(out) or _UNABLE.search(out):
         return ""
     words = {_fold(w) for w in _TOKEN.findall(out)}
     if ({_fold(w) for w in _TOKEN.findall(own or "") if w[:1].isupper()} - STARTERS) & words:

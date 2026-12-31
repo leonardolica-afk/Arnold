@@ -20,7 +20,7 @@ _LEAD = (r"(?:(?:(?:good|bad|great|big|sad) news|guess what|funny thing|update|b
          r"bem|bom|ent[aã]o|ah|oi|ol[aá]|sim|n[aã]o|e|mas|tamb[eé]m|na verdade|ali[aá]s|hoje|ontem|ultimamente|agora|s[oó] pra (?:voc[eê] )?saber|quando eu era \w+|(?:na )?semana passada|m[eê]s passado|ano passado)[,.:!]*\s+)*")
 _MINE = r"(?:i|i'?m|i'?ve|i'?d|i'?ll|we|we'?re|we'?ve|he|she|they|(?:my|our|his|her|their) [\w'-]+)"
 _MEU = (r"(?:eu|n[oó]s|a gente|ele|ela|eles|elas|(?:(?:o|a|os|as) )?(?:meus?|minhas?|nossos?|nossas?) [\w-]+|(?:me )?(?:adoro|amo|gosto|odeio|detesto|prefiro|costumo|moro|trabalho|estudo|toco|jogo|leio|corro|"
-        r"cozinho|desenho|pinto|tenho|sou|estou|t[oô]|fui|vi|fiz|comprei|vendi|comecei|parei|ganhei|perdi|aprendi|decidi|estava|tava|era|tinha|nasci|cresci|faz (?:uns|umas|um|uma|\d+|anos|meses|tempo)|h[aá] (?:uns|anos|\d+)|"
+        r"cozinho|desenho|pinto|tenho|sou|estou|t[oô]|fui|vi|fiz|comprei|vendi|comecei|parei|ganhei|perdi|aprendi|decidi|estava|tava|era|tinha|nasci|cresci|faz (?:(?:uns|umas|um|uma|\d+|muitos?|alguns|algumas|pouco) (?:\w+ )?(?:anos?|m[eê]s(?:es)?|semanas?|dias?|horas?|tempo|tempinho)|anos|meses|tempo)|h[aá] (?:uns|anos|\d+)|"
         r"n[aã]o (?:como|bebo|gosto|tenho|posso|sou|uso|consigo|suporto)))")
 _TELLS = re.compile(rf"^\W*{_LEAD}(?:{_MINE}|{_MEU})\b", _F)
 # the same beginning, and yet something is wanted, or it is about Arnold and what it shows
@@ -57,9 +57,13 @@ def tells(part: str) -> bool:
     return _TELLS.match(part) is not None and not part.rstrip().endswith("?") and _WANTS.search(part) is None and "```" not in part
 
 
+def question(part: str) -> bool:
+    return _QUESTION.search(part) is not None
+
+
 def asks(part: str) -> bool:
     """Is it a question, or does it begin with an order?"""
-    return _QUESTION.search(part) is not None or _KNOWS.search(part) is not None or _ORDER.match(part) is not None
+    return question(part) or _KNOWS.search(part) is not None or _ORDER.match(part) is not None
 
 
 def only_tells(text: str) -> bool:

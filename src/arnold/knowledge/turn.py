@@ -135,6 +135,12 @@ def command(services, text: str, portuguese: bool, source: str = "") -> Optional
     return None
 
 
+def add(services, words: str, portuguese: bool, source: str = "") -> Optional[tuple[str, list[dict]]]:
+    """The owner's own words into the notes, when the order for it was understood elsewhere (``core/orders.py``)."""
+    vault = getattr(services, "knowledge", None)
+    return _add(vault, words, "", lambda en, pt: pt if portuguese else en, source) if vault is not None and vault.ready else None
+
+
 def ref(vault, path: str) -> list[dict]:
     """Where a note stands, for the line under a reply."""
     note = vault.note(path)

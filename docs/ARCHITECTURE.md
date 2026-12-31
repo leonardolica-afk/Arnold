@@ -290,6 +290,13 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * A begun reply (`llm/answer_now.py`) is held back while it may be a thought (`aloud`) or a recital of its instructions (`recites`), and asked for again when it is one. An empty one is begun once more;
   `EMPTY_TURNS` such turns in a row end the way until the next start.
 
+### Orders (`core/orders.py`, `llm/judge.py`, 0.109)
+
+* `chat._send` -> `scribe.wish`, `turn.command` (plain wordings) -> `orders.by_rules` (plain drawings, refusals) -> `orders.doubtful` -> `Judge.ask` -> `chat._go_on(order)`. The judge is asynchronous; `busy` holds meanwhile, and stopping leaves the message unsent.
+* `Judge.may`: local, awake, at least half of the layers on the card, not late twice. `orders.question` puts the message in quotes as something to sort; the grammar allows three words; `orders.read` reads the trust from the first token.
+* `planner.decide(ordered=)`: sure, and the visual is explicit or not; leaning, and the rules must want it too; `refused`, and no visual is made after the answer either. With a visual on the stage only the rules for edits count.
+* `message["offer"]` ("note", "draw") is the button; `take_offer` says the plain words for the owner; the next message withdraws it.
+
 ## The evidence (`core/evidence.py`, 0.103)
 
 * `Evidence` listens to `ChatClient.sent` (every request of the chat, the composer, the studio and reading ahead, each with `what` it is for),

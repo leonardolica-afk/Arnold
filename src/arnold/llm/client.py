@@ -226,7 +226,7 @@ class ChatRequest(QObject):
                 self._first_token = time.monotonic() - self._started
                 choice = (parsed.get("choices") or [{}])[0]
                 result.update(ok=True, finish_reason=choice.get("finish_reason"), usage=parsed.get("usage"),
-                              timings=parsed.get("timings"), logprobs=word_logprobs(choice))
+                              timings=parsed.get("timings"), logprobs=word_logprobs(choice), tokens=(choice.get("logprobs") or {}).get("content") or [])
         result["text"] = self.text
         result["reasoning"] = "".join(self._reasoning)
         result["elapsed_s"] = round(time.monotonic() - self._started, 3)

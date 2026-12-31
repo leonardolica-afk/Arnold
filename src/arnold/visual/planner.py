@@ -39,7 +39,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Optional
 
-from ..core import about, learn, meant
+from ..core import about, learn, meant, orders
 from . import asks, best, builders, catalog, charts, choose, claims, data, fit, gallery, geo, grounding, ideas, images, intent, kinds, labs, normalize, sets, tours
 from .spec import VisualError, checked_proposal, describe, format_number, item_label, items
 
@@ -120,6 +120,7 @@ class Plan:
     material: str = ""                 # what a visual drawn before the answer is made from (a reply that described it)
     later: bool = False                # asked for "in the background": made by the studio after the answer
     settled: bool = False              # its forms were chosen for this very subject (``composer.Job.settled``)
+    refused: bool = False              # the user said that nothing is to be drawn
     own: bool = False                  # a diagram of Arnold itself, from its own record
 
     @property
@@ -741,14 +742,17 @@ def plan(text: str, mode: str, *args, **kwargs) -> Plan:
 
 def decide(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: str = "local",
            previous: str = "", recent: Optional[dict] = None, shown: tuple = (), said: str = "",
-           showed: Optional[dict] = None) -> Plan:
+           showed: Optional[dict] = None, ordered: Optional[orders.Order] = None) -> Plan:
     """``previous``: the user's earlier message, the subject of a follow-up that names none ("now in 3D").
     ``recent``: the conversation's last visual (its spec), whether or not the window sent it as on screen.
     ``shown``: the labs this conversation has already opened, oldest first ("another one" is a new one).
+    ``ordered``: what the message orders, where that is known better than its words tell (``core/orders.py``).
     ``said`` / ``showed``: the last reply's words and the visual it carries (None: it has none), for "where is the
     diagram?"."""
     if mode not in MODES or mode == "off":
         return Plan()
+    if ordered is not None and ordered.refused == orders.DRAW:
+        return Plan(refused=True)
     rest = learn.without_rules(text)
     if rest != text:
         # a standing rule ("always when I tell you … do not draw a different graph type") is for the memory, not a
@@ -762,11 +766,14 @@ def decide(text: str, mode: str, current: Optional[dict] = None, endpoint_kind: 
         if not wanted and current is None and showed is None and data.series(text) is None and builders.sheet(text, data.looks_portuguese(text)) is None:
             return Plan()                               # a remark: talk, and nothing to look at
     pt = data.looks_portuguese(text)
-    if images.wants_illustrated(text) and fit.named_type(text):
+    known = ordered is not None and current is None and (ordered.sure or ordered.leans != orders.DRAW)      # (with a visual on the stage its words may be about that one: the rules below know it)
+    if known:                                       # where the model only leans to a drawing, the rules must want one as well
+        it.explicit = ordered.what == orders.DRAW
+    elif images.wants_illustrated(text) and fit.named_type(text):
         it.explicit = True                          # "a timeline of the space race with photos"
-    if not it.explicit and not intent.QUESTION.search(text) and fit.named_type(text) in charts.CHARTS:
+    if not known and not it.explicit and not intent.QUESTION.search(text) and fit.named_type(text) in charts.CHARTS:
         it.explicit = True                          # "a population pyramid of Japan": a chart by its own name
-    if not it.explicit and fit.asked_by_name(text):
+    if not known and not it.explicit and fit.asked_by_name(text):
         it.explicit = True                          # "could you make a timeline of ...", "i need a treemap of ..."
     if (it.explicit or _SHOW_SELF.search(text)) and not gallery.wants_gallery(text):   # a demo is the gallery
         # "show me your milestones": drawn from Arnold's own record; "show me more about those updates"

@@ -194,6 +194,7 @@ class _Chip(QLabel):
         super().keyPressEvent(e)
 
 
+OFFERS = {"note": "Note this", "draw": "Draw it"}      # what a reply may offer when it was not sure that this was ordered
 NOT_RELATED = "unrelated"                        # the link under a reply that had something earlier in mind
 PLACE_MS = 800                                   # so long an opened chat is held at the message it was opened for
 
@@ -216,6 +217,7 @@ class MessageBubble(QFrame):
     note = Signal(str, str)          # a note of the owner's vault and its heading: open it
     earlier_chat = Signal(str, str)  # another conversation and the message in it that this reply was told from: open it
     unrelated = Signal(str)          # message id: the earlier chats it had in mind do not belong to it
+    offered = Signal(str)            # message id: the note or the drawing it offered is wanted
     thoughts = Signal(str)           # message id: show the chain of thought behind this reply
 
     def __init__(self, message: dict, assistant_name: str, chat_title: Callable[[str], str] = lambda _ident: "") -> None:
@@ -282,6 +284,8 @@ class MessageBubble(QFrame):
         self.earlier.linkActivated.connect(self._open_earlier)
         self.earlier.hide()
         self._earlier_refs: list[dict] = []
+        self.offer = button("", None, lambda: self.offered.emit(self.message_id))      # "Note this", "Draw it": it was not sure that this was wanted
+        self.offer.hide()
         box.addWidget(self.header)
         box.addWidget(self.opener)
         box.addWidget(self.at_work)
@@ -289,6 +293,7 @@ class MessageBubble(QFrame):
         box.addWidget(self.sources)
         box.addWidget(self.notes)
         box.addWidget(self.earlier)
+        box.addWidget(self.offer, 0, Qt.AlignmentFlag.AlignLeft)
         box.addWidget(self.visuals)
         box.addWidget(self.footer)
         self.actions = QHBoxLayout()
@@ -378,6 +383,9 @@ class MessageBubble(QFrame):
             self._set_sources(message.get("sources") or [])
             self._set_notes(message.get("knowledge") or [] if content else [])
             self._set_earlier(message.get("past") or [] if content else [])
+            offer = OFFERS.get(str(message.get("offer") or ""), "") if status == "ok" and not (message.get("offer") == "draw" and record) else ""
+            self.offer.setText(offer)
+            self.offer.setVisible(bool(offer))
             lines = [str(x) for x in (message.get("opener_lines") or []) if str(x).strip()]
             opener = "\n".join(lines) or str(message.get("opener") or "")     # one line each, as they were said
             self.opener.setText(opener)
@@ -901,6 +909,7 @@ class ChatPage(QWidget):
         bubble = MessageBubble(message, self.s.brain.name, self._chat_title)
         bubble.earlier_chat.connect(self._open_earlier)
         bubble.unrelated.connect(self.session.not_related)
+        bubble.offered.connect(self.session.take_offer)
         bubble.authorize.connect(self._authorize_task)
         bubble.reject.connect(self._reject_task)
         bubble.watch.connect(self.open_browser.emit)

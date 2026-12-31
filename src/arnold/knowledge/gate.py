@@ -120,10 +120,15 @@ def judge(index: Index, statement: str, how: str = TOLD, target: str = "") -> Ju
     return Judgement(NEW, text, path)
 
 
+# words that say how a thing is, not what it is about: "the blue wire" is no matter for the note on blue paint
+_LOOKS_LIKE = learn._stems("""red blue green yellow orange purple pink brown black white grey gray left right top bottom front back side inside outside high low long short one two three four five six seven eight nine ten
+    vermelho vermelha azul verde amarelo amarela laranja roxo roxa rosa marrom preto preta branco branca cinza esquerda direita cima baixo frente lado dentro fora alto alta longo curto um dois duas tres quatro cinco seis sete oito nove dez""")
+
+
 def place(index: Index, text: str, least: float = 3.0) -> str:
     """The note a statement belongs to: the one that speaks most of its subject, else the inbox. ``least``: how clearly it must be
     that note (the map, which writes nothing, is content with less)."""
-    terms = {t: w for t, w in _terms(text, "").items() if t not in _GENERIC}
+    terms = {t: w for t, w in _terms(text, "").items() if t not in _GENERIC and t not in _LOOKS_LIKE}
     if not terms:
         return INBOX
     rows, score, by_name = index.stems(sorted(terms)), {}, set()

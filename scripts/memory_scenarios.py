@@ -49,6 +49,19 @@ TELL = [
         {"text": "please draw a guitar string", "new": True, "visual": True},
         {"text": "show me a black hole", "new": True, "visual": True},
     ]},
+    {"name": "orders", "cases": [
+        {"text": "scribble this down: the blue wire goes left", "new": True, "note": ["blue wire goes left"]},
+        {"text": "hold on to this for me, the guarantee on the drill ends in October", "new": True, "note": ["guarantee on the drill ends in October"]},
+        {"text": "bota nas minhas notas que o jantar é dia 9", "new": True, "note": ["jantar é dia 9"]},
+        {"text": "no need to write this down, but my back hurts today", "new": True, "note": ()},
+        {"text": "how does a whetstone sharpen steel? don't draw it, just tell me", "new": True, "note": (), "says": ["abras|grit|grind|particle|edge"]},
+        {"text": "that explanation was great, file it away for me", "note": ["whetstone|steel|sharpen"]},
+        {"text": "the chart in the newspaper was wrong again", "new": True, "note": ()},
+        {"text": "how do I get better at drawing hands?", "new": True, "note": ()},
+        {"text": "it would help me to see the parts of a flower", "new": True, "visual": True},
+        {"text": "queria enxergar o ciclo da água", "new": True, "visual": True},
+        {"text": "meu irmão desenha muito bem", "new": True, "note": ()},
+    ]},
 ]
 
 ASK = [

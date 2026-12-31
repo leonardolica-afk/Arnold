@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.108"
+VERSION = "0.109"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-31"
 
@@ -25,6 +25,16 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.109", "2026-12-31", [
+        "Where no rule is sure whether you want a note, a drawing or just talk, the big model says one word first (core/orders.py, llm/judge.py). It takes a fifth of a second; only a local model on the graphics card is asked",
+        "If that is not sure either, Arnold answers normally and puts a button under the reply: \"Note this\" or \"Draw it\". Nothing happens without your click",
+        "Refusals are heard: \"don't draw anything\", \"no need to write this down\", \"never mind\", also in Portuguese",
+        "What you want noted is cut out of the order: from \"scribble this down: blue wire goes left\" only the wire goes into your notes",
+        "Fixed: \"faz um desenho\" (make a drawing) was taken for a remark, because \"faz um ano\" is one",
+        "Fixed: the small model said aloud that it cannot draw, just before the drawing appeared",
+        "Fixed: a colour alone decided in which note something was written (\"the blue wire\" went to the blue paint)",
+        "scripts/orders_trial.py measures it: 68 of 70 sentences it had never seen were understood, 37 by the rules of 0.108",
+    ]),
     ("0.108", "2026-12-31", [
         "One rule decides which learned facts a message is given; there were two, and the older one took any word in common: \"a good name for a parrot\" brought your boat (core/learn.py, relevant_facts)",
         "The more Arnold knew, the less it found: a question about you got all facts, but only up to 1,800 letters. Now the nearest in meaning come first, however many there are. With 400 facts the right one is there for 35 of 36 questions",

@@ -1,5 +1,23 @@
 # Status
 
+## Checkpoint 2026-12-31 (db): 0.109 pre-alpha — an order, or just talk?
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real use (the buttons above all).**
+
+Second of the three versions agreed on. The owner's choice for doubtful cases: answer, and offer it with a button.
+
+| item | result |
+|---|---|
+| Cause | lists of words decided what is ordered; whatever was not on them was not heard, and "don't draw" counted as "draw" |
+| Rules now | `core/orders.by_rules`: plain drawings and refusals only; `scribe.wish` and `turn.command` as before |
+| The judge | `llm/judge.py`: one word (KEEP, SHOW, TALK) from the local big model, with the trust of its first token; 80 % acts (85 % for a note), 20 % offers |
+| Its cost | 206 ms, for 40 of 212 ordinary invented messages; the reply after it starts as before (llama-server keeps both prompts, 30 ms to change). After 1.5 s the rules decide |
+| Other judges | search model 48 of 60, small model 33 of 60, the big one inside the conversation 54 of 60, with a prompt of its own 59 of 60 |
+| Unseen sentences | first set 60 of 70 (nine orders were never asked about: the gate went by words), after the change a new set 68 of 70. The rules of 0.108: 37 |
+| Real program | `memory_trial.py --only orders remark`: 17 of 17; notes 11 of 11 |
+| Found on the way | the first take denied that Arnold can draw; "faz um desenho" was a remark; a colour chose the note |
+| Tests | full suite 6283. New: `test_orders.py` |
+
 ## Checkpoint 2026-12-31 (da): 0.108 pre-alpha — one memory
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real use.**

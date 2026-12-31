@@ -17,7 +17,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .core import tasks as task_states
 from . import turn_prompt
-from .core import about, clock, learn, meant, websearch
+from .core import about, clock, learn, meant, orders, websearch
 from .core.about import FOLLOW_UP as _FOLLOW_UP
 from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
@@ -37,6 +37,7 @@ from .llm.ahead import speed as read_speed
 from .llm.client import ChatClient, ChatRequest
 from .llm.context import ContextTooSmall, fit_messages
 from .llm.endpoints import EndpointUnavailable, resolve
+from .llm.judge import Judge
 from .llm import remote
 from .llm.protocol import json_schema_format
 from .llm import answer_now
@@ -165,6 +166,8 @@ class ChatSession(QObject):
         self.store: ConversationStore = services.conversations
         self.client = ChatClient(self)
         self.ahead = ReadAhead(self.client, self)          # the big model reads while the small one guesses
+        self.judge = Judge(self.client, self)              # one word from it first, where no rule is sure what is ordered
+        self._judged = ""                                  # the message that waits for that word
         self.memory = getattr(services, "memory", None)   # long-term event log (core/memory.py), optional
         self._request: Optional[ChatRequest] = None
         self._reasoned = False
@@ -239,7 +242,7 @@ class ChatSession(QObject):
     # -- conversations -----------------------------------------------------
     @property
     def busy(self) -> bool:
-        return self._request is not None or self._search_token is not None or self.drawing_first or self._holding is not None
+        return self._request is not None or self._search_token is not None or self.drawing_first or self._holding is not None or self.judge.asking
 
     def doing(self) -> tuple[str, float, str]:
         """(what the running turn is doing, for how many seconds, a detail): "guessing" (the small model forms its first
@@ -899,6 +902,7 @@ class ChatSession(QObject):
         self._end_visual_job()
         self.desk.begin_turn()
         self._drop_opener()
+        self._withdraw_offers()
         self._turn_t0 = time.monotonic()
         extra = {"via": via} if via else {}
         current = self.verified_visual(visual, text)
@@ -923,9 +927,64 @@ class ChatSession(QObject):
             self._say_at_once(told[0], _visual_record(checked_proposal(shown), "template") if shown else None, user)
             return True
         try:
-            endpoint = resolve(self.s.config, self.s.credentials, self.s.runtime)
+            endpoint, unavailable = resolve(self.s.config, self.s.credentials, self.s.runtime), None
         except EndpointUnavailable as exc:
             endpoint, unavailable = None, exc
+        order = orders.by_rules(text)
+        if order is None and orders.doubtful(text) and not cortex_route.is_small_talk(text) and self.judge.may(self.s, endpoint):
+            self._ask_what_is_ordered(text, extra, endpoint, current, said, showed)
+            return True
+        return self._go_on(text, extra, endpoint, unavailable, current, said, showed, order)
+
+    def _ask_what_is_ordered(self, text: str, extra: dict, endpoint, current: Optional[dict], said: str, showed: Optional[dict]) -> None:
+        """A note, a drawing or neither? No rule is sure, so the big model says one word first; without one the rules decide."""
+        self._assistant_id = self._user_id = ""      # (nothing of this turn exists yet)
+        self._judged = text
+
+        def heard(order: Optional[orders.Order]) -> None:
+            self._judged = ""
+            self.decided.emit(f"asked the model: {order.what}, {order.trust:.2f}" if order is not None else "asked the model: no answer", text, None)
+            try:
+                self._go_on(text, extra, endpoint, None, current, said, showed, order)
+            finally:
+                if not self.busy:                    # answered at once after all
+                    self.turn_ended.emit()
+                    self.busy_changed.emit(False)
+
+        self.judge.ask(endpoint, text, heard)
+        self.busy_changed.emit(True)
+
+    def _note_ordered(self, text: str, extra: dict) -> bool:
+        """A note was ordered in words no pattern knows. The message's own matter goes in as it stands, else the conversation's."""
+        if knowledge_turn.wish(self.s, "note this") is None:
+            return False                             # no notes are open
+        pt, own = looks_portuguese_text(text), orders.matter(text)
+        if not own:
+            return self._note_turn(text, "", extra)
+        done = knowledge_turn.add(self.s, own, pt, self.conversation.id)
+        user = self.conversation.add("user", text, status="ok", **extra)
+        self.message_added.emit(user)
+        self._say_at_once(done[0], None, user, done[1])
+        return True
+
+    def take_offer(self, message_id: str) -> None:
+        """ "Note this" or "Draw it" under the last reply: Arnold was not sure that it was wanted, and now it is."""
+        message = self.conversation.find(message_id)
+        last = next((m for m in reversed(self.conversation.messages) if m.get("role") in ("user", "assistant")), None)
+        if self.busy or message is None or message is not last or not message.get("offer"):
+            return
+        asked = next((str(m.get("content") or "") for m in reversed(self.conversation.messages) if m.get("role") == "user"), "")
+        self.send(orders.said(message["offer"], looks_portuguese_text(asked)))
+
+    def _withdraw_offers(self) -> None:
+        for m in self.conversation.messages:
+            if m.pop("offer", None):
+                self.message_updated.emit(m["id"])
+
+    def _go_on(self, text: str, extra: dict, endpoint, unavailable, current: Optional[dict], said: str, showed: Optional[dict],
+               order: Optional[orders.Order]) -> bool:
+        if order is not None and order.what == orders.NOTE and self._note_ordered(text, extra):
+            return True
         away = endpoint is not None and past_turn.stays_here(self.s, endpoint.kind)
         if away:                                     # an online model gets no reply made of earlier chats
             if next((m.get("past") for m in reversed(self.conversation.messages) if m.get("role") == "assistant"), None):
@@ -948,7 +1007,7 @@ class ChatSession(QObject):
         person = self.visual_mode != "off" and (images.wants_person(text) or wish is not None and wish.kind == "person")
         later = ideas.wants_later(text)              # "... in the background": the same request, made after the answer
         plan = planner.plan(ideas.without_later(text) if later else text, self.visual_mode, current, endpoint.kind if endpoint else "none",
-                            previous, self._recent_visual(away=away), records.labs_shown(self.conversation.messages), said, showed)
+                            previous, self._recent_visual(away=away), records.labs_shown(self.conversation.messages), said, showed, order)
         if later and endpoint is not None and plan.action in ("pass", "maybe") and not (plan.edit_of or plan.revise or plan.illustrative):
             plan = planner.for_later(plan, plan.question or ideas.without_later(text))
         if self.visual_mode != "off" and self.memory is not None and learn.wants_memory_visual(text):
@@ -1118,6 +1177,9 @@ class ChatSession(QObject):
             meta["knowledge"] = [p.ref for p in self._knew]        # where it stands, never the words: shown under the reply
         if self._past is not None:
             meta.update(look_back_ms=round(self._past.ms, 1), look_back_letters=len(self._past.words), **({"past": list(self._past.refs)} if self._past.refs else {}))
+        if order is not None and (order.offer == orders.NOTE and knowledge_turn.wish(self.s, "note this") is not None
+                                  or order.offer == orders.DRAW and self.visual_mode != "off" and plan.action in ("none", "maybe")):
+            meta["offer"] = order.offer                            # a button under the reply; nothing is done without it
         if whole is not None:
             meta["visual"] = _visual_record(whole, "your values" if plan.action == "show" and plan.kind in ("chart", "sheet") else "template")
         for spec in alone:
@@ -1543,7 +1605,7 @@ class ChatSession(QObject):
         """Start the structured visual pass when the plan calls for one."""
         turn, self._turn_plan = self._turn_plan, None
         self._picture_followup(message)
-        if message.get("status") != "ok":
+        if message.get("status") != "ok" or turn is not None and turn[0].refused:
             return
         if self._show_code(message):
             return                                   # a long listing is the visual of this answer
@@ -2437,6 +2499,13 @@ class ChatSession(QObject):
         self._drop_opener()
         self.ahead.stop()
         drawing = self.drawing_first
+        if self.judge.asking:                        # nothing was answered yet: the message stays, unsent
+            self.judge.stop()
+            text, self._judged = self._judged, ""
+            self.message_added.emit(self.conversation.add("user", text, status="unsent"))
+            self._save()
+            self.turn_ended.emit()
+            self.busy_changed.emit(False)
         if self._holding is not None:
             self._holding, self._making_room, self._waits = None, False, False
             self._hold_timer.stop()
