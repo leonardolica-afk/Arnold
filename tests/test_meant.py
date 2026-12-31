@@ -139,3 +139,30 @@ def test_a_question_that_shares_no_word_gets_all_the_facts_and_one_that_does_get
                                        ("remind me what we chose", True), ("do you remember me?", True)])
 def test_who_is_told_is_not_who_it_is_about(text, own):
     assert meant.about_owner(text) is own
+
+
+@pytest.mark.parametrize("text", ["Can you translate this for me?\nI live in Rome and I like stamps.", "Please correct my English. I am a pilot and I like flying.", "Fix the grammar: my name is Greta", "traduz isso pra mim: eu moro em Roma e gosto de selos",
+                                  "Resuma este texto. Eu moro em Roma e gosto de selos.", "proofread this:\n\nMy cat is called Otto. I like tea."])
+def test_a_text_to_work_on_says_nothing_about_the_owner(text):
+    from arnold.past import meaning, search
+
+    assert learn.extract(text)["facts"] == [] and search.told_in(text) == "" and all(k != meaning.SAID for k, _t in meaning.heard("chat.user", text))
+
+
+@pytest.mark.parametrize("text, has", [("Correct me if I am wrong. I like tea.", "tea"), ("I translate books for a living. I like tea.", "tea"), ("Check the weather. I like tea.", "tea"), ("My translator is late. I like tea.", "tea"), ("I like tea. Can you translate this? Moro em Roma.", "tea")])
+def test_what_stands_around_it_is_still_theirs(text, has):
+    assert any(has in f for f in learn.extract(text)["facts"])
+
+
+@pytest.mark.parametrize("text", ["Good news: I spoke to the harbour master this morning and the berth is ours.", "great news, my sister got the job today", "Boa not\u00edcia: eu consegui a vaga hoje", "Guess what? I won the match yesterday."])
+def test_the_owners_own_news_is_not_looked_up_on_the_web(text):
+    from arnold.core import websearch
+
+    assert not websearch.needs_web(text)
+
+
+@pytest.mark.parametrize("text", ["what's the latest news about Lisbon?", "Good news? What happened in the election today?", "quais s\u00e3o as not\u00edcias de hoje?"])
+def test_the_news_of_the_world_still_is(text):
+    from arnold.core import websearch
+
+    assert websearch.needs_web(text)

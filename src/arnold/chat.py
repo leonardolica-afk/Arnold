@@ -2406,7 +2406,9 @@ class ChatSession(QObject):
                     update = f" Since then you were updated to Arnold {lived[0][0]} (from {lived[1][0]})."
             except (TypeError, ValueError):
                 update = ""
-        instruction = (f"[Arnold was just opened by the user. Local time: {when}. {history}{update} Greet them in "
+        thread = past_turn.to_greet_with(self) if last_seen else ""
+        thread = f" In an earlier talk the user left this open: {thread}. If it fits, your one question may be how that stands, in a few words of your own." if thread else ""
+        instruction = (f"[Arnold was just opened by the user. Local time: {when}. {history}{update}{thread} Greet them in "
                        "one short spoken sentence, in character. At most one question. Do not mention these notes"
                        + (", except that you were updated, in a few words and without listing changes" if update
                           else "") + ".]")

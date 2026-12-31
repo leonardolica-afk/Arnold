@@ -95,8 +95,7 @@ def heard(kind: str, text: str) -> list[tuple[str, str]]:
     words = lambda t: " ".join(t.split())[:LONGEST]  # noqa: E731
     if kind != "chat.user":
         return [(REPLIED, words(text))] if len(text.split()) >= 3 else []
-    text = learn._own_words(text)
-    told, asked = search.told_in(text), " ".join(p for p in meant.parts(text) if meant.asks(p))
+    told, asked = search.told_in(text), " ".join(p for p in meant.parts(learn._own_words(text)) if meant.asks(p))
     return [(k, words(t)) for k, t in ((SAID, told if len(search.subject(told)) >= 2 else ""), (ASKED, asked)) if len(t.split()) >= 2]
 
 

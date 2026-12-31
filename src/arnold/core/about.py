@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.105"
+VERSION = "0.106"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,18 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.106", "2026-12-30", [
+        "While nobody is there, Arnold goes over the finished chats with the big model: what each was about, what was decided, what stayed open, and what you said about yourself (past/keeper.py). It begins after five quiet minutes and stops at the first key",
+        "\"What did I still want to do?\", \"o que ficou em aberto?\": it names what you left open, with the day. A later chat that settles it closes it. The greeting may ask about one such thing, once",
+        "\"What did we talk about last week?\" is answered from the cards of those chats, with their decisions, beside a few of the words",
+        "What it concludes about you is on the Memory page at once, with your own words when you point at it; Forget takes it back, and what it had replaced holds again. Private matters wait for your yes, secrets are never kept",
+        "Code checks every conclusion: your own words must stand behind it, not a question, not Arnold's reply, not a pasted text, and no name or figure that was not said. What you said outright is never replaced by a conclusion",
+        "A fact that came up in three chats over two weeks is offered to your notes, as a suggestion",
+        "Fixed: a text you gave to translate or correct could count as something you said about yourself (\"I live in Rome\")",
+        "Fixed: \"good news: I spoke to ...\" was taken for a question about the news and wanted the web",
+        "Deleting a chat takes its card, its open things and its conclusions with it. Online models are given none of it. Switch: Settings, \"Go over finished chats while I am away\"",
+        "scripts/memory_trial.py --keeper tests all of it with the real models and an invented person: 26 of 26 at the end",
+    ]),
     ("0.105", "2026-12-30", [
         "Arnold finds what you told it when you ask in other words or in the other language: \"which wood is the hull?\" finds the larch for the planks, \"meus gatos\" finds your two cats (past/meaning.py)",
         "A small search model does that, on the processor of this computer. The Memory page has a button that fetches it (309 MB, Apache 2.0). Without it the same words are found, as before",
@@ -1034,6 +1046,8 @@ CAN = [
     "learned as they talk and reviewable on the Memory page",
     "look up what was said in earlier conversations when the user asks about it (\u201cwhat did we decide about \u2026?\u201d, \u201clast week\u201d), say which day it was "
     "and name the chat under the reply; with the search model from the Memory page also in other words or the other language; an API model is not given any of it",
+    "go over finished chats while the user is away: what each was about, what stayed open, and facts about the user, each with their own words and an undo (Memory page); "
+    "say what the user still wanted to do when they ask",
     "leave a chat out of its memory: a chat off the record is not remembered, learned from or summed up (History, at the top of the chat)",
     "keep pictures in the notes: pasted, dropped, from a file, a piece of the screen or Wikipedia, with their source under them; show them in the chat and on the stage, "
     "and keep a picture or a drawing of a reply in a note",

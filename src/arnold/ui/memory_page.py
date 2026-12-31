@@ -12,11 +12,15 @@ from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetI
                                QWidget)
 
 from ..core.memory import human_bytes
-from ..past import meaning
+from ..past import meaning, search
+from ..past.keeper import ORIGIN
 from . import theme
 from .forms import Group, SwitchRow
 from .lists import nothing_to_scroll, two_lines
 from .widgets import button, label, page_header
+
+
+OPEN = "open:"                                 # in the list of memories: something the owner left open, not a memory
 
 
 def _count(n: int, one: str, many: str = "") -> str:
@@ -169,24 +173,32 @@ class MemoryPage(QWidget):
             return
         rules = [m for m in mems if m["kind"] == "procedural"]
         facts = [m for m in mems if m["kind"] != "procedural"]
+        opened = [t for t in search.still_open(self.store, most=20) if not query or query.lower() in t["text"].lower()]
         for widget, items, none in ((self.rules, rules, "No rules yet: say \u201cnever \u2026\u201d or "
                                      "\u201calways \u2026\u201d."),
                                     (self.memories, facts, "No memories yet: say \u201cremember "
                                      "that \u2026\u201d.")):
             widget.clear()
+            for t in opened if widget is self.memories else ():
+                item = QListWidgetItem(f"{t['text']}\nleft open by you · {t['ts'][:10]} · Forget closes it")
+                item.setData(Qt.ItemDataRole.UserRole, f"{OPEN}{t['id']}")
+                widget.addItem(item)
             for m in items:
-                how = "learned" if m.get("origin") == "auto" else m["kind"]
+                how = {"auto": "learned", ORIGIN: "concluded from what you said"}.get(m.get("origin"), m["kind"])
                 used = f" · used {m['uses']}\u00d7" if m.get("uses") else ""
                 item = QListWidgetItem(f"{m['text']}\n{how} · {m['status']} · "
                                        f"{m['updated'][:16].replace('T', ' ')}{used}")
                 item.setData(Qt.ItemDataRole.UserRole, m["id"])
                 item.setData(Qt.ItemDataRole.UserRole + 1, m["status"])
+                if m.get("origin") == ORIGIN:                 # the words it was made of
+                    said = [e["asked"] for e in map(self.store.exchange, (self.store.memory(m["id"]) or {}).get("sources", [])[:3]) if e]
+                    item.setToolTip("You said: " + "\n".join(" ".join(s.split())[:300] for s in said))
                 widget.addItem(item)
-            if not items:
+            if not widget.count():
                 empty = QListWidgetItem(none if not query else "Nothing matches.")
                 empty.setFlags(Qt.ItemFlag.NoItemFlags)
                 widget.addItem(empty)
-            nothing_to_scroll(widget, not items)
+            nothing_to_scroll(widget, not items and not (opened and widget is self.memories))
         self.events.clear()
         for e in events:
             text = (e.get("text") or "").strip().replace("\n", " ")
@@ -229,7 +241,11 @@ class MemoryPage(QWidget):
         item = getattr(self, "_picked", self.memories).currentItem()
         if item is None or item.data(Qt.ItemDataRole.UserRole) is None:
             return
-        self.store.set_memory_status(int(item.data(Qt.ItemDataRole.UserRole)), status)
+        ident = item.data(Qt.ItemDataRole.UserRole)
+        if str(ident).startswith(OPEN):
+            self.store.close_thread(int(str(ident)[len(OPEN):]))
+        else:
+            self.store.set_memory_status(int(ident), status)
         self.refresh()
 
 

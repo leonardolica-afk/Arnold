@@ -261,6 +261,14 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * `work` reads 12 texts at a time, never while a reply is written. `vector` waits 0.45 s at most in a turn.
 * `about` is what a turn asks: nothing for a message without an open question (`meant.open_question`), else what is over the bar (0.70, 0.73, 0.78) and near the best one. Near repetitions count once. `past/turn` takes `said`, `knowledge/turn` takes `note`.
 
+### Finished chats (`past/keeper.py`, 0.106)
+
+* `Keeper.look` runs once a minute; `quiet` asks for a local model that is awake, five minutes without a word or a key, and nobody else at work. `touch` (a key, a message) cancels the request at once.
+* One request for each chat in `unread_chats` (the oldest first, so that what was said later has the last word), at most 9,000 letters, `json_schema`, no thinking, `what="keeper"`.
+* `check` turns the answer into facts, a card and open things. Everything in it needs a quote from an event of the owner. `memories.origin = "concluded"`; `supersedes` counts only once a memory is accepted, and rejecting it gives the old one back.
+* Tables `cards` (how far a chat was read, summary, decisions) and `threads` (open things, with their event). They go with the chat (`forget_conversation`, a trigger, a foreign key).
+* `past/turn`: `_still_open` answers "what is still open?", `_in_short` puts the cards of a time beside the quotes, `to_greet_with` gives the greeting one open thing, once.
+
 ## What a message means (`core/meant.py`, 0.104)
 
 * `parts` cuts a message into sentences (a request behind a comma is one of its own); `tells`, `asks` and `about_owner` say what each is. Pure, English and Portuguese.

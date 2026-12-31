@@ -196,6 +196,7 @@ class SettingsPage(QWidget):
         cap = QSpinBox()
         cap.setRange(1, 1000)
         cap.setSuffix(" GB")
+        form.addRow("", self._bind_check(SwitchRow("Go over finished chats while I am away: what they were about, what stayed open, facts about me"), "memory.keeper"))
         form.addRow("Brain size limit", self._bind_spin(cap, "memory.brain_max_gb"))
         form.addRow("", label("The .Brain folder keeps up to this much. Near the limit Arnold forgets what is least "
                               "needed first (failed replies, then the oldest and least used records); never the facts "

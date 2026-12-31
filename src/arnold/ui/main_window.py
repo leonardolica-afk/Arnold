@@ -363,6 +363,7 @@ class MainWindow(QMainWindow):
 
     def _typed(self) -> None:
         self.s.placer.touch()               # somebody is writing a message: the model stays where it is
+        self.s.keeper.touch()               # ... and is theirs alone
 
     def toggle_monitor(self) -> None:
         self.monitor.toggle()

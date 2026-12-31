@@ -139,6 +139,16 @@ CREATE TRIGGER IF NOT EXISTS meaning_of_memory AFTER DELETE ON memories
 BEGIN DELETE FROM meaning WHERE kind = 'fact' AND ref = CAST(old.id AS TEXT); END;
 """
 
+# 0.106: what was made of a finished chat while nobody was there (past/keeper.py): how far it was read, a card of it, and what was left open.
+# ``ts`` of a thread: when it was said. Both go with the chat they came from.
+_CARDS = """
+CREATE TABLE IF NOT EXISTS cards (conversation_id TEXT PRIMARY KEY, up_to INTEGER NOT NULL, summary TEXT NOT NULL DEFAULT '', decisions TEXT NOT NULL DEFAULT '[]') WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS threads (id INTEGER PRIMARY KEY, event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE, conversation_id TEXT NOT NULL, ts TEXT NOT NULL,
+    text TEXT NOT NULL, closed INTEGER NOT NULL DEFAULT 0, named INTEGER NOT NULL DEFAULT 0);
+CREATE TRIGGER IF NOT EXISTS card_of_chat AFTER DELETE ON events WHEN NOT EXISTS (SELECT 1 FROM events WHERE conversation_id = old.conversation_id)
+BEGIN DELETE FROM cards WHERE conversation_id = old.conversation_id; END;
+"""
+
 # The events that may be forgotten, least needed first. Never: what an accepted or proposed memory came from,
 # Arnold's own records (self.*), the last day. First what holds nothing (a failed reply, a task's start once
 # its end repeats the goal); then the oldest month first (deleting by age empties whole pages), and in it the
@@ -241,7 +251,7 @@ class MemoryStore:
         if version < 1:
             # one transaction: either the whole schema exists afterwards or none of it
             self._db.executescript("BEGIN;" + _SCHEMA_V1 + "PRAGMA user_version = 1; COMMIT;")
-        self._db.executescript("BEGIN;" + _USE_TABLES + _MEANING + "COMMIT;")
+        self._db.executescript("BEGIN;" + _USE_TABLES + _MEANING + _CARDS + "COMMIT;")
         # later versions: `if version < 2: ...`
 
     @property
@@ -430,6 +440,45 @@ class MemoryStore:
             self._set_meta("meaning.model", model)
             self.meaning_changes += 1
 
+    # -- finished chats (past/keeper.py) --------------------------------------------------------------
+    def unread_chats(self, most: int = 6) -> list[tuple[str, int]]:
+        """``(conversation, its last event)`` of the chats in which something was said since they were read, the oldest first: what was said later has
+        the last word."""
+        return [(r[0], r[1]) for r in self._db.execute(
+            "SELECT e.conversation_id, MAX(e.id) AS last FROM events e LEFT JOIN cards c ON c.conversation_id = e.conversation_id WHERE e.kind = 'chat.user' AND e.conversation_id <> '' "
+            "GROUP BY e.conversation_id HAVING last > COALESCE(MAX(c.up_to), 0) ORDER BY last LIMIT ?", (int(most),))]
+
+    def chat_lines(self, conversation_id: str) -> list[tuple[int, str, str]]:
+        """``(event, kind, text)`` of what was said in a chat, in order."""
+        return [tuple(r) for r in self._db.execute("SELECT id, kind, text FROM events WHERE conversation_id = ? AND kind IN ('chat.user', 'chat.assistant') AND text <> '' ORDER BY id", (conversation_id,))]
+
+    def keep_card(self, conversation_id: str, up_to: int, summary: str = "", decisions: Iterable[str] = ()) -> None:
+        with self._db:
+            self._db.execute("INSERT OR REPLACE INTO cards(conversation_id, up_to, summary, decisions) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM events WHERE conversation_id = ?1)",
+                             (conversation_id, int(up_to), summary, json.dumps(list(decisions), ensure_ascii=False)))
+
+    def card(self, conversation_id: str) -> Optional[dict]:
+        row = self._db.execute("SELECT up_to, summary, decisions FROM cards WHERE conversation_id = ?", (conversation_id,)).fetchone()
+        return {"up_to": row["up_to"], "summary": row["summary"], "decisions": json.loads(row["decisions"])} if row else None
+
+    def add_thread(self, text: str, event_id: int) -> None:
+        """Something the owner still wanted to do or find out, and where it was said."""
+        with self._db:
+            self._db.execute("INSERT INTO threads(event_id, conversation_id, ts, text) SELECT id, conversation_id, ts, ? FROM events WHERE id = ?", (text.strip(), int(event_id)))
+
+    def threads(self, since: str = "", closed: bool = False) -> list[dict]:
+        """What is still open, the newest first (``closed``: also what is not)."""
+        return [dict(r) for r in self._db.execute("SELECT * FROM threads WHERE ts >= ? AND closed <= ? ORDER BY ts DESC, id DESC", (since, int(closed)))]
+
+    def close_thread(self, thread_id: int) -> None:
+        with self._db:
+            self._db.execute("UPDATE threads SET closed = 1 WHERE id = ?", (int(thread_id),))
+
+    def thread_named(self, thread_id: int) -> None:
+        """It was brought up by itself: once is enough."""
+        with self._db:
+            self._db.execute("UPDATE threads SET named = 1 WHERE id = ?", (int(thread_id),))
+
     def exchanges(self) -> int:
         return int(self._db.execute("SELECT COUNT(*) FROM events WHERE kind = 'chat.user'").fetchone()[0])
 
@@ -448,7 +497,7 @@ class MemoryStore:
             memory_id = int(cur.lastrowid)
             self._db.executemany("INSERT OR IGNORE INTO memory_sources(memory_id, event_id) VALUES (?, ?)",
                                  [(memory_id, int(e)) for e in sources])
-            if supersedes is not None:
+            if supersedes is not None and status == "accepted":      # (a proposed one replaces nothing until the owner says yes)
                 self._db.execute("UPDATE memories SET status = 'superseded', updated = ? WHERE id = ?",
                                  (stamp, supersedes))
         return memory_id
@@ -463,7 +512,13 @@ class MemoryStore:
         if status not in MEMORY_STATUSES:
             raise ValueError(f"invalid status {status!r}")
         with self._db:
+            before = self._db.execute("SELECT status, supersedes, origin FROM memories WHERE id = ?", (memory_id,)).fetchone()
             self._db.execute("UPDATE memories SET status = ?, updated = ? WHERE id = ?", (status, now(), memory_id))
+            if before is not None and before["supersedes"] is not None and before["origin"] == "concluded":
+                if status == "accepted":           # the owner's yes to a change
+                    self._db.execute("UPDATE memories SET status = 'superseded', updated = ? WHERE id = ?", (now(), before["supersedes"]))
+                elif status == "rejected" and before["status"] == "accepted":      # undone: what it had replaced holds again
+                    self._db.execute("UPDATE memories SET status = 'accepted', updated = ? WHERE id = ? AND status = 'superseded'", (now(), before["supersedes"]))
 
     def edit_memory(self, memory_id: int, text: str) -> None:
         with self._db:
@@ -643,6 +698,9 @@ class MemoryStore:
                 "GROUP BY ms.memory_id "
                 "HAVING SUM(e.conversation_id = ?) = COUNT(*)", (conversation_id,))]
             if orphaned:
+                marks = ",".join("?" * len(orphaned))      # what a conclusion from this chat had replaced holds again
+                self._db.execute("UPDATE memories SET status = 'accepted' WHERE status = 'superseded' AND id IN (SELECT supersedes FROM memories "
+                                 f"WHERE id IN ({marks}) AND origin = 'concluded' AND status = 'accepted')", orphaned)
                 self._db.execute(f"DELETE FROM memories WHERE id IN ({','.join('?' * len(orphaned))})", orphaned)
             cur = self._db.execute("DELETE FROM events WHERE conversation_id = ?", (conversation_id,))
         return cur.rowcount, len(orphaned)

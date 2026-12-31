@@ -44,7 +44,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
-from . import about, clock
+from . import about, clock, meant
 from .untrusted import REMOVED, sanitize
 from html.parser import HTMLParser
 from typing import Callable, Iterable, Optional
@@ -1183,8 +1183,8 @@ _YEAR = re.compile(r"\b(20\d\d)\b")
 def needs_web(text: str, year: Optional[int] = None) -> bool:
     """Does answering need live or external information (news, prices, results, recent releases), or did
     the user ask to search? Lightweight and local: never for questions about Arnold itself, the clock,
-    small talk ("how are you today?") or a follow-up about the conversation ("more about those")."""
-    t = text or ""
+    small talk ("how are you today?") or a follow-up about the conversation ("more about those"). What is only told ("good news: I got the job today") asks for nothing."""
+    t = meant.asked_for(text or "")
     if not t.strip() or about.about_me(t) or _CLOCK.search(t) or clock.asks_the_time(t):
         return False
     if _ASK_WEB.search(t) or _LIVE.search(t):

@@ -15,7 +15,7 @@ _F = re.I | re.U
 _TURN = (r"(?:(?:can|could|would|will) you\b|please\b|(?:make|take|keep|write|create|add|save|note|jot)\b(?= (?:me |us )?(?:an? |this\b|that\b|it\b|down\b|to my\b))|"
          r"(?:voc[eê] )?(?:pode|poderia|consegue)\b|por favor\b|(?:anot[ae]|cri[ae]|faz|fa[cç]a|escrev[ae]|salv[ae]|guard[ae]|registr[ae])\b(?= (?:me |a[ií]\b|isso\b|isto\b|uma? |nas? |pra |para )))")
 _SPLIT = re.compile(rf"(?<=[.!?;…])\s+|\n+|,?\s+(?:and |so |then |e |ent[aã]o )(?={_TURN})|,\s*(?={_TURN})", _F)
-_LEAD = (r"(?:(?:well|so|oh|ah|hey|hi|hello|ok(?:ay)?|yes|yeah|yep|no|and|but|also|actually|anyway|honestly|btw|by the way|you know|just so you know|fyi|for the record|today|yesterday|lately|recently|"
+_LEAD = (r"(?:(?:(?:good|bad|great|big|sad) news|guess what|funny thing|update|boas? not[i\u00ed]cias?|m[a\u00e1]s? not[i\u00ed]cias?|adivinha|novidade|well|so|oh|ah|hey|hi|hello|ok(?:ay)?|yes|yeah|yep|no|and|but|also|actually|anyway|honestly|btw|by the way|you know|just so you know|fyi|for the record|today|yesterday|lately|recently|"
          r"last (?:night|week|month|year)|this (?:morning|week|year)|these days|now|then|because|when i was \w+|as a (?:kid|child)|arnold|"
          r"bem|bom|ent[aã]o|ah|oi|ol[aá]|sim|n[aã]o|e|mas|tamb[eé]m|na verdade|ali[aá]s|hoje|ontem|ultimamente|agora|s[oó] pra (?:voc[eê] )?saber|quando eu era \w+|(?:na )?semana passada|m[eê]s passado|ano passado)[,.:!]*\s+)*")
 _MINE = r"(?:i|i'?m|i'?ve|i'?d|i'?ll|we|we'?re|we'?ve|he|she|they|(?:my|our|his|her|their) [\w'-]+)"
@@ -42,8 +42,8 @@ _FOR_ME = re.compile(r"\b(?:tell|show|give|remind|teach|help|let|explain (?:it |
 _ONLY_WORDS = re.compile(r"^\W*(?:please |por favor,? )?(?:translate|traduz\w*|how do (?:you|i|we) say|como se (?:diz|fala)|como (?:eu )?(?:digo|falo))\b", _F)
 _KNOWS = re.compile(r"\b(?:remind me|do you (?:still )?(?:know|remember|recall)|you know (?:what|which|where|when|how|if|who)|me lembr[ae]|voc[eê] (?:sabe|lembra)|sabe (?:se|qual|quais|onde|quando|quem|o que))\b", _F)
 
-_ORDER = re.compile(rf"^\W*{_LEAD}(?:{_TURN}|(?:tell|explain|show|give|write|draw|find|look|search|translate|summari[sz]e|compare|help|let'?s|let me|plan|"
-                    r"(?:me )?(?:diz|diga|fala|fale|explica|explique|mostr[ae]|d[aáeê]|ajud[ae]|procur[ae]|busqu?[ae]|traduz[ae]?|resum[ae]|compar[ae]|desenh[ae]))\b)", _F)
+_ORDER = re.compile(rf"^\W*{_LEAD}(?:{_TURN}|(?:tell|explain|show|give|write|draw|find|look|search|translate|summari[sz]e|proofread|correct|fix|check|rewrite|rephrase|paraphrase|shorten|polish|compare|help|let'?s|let me|plan|"
+                    r"(?:me )?(?:diz|diga|fala|fale|explica|explique|mostr[ae]|d[aáeê]|ajud[ae]|procur[ae]|busqu?[ae]|traduz[ae]?|resum[ae]|corri[gj][ae]|revis[ae]|reescrev[ae]|compar[ae]|desenh[ae]))\b)", _F)
 
 
 @lru_cache(maxsize=64)

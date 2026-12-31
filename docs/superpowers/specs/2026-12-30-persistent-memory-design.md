@@ -50,9 +50,9 @@ Each step is useful alone, and we can stop after any of them. Numbers are the ne
 | **1. Off the record** (0.101) | a switch for a chat that is never recalled, learned from or summarised | nothing |
 | **2. Looks back when asked** (0.102) | "what did we decide about X?" gets an answer with chat and date, or "I find nothing" | nothing |
 | **3. Finds by meaning** (built in 0.105) | other words and the other language are found; a quiet "Related: chat of …" under replies | the download |
-| **4. Picks up the thread** (0.106) | conversation cards; the greeting may name one open thread | a trial with the real model, with your yes |
+| **4. Picks up the thread** (built in 0.106) | conversation cards; the greeting may name one open thread | a trial with the real model, with your yes |
 | **5. Brings it up itself** (0.107) | what step 3 only showed now reaches the reply, if step 3's numbers allow it | your impression of step 3 |
-| **6. Knows you better** (0.106) | facts concluded from ordinary talk, with quote and Undo; lasting ones offered to your notes | step 4 working |
+| **6. Knows you better** (built in 0.106) | facts concluded from ordinary talk, with quote and Undo; lasting ones offered to your notes | step 4 working |
 | **7. Diary** (0.107) | a few lines per day of talk, readable and deletable | step 4 working |
 
 ### 1. Off the record

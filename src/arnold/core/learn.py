@@ -92,8 +92,18 @@ _HANDED = re.compile(
 _QUOTATION = re.compile(r"\u201c[^\u201c\u201d]*\u201d|\u00ab[^\u00ab\u00bb]*\u00bb|\"[^\"]*\"")
 
 
+# The same without a colon, "Can you translate this? I live in Rome.": what follows is a text to work on, whoever wrote it
+_WORK_ON = re.compile(r"^\W*(?:(?:hey|hi|ok(?:ay)?|arnold|please|now|(?:can|could|would|will) you|i (?:want|need) you to|help me(?: to)?|por favor|agora|(?:voc[e\u00ea] )?(?:pode|consegue)|me ajud[ae] a)[,:]?\s+)*"
+                      r"(?:translate|proofread|correct|fix|check|rewrite|rephrase|paraphrase|summari[sz]e|shorten|polish|improve|traduz\w*|corri[gj]\w+|reescrev\w+|resum\w+|revis\w+|melhor[ae])\b"
+                      r"[^\n.?!:]{0,60}?\b(?:this|these|the (?:following|texts?|grammar|spelling|sentences?|paragraphs?)|my (?:english|portuguese|texts?|letter|e-?mail|essay|paragraph|message|sentences?|grammar|spelling)|is[st]o|es[st][ea]s?|o (?:seguinte|texto)|"
+                      r"(?:o |a )?(?:meu|minha) (?:texto|e-?mail|carta|ingl[e\u00ea]s|portugu[e\u00ea]s|reda[c\u00e7][a\u00e3]o|mensagem|frase))\b[^\n.?!:]*(?:[\n.?!:]|$)", re.I)
+
+
 def _own_words(text: str) -> str:
     """What the user says themselves: without the text of others in it. A short name in quotes stays ("call me \"Ace\"")."""
+    order = _WORK_ON.match(text)
+    if order is not None:
+        text = order[0]
     if not _QUOTATION.fullmatch(text.strip()):
         text = _QUOTATION.sub(lambda m: " " if len(m[0]) > 60 or re.search(r"[.!?;]\s|[.!?;].$", m[0]) and len(m[0].split()) > 2 else m[0], text)
     return _HANDED.sub(" ", re.sub(r"(?m)^\s*>.*$", " ", text))

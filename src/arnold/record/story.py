@@ -12,7 +12,7 @@ from .model import Entry
 GROWTH = (("Dec 14", "2026-12-14", 9299, 276, 300), ("Rebuild", "2026-12-15", 10002, 234, 305), ("0.01", "2026-12-17", 23998, 448, 760), ("0.03", "2026-12-18", 29629, 616, 983),
           ("0.06", "2026-12-23", 34360, 668, 1103), ("0.22", "2026-12-23", 37481, 742, 1227), ("0.35", "2026-12-25", 39851, 934, 1641), ("0.56", "2026-12-26", 41755, 1066, 1910),
           ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237), ("0.67", "2026-12-28", 66269, 1503, 3263), ("0.68", "2026-12-28", 66482, 1519, 3285),
-          ("0.73", "2026-12-28", 71228, 1613, 3446), ("0.77", "2026-12-29", 74865, 1662, 3939), ("0.83", "2026-12-29", 78048, 1738, 4126), ("0.87", "2026-12-29", 79347, 1797, 4586), ("0.89", "2026-12-30", 79520, 1828, 4633), ("0.94", "2026-12-30", 80544, 1873, 4744), ("0.100", "2026-12-30", 83584, 2031, 5589))
+          ("0.73", "2026-12-28", 71228, 1613, 3446), ("0.77", "2026-12-29", 74865, 1662, 3939), ("0.83", "2026-12-29", 78048, 1738, 4126), ("0.87", "2026-12-29", 79347, 1797, 4586), ("0.89", "2026-12-30", 79520, 1828, 4633), ("0.94", "2026-12-30", 80544, 1873, 4744), ("0.100", "2026-12-30", 83584, 2031, 5589), ("0.106", "2026-12-30", 86183, 2192, 6097))
 
 _ASK = draw.system(
     "What happens when you ask me something", "Two minds, one memory and a stage. Everything inside the frame runs on this computer.",
@@ -407,18 +407,20 @@ CHAPTERS = (
                 "The second step opened the book. Ask me what we decided, and I look it up, tell you the day, and show you the page. If it is not there, I say that it is not there. "
                 "Then I gave a reply that made no sense, and nobody could look up why. So the way each reply came about is written down now too, thoughts and drawings and all. That book is not for me. It is for whoever has to mend me. "
                 "It paid at once. The book showed that I took remarks for orders and guessed about things I had been told. Now I ask of every sentence what it is, before I act on it. "
-                "And I no longer need your exact words. Say hull where you once said planks, or ask in your other language, and I find the same page.",
+                "And I no longer need your exact words. Say hull where you once said planks, or ask in your other language, and I find the same page. "
+                "When you leave the room, I read the day again. I write down what you still wanted to do, and what I think I learned about you, with your own words under it so that you can check me.",
           deep="0.101: a chat carries the mark private, and everything that writes into .Brain reads it first; taking a chat off the record forgets its events, the facts told only there and what waited for the notes. The design is in docs/superpowers/specs: the words themselves are the truth, everything above them points back to them, and code decides when to look, not a model. "
                "0.102: past/search.py reads whether a message asks about an earlier talk, weighs its words by how rarely they were said, and finds the exchange and the one after it; past/turn.py puts the quotes beside the message and keeps them from online models. "
                "0.103: core/evidence.py writes a line for every request with its whole thought, every decision with the words behind it, every version of a visual and every turn; off the record, deleted and online chats leave nothing in it. "
                "0.104: core/meant.py tells a remark, a question and an order apart, before a drawing, a note or a look back is chosen; a question about the owner is answered from what they told once, or with the word that they never did. "
-               "0.105: past/meaning.py finds what means the same with a small search model on the processor, beside the search for words; whether anything is asked decides whether anything is laid beside a message.",
+               "0.105: past/meaning.py finds what means the same with a small search model on the processor, beside the search for words; whether anything is asked decides whether anything is laid beside a message. "
+               "0.106: past/keeper.py lets the big model read finished chats while nobody is there and fill in a form; code keeps only what the owner's own words prove, and everything shows where it came from.",
           why="Someone who remembers nothing cannot be a partner. Someone who remembers everything, with no way to say 'not this', is not one either.",
           cost="Seven steps, each to be tried by my owner before the next. A memory that brings up the wrong thing is worse than none, so the bar will be high.",
-          words="remember conversations past recall off the record private memory seven steps evidence 0.101 0.102 0.103 0.104 0.105 lembrar conversas passado memória registro", see=("part.memory", "next.recall", "decision.append-only"),
+          words="remember conversations past recall off the record private memory seven steps evidence 0.101 0.102 0.103 0.104 0.105 0.106 lembrar conversas passado memória registro", see=("part.memory", "next.recall", "decision.append-only"),
           files=("src/arnold/past/search.py", "src/arnold/past/turn.py", "src/arnold/core/conversations.py", "src/arnold/core/memory.py"),
-          draw=(draw.timeline("From the book to a memory", "What there is so far. Picking up a thread comes next.", [("2026-12-15", "The book is begun", "Every message is written down, word for word."), ("2026-12-23", "Facts and rules", "I learn what you tell me in so many words."), ("2026-12-30", "Off the record", "A chat can be kept out of it, and I look things up in it when you ask, also in other words.")]),
-                lambda: anatomy.at("0.105"))),
+          draw=(draw.timeline("From the book to a memory", "What there is so far. Bringing something up by myself comes next.", [("2026-12-15", "The book is begun", "Every message is written down, word for word."), ("2026-12-23", "Facts and rules", "I learn what you tell me in so many words."), ("2026-12-30", "Off the record", "A chat can be kept out of it, and I look things up in it when you ask, also in other words.")]),
+                lambda: anatomy.at("0.106"))),
 )
 
 # the chapters on one line: a timeline holds 16 events, so older chapters that belong together share one

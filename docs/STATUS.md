@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-30 (cy): 0.106 pre-alpha — while you were away
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a few days of real use.**
+
+Steps 4 and 6 of the memory design together, because one request to the big model brings both.
+
+| item | result |
+|---|---|
+| The keeper | `past/keeper.py`: after 5 quiet minutes, one finished chat at a time, a fixed JSON form, about 10 s each; ends at the first key; never with an API, a sleeping model, or beside other work |
+| What may stay | `keeper.check`: a quote from the owner's own words (`learn._own_words`, told and not asked), no name or figure that was not said, no secret; private matters wait; nothing told outright is replaced |
+| What comes of it | facts on the Memory page (undo gives back what was replaced), cards for "what did we talk about ...?", open things for "what did I still want to do?" and once in a greeting, lasting facts offered to the notes |
+| Own words | text handed over to be translated or corrected is not the owner's (`learn._WORK_ON`); this also mends the older learning |
+| Its trial | `memory_trial.py --keeper`: 26 of 26 at the third run (21 of 23 at the first) |
+| The whole trial again | 57 of 58 (one word spelled in another way), 30 of 31 on the second set (a true answer the check does not take); 14 facts from 13 chats, all true; first word 0.3 to 1.1 s by group |
+| Tests | full suite 6097 of 6097. New: `test_keeper.py` |
+
 ## Checkpoint 2026-12-30 (cx): 0.105 pre-alpha — in other words
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner fetches the search model on the Memory page and asks.**

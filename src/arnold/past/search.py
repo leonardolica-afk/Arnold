@@ -128,8 +128,27 @@ def asks(text: str, here: Iterable[dict] = (), now: Optional[_dt.datetime] = Non
     return Question(terms, span, last=not terms and span is None, ours=ours or earlier)
 
 
+# "what did I still want to do?": answered from what stayed open (core/memory.py, threads)
+_STILL_OPEN = re.compile("|".join((
+    r"\b(?:what|which (?:things?|tasks?|questions?|points?)|anything|something|is there)\b.{0,40}\b(?:still open(?! (?:on|at|now|today|until|in|near)\b)|left open|unfinished|not finished|pending|loose ends?|(?:left|still) to (?:do|finish|decide|find out))\b", r"\bopen threads?\b", r"\bloose ends\b",
+    r"\bwhat (?:did|do) (?:i|we) still (?:have|need|want|mean)\b", r"\bwhat (?:have|did) (?:i|we) (?:not finish|n[eo]t finished|leave open|left open|forget to do|forgotten to do)\b", r"\bwhat was i (?:going|planning|meaning) to\b",
+    r"\bo que\b.{0,30}\b(?:em aberto|pendente|por fazer|falta(?:va|ndo)?|faltou|ficou de)\b", r"\bo que (?:eu )?(?:ainda )?(?:queria|ia|tinha que|tenho que|preciso) (?:ainda )?(?:fazer|terminar|resolver|decidir)\b", r"\b(?:algo|alguma coisa|assuntos?|pendencias?)\b.{0,20}\b(?:em aberto|pendentes?)\b", r"\bpendencias?\b")))
+THREAD_DAYS = 30                               # something older is not brought up
+
+
+def asks_what_is_open(text: str) -> bool:
+    return any(_STILL_OPEN.search(clock.bare(p)) is not None and meant.asks(p) for p in meant.parts(learn._own_words(str(text or "")[:LONGEST])) if len(p) <= 160)
+
+
+def still_open(store, without: str = "", most: int = 5) -> list[dict]:
+    """What the owner still wanted to do and nobody closed, the newest first; not from the open chat, not from long ago."""
+    since = _stamp(_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=THREAD_DAYS))
+    return [t for t in store.threads(since) if t["conversation_id"] != without][:most]
+
+
 def told_in(message: str) -> str:
     """What the owner tells in a message, without what they ask or order."""
+    message = learn._own_words(message)
     return " ".join(p for p in meant.parts(message) if not meant.asks(p)) or meant.dictated(message)
 
 
@@ -170,7 +189,7 @@ def _named(store, text: str, terms: tuple, without: str) -> list[Exchange]:
         if clock.bare(word) not in terms or not store.places([clock.bare(word)], without=without):
             continue
         for e in find(store, Question((clock.bare(word),), ours=False), without, 12):
-            names = {n for m in _CALLED.finditer(e.asked) for n in m.groups() if n}
+            names = {n for m in _CALLED.finditer(learn._own_words(e.asked)) for n in m.groups() if n}
             if word in names or any(word in x.asked and word in names for x in out):
                 out.append(e)
     return list({e.event_id: e for e in out}.values())[:3]

@@ -40,7 +40,7 @@ from .models.hub_client import HubClient
 from .models.registry import ModelRegistry, scan_hf_cache
 from .models.runtime import LlamaServer, resolve_server
 from .record.library import Library
-from .knowledge.gate import TOLD
+from .knowledge.gate import INFERRED, TOLD
 from .knowledge.service import Knowledge
 
 log = logging.getLogger(__name__)
@@ -117,6 +117,8 @@ class Services(QObject):
         from .core.placer import Placer
         self.placer = Placer(self, self)                  # puts the big model back on the card when nobody waits
         self.placer.settled.connect(self.chat.model_is_back)
+        from .past.keeper import Keeper
+        self.keeper = Keeper(self, self)                  # goes over finished chats while nobody is there
         from .browser.controller import BrowserController
         from .decision.runtime import DecisionRuntime
         from .voice.director import SpeechDirector
@@ -159,6 +161,8 @@ class Services(QObject):
         self.tasks.changed.connect(self._notice_task)
         self.chat.message_added.connect(self._notice_chat)
         self.chat.memory_learned.connect(self._notice_memory)
+        self.keeper.kept.connect(self._notice_kept)
+        self.keeper.lasting.connect(lambda fact, chat: self._suggest_notes([fact], INFERRED, chat))
         self.chat.busy_changed.connect(lambda busy: None if busy else self.meaning.soon())
         self.knowledge.changed.connect(lambda _changes: self.meaning.soon())
         self.chat.desk.finished.connect(self._notice_visual)
@@ -207,7 +211,15 @@ class Services(QObject):
         lines = [f"{words.get(c['action'], 'Remembered')}: {c['text']}" for c in changes]
         self.notices.post(SUCCESS, "memory", "Memory updated", "\n".join(lines)[:600], target=TARGETS["memory"])
         facts = [c["text"] for c in changes if c.get("action") == "added" and c.get("kind") == "semantic"]
-        self.knowledge.consider_later(facts, TOLD, self.chat.conversation.id, lambda n: self.notices.post(
+        self._suggest_notes(facts, TOLD, self.chat.conversation.id)
+
+    def _notice_kept(self, facts: int, chats: int) -> None:
+        if facts:
+            self.notices.post(INFO, "memory", "Arnold went over your chats", f"{facts} new {'memory' if facts == 1 else 'memories'} from what you said in {chats} {'chat' if chats == 1 else 'chats'}. "
+                              "Look at them on the Memory page; Forget takes one back.", target=TARGETS["memory"])
+
+    def _suggest_notes(self, facts: list, how: str, source: str) -> None:
+        self.knowledge.consider_later(facts, how, source, lambda n: self.notices.post(
             INFO, "knowledge", "A suggestion for your notes" if n == 1 else f"{n} suggestions for your notes",
             "Arnold learned something your notes do not say. It writes nothing until you accept it.", target=TARGETS["knowledge"]))
 
@@ -252,6 +264,7 @@ class Services(QObject):
         if self.config.get("cortex.enabled", True) and self.runtime.state not in ("starting", "loading"):
             self.cortex.start()           # else once the reasoning model is loaded (CortexRuntime.follow)
         self.meaning.start()
+        self.keeper.start()
         return notes
 
     # -- greeting ----------------------------------------------------------------------
@@ -465,6 +478,7 @@ class Services(QObject):
         self._greet_timer.stop()
         self.selftest.stop()
         self.placer.stop()
+        self.keeper.stop()
         self.chat.stop()
         self.chat.desk.studio.drop()
         self.voice.shutdown()

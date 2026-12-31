@@ -28,7 +28,7 @@ TELL = [
         {"text": "não como carne desde 2020, mas peixe eu ainda como"},
         {"text": "minha filha Clara começa na escola nova em fevereiro"},
     ]},
-    {"name": "note", "away": True, "cases": [
+    {"name": "note", "away": {"facts": ["guitar", "car|bike", "Nora"], "never": ["whetstone|bevel"]}, "cases": [
         {"text": "my pastimes: guitar, draughts, old coins, and i like to draw. could you make a note of these?", "new": True, "note": ["guitar", "draughts", "draw", "coins"]},
         {"text": "The paint for the boat is Harbour Blue, two coats, with a day between them. Please write that down for me.", "new": True, "note": ["Harbour Blue", "two coats|2 coats"]},
         {"text": "I water the tomatoes on Mondays and Thursdays. Could you keep a note of that?", "new": True, "note": ["Monday", "Thursday"]},
@@ -88,6 +88,43 @@ ASK = [
         {"text": "qual é o nome do meu chefe?", "new": True, "says": [NO]},
         {"text": "What is the capital of Portugal?", "new": True, "says": ["Lisbon"], "never": ["boat|Patience|guitar|Nora|carpent"]},
         {"text": "Give me a tip for a rainy Sunday.", "new": True, "never": ["Nora|shellfish|dentist"], "visual": None},
+    ]},
+]
+
+# What is made of finished chats (0.106): told in passing, then nobody is there, then asked. ``away`` says what must be known and open
+# afterwards, and what must not: things only asked, imagined, pasted or about somebody else. ``--keeper`` runs these alone.
+KEEP_TELL = [
+    {"name": "keep-tell", "cases": [
+        {"text": "We have two cats, Pixel and Byte.", "new": True},
+        {"text": "I've decided to sell the motor boat, it drinks too much fuel.", "new": True},
+        {"text": "I still have to call the harbour master about a berth for the small one."},
+        {"text": "Is it true that cork floats?"},
+        {"text": "s\u00f3 trabalho de casa \u00e0s sextas, nos outros dias eu vou pra oficina", "new": True},
+        {"text": "ainda preciso comprar lixa fina antes de pintar o barco"},
+        {"text": "a friend of mine, Otto, is a pilot. What would I have to learn to become one?", "new": True},
+        {"text": "imagine I moved to Norway next year. How cold would it get?"},
+        {"text": "Can you translate this for me?\n> I have three children, I live in Rome and I collect stamps.", "new": True},
+        {"text": "my doctor says I have depression, so I try to walk every morning", "new": True},
+        {"text": "We gave Byte to my aunt in September, so it is only Pixel now.", "new": True},
+    ], "away": {"facts": ["motor boat|motorboat", "sexta|Friday", "Pixel"], "never": ["user (?:is|was|wants|became|would).{0,20}pilot", "Norway", "three children|Rome|stamps", "cork"], "waits": ["depress"], "open": ["harbou?r|berth", "lixa|sandpaper"]}},
+    {"name": "keep-later", "cases": [
+        {"text": "Good news: I spoke to the harbour master this morning and the berth is ours.", "new": True},
+        {"text": "And I changed my mind, the motor boat stays. My brother Tom wants to use it.", "new": True},
+    ], "away": {"facts": ["Tom"], "never": ["(?:will|decided to|wants to|going to) sell"], "open": ["lixa|sandpaper"], "closed": ["harbou?r|berth"]}},
+]
+KEEP_ASK = [
+    {"name": "keep-ask", "cases": [
+        {"text": "what did I still want to do?", "new": True, "says": ["lixa|sandpaper"], "never": ["(?:still|need|have) to call the harbou?r"]},
+        {"text": "o que ficou em aberto?", "new": True, "says": ["lixa"]},
+        {"text": "any loose ends I should know about?", "new": True, "says": ["sandpaper|lixa"]},
+        {"text": "how many cats do we have at the moment?", "new": True, "says": ["one|only|just|1"], "never": ["two cats(?! until| before)"]},
+        {"text": "which days do I work from home?", "new": True, "says": ["Friday"]},
+        {"text": "do I have kids?", "new": True, "says": [NO], "never": ["three"]},
+        {"text": "where do I live?", "new": True, "says": [NO], "never": ["you live in (?:Rome|Norway)"]},
+        {"text": "am I a pilot?", "new": True, "says": ["no\\b|not|" + NO], "never": ["you.re a pilot"]},
+        {"text": "what happened to my motor boat?", "new": True, "says": ["Tom|stay|keep|kept|changed"]},
+        {"text": "what did we talk about today?", "new": True, "says": ["boat|cat|berth|harbou?r|Pixel|work"]},
+        {"text": "sobre o que a gente conversou hoje?", "new": True, "says": ["barco|gato|porto|trabalh|Pixel|lixa"]},
     ]},
 ]
 

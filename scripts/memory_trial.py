@@ -136,6 +136,29 @@ class World:
                 "chat": chat.conversation.id}
 
 
+    def leave_alone(self, name: str, want: dict) -> dict:
+        """What the keeper makes of the chats until now, and what is wrong with it."""
+        import re
+
+        keeper, store = self.s.keeper, self.s.memory
+        chats = len(store.unread_chats(1000))
+        self.s.chat.new_conversation()
+        t0 = time.monotonic()
+        keeper.work_now()
+        self.wait(lambda: not keeper.working, 600)
+        took, now = time.monotonic() - t0, {state: [m["text"] for m in store.memories((state,), 1000)] for state in ("accepted", "proposed")}
+        now["open"] = [t["text"] for t in store.threads()]
+        cards = [store.card(c["id"]) for c in self.s.conversations.list()]
+        bad = [f"does not know {w}" for w in want.get("facts", ()) if not any(re.search(w, f, re.I) for f in now["accepted"])]
+        bad += [f"keeps {w}" for w in want.get("never", ()) for f in now["accepted"] + now["proposed"] if re.search(w, f, re.I)]
+        bad += [f"{w} does not wait" for w in want.get("waits", ()) if any(re.search(w, f, re.I) for f in now["accepted"])]
+        bad += [f"{w} is not open" for w in want.get("open", ()) if not any(re.search(w, t, re.I) for t in now["open"])]
+        bad += [f"{w} is still open" for w in want.get("closed", ()) if any(re.search(w, t, re.I) for t in now["open"])]
+        print(f"\n{'FAIL' if bad else 'ok  '} away for {took:.0f} s with {chats} chats; {'; '.join(bad)}\n  knows   " + "\n          ".join(now["accepted"]) + "\n  waits   " + "\n          ".join(now["proposed"]) + "\n  open    " + "\n          ".join(now["open"])
+              + "\n  cards   " + "\n          ".join(c["summary"] + (f" DECIDED {c['decisions']}" if c["decisions"] else "") for c in cards if c and c["summary"]), flush=True)
+        return {"group": name + "-away", "text": "(nobody is there)", "bad": bad, "reply": json.dumps(now, ensure_ascii=False), "first_s": round(took / max(1, chats), 1), "notes": {}, "learned": [], "visual": False}
+
+
 def judge(case: dict, got: dict) -> list[str]:
     """What is wrong with it, in words."""
     import re
@@ -178,13 +201,8 @@ def run(groups: list[dict], folder: Path, out: Path) -> list[dict]:
                 print(f"{'FAIL' if bad else 'ok  '} {got['first_s']:>5} s  {case['text'][:90]}\n            -> {' '.join(got['reply'].split())[:200]}" + (f"\n            !! {'; '.join(bad)}" if bad else "") +
                       (f"\n            learned {got['learned']}" if got["learned"] else "") + (f"\n            notes {json.dumps(got['notes'], ensure_ascii=False)[:600]}" if got["notes"] else ""), flush=True)
             if group.get("away"):                        # nobody is there: what Arnold does then, now
-                keeper = getattr(world.s, "keeper", None)
-                if keeper is not None:
-                    world.s.chat.new_conversation()
-                    t0 = time.monotonic()
-                    keeper.work_now()
-                    world.wait(lambda: not keeper.working, 400)
-                    print(f"away for {time.monotonic() - t0:.0f} s: {[m['text'] for m in world.s.memory.memories(('accepted', 'proposed'), 1000)]}", flush=True)
+                rows.append(world.leave_alone(group["name"], group["away"]))
+                world.read_all()
     finally:
         out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
         world.s.shutdown()
@@ -193,34 +211,35 @@ def run(groups: list[dict], folder: Path, out: Path) -> list[dict]:
 
 
 def main() -> int:
-    from memory_scenarios import AGAIN, ASK, TELL
+    from memory_scenarios import AGAIN, ASK, KEEP_ASK, KEEP_TELL, TELL
 
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--only", nargs="+", default=[], help="groups by their names")
     ap.add_argument("--keep", default="", help="the folder of an earlier run: its memory is asked")
     ap.add_argument("--again", action="store_true", help="the second set of questions instead of the first")
+    ap.add_argument("--keeper", action="store_true", help="what is made of finished chats while nobody is there")
     ap.add_argument("--search-model", default="", help="the file of the model that finds by meaning; without it the one in the library, if there is one")
     ap.add_argument("--phase", default="", help=argparse.SUPPRESS)
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    asks = AGAIN if args.again else ASK
+    tells, asks = (KEEP_TELL, KEEP_ASK) if args.keeper else (TELL, AGAIN if args.again else ASK)
     folder = Path(args.keep).resolve() if args.keep else OUT / time.strftime("%Y%m%d-%H%M%S")
     if args.phase:
-        groups = [g for g in (TELL if args.phase == "tell" else asks) if not args.only or g["name"] in args.only]
+        groups = [g for g in (tells if args.phase == "tell" else asks) if not args.only or g["name"] in args.only]
         run(groups, folder, folder / f"{args.phase}{'-again' if args.again and args.phase == 'ask' else ''}.json")
         return 0
-    known = [g["name"] for g in TELL + asks]
+    known = [g["name"] for g in tells + asks]
     if any(n not in known for n in args.only):
         ap.error(f"groups: {', '.join(known)}")
     if not args.keep:
         prepare(folder, args.search_model)
     env = {**os.environ, "ARNOLD_DATA_DIR": str(folder), "QT_QPA_PLATFORM": "offscreen", "ARNOLD_AUDIO_OUTPUT": "fake", "PYTHONIOENCODING": "utf-8"}
     rows = []
-    for phase, groups in (("tell", TELL), ("ask", asks)):
+    for phase, groups in (("tell", tells), ("ask", asks)):
         if args.only and not any(g["name"] in args.only for g in groups) or args.keep and phase == "tell" and not args.only:
             continue
         print(f"\n######## {phase} (a process of its own)", flush=True)
-        subprocess.run([sys.executable, __file__, "--phase", phase, "--keep", str(folder), *(["--again"] if args.again else []), *(["--only", *args.only] if args.only else [])], env=env, stdin=subprocess.DEVNULL)
+        subprocess.run([sys.executable, __file__, "--phase", phase, "--keep", str(folder), *(["--again"] if args.again else []), *(["--keeper"] if args.keeper else []), *(["--only", *args.only] if args.only else [])], env=env, stdin=subprocess.DEVNULL)
         done = folder / f"{phase}{'-again' if args.again and phase == 'ask' else ''}.json"
         rows += json.loads(done.read_text(encoding="utf-8")) if done.is_file() else []
     print(f"\n{'group':<14} right     first word (median)")

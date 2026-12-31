@@ -181,6 +181,8 @@ class Evidence(QObject):
 
     def _whose(self, what: str) -> str:
         """The conversation a request belongs to: a visual may be made for one that is no longer open."""
+        if what == "keeper":                             # (not the open one: deleting a chat takes this with it)
+            return self.s.keeper.chat_id
         if what == "studio":
             piece = self.chat.desk.studio.working
             return piece.conversation_id if piece is not None else ""
