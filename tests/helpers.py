@@ -120,6 +120,13 @@ def make_gguf(path: Path, arch: str = "llama", ctx: int = 4096, layers: int = 2,
 
 
 # ---------------------------------------------------------------- fake OpenAI server
+def refused(payload: dict) -> str:
+    """What the real llama-server says about a field it does not take (b12977). Every request in the tests goes through it: 0.104 sent a
+    value it refuses, no test noticed, and the fast way was off in every start."""
+    n = payload.get("dry_penalty_last_n", 0)
+    return "" if 0 <= n <= 2147483647 else f"Field 'dry_penalty_last_n': Value must be between 0 <= value <= 2147483647, but got {n}"
+
+
 class FakeOpenAI:
     """In-process OpenAI-compatible server on 127.0.0.1 recording every request.
 
@@ -167,6 +174,8 @@ class FakeOpenAI:
                         outer.over.set()
                     return self._send(200, json.dumps({"success": outer.control}).encode())
                 outer.over.clear()
+                if refused(payload):
+                    return self._send(400, json.dumps({"error": {"message": refused(payload)}}).encode())
                 mode = outer.behaviour
                 reply = outer.reply
                 if outer.script:                     # per-request replies: text, or an HTTP status code

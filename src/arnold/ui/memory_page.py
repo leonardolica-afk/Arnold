@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetI
                                QWidget)
 
 from ..core.memory import human_bytes
+from ..past import meaning
 from . import theme
 from .forms import Group, SwitchRow
 from .lists import nothing_to_scroll, two_lines
@@ -66,9 +67,19 @@ class MemoryPage(QWidget):
         self._debounce.setSingleShot(True)
         self._debounce.setInterval(220)
         self._debounce.timeout.connect(self.refresh)
-        outer.addWidget(self.q)
+        self.btn_get = button("", None, self._get_model)       # beside the search: a row of its own takes the lists' room in a low window
+        search = QHBoxLayout()
+        search.setSpacing(8)
+        search.addWidget(self.q, 1)
+        search.addWidget(self.btn_get)
+        outer.addLayout(search)
         self.summary = label("", "faint")
         outer.addWidget(self.summary)
+        finder = getattr(services, "meaning", None)
+        if finder is not None:
+            finder.changed.connect(self._follow_finder)
+            services.downloads.job_changed.connect(lambda _id: self._follow_finder())
+        self._follow_finder()
 
         cols = QHBoxLayout()
         cols.setSpacing(theme.GAP_L)
@@ -111,6 +122,23 @@ class MemoryPage(QWidget):
             self.past_api.setEnabled(self.recall.isChecked() and self.past.isChecked())
         except RuntimeError:                     # the page is gone; its subscription outlives it
             pass
+
+    def _follow_finder(self) -> None:
+        """The search by meaning needs a small model. Without it this page offers it; nothing is fetched by itself."""
+        finder = getattr(self.s, "meaning", None)
+        try:
+            job = self.s.downloads.active_job_for(meaning.REPO, meaning.REVISION, meaning.FILE) if finder is not None else None
+            self.btn_get.setVisible(finder is not None and finder.wanted() and finder.model() is None)
+            self.btn_get.setEnabled(job is None)
+            share = job.fraction if job is not None else None
+            self.btn_get.setText(f"Search model: {share:.0%}" if share is not None else "Search model: waiting" if job is not None else f"Get the search model ({meaning.SIZE // 10 ** 6} MB)")
+            self.btn_get.setToolTip("Finds what you said when you ask in other words, or in another language. It runs on the processor of this computer and sends nothing.")
+        except RuntimeError:                     # the page is gone; its subscription outlives it
+            pass
+
+    def _get_model(self) -> None:
+        self.s.downloads.request(meaning.REPO, meaning.REVISION, meaning.FILE, meaning.SIZE, meaning.SHA256, "apache-2.0")
+        self._follow_finder()
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)

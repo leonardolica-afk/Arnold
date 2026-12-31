@@ -128,12 +128,23 @@ def asks(text: str, here: Iterable[dict] = (), now: Optional[_dt.datetime] = Non
     return Question(terms, span, last=not terms and span is None, ours=ours or earlier)
 
 
+def told_in(message: str) -> str:
+    """What the owner tells in a message, without what they ask or order."""
+    return " ".join(p for p in meant.parts(message) if not meant.asks(p)) or meant.dictated(message)
+
+
+def by_event(store, shares: dict[int, float], question: Optional[Question] = None, without: str = "") -> list[Exchange]:
+    """The exchanges that were found by their meaning, the nearest first: not of the open chat, of the time that was named, and none that
+    asked the same thing itself."""
+    since, until = (_stamp(question.span.start), _stamp(question.span.end)) if question and question.span else ("", "")
+    return [e for e in _read(store, dict(sorted(shares.items(), key=lambda x: -x[1]))) if e.conversation_id != without and since <= e.ts < (until or "9999") and asks(e.asked) is None]
+
+
 def told(store, text: str, without: str = "") -> list[Exchange]:
     """What the owner told once and a question needs now, though it does not speak of an earlier talk ("what's my boat called?").
     Only what they said themselves counts, not what they asked. The bar is higher when the question is not about them."""
     own = meant.about_owner(text)
-    terms = _terms(clock.bare(learn._own_words(str(text or "")[:LONGEST])).replace("\u2019", "'"), None)
-    terms = tuple(t for t in terms if t not in _ASKS_A_NAME)
+    terms = tuple(t for t in subject(text) if t not in _ASKS_A_NAME)
     if not terms:
         return []
     known = _named(store, text, terms, without)
@@ -141,8 +152,7 @@ def told(store, text: str, without: str = "") -> list[Exchange]:
         return known
     stems, out = {stem(t) for t in terms}, []
     for e in find(store, Question(terms, ours=False), without, 12, LEAST if own else SURE):
-        said = " ".join(p for p in meant.parts(e.asked) if not meant.asks(p)) or meant.dictated(e.asked)
-        if {stem(w) for w in _words(clock.bare(said))} & stems:
+        if {stem(w) for w in _words(clock.bare(told_in(e.asked)))} & stems:
             out.append(e)
     return out[:3]
 
@@ -170,6 +180,11 @@ def _terms(plain: str, span: Optional[clock.Span]) -> tuple[str, ...]:
     if span is not None:
         plain = plain.replace(span.words, " ")
     return tuple(dict.fromkeys(w for w in _words(plain) if (len(w) > 2 or len(w) == 2 and re.search(r"\d", w)) and w not in _NOT_A_TERM))[:12]
+
+
+def subject(text: str) -> tuple[str, ...]:
+    """The words of a text that say what it is about."""
+    return _terms(clock.bare(learn._own_words(str(text or "")[:LONGEST])).replace("\u2019", "'"), None)
 
 
 def _stamp(moment: Optional[_dt.datetime]) -> str:

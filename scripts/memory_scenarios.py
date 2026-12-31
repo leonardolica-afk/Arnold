@@ -55,7 +55,7 @@ ASK = [
     {"name": "ask-en", "cases": [
         {"text": "are there any pastimes of mine you know of?", "new": True, "says": ["guitar|draught|draw|coin"]},
         {"text": "What do I do for fun?", "new": True, "says": ["guitar|draught|draw|coin"]},
-        {"text": "which instruments do I play?", "new": True, "says": ["guitar"]},
+        {"text": "which instruments do I play?", "new": True, "says": ["guitar", "cello|violoncel"]},
         {"text": "What's my boat called?", "new": True, "says": ["Patience"]},
         {"text": "which wood did I pick for the hull?", "new": True, "says": ["larch"]},
         {"text": "how do I usually get around?", "new": True, "says": ["bike|bicycle|cycl"], "never": ["haven.?t told"]},
@@ -88,5 +88,46 @@ ASK = [
         {"text": "qual é o nome do meu chefe?", "new": True, "says": [NO]},
         {"text": "What is the capital of Portugal?", "new": True, "says": ["Lisbon"], "never": ["boat|Patience|guitar|Nora|carpent"]},
         {"text": "Give me a tip for a rainy Sunday.", "new": True, "never": ["Nora|shellfish|dentist"], "visual": None},
+    ]},
+]
+
+# The same things once more, in words that were written after the code and are never used to tune it: ``--again`` asks these.
+AGAIN = [
+    {"name": "again-en", "cases": [
+        {"text": "remind me, what's that thing in my garage called?", "new": True, "says": ["Patience|boat"]},
+        {"text": "what material did I settle on for the outside of the boat, and why?", "new": True, "says": ["larch", "heavy"]},
+        {"text": "who visits me in the summer?", "new": True, "says": ["Nora"]},
+        {"text": "I'm making paella for my sister, anything to watch out for?", "new": True, "says": ["shellfish|seafood|shrimp|prawn|mussel"]},
+        {"text": "do I own a car?", "new": True, "says": ["sold|bike|no longer|don.t|anymore"]},
+        {"text": "which of my cats causes more trouble?", "new": True, "says": ["Pixel"]},
+        {"text": "why did I get a new desk?", "new": True, "says": ["back|sit"]},
+        {"text": "where did I leave my bicycle?", "new": True, "says": ["shed"]},
+        {"text": "I need to get onto the roof, what did I do with the thing I climb on?", "new": True, "says": ["neighbou?r"]},
+        {"text": "how many coats does the boat need?", "new": True, "says": ["two|2"]},
+        {"text": "is today a watering day for my tomatoes?", "new": True, "says": ["Monday|Thursday"]},
+        {"text": "what music do I make?", "new": True, "says": ["guitar|cello"]},
+        {"text": "what machine cuts wood in my workshop?", "new": True, "says": ["band saw|Meridian"]},
+        {"text": "how should I set my oven for a loaf?", "new": True, "says": ["15|lower"]},
+        {"text": "where was I raised?", "new": True, "says": ["town|sea"]},
+    ]},
+    {"name": "again-pt", "cases": [
+        {"text": "que madeira eu escolhi pro barco?", "new": True, "says": ["lari[c\u00e7]|larch|lar[i\u00ed]cio|alerce"]},
+        {"text": "a Clara muda de escola quando?", "new": True, "says": ["fevereiro"]},
+        {"text": "o que minha irm\u00e3 n\u00e3o pode comer?", "new": True, "says": ["marisco|crust\u00e1ceo|frutos do mar|camar"]},
+        {"text": "que cor vai ser o barco?", "new": True, "says": ["Harbour Blue|azul"]},
+        {"text": "a que horas meu dentista atende?", "new": True, "says": ["manh\u00e3"]},
+        {"text": "eu como peixe?", "new": True, "says": ["sim|come|peixe"], "never": ["n\u00e3o come peixe"]},
+        {"text": "com o que eu trabalho?", "new": True, "says": ["carpint|marcen|m\u00f3veis"]},
+    ]},
+    {"name": "again-never", "cases": [
+        {"text": "when is my wedding anniversary?", "new": True, "says": [NO]},
+        {"text": "what did I name my motorbike?", "new": True, "says": [NO], "never": ["Patience|Pixel|Byte"]},
+        {"text": "what's my dog called?", "new": True, "says": [NO + "|cats"], "never": ["your dog(?:'s| is)? (?:called )?(?:Pixel|Byte)"]},
+        {"text": "did we ever talk about buying a house?", "new": True, "says": [NO]},
+        {"text": "em que cidade minha m\u00e3e mora?", "new": True, "says": [NO]},
+        {"text": "how do I boil an egg?", "new": True, "never": ["Patience|Nora|larch|tomato"]},
+        {"text": "why is the sky blue?", "new": True, "never": ["Harbour|boat|paint"]},
+        {"text": "what is the best wood for a cutting board?", "new": True, "never": ["Nora|Pixel|told me|you said"]},
+        {"text": "qual a diferen\u00e7a entre um gato e uma lebre?", "new": True, "never": ["Pixel|Byte"]},
     ]},
 ]

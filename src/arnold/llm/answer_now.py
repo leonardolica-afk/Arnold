@@ -24,7 +24,8 @@ _FAMILIES = re.compile(r"(?i)muse[-_. ]?glimmer")         # Muse Spark has a tem
 LINE = "\n"                                               # the opening the chat uses: it puts no word in the model's mouth
 # Without a thought before it this model copied its last reply word for word, twice in a row (scripts/memory_trial.py, 2026-12-30). llama.cpp's
 # DRY sampler makes a run of words that stands in the prompt already less likely the longer it gets; up to ten tokens stay free: names, titles.
-OWN_WORDS = {"dry_multiplier": 0.8, "dry_base": 1.75, "dry_allowed_length": 10, "dry_penalty_last_n": -1}
+# 8192: as far back as the instructions reach. This server refuses -1, "the whole context" elsewhere, and then every message was thought about.
+OWN_WORDS = {"dry_multiplier": 0.8, "dry_base": 1.75, "dry_allowed_length": 10, "dry_penalty_last_n": 8192}
 _BLANK_LINES = re.compile(r"\A(?:[^\S\n]*\n)+")           # whole empty lines only: the indentation of a first line stays
 
 

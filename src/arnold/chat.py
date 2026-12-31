@@ -187,6 +187,7 @@ class ChatSession(QObject):
         self._waits = False                               # ... and this turn waits for it
         self._begun = self._no_opening = False            # this request's reply is begun for the model; that brought nothing before
         self._told = ""                                   # what the model was told beside the message: a begun reply may not read it out
+        self._plain_begin = False                         # the server refused the fields that keep a begun reply from repeating
         self._empties = 0                                 # turns in a row in which a begun reply brought nothing, twice each
         self._no_effort: set[str] = set()                 # API models that refused the word about thinking, until the next start
         self._think_timer = self._timer(self.answer_now)   # reasoning.think_limit_s after the thinking began
@@ -2165,7 +2166,7 @@ class ChatSession(QObject):
         if self._begun:
             self._told = answer_now.told(messages, str((self.conversation.find(self._user_id) or {}).get("content") or ""))
             extra, budget, messages = no_thinking(), max_tokens, answer_now.begin(messages, answer_now.LINE)
-            extra.update(answer_now.OWN_WORDS)
+            extra.update({} if self._plain_begin else answer_now.OWN_WORDS)
         if endpoint.kind == "local" and stream and not small:
             extra["return_progress"] = True
             woken = getattr(self.s.runtime, "woken", None)
@@ -2554,11 +2555,12 @@ class ChatSession(QObject):
             # moment ended the way until the next start, and every message after it was thought about for seconds.
             ctx = self._turn_ctx if self._turn_ctx is not None else {}
             if result.get("kind") == "bad_request":
-                self._no_opening = True
+                self._plain_begin, self._no_opening = True, self._plain_begin
+                log.warning("the server refused a begun reply: %s", str(result.get("error") or "")[:300])
             elif ctx.get("empty"):
                 ctx["thinks"], self._empties = True, self._empties + 1
                 self._no_opening = self._empties >= EMPTY_TURNS
-            ctx["empty"] = True
+            ctx["empty"] = ctx.get("empty") or result.get("kind") != "bad_request"
             log.info("a begun reply brought nothing; %s", "asking the usual way until the next start" if self._no_opening else "it may think this once" if ctx.get("thinks") else "once more")
             message["content"] = ""
             self._start_request(*last)

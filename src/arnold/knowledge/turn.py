@@ -40,7 +40,7 @@ def may_read(services, reader: str, kind: str) -> bool:
     return kind == "local" or bool(cfg.get("privacy.share_profile_with_api")) and bool(cfg.get("knowledge.share_with_api", False))
 
 
-def passages(services, asked: str, messages: list[dict], tight: bool = False) -> list[Passage]:
+def passages(services, asked: str, messages: list[dict], tight: bool = False, near: bool = True) -> list[Passage]:
     """What this turn is given: by its subject, with the message before when it only goes on ("and in Blender?"), or the sources
     of the last reply when the owner asks for them."""
     index = services.knowledge.index
@@ -55,6 +55,10 @@ def passages(services, asked: str, messages: list[dict], tight: bool = False) ->
     if not found and len(asked.split()) <= 9 and _GOES_ON.search(asked):
         before = next((str(m.get("content") or "") for m in reversed(messages) if m.get("role") == "user" and m.get("content") != asked), "")
         found = recall.find(index, f"{before} {asked}", room, name) if before else []
+    finder = getattr(services, "meaning", None)
+    if near and finder is not None and len(found) < 3 and not recall.asks_portrait(asked):
+        there = {(p.path, p.heading) for p in found}     # the same in other words: "what do I do for a living?", "I am a carpenter"
+        found = [*found, *(p for p in recall.at(index, [n.ref for n in finder.about(asked, ("note",))], recall.TIGHT_ROOM) if (p.path, p.heading) not in there)]
     return found
 
 
@@ -86,7 +90,7 @@ def for_drawing(services, kind: str, drawn: str, messages: list[dict]) -> tuple[
     if not may_read(services, "core", kind):
         return "", []
     try:
-        found = passages(services, drawn, messages)
+        found = passages(services, drawn, messages, near=False)
     except Exception:  # noqa: BLE001 - as above: it is drawn without them
         log.exception("the notes could not be read for a drawing")
         found = []

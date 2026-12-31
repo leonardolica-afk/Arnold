@@ -3,6 +3,7 @@
     .venv\\Scripts\\python.exe scripts\\memory_trial.py                       everything: tell, note, wait, restart, ask (several minutes)
     .venv\\Scripts\\python.exe scripts\\memory_trial.py --only note ask-en    some groups (see scripts/memory_scenarios.py)
     .venv\\Scripts\\python.exe scripts\\memory_trial.py --keep <folder>       go on with the data of an earlier run (asks only, by default)
+    .venv\\Scripts\\python.exe scripts\\memory_trial.py --again               ... and the second set of questions, which the code was never tuned on
 
 One process tells and orders, a second one asks: what is answered then was really kept on the disk. Each case is judged by code: words the
 reply must or must not have, facts in the memory, notes in the vault, no drawing where none was asked for. For every case that
@@ -43,7 +44,7 @@ class NoKeyring:
         return None
 
 
-def prepare(folder: Path) -> None:
+def prepare(folder: Path, search_model: str = "") -> None:
     """The settings that say how the models are loaded and asked, the list of models, and the invented notes."""
     from memory_scenarios import NOTES
 
@@ -55,6 +56,7 @@ def prepare(folder: Path) -> None:
     config["reasoning"].update(mode="local", effort="medium")
     config.update(schema=whole.get("schema", 1), general={"greet_on_start": False, "autoload_model": False}, voice={"output": False, "input": False},
                   search={"mode": "off"}, knowledge={"path": str(folder / "notes")})
+    config["memory"] = {"meaning_model": search_model}
     config["performance"].update(sleep=False, step_back=False)
     (folder / "config.json").write_text(json.dumps(config), encoding="utf-8")
     for name, text in NOTES.items():
@@ -92,7 +94,18 @@ class World:
         if s.config.get("cortex.enabled", True):
             self.wait(s.cortex.ready, 90)
         self.wait(lambda: s.knowledge.ready, 20)
-        print(f"models ready: {s.runtime.load_info.get('gpu_layers')} layers on the card, small model {'ready' if s.cortex.ready() else 'NOT ready'}", flush=True)
+        self.read_all()
+        print(f"models ready: {s.runtime.load_info.get('gpu_layers')} layers on the card, small model {'ready' if s.cortex.ready() else 'NOT ready'}, search by meaning {'on' if s.meaning.ready() else 'off'}", flush=True)
+
+    def read_all(self) -> None:
+        """Until the search by meaning has read everything: in the app that happens in the pauses."""
+        m = getattr(self.s, "meaning", None)
+        if m is None or m.no_model:
+            return
+        self.wait(lambda: m.server.state in ("ready", "failed"), 60)
+        m._timer.start(0)
+        self.wait(lambda: False, 0.3)
+        self.wait(lambda: not m.waiting and not m._working and not m._timer.isActive(), 60)
 
     def wait(self, done, seconds: float) -> bool:
         end = time.monotonic() + seconds
@@ -115,6 +128,8 @@ class World:
         reply = chat.conversation.messages[-1]
         from arnold.visual import records
 
+        if chat._no_opening or chat._plain_begin:
+            print("!! the server refused begun replies: every message is thought about now, the times below are not Arnold's usual ones", flush=True)
         return {"reply": reply.get("content") or "", "first_s": round((first[0] if first else time.monotonic()) - t0, 1), "took_s": round(time.monotonic() - t0, 1),
                 "visual": bool(records.of(reply)), "by": reply.get("backend"), "past": bool(reply.get("past")), "knowledge": [k["name"] for k in reply.get("knowledge") or []],
                 "notes": {name: sorted(lines - before.get(name, set())) for name, lines in lines_of(vault).items() if lines - before.get(name, set())}, "learned": sorted({m["text"] for m in self.s.memory.memories(("accepted", "proposed"), 1000)} - facts),
@@ -178,32 +193,35 @@ def run(groups: list[dict], folder: Path, out: Path) -> list[dict]:
 
 
 def main() -> int:
-    from memory_scenarios import ASK, TELL
+    from memory_scenarios import AGAIN, ASK, TELL
 
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--only", nargs="+", default=[], help="groups by their names")
     ap.add_argument("--keep", default="", help="the folder of an earlier run: its memory is asked")
+    ap.add_argument("--again", action="store_true", help="the second set of questions instead of the first")
+    ap.add_argument("--search-model", default="", help="the file of the model that finds by meaning; without it the one in the library, if there is one")
     ap.add_argument("--phase", default="", help=argparse.SUPPRESS)
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    asks = AGAIN if args.again else ASK
     folder = Path(args.keep).resolve() if args.keep else OUT / time.strftime("%Y%m%d-%H%M%S")
     if args.phase:
-        groups = [g for g in (TELL if args.phase == "tell" else ASK) if not args.only or g["name"] in args.only]
-        run(groups, folder, folder / f"{args.phase}.json")
+        groups = [g for g in (TELL if args.phase == "tell" else asks) if not args.only or g["name"] in args.only]
+        run(groups, folder, folder / f"{args.phase}{'-again' if args.again and args.phase == 'ask' else ''}.json")
         return 0
-    known = [g["name"] for g in TELL + ASK]
+    known = [g["name"] for g in TELL + asks]
     if any(n not in known for n in args.only):
         ap.error(f"groups: {', '.join(known)}")
     if not args.keep:
-        prepare(folder)
+        prepare(folder, args.search_model)
     env = {**os.environ, "ARNOLD_DATA_DIR": str(folder), "QT_QPA_PLATFORM": "offscreen", "ARNOLD_AUDIO_OUTPUT": "fake", "PYTHONIOENCODING": "utf-8"}
     rows = []
-    for phase, groups in (("tell", TELL), ("ask", ASK)):
+    for phase, groups in (("tell", TELL), ("ask", asks)):
         if args.only and not any(g["name"] in args.only for g in groups) or args.keep and phase == "tell" and not args.only:
             continue
         print(f"\n######## {phase} (a process of its own)", flush=True)
-        subprocess.run([sys.executable, __file__, "--phase", phase, "--keep", str(folder), *(["--only", *args.only] if args.only else [])], env=env, stdin=subprocess.DEVNULL)
-        done = folder / f"{phase}.json"
+        subprocess.run([sys.executable, __file__, "--phase", phase, "--keep", str(folder), *(["--again"] if args.again else []), *(["--only", *args.only] if args.only else [])], env=env, stdin=subprocess.DEVNULL)
+        done = folder / f"{phase}{'-again' if args.again and phase == 'ask' else ''}.json"
         rows += json.loads(done.read_text(encoding="utf-8")) if done.is_file() else []
     print(f"\n{'group':<14} right     first word (median)")
     for name in dict.fromkeys(r["group"] for r in rows):

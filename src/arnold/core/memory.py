@@ -129,6 +129,16 @@ CREATE TABLE IF NOT EXISTS memory_use (
 );
 """
 
+# 0.105: what a text means, as numbers of the search model (past/meaning.py). ``mark``: a fingerprint of the text they were made of. They go
+# with what they belong to, whichever way it goes. ``ref``: the event of the question (said, asked, replied), the memory, or a note's passage.
+_MEANING = """
+CREATE TABLE IF NOT EXISTS meaning (kind TEXT NOT NULL, ref TEXT NOT NULL, mark TEXT NOT NULL, v BLOB NOT NULL, PRIMARY KEY (kind, ref)) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS meaning_of_event AFTER DELETE ON events
+BEGIN DELETE FROM meaning WHERE kind IN ('said', 'asked', 'replied') AND ref = CAST(old.id AS TEXT); END;
+CREATE TRIGGER IF NOT EXISTS meaning_of_memory AFTER DELETE ON memories
+BEGIN DELETE FROM meaning WHERE kind = 'fact' AND ref = CAST(old.id AS TEXT); END;
+"""
+
 # The events that may be forgotten, least needed first. Never: what an accepted or proposed memory came from,
 # Arnold's own records (self.*), the last day. First what holds nothing (a failed reply, a task's start once
 # its end repeats the goal); then the oldest month first (deleting by age empties whole pages), and in it the
@@ -212,6 +222,7 @@ class MemoryStore:
     def __init__(self, path: Optional[Path] = None, max_bytes: int = BRAIN_MAX_BYTES) -> None:
         self.path = path or (data_dir() / ".Brain" / "arnold.db")
         self._max_bytes = int(max_bytes)       # 0: no cap
+        self.meaning_changes = 0               # whoever keeps the meanings in memory reads them again when this moves
         self._after_pass: Optional[int] = None   # the size a finished pass left (the next one waits for growth)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(str(self.path))
@@ -230,7 +241,7 @@ class MemoryStore:
         if version < 1:
             # one transaction: either the whole schema exists afterwards or none of it
             self._db.executescript("BEGIN;" + _SCHEMA_V1 + "PRAGMA user_version = 1; COMMIT;")
-        self._db.executescript("BEGIN;" + _USE_TABLES + "COMMIT;")
+        self._db.executescript("BEGIN;" + _USE_TABLES + _MEANING + "COMMIT;")
         # later versions: `if version < 2: ...`
 
     @property
@@ -383,6 +394,41 @@ class MemoryStore:
                                   "AND ts >= ? AND ts < ? ORDER BY ts DESC, id DESC", (without, since, until or "9999")):
             chats.setdefault(r["conversation_id"], []).append(r["id"])
         return [ids[::-1] for ids in list(chats.values())[:most]]
+
+    def said_since(self, event_id: int, most: int = 300) -> list[tuple[int, str, int, str]]:
+        """``(event, kind, event of its question, text)`` of what was said after an event, in order."""
+        return [tuple(r) for r in self._db.execute(
+            "SELECT e.id, e.kind, CASE WHEN e.kind = 'chat.user' THEN e.id ELSE (SELECT MAX(u.id) FROM events u WHERE u.conversation_id = e.conversation_id "
+            "AND u.kind = 'chat.user' AND u.id < e.id) END, e.text FROM events e WHERE e.id > ? AND e.kind IN ('chat.user', 'chat.assistant') AND e.conversation_id <> '' "
+            "ORDER BY e.id LIMIT ?", (int(event_id), int(most)))]
+
+    # -- what a text means (past/meaning.py) --------------------------------------------------------
+    def meanings(self) -> list[tuple[str, str, bytes]]:
+        return [tuple(r) for r in self._db.execute("SELECT kind, ref, v FROM meaning")]
+
+    def meaning_marks(self, kinds: Iterable[str]) -> dict[tuple[str, str], str]:
+        kinds = list(kinds)
+        return {(r[0], r[1]): r[2] for r in self._db.execute(f"SELECT kind, ref, mark FROM meaning WHERE kind IN ({','.join('?' * len(kinds))})", kinds)}
+
+    def keep_meanings(self, rows: Iterable[tuple[str, str, str, bytes]]) -> None:
+        with self._db:
+            # (a chat may have been deleted while its texts were being read: nothing of it may come back)
+            self._db.executemany("INSERT OR REPLACE INTO meaning(kind, ref, mark, v) SELECT ?1, ?2, ?3, ?4 WHERE ?1 = 'note' OR ?1 = 'fact' AND EXISTS (SELECT 1 FROM memories WHERE id = CAST(?2 AS INTEGER)) "
+                                 "OR EXISTS (SELECT 1 FROM events WHERE id = CAST(?2 AS INTEGER) AND ?1 <> 'fact')", rows)
+        self.meaning_changes += 1
+
+    def drop_meanings(self, keys: Iterable[tuple[str, str]]) -> None:
+        with self._db:
+            self._db.executemany("DELETE FROM meaning WHERE kind = ? AND ref = ?", keys)
+        self.meaning_changes += 1
+
+    def meanings_by(self, model: str) -> None:
+        """The numbers of one model say nothing to another: with a new one everything is read again."""
+        if self._meta("meaning.model") != model:
+            with self._db:
+                self._db.execute("DELETE FROM meaning")
+            self._set_meta("meaning.model", model)
+            self.meaning_changes += 1
 
     def exchanges(self) -> int:
         return int(self._db.execute("SELECT COUNT(*) FROM events WHERE kind = 'chat.user'").fetchone()[0])

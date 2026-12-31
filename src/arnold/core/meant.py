@@ -38,6 +38,8 @@ _ANYBODY = re.compile(r"^\W*(?:arnold,? |hey,? |so,? |and |e )*(?:how (?:do|can|
                       r"|(?:can|could|would|will) you\b(?!.*\b(?:remember|know|remind)\b)|(?:where|what) (?:can|could) (?:i|we)\b|(?:show|give|tell|teach|help|explain|write|make|draw|find) (?:me|us)\b"
                       r"(?!.*\b(?:my|our|about me)\b)|como (?:eu )?(?:fa[cç]o|posso|consigo|devo)\b(?!.*\b(?:meus?|minhas?)\b)|onde (?:eu )?posso\b)", _F)
 _ADVICE = re.compile(r"\b(?:should|can|could|may|might|shall|need|would|better|ideas?|tips?|advice|recommend\w*|suggest\w*|devo|posso|poderia|preciso|deveria|dicas?|ideias?|sugest\w+|recomend\w+)\b", _F)
+_FOR_ME = re.compile(r"\b(?:tell|show|give|remind|teach|help|let|explain (?:it |this |that )?to) (?:me|us)\b|\bme (?:lembr[ae]|dig[ao]|diz|cont[ae]|expli\w+|fal[ae]|mostr[ae]|ajud[ae]|d[\u00ea\u00e1])\b", _F)
+_ONLY_WORDS = re.compile(r"^\W*(?:please |por favor,? )?(?:translate|traduz\w*|how do (?:you|i|we) say|como se (?:diz|fala)|como (?:eu )?(?:digo|falo))\b", _F)
 _KNOWS = re.compile(r"\b(?:remind me|do you (?:still )?(?:know|remember|recall)|you know (?:what|which|where|when|how|if|who)|me lembr[ae]|voc[eê] (?:sabe|lembra)|sabe (?:se|qual|quais|onde|quando|quem|o que))\b", _F)
 
 _ORDER = re.compile(rf"^\W*{_LEAD}(?:{_TURN}|(?:tell|explain|show|give|write|draw|find|look|search|translate|summari[sz]e|compare|help|let'?s|let me|plan|"
@@ -72,6 +74,17 @@ def asked_for(text: str) -> str:
     return text if len(kept) == len(found) else " ".join(kept)
 
 
+def first_person(text: str) -> bool:
+    """Does the owner speak of themself in it at all ("can I eat this?")? "Tell me about the war" does not."""
+    return _FIRST.search(_FOR_ME.sub(" ", text or "")) is not None
+
+
+def open_question(text: str) -> bool:
+    """Is something asked in it whose answer may lie in what the owner told? Not in a remark, in what they dictate, or in words that are only
+    to be translated."""
+    return any(asks(p) for p in parts(text)) and not dictated(text) and _ONLY_WORDS.match(text) is None
+
+
 _DICTATES = re.compile(r"^.{0,60}?\b(?:notes?|notas?|remember|forget|keep in mind|lembr\w+|esque\w+|anot\w+)\b[^:.?!]{0,30}?(?:\bthat\b|\bsaying\b|\bdizendo(?: que)?\b|\bque\b|:)\s+(.{4,})", _F | re.S)
 
 
@@ -86,6 +99,6 @@ def about_owner(text: str) -> bool:
     told is looked up, and where nothing is known it is said, not guessed. Advice ("what should I wear?") is another matter: it needs
     the few facts that fit it (``learn.relevant_facts``), not all that is known."""
     for p in parts(text):
-        if len(p) <= 400 and (_QUESTION.search(p) or _KNOWS.search(p)) and _FIRST.search(p) and not _ANYBODY.search(p) and not _ADVICE.search(p):
+        if len(p) <= 400 and (_QUESTION.search(p) or _KNOWS.search(p)) and first_person(p) and not _ANYBODY.search(p) and not _ADVICE.search(p):
             return True
     return False

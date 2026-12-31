@@ -98,6 +98,9 @@ class Services(QObject):
         self.cortex.follow(self.runtime)          # after the reasoning model loads; off the GPU while one loads
         self._govern(self.runtime, CORE)
         self._govern(self.cortex.server, CORTEX)
+        from .past.meaning import Meaning
+
+        self.meaning = Meaning(self, self)        # finds what means the same (a small search model on the processor)
         self.config.subscribe(self._on_config_changed)
         from .chat import ChatSession  # after the stores exist
 
@@ -156,6 +159,8 @@ class Services(QObject):
         self.tasks.changed.connect(self._notice_task)
         self.chat.message_added.connect(self._notice_chat)
         self.chat.memory_learned.connect(self._notice_memory)
+        self.chat.busy_changed.connect(lambda busy: None if busy else self.meaning.soon())
+        self.knowledge.changed.connect(lambda _changes: self.meaning.soon())
         self.chat.desk.finished.connect(self._notice_visual)
         self.chat.desk.gave_up.connect(lambda _c, _m, reason: n.post(WARNING, "visual", "A visual could not be made", reason))
         self.decision.state_changed.connect(
@@ -180,6 +185,7 @@ class Services(QObject):
             return
         self._notified_jobs.add(mark)
         if job.state == COMPLETED:
+            self.meaning.start()                  # (if this was its model)
             self.notices.post(SUCCESS, "download", f"Download finished: {job.filename}", job.repo_id)
         elif job.state == FAILED:
             self.notices.post(ERROR, "download", f"Download failed: {job.filename}", job.error or job.detail,
@@ -245,6 +251,7 @@ class Services(QObject):
                 notes.append(f"Loading the last local model: {message}" if ok else f"Model not loaded: {message}")
         if self.config.get("cortex.enabled", True) and self.runtime.state not in ("starting", "loading"):
             self.cortex.start()           # else once the reasoning model is loaded (CortexRuntime.follow)
+        self.meaning.start()
         return notes
 
     # -- greeting ----------------------------------------------------------------------
@@ -319,6 +326,11 @@ class Services(QObject):
         if key == "memory.brain_max_gb":
             self.memory.max_bytes = self._brain_cap()
             self.memory.fit()                     # a lower cap forgets at once
+        if key in ("memory.meaning", "memory.meaning_model", "memory.recall"):
+            if self.meaning.wanted():
+                self.meaning.start()
+            else:
+                self.meaning.stop()
         if key == "cortex.enabled":
             if self.config.get("cortex.enabled", True):
                 self.cortex.start()
@@ -459,6 +471,7 @@ class Services(QObject):
         self.browser.shutdown()
         self.decision.shutdown()
         self.cortex.shutdown()
+        self.meaning.shutdown()
         self.downloads.shutdown()
         self.hub.shutdown()
         self._pending_load = None

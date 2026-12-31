@@ -133,3 +133,9 @@ def test_a_question_that_shares_no_word_gets_all_the_facts_and_one_that_does_get
     assert learn.relevant_facts(facts, "do I have hobbies?") == facts
     assert learn.relevant_facts(facts, "where do I live again?") == [facts[1]]
     assert learn.relevant_facts(facts, "what is the capital of Peru?") == []
+
+
+@pytest.mark.parametrize("text, own", [("remind me how photosynthesis works", False), ("me lembre como funciona a infla\u00e7\u00e3o", False), ("remind me what my boat is called", True), ("me lembra qual \u00e9 o nome do meu barco", True),
+                                       ("remind me what we chose", True), ("do you remember me?", True)])
+def test_who_is_told_is_not_who_it_is_about(text, own):
+    assert meant.about_owner(text) is own

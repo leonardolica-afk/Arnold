@@ -109,6 +109,8 @@ Each step must end with:
   What stands in it is private: never into code, tests, documents or commits.
 - Since 0.104: `core/meant.py` (told, asked or ordered?). A new rule that acts on words of a message reads `meant.asked_for(text)`, not the whole message, or a remark sets it off.
   `scripts/memory_trial.py` asks the real models about an invented person (user-triggered, own folder); add a scenario there for every fault of this kind.
+- Since 0.105: `past/meaning.py` (search by meaning; a third llama-server, processor only). Ask it through `about` (bars, nothing for a remark) or `near`; it may be missing or late, so words must be
+  enough. A new kind of text it keeps needs a trigger that deletes its numbers. A request field that only the real server judges goes into `tests/helpers.refused`, and after a change of one the trial runs again.
 - Since 0.88: `llm/answer_now.py` (begins the reply for a model whose thinking llama.cpp cannot end; used by `ChatSession._begins`, trial in
   `scripts/answer_now_trial.py`; since 0.89 also for what `thinking.at_once` calls easy). `/v1/...control` answers "success" for such a model and does nothing.
 - Since 0.87: `core/abilities.py` (what Arnold can and cannot do, one line each with its state now; a new ability or switch needs its line here

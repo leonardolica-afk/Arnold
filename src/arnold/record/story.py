@@ -406,17 +406,19 @@ CHAPTERS = (
                 "So we made a plan of seven steps, the easiest first, and the first one is a door that shuts. You can take a chat off the record, and then nothing of it stays with me. "
                 "The second step opened the book. Ask me what we decided, and I look it up, tell you the day, and show you the page. If it is not there, I say that it is not there. "
                 "Then I gave a reply that made no sense, and nobody could look up why. So the way each reply came about is written down now too, thoughts and drawings and all. That book is not for me. It is for whoever has to mend me. "
-                "It paid at once. The book showed that I took remarks for orders and guessed about things I had been told. Now I ask of every sentence what it is, before I act on it.",
+                "It paid at once. The book showed that I took remarks for orders and guessed about things I had been told. Now I ask of every sentence what it is, before I act on it. "
+                "And I no longer need your exact words. Say hull where you once said planks, or ask in your other language, and I find the same page.",
           deep="0.101: a chat carries the mark private, and everything that writes into .Brain reads it first; taking a chat off the record forgets its events, the facts told only there and what waited for the notes. The design is in docs/superpowers/specs: the words themselves are the truth, everything above them points back to them, and code decides when to look, not a model. "
                "0.102: past/search.py reads whether a message asks about an earlier talk, weighs its words by how rarely they were said, and finds the exchange and the one after it; past/turn.py puts the quotes beside the message and keeps them from online models. "
                "0.103: core/evidence.py writes a line for every request with its whole thought, every decision with the words behind it, every version of a visual and every turn; off the record, deleted and online chats leave nothing in it. "
-               "0.104: core/meant.py tells a remark, a question and an order apart, before a drawing, a note or a look back is chosen; a question about the owner is answered from what they told once, or with the word that they never did.",
+               "0.104: core/meant.py tells a remark, a question and an order apart, before a drawing, a note or a look back is chosen; a question about the owner is answered from what they told once, or with the word that they never did. "
+               "0.105: past/meaning.py finds what means the same with a small search model on the processor, beside the search for words; whether anything is asked decides whether anything is laid beside a message.",
           why="Someone who remembers nothing cannot be a partner. Someone who remembers everything, with no way to say 'not this', is not one either.",
           cost="Seven steps, each to be tried by my owner before the next. A memory that brings up the wrong thing is worse than none, so the bar will be high.",
-          words="remember conversations past recall off the record private memory seven steps evidence 0.101 0.102 0.103 0.104 lembrar conversas passado memória registro", see=("part.memory", "next.recall", "decision.append-only"),
+          words="remember conversations past recall off the record private memory seven steps evidence 0.101 0.102 0.103 0.104 0.105 lembrar conversas passado memória registro", see=("part.memory", "next.recall", "decision.append-only"),
           files=("src/arnold/past/search.py", "src/arnold/past/turn.py", "src/arnold/core/conversations.py", "src/arnold/core/memory.py"),
-          draw=(draw.timeline("From the book to a memory", "What there is so far. Finding by meaning comes next.", [("2026-12-15", "The book is begun", "Every message is written down, word for word."), ("2026-12-23", "Facts and rules", "I learn what you tell me in so many words."), ("2026-12-30", "Off the record", "A chat can be kept out of it, and I look things up in it when you ask.")]),
-                lambda: anatomy.at("0.104"))),
+          draw=(draw.timeline("From the book to a memory", "What there is so far. Picking up a thread comes next.", [("2026-12-15", "The book is begun", "Every message is written down, word for word."), ("2026-12-23", "Facts and rules", "I learn what you tell me in so many words."), ("2026-12-30", "Off the record", "A chat can be kept out of it, and I look things up in it when you ask, also in other words.")]),
+                lambda: anatomy.at("0.105"))),
 )
 
 # the chapters on one line: a timeline holds 16 events, so older chapters that belong together share one

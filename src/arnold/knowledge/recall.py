@@ -175,6 +175,26 @@ def find(index: Index, asked: str, room: int = CORE_ROOM, own_name: str = "Arnol
         return out
 
 
+def asks_portrait(text: str) -> bool:
+    return bool(_ABOUT_ME.search(text or ""))
+
+
+def at(index: Index, places: Iterable[str], room: int) -> list[Passage]:
+    """The passages at these places ("path#section"), found by their meaning."""
+    out, left = [], room
+    with index.lock:
+        for place in places:
+            path, _hash, n = place.rpartition("#")
+            note = index.notes.get(path)
+            if note is None or int(n) >= len(note.sections) or left < 160 or str(note.front.get("type", "")).lower() in GUIDE:
+                continue
+            got = _passage(note, note.sections[int(n)], min(left, 700))
+            if got.text:
+                out.append(got)
+                left -= len(got.text) + 90
+    return out
+
+
 def _portrait(index: Index, room: int) -> list[Passage]:
     """"What do you know about me?": the first real passage of the notes about the person, then of the others."""
     order = ("person", "profile", "values", "career", "skills", "work", "interests", "creative")

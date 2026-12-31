@@ -41,7 +41,7 @@ GUI process (.venv, Python 3.14, PySide6)
 | `decision/` | Laya request format, decision server (venv-laya), GUI-side runtime | the server never imports Qt |
 | `voice/` | pinned speech models, the voice worker (runs in venv-voice), sentence segmenter, levels, playback clock, mic capture, `VoiceService`, `SpeechDirector` | the worker never imports Qt |
 | `visual/` | visual answers: schema and validator (`spec.py`), intent and type choice (`intent.py`, `choose.py`, the fit veto `fit.py`, numbers written as words `numwords.py`), the user's own numbers (`data.py`), molecules (`chem.py`), the per-turn plan (`planner.py`), the type catalog and narrow requests (`catalog.py`), tolerant parsing (`lenient.py`, `normalize.py`), model-free visuals (`templates.py`, `geo.py`), the bounded passes (`composer.py`), page source (`web/`) and the built page (`assets/stage.html`) | no widgets; see "Visual answers" below |
-| `past/` | what was said in earlier chats: whether a message asks for it, the search, the text for the model | no widgets, no model; see "Earlier conversations" below |
+| `past/` | what was said in earlier chats: whether a message asks for it, the search by words and by meaning, the text for the model | no widgets; the search model is optional; see "Earlier conversations" below |
 | `knowledge/` | the owner's vault of Markdown notes: parsing, safe file access, index, watcher, map, `Knowledge` service | no widgets; see "The knowledge vault" below |
 | `ui/` | main window and chrome, Home (eye stage + chat split), Memory, Models, Browser, Settings and Logs pages, motion system, eye, tuning, theme, widgets, `visual_host.py` (the isolated web view) and `visual_controller.py` | pages render state; logic lives in services. See "Interface" below and `docs/UI.md` |
 | `services.py` | composition root: builds every long-lived service once | dependency injection by constructor |
@@ -252,7 +252,14 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * The text stands beside the message, not in the system prompt: the server keeps what it has read of the prompt. It says who spoke, when and in
   which chat, and that Arnold's own earlier words are no proof.
 * On such a turn the small model gives no first take and the web is not searched. The reply keeps the places (`message["past"]`) for the source line.
-* Other words for the same thing, and the other language, are not found. That is step 3 of `docs/superpowers/specs/2026-12-30-persistent-memory-design.md`.
+* Other words for the same thing, and the other language, are found by `meaning.py` when its model is there (0.105).
+
+### Search by meaning (`past/meaning.py`, 0.105)
+
+* A third `LlamaServer` (`--embeddings --pooling mean`, no layer on the card, 4 threads) with the model the owner fetched on the Memory page. `choose_model` takes the one named in `memory.meaning_model`, else the first of the family.
+* Table `meaning(kind, ref, mark, v)` in `arnold.db`: `said`, `asked`, `replied` (by the event of the question), `fact`, `note`. `mark` is a fingerprint of the text: a changed text is read again. Triggers delete the numbers with their event or memory.
+* `work` reads 12 texts at a time, never while a reply is written. `vector` waits 0.45 s at most in a turn.
+* `about` is what a turn asks: nothing for a message without an open question (`meant.open_question`), else what is over the bar (0.70, 0.73, 0.78) and near the best one. Near repetitions count once. `past/turn` takes `said`, `knowledge/turn` takes `note`.
 
 ## What a message means (`core/meant.py`, 0.104)
 

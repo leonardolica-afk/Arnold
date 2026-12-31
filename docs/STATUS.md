@@ -1,5 +1,22 @@
 # Status
 
+## Checkpoint 2026-12-30 (cx): 0.105 pre-alpha — in other words
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner fetches the search model on the Memory page and asks.**
+
+Step 3 of the memory design: what means the same is found, in other words and in the other language.
+
+| item | result |
+|---|---|
+| The search | `past/meaning.py`: EmbeddingGemma 2 Q8 (309 MB) in a third llama-server, processor only, 640 MB of memory; 256 numbers for each text, in `arnold.db`, gone with their text |
+| Alone, on invented chats | same words: 40 of 40 among the first five; other words or language: 20 of 20 (13 first), words alone found 0; one question 30 ms (`scripts/meaning_trial.py`) |
+| Laid beside for nothing | 1 of 40 messages that need nothing; 10 before `meant.open_question` |
+| The trial, real models | 57 of 57 (28 told with the version before the last edits, 29 asked with the last); 0.104 had 46 by the same checks (one is stricter now), 0.103 had 29 |
+| Questions never used for tuning | 30 of 31, at the first run and at the last (`memory_trial.py --again`). The one counted as wrong at the last run is a true answer that the check does not accept |
+| Fault of 0.104 | `dry_penalty_last_n: -1` is refused by llama-server b12977 (HTTP 400), so the fast way ended with the first message of every start. The value had been changed after the last trial. Now 8192; a refusal of the field drops the field; `tests/helpers.refused` makes the stand-in as strict |
+| Speed | first word, medians by group: 0.4 to 0.8 s when told, 0.7 to 1.5 s when asked (53 of 53 layers on the card) |
+| Tests | full suite 6010 of 6010, 127 s; 0.104 had 5955. New: `test_meaning.py` |
+
 ## Checkpoint 2026-12-30 (cw): 0.104 pre-alpha — what did you mean?
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the owner in the running app.**

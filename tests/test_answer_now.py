@@ -18,7 +18,7 @@ from arnold.llm import answer_now, thinking
 from arnold.llm.answer_now import applies, begin, joined
 from arnold.models import runtime as rt
 from arnold.models.registry import ModelRegistry
-from helpers import FAKES, FakeRuntime, flush_deletes, make_gguf, pump, wait_until
+from helpers import FAKES, FakeRuntime, flush_deletes, make_gguf, pump, refused, wait_until
 
 SPEC = importlib.util.spec_from_file_location("answer_now_trial", Path(__file__).resolve().parents[1] / "scripts" / "answer_now_trial.py")
 T = importlib.util.module_from_spec(SPEC)
@@ -230,10 +230,27 @@ def test_a_begun_reply_that_brings_nothing_is_begun_once_more_and_then_thought_a
 
 def test_a_server_that_refuses_a_begun_reply_is_not_asked_for_one_again(world):
     world.config.set("reasoning.effort", thinking.NONE)
-    world.server.script = [400, "Because it is less dense."]
-    assert [p["messages"][-1]["role"] for p in world.sent(LONG)] == ["assistant", "user"]
+    world.server.script = [400, 400, "Because it is less dense."]          # with the fields against repeating, without them
+    assert [p["messages"][-1]["role"] for p in world.sent(LONG)] == ["assistant", "assistant", "user"]
     world.server.script = ["Fine."]
     assert [p["messages"][-1]["role"] for p in world.sent(LONG)] == ["user"]
+
+
+def test_a_server_that_refuses_only_the_fields_against_repeating_still_gets_begun_replies(world):
+    """0.104 sent one of them with a value this server does not take: every message was thought about, 1.8 s to the first word, not 0.6."""
+    world.config.set("reasoning.effort", thinking.NONE)
+    world.server.script = [400, "Because it is less dense."]
+    first, again = world.sent(LONG)
+    assert first["messages"][-1] == again["messages"][-1] == BEGUN and "dry_multiplier" in first and "dry_multiplier" not in again
+    world.server.script = ["Fine."]
+    (later,) = world.sent("and why is that good for the fish below it?")
+    assert later["messages"][-1] == BEGUN and "dry_multiplier" not in later        # not refused a second time
+
+
+def test_the_fields_against_repeating_are_what_the_server_takes(world):
+    """The stand-in server is as strict as the real one (helpers.refused): "Value must be between 0 <= value"."""
+    assert refused({"dry_penalty_last_n": -1}) and refused(answer_now.OWN_WORDS) == ""
+    assert answer_now.OWN_WORDS["dry_penalty_last_n"] >= 4096             # further back than the instructions reach
 
 
 # -- the measuring ---------------------------------------------------------------------------------------------------------------------

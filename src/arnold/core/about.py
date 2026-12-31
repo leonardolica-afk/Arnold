@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.104"
+VERSION = "0.105"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-30"
 
@@ -25,6 +25,17 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.105", "2026-12-30", [
+        "Arnold finds what you told it when you ask in other words or in the other language: \"which wood is the hull?\" finds the larch for the planks, \"meus gatos\" finds your two cats (past/meaning.py)",
+        "A small search model does that, on the processor of this computer. The Memory page has a button that fetches it (309 MB, Apache 2.0). Without it the same words are found, as before",
+        "Your notes are found by meaning too, and stand beside the message with their name",
+        "A message that asks nothing gets nothing laid beside it, and a question about the world needs a much nearer find than one about you. Of 40 messages that need no memory one is disturbed; it was ten",
+        "Fixed: 0.104 asked for its fast replies with a number the model's server refuses, so everything after the first message was thought about. The first word comes after about 0.8 s again. A refused field costs only that field now",
+        "Fixed: \"remind me how inflation works\" was taken for a question about you",
+        "Fixed: a Portuguese question about something told in English could get a word translated wrongly. A word it is not sure of stays as you said it",
+        "The stand-in server of the tests refuses what the real one refuses; the tests had not noticed the wrong number",
+        "scripts/meaning_trial.py measures the search model alone. scripts/memory_trial.py --again asks 31 questions the code was never tuned on: 30 were right",
+    ]),
     ("0.104", "2026-12-30", [
         "A message is taken apart before a rule acts on it: what is told, what is asked, what is ordered (core/meant.py). \"I like to draw\" draws nothing any more, and an order behind a remark is seen",
         "A note is ordered in a sentence of its own: \"The paint is blue. Please write that down\" makes a note with the paint in it. New wordings: \"keep a note of that\", \"note to self: ...\", \"cria uma nota dizendo que ...\"",
@@ -1022,7 +1033,7 @@ CAN = [
     "remember facts about the user and the standing rules the user gives (\"never ...\", \"always ...\"), "
     "learned as they talk and reviewable on the Memory page",
     "look up what was said in earlier conversations when the user asks about it (\u201cwhat did we decide about \u2026?\u201d, \u201clast week\u201d), say which day it was "
-    "and name the chat under the reply; an API model is not given any of it",
+    "and name the chat under the reply; with the search model from the Memory page also in other words or the other language; an API model is not given any of it",
     "leave a chat out of its memory: a chat off the record is not remembered, learned from or summed up (History, at the top of the chat)",
     "keep pictures in the notes: pasted, dropped, from a file, a piece of the screen or Wikipedia, with their source under them; show them in the chat and on the stage, "
     "and keep a picture or a drawing of a reply in a note",
@@ -1041,8 +1052,7 @@ CAN = [
     "presets",
 ]
 CANNOT = [
-    "find an earlier conversation by its meaning (it looks for the words and days that were named, in the language they were said in), or bring "
-    "one up by itself (stage C)",
+    "bring up an earlier conversation by itself: it looks back only when something is asked (stage C)",
     "keep running when the window is closed, or do something at a set time: no reminders, alarms or scheduled tasks (stage E)",
     "change between API models by itself (stage B), or know how reliable each is (stage E)",
     "read or change files outside the notes folder, take screenshots or look at a picture (stages B and D)",
