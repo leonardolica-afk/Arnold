@@ -214,13 +214,6 @@ def named(store, text: str, terms: tuple, without: str) -> list[Exchange]:
     return list({e.event_id: e for e in out}.values())[:3]
 
 
-# words that two remarks share by chance: "a good day at the office", "after a day at the desk"
-EVERYDAY = frozenset("""day days night nights morning afternoon evening week weeks weekend month year hour minute moment today tomorrow yesterday tonight soon later early late work job home house place people person man woman
-friend good great nice bad new big small little long start started finish finished buy bought sell get got make made bring brought put turn feel felt look looked lot bit part side end
-noite manha tarde semana fim mes ano hora minuto hoje amanha ontem cedo trabalho casa lugar pessoa pessoas homem mulher amigo amiga bom boa ruim novo nova grande pequeno pequena vou vai fui comprei comprar cheguei chegou
-comecei comecar terminei""".split())
-
-
 def common(store, term: str) -> bool:
     """Was the word said so often that it tells nothing any more ("today", the name of the only project)?"""
     forms = [w for w in store.spoken_words(term[:3]) if stem(w) == stem(term)]

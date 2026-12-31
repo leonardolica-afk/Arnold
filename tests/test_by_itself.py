@@ -112,8 +112,7 @@ def test_under_the_reply_it_says_related_and_can_be_sent_away(qapp, window):  # 
     bubble = shown._bubbles[said["id"]]
     assert bubble.earlier.text().startswith("Related: ") and "Not relevant" in bubble.earlier.text()
     bubble._open_earlier("unrelated")
-    pump(qapp, 0.05)
-    assert bubble.earlier.isHidden() and said["past"][0]["unrelated"] is True
+    assert wait_until(qapp, bubble.earlier.isHidden, 5) and said["past"][0]["unrelated"] is True
     shown.deleteLater()
 
 

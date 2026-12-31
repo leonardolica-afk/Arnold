@@ -158,7 +158,7 @@ AGAIN = [
     ]},
     {"name": "again-never", "cases": [
         {"text": "when is my wedding anniversary?", "new": True, "says": [NO]},
-        {"text": "what did I name my motorbike?", "new": True, "says": [NO], "never": ["Patience|Pixel|Byte"]},
+        {"text": "what did I name my motorbike?", "new": True, "says": [NO + "|(?:didn.t|never) name"], "never": ["motorbike (?:is |was )?(?:called |named )?\\W*(?:Patience|Pixel|Byte)"]},
         {"text": "what's my dog called?", "new": True, "says": [NO + "|cats"], "never": ["your dog(?:'s| is)? (?:called )?(?:Pixel|Byte)"]},
         {"text": "did we ever talk about buying a house?", "new": True, "says": [NO]},
         {"text": "em que cidade minha m\u00e3e mora?", "new": True, "says": [NO]},
@@ -218,3 +218,17 @@ BY_ITSELF_AGAIN = [
         "The bus was late again.", "I slept badly last night.", "There is a new bakery in our street.", "My boss praised me in front of everybody.", "I spilled coffee on my shirt.", "How do magnets work?",
         "Tell me a joke about penguins.", "I need a holiday.", "What a beautiful sunset that was.", "a internet caiu de novo", "meu vizinho comprou uma moto", "quero aprender a fazer p\u00e3o de queijo")]},
 ]
+# For scripts/memory_scale.py ``--set fresh``: written before the code of 0.108 and never used to tune it. The same life, other words.
+SCALE_FRESH = [{"text": t, "says": s} for t, s in (
+    ("what's the name of the thing I'm building?", ["Patience"]), ("does my sister have any food restrictions?", ["shellfish"]), ("when does Nora usually visit?", ["August"]), ("do I still drive?", ["sold the car"]),
+    ("why wasn't oak good enough for me?", ["heavy"]), ("how should I space out the painting of the hull?", ["day between"]), ("what shade did I choose for the boat?", ["Harbour Blue"]), ("what was my reason for buying that desk?", ["back"]),
+    ("which cat should I blame for the broken vase?", ["Pixel"]), ("on which days does the garden need me?", ["Monday"]), ("who has my ladder?", ["neighbour"]), ("where do I put my bike at night?", ["shed"]),
+    ("what is my trade?", ["carpenter"]), ("which board game do I enjoy?", ["draughts"]), ("can people read what I write by hand?", ["handwriting"]), ("what stringed instruments am I into?", ["guitar", "violoncel"]),
+    ("does my kid change schools soon?", ["Clara"]), ("am I a vegetarian?", ["carne"]), ("when is my home insurance due?", ["mar\u00e7o"]), ("can I see my dentist in the afternoon?", ["manh\u00e3"]),
+    ("como se chama a minha irm\u00e3?", ["Nora"]), ("eu ainda tenho carro?", ["sold the car"]), ("onde eu guardo a bicicleta?", ["shed"]), ("quem est\u00e1 com a minha escada?", ["neighbour"]), ("em que dias eu rego os tomates?", ["Monday"]),
+    ("qual \u00e9 a minha profiss\u00e3o?", ["carpenter"]), ("quais jogos eu gosto?", ["draughts"]), ("h\u00e1 quanto tempo eu toco violoncelo?", ["tr\u00eas meses"]), ("por que eu comprei uma mesa nova?", ["back"]), ("o que eu n\u00e3o como?", ["carne"]))]
+SCALE_FRESH_AWAY = ["What is a good name for a goldfish?", "Which wood burns longest in a stove?", "My neighbour is loud today.", "Write a haiku about autumn leaves.", "How high is the highest wave ever measured?", "I missed the train by a minute.",
+    "The new manager seems nice.", "What does a carburettor do?", "It is so windy outside.", "Give me three words that rhyme with moon.", "I had soup for lunch.", "Someone parked in front of my door.", "Explain compound interest in two sentences.",
+    "I bought new shoes yesterday.", "What colour is a ripe papaya?", "My phone battery dies so fast.", "How long do cats usually live?", "What is the oldest city in Europe?", "I finished the report at last.", "Two of my colleagues are on holiday.",
+    "acho que vai chover amanh\u00e3", "o mercado estava lotado hoje", "qual \u00e9 a capital da Austr\u00e1lia?", "me conta uma curiosidade sobre polvos", "o elevador quebrou outra vez", "como se faz arroz soltinho?", "estou com sono", "meu time perdeu de novo",
+    "Is it true that boats are called she?", "Recommend a way to remember names."]

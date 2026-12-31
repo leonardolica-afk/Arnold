@@ -103,16 +103,16 @@ class Library:
         match = " OR ".join(f'"{w}"' + ("*" if len(w) > 3 and not w[0].isdigit() else "") for w in found)
         wanted = tuple(kinds)
         where = f" AND e.kind IN ({','.join('?' * len(wanted))})" if wanted else ""
+        known, asked = entries.by_id(), text.strip().casefold()
+        named = next((e.id for e in known.values() if e.title.casefold() == asked), "")     # an entry called exactly that comes first, whatever else fits
         try:
             rows = self._open().execute(
                 f"SELECT e.id AS id, -bm25(entries_fts, {WEIGHTS}) AS score FROM entries_fts JOIN entries e ON e.id = entries_fts.id "
-                f"WHERE entries_fts MATCH ?{where} ORDER BY score DESC, e.seq LIMIT ?", (match, *wanted, int(limit))).fetchall()
+                f"WHERE entries_fts MATCH ?{where} ORDER BY e.id = ? DESC, score DESC, e.seq LIMIT ?", (match, *wanted, named, int(limit))).fetchall()
         except sqlite3.Error as exc:
             log.warning("the development record could not be searched: %s", exc)
             return []
-        known, asked = entries.by_id(), text.strip().casefold()
-        hits = [(known[r["id"]], float(r["score"])) for r in rows if r["id"] in known]
-        return sorted(hits, key=lambda h: h[0].title.casefold() != asked)              # an entry called exactly that comes first
+        return [(known[r["id"]], float(r["score"])) for r in rows if r["id"] in known]
 
     def shelf(self, kind: str) -> list[Entry]:
         return entries.of_kind(kind)

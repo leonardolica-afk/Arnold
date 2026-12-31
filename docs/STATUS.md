@@ -1,5 +1,23 @@
 # Status
 
+## Checkpoint 2026-12-31 (da): 0.108 pre-alpha — one memory
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real use.**
+
+The owner asked: do the inconsistencies come from the architecture or from the heavily quantized model? First of three versions agreed on (0.108 to 0.110).
+
+| item | result |
+|---|---|
+| The comparison | the same recorded prompts to IQ2_XS (11 GB) and Q4_K (15.7 GB) of the same model: 103 of 114 each, wrong at the same places; 24 of 24 hard questions each (too easy to tell them apart). Without the facts section IQ2_XS had 178 of 178. So: the code |
+| Cause 1 | `learn.relevant_facts` took any stem in common, beside the careful `past/turn.py` |
+| Cause 2 | a question about the owner got all facts only while they had 1,800 letters together |
+| The rule now | `learn.relevant_facts(facts, asked, near)`: none for a remark; by topic, telling words or meaning; the nearest first until `ROOM` (1,200 letters), `ALL_ROOM` (3,000) for "what do you know about me?" |
+| Nearness | `past/turn.facts_near`; the search model had read the facts since 0.105 and nobody asked it for them |
+| Measured | `scripts/memory_scale.py`, 400 facts: right thing there 32 -> 35 of 36, something unfitting beside 12 -> 1 of 27; untuned questions 30 of 30. Without the search model 22 of 36 |
+| Real models | `memory_trial.py`: 29 of 29, 31 of 31, by itself 36 of 37 and 19 of 21 |
+| Idle stage | the owner's decision stands in `HANDOFF.md` 3.5 and is carried forward by the skill `handoff` |
+| Tests | full suite 6208. New: `test_one_memory.py` |
+
 ## Checkpoint 2026-12-31 (cz): 0.107 pre-alpha — without being asked
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: a week of real use.**

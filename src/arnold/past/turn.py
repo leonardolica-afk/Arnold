@@ -185,14 +185,15 @@ def _by_itself(chat, store, text: str, began: float) -> Optional[Look]:
         return None
     brought = {r.get("message_id") for m in chat.conversation.messages for r in m.get("past") or [] if isinstance(r, dict)}
     never, terms, found = store.left_out(), search.subject(text), []
-    shares = {int(n.ref): n.score for n in finder.near(text, (meaning.SAID,), 8, NEAR_NAME)} if finder is not None else {}
+    of_the_world = meant.open_question(text) and not learn.means_theirs(text)      # "What is oak used for?": only what has a name of its own belongs to it
+    shares = {int(n.ref): n.score for n in finder.near(text, (meaning.SAID,), 8, NEAR_NAME)} if finder is not None and not of_the_world else {}
     named = search.named(store, text, terms, chat.conversation.id)
     for e in (*search.by_event(store, shares, None, chat.conversation.id), *(e for e in named if e.event_id not in shares)):
         if e.ref in brought or e.event_id in never:
             continue
         said = search.told_in(e.asked)
         stems = {search.stem(w) for w in search.subject(said)}
-        if e in named or search.shares_a_name(text, said) or e.share >= NEAR and any(search.stem(t) in stems and t not in search.EVERYDAY and not search.common(store, t) for t in terms):
+        if e in named or search.shares_a_name(text, said) or e.share >= NEAR and any(search.stem(t) in stems and t not in learn.EVERYDAY and not search.common(store, t) for t in terms):
             found.append(e)
         if len(found) == BY_ITSELF_MOST:
             break
@@ -233,18 +234,27 @@ def _nearest(chat, text: str, kinds: tuple, least: float = 0.0, question: Option
     return search.by_event(chat.memory, shares, question, chat.conversation.id)[:4]
 
 
+def facts_near(chat, text: str) -> dict[str, float]:
+    """How near what is known of the owner is to a message, in meaning; empty without the search model."""
+    finder = getattr(chat.s, "meaning", None)
+    if finder is None or not text.strip():
+        return {}
+    texts = {str(m["id"]): m["text"] for m in chat.memory.memories(("accepted",), 2000) if m["kind"] == "semantic"}
+    return {texts[n.ref]: n.score for n in finder.near(text, (meaning.FACT,), 80) if n.ref in texts}
+
+
 def _told(chat, store, text: str, tight: bool, began: float) -> Optional[Look]:
     if not meant.open_question(text):
         return None                            # nothing is asked: ``_by_itself`` looks whether something belongs to it
     found = search.told(store, text, chat.conversation.id)
     there = {e.event_id for e in found}
-    found = [*found, *(e for e in _nearest(chat, text, (meaning.SAID,)) if e.event_id not in there)][:5]
+    found = [*found, *(e for e in (_nearest(chat, text, (meaning.SAID,)) if learn.means_theirs(text) else ()) if e.event_id not in there)][:5]
     ms = (time.perf_counter() - began) * 1000
     quotes = _quotes(found, {search.stem(w) for w in search._words(clock.bare(text))}, TIGHT_ROOM if tight else ROOM, own=True)
     if not quotes:
         if not meant.about_owner(text):
             return None
-        facts = learn.relevant_facts([m["text"] for m in store.memories(("accepted",), 300) if m["kind"] == "semantic"], text)
+        facts = learn.relevant_facts([m["text"] for m in store.memories(("accepted",), 2000) if m["kind"] == "semantic"], text, facts_near(chat, text))
         return Look(KNOWN.format(facts="\n".join(f"- {f}" for f in facts)) if facts else UNKNOWN, ms=ms, ours=False)
     store.mark_used(events=[e.event_id for e in found])
     return Look(TOLD + "\n" + "\n".join(quotes) + ")", _refs(found), ms, False, re.sub(r"</?earlier[^>]*>\n?", "", "\n".join(quotes)).strip())

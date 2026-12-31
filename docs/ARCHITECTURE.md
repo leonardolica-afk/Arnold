@@ -276,6 +276,12 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * `keeper._one`: when no chat is unread, `day_to_write` gives the oldest day of the last 30 without a page; `check_page` judges sentence by sentence; `keep_page` refuses when an event of the day is gone meanwhile.
 * `forget_conversation` deletes the pages of the days of that chat, and the keeper writes them again from what is left. A page the owner erased keeps an empty row, so it is not written again.
 
+### Which facts a message gets (0.108)
+
+* `turn_prompt.facts_for` -> `learn.recall` -> `learn.relevant_facts(facts, asked, near)`: the only place that decides it. `near` comes from `past/turn.facts_near` (`Meaning.near`, kind `FACT`), empty without the search model.
+* Remark: none (`_by_itself` decides). Question about the world: a name, a thing with an article that is known ("the boat"), or two telling words. Question about the owner: telling words, meaning, then the nearest until `ROOM`.
+* A telling word is not in `EVERYDAY` and stands in at most a tenth of the facts. `_OTHERS`: what is said of people outside the household is not the owner's, except for presents.
+
 ## What a message means (`core/meant.py`, 0.104)
 
 * `parts` cuts a message into sentences (a request behind a comma is one of its own); `tells`, `asks` and `about_owner` say what each is. Pure, English and Portuguese.

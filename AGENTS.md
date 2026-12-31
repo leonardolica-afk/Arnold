@@ -111,6 +111,8 @@ Each step must end with:
   `scripts/memory_trial.py` asks the real models about an invented person (user-triggered, own folder); add a scenario there for every fault of this kind.
 - Since 0.107: what is laid beside a message though nobody asked goes through `past/turn._by_itself` and carries `unasked` in its reference. A new source of that kind needs both signs, the once-in-a-chat rule and `left_out`,
   and is measured with `scripts/memory_trial.py --by-itself`. The diary is never a source for facts. Never keep a SQLite database that is in use inside a synced folder.
+- Since 0.108: `learn.relevant_facts` is the only rule for which learned facts a message gets. Whatever changes it, or what is laid beside a message, is measured with `scripts/memory_scale.py` (20, 100 and 400 facts;
+  a minute, no big model); judge a change by the sets it was not tuned on (`--set fresh`), and write a new set when one was looked at.
 - Since 0.106: `past/keeper.py` (goes over finished chats while nobody is there). Its answer is material: whatever new it may bring gets its check in `keeper.check` and an attack in `tests/test_keeper.py`.
   What counts as said by the owner is decided in one place, `learn._own_words`. A request that reads another chat than the open one says whose it is (`evidence._whose`).
 - Since 0.105: `past/meaning.py` (search by meaning; a third llama-server, processor only). Ask it through `about` (bars, nothing for a remark) or `near`; it may be missing or late, so words must be

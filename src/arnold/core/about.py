@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.107"
+VERSION = "0.108"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-31"
 
@@ -25,6 +25,15 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.108", "2026-12-31", [
+        "One rule decides which learned facts a message is given; there were two, and the older one took any word in common: \"a good name for a parrot\" brought your boat (core/learn.py, relevant_facts)",
+        "The more Arnold knew, the less it found: a question about you got all facts, but only up to 1,800 letters. Now the nearest in meaning come first, however many there are. With 400 facts the right one is there for 35 of 36 questions",
+        "What belongs to a neighbour, a colleague or a cousin no longer counts as yours (\"works as a welder\")",
+        "A question about the world (\"what is oak used for?\") gets nothing from your life, unless it has a name you gave",
+        "Fixed: \"what do you know about me?\" could put everything into the prompt, more than fits. Now at most 3,000 letters, yours first",
+        "Compared: the small and the finer file of the same model were right equally often on the same recorded prompts (103 of 114). The slips came from Arnold's own code",
+        "scripts/memory_scale.py measures it with up to 400 facts, without the big model, in about a minute",
+    ]),
     ("0.107", "2026-12-31", [
         "Arnold brings up something you told it, without being asked, when it belongs to what you say: \"I need a ladder\", and it says that yours is at the neighbour's (past/turn.py)",
         "It needs two signs: near in meaning, and a name or a rare word in both. Once in a chat, at most two quotes. The reply shows \"Related\" with the chat; \"Not relevant\" stops it for good. Switch on the Memory page",

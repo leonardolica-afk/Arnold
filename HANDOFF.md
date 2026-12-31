@@ -1,6 +1,6 @@
-# Arnold: handoff (2026-12-29, brought to 0.107 on 2026-12-30)
+# Arnold: handoff (2026-12-29, brought to 0.108 on 2026-12-31)
 
-This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.107, what the owner asked for,
+This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.108, what the owner asked for,
 how each thing was checked, what comes next, and which mistakes not to repeat.
 
 Earlier handoffs: `docs/history/HANDOFF-2026-12-28.md` (0.69; its sections 4 to 6 still hold and are not repeated here), and older ones beside it.
@@ -24,7 +24,7 @@ ran on 2026-12-30; since 0.89 short, easy questions are answered this way too: s
 | Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (110 commits on top of it) |
 | Other branches | `main` = tag `v0.01-pre-alpha`; `ui-polish` = `e7f3ab1`; `origin/claude/project-thread-4ryn1l` = the vault's password; carried over in 0.80, the branch can go |
 | Code | one commit for each version from 0.84 on, pushed to the work branch up to 0.96; for later ones ask `git status -sb` |
-| Version | 0.107 pre-alpha, 2026-12-30. The source of truth is `src/arnold/core/about.py` |
+| Version | 0.108 pre-alpha, 2026-12-31. The source of truth is `src/arnold/core/about.py` |
 | Machine | Windows 11 Pro; Ryzen 9 5900X (24 threads); 96 GB RAM; RTX 4070 Ti 12 GB; 3840 × 2160 at 120 Hz, scale 150 % |
 | Project folder | `C:\Users\Lica\OneDrive\Área de Trabalho\Arnold`. The "Á" matters |
 | Last full suite | **5782 of 5782 passed**, 16 processes, 97 s (`scripts/run_tests.py`, 2026-12-30) |
@@ -191,6 +191,33 @@ And the questions about 0.75 to 0.87:
 * Merge PR #2 into `ui-polish`, then `main`. Choose a licence.
 * Any change to the page's security policy.
 
+### 3.5 PERMANENT: read this before any work on the idle stage
+
+The owner's decision of 2026-12-31. This section stays in every handoff, word for word, until the idle stage is built (`docs/ROADMAP.md`,
+stages E and F). It is here so that nobody builds a second idle machine beside the one there is.
+
+**What is wanted**
+
+1. **Quality first while nobody is there.** Complex work in the background (the owner asleep or away) may use less quantized models, up to
+   full ones, with layers spilling over into ordinary memory. Slow is fine then. While the owner is there, the daily model on the card answers.
+2. **It stays on this computer.** Better local models are there so that such work need not go to an online service. Idle work never falls back to
+   an online model by itself.
+3. **A priority knob.** It sets only the effort of the harness itself in idle time: which model a job gets, how many passes, how much checking.
+   The harness chooses the model from it by itself. It is not the performance dial and does not change how a live reply is made.
+4. **Later: projects.** Arnold works on projects while the owner sleeps or is away.
+5. More graphics memory is planned (about twice as much, a second card). Ask what is there; write no size and no single card into the code.
+
+**What exists already: extend it, do not copy it**
+
+| need | where it is |
+|---|---|
+| "Is nobody there?" and stopping at the first key | `past/keeper.py` (`quiet`, `touch`, `_end`), `core/placer.py` (`quiet`, `touch`). Two of them already: make them one before a third user comes |
+| a queue of work for idle time | `past/keeper.py` (`look`, `_one`): cards, facts, diary. A new kind of job becomes a step there |
+| loading a model, how many layers go on the card | `models/runtime.py` (`LlamaServer`), `core/governor.py` |
+| effort of live replies, load on the machine | `reasoning.effort`, `performance.level`: other things than the priority knob |
+
+**Order:** one idle service (who is there, the queue, stopping) -> the choice of a model per job -> the knob -> projects.
+
 ---
 
 ## 4. What already works
@@ -324,5 +351,5 @@ Git here is portable: put `%LOCALAPPDATA%\Programs\MinGit\cmd` in front of `PATH
 
 ## 11. How this file is made
 
-By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one was updated in the same work stream (0.84 to 0.107) and is
+By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one was updated in the same work stream (0.84 to 0.108) and is
 shorter than usual: what did not change since 2026-12-28 is linked, not copied. To change what goes in, edit the skill.

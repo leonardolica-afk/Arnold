@@ -12,6 +12,7 @@ from .core import abilities, about, clock, learn, websearch
 from .core.projects import project_prompt
 from .core.vault import vault_prompt
 from .knowledge import turn as knowledge_turn
+from .past import turn as past_turn
 from .record import turn as self_turn
 
 log = logging.getLogger(__name__)
@@ -25,12 +26,7 @@ def system(chat, local: bool = False, asked: str = "", context_tokens: int = 819
     guide, notes, chat._knew = knowledge_turn.for_prompt(s, "local" if here else "api", asked, chat.conversation.messages, tight(chat, here, context_tokens))
     parts.append(guide)
     if kwargs.get("include_private") and chat.memory is not None and s.config.get("memory.recall", True):
-        # learned memories, the same gate as the profile; the facts matched against this message and the two
-        # before it ("and next weekend?" keeps the facts the plan needed)
-        recent = [str(m.get("content") or "") for m in chat.conversation.messages if m.get("role") == "user"]
-        context = " ".join(recent[-3:] + [asked]) if asked else ""
-        rules, facts = learn.recall(chat.memory, asked=context)
-        chat._recall = (rules, facts)
+        rules, facts = chat._recall = facts_for(chat, asked)     # the same gate as the profile
         parts.append(learn.section(rules, learn.with_age(chat.memory, facts)))
     parts.append(notes)
     subject = (chat._subject or (asked if about.about_me(asked) else "")) if asked else ""
@@ -45,6 +41,14 @@ def system(chat, local: bool = False, asked: str = "", context_tokens: int = 819
     if local:
         parts.append(vault_section(s))
     return "\n\n".join(p for p in parts if p)
+
+
+def facts_for(chat, asked: str) -> tuple[list, list]:
+    """(the standing rules, the learned facts) this message is given."""
+    # "and next weekend?" keeps the facts the plan before it needed; a message that stands by itself does not get those of the last one
+    recent = [str(m.get("content") or "") for m in chat.conversation.messages if m.get("role") == "user" and m.get("content") != asked]
+    goes_on = len(asked.split()) <= 9 and knowledge_turn._GOES_ON.search(asked) is not None
+    return learn.recall(chat.memory, asked=asked, near=past_turn.facts_near(chat, asked), before=recent[-2:] if goes_on else ())
 
 
 def tight(chat, here: bool, context_tokens: int) -> bool:

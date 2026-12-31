@@ -16,6 +16,8 @@ conversation. Permissions come before anything that can change the computer.
 | **F. Autonomy** | code run in a sandbox, operating the computer, projects led while the computer is idle | a project of several steps finishes with the owner's approvals only | new |
 | **G. 1.0** | no new functions: long tests, performance, a security review, a licence, an installer | a stranger installs it and the review has no open serious finding | new |
 
+Before any work on idle time (E, F): `HANDOFF.md`, section 3.5, says what the owner decided and which parts already exist.
+
 After 1.0: reviewed changes to its own personality, measuring continuity (steps 6 and 7).
 
 ## Stage A, what is open

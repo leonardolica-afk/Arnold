@@ -17,13 +17,12 @@ profile (local models always; API models only when the user allowed sharing the 
 from __future__ import annotations
 
 import re
-from typing import Optional
+from typing import Iterable, Optional
 
 from . import clock, meant
 
 MAX_LEN = 220
 MIN_LEN = 6
-FEW = 1800                      # letters of facts that a question about the owner is given whole
 
 _RULE_PATTERNS = [
     # (regex, polarity, Portuguese) - the captured group is the rule's body
@@ -316,7 +315,7 @@ _BRIDGES = (
                 r"comer|comida|refei\w+|jantar|almo\w+|receita\w*|cozinh\w*|restaurante\w*|lanche\w*)\b", re.I),
      re.compile(r"\b(?:vegetarian\w*|vegan\w*|allerg\w*|intoleran\w*|gluten|lactose|diet\w*|kosher|halal|eats?|"
                 r"al\w*rgic\w*|alergia|intoler\w+|dieta|n[a\u00e3]o come)\b", re.I)),   # -> diet and allergies
-    (re.compile(r"\b(?:gifts?|presents? for|anniversary|birthday|presente\w*|anivers[a\u00e1]rio\w*|lembrancinha)\b",
+    (_PRESENTS := re.compile(r"\b(?:gifts?|presents? for|anniversary|birthday|presente\w*|anivers[a\u00e1]rio\w*|lembrancinha)\b",
                 re.I),                                                    # "present tense" is not a gift
      re.compile(r"\b(?:wife|husband|partner|sons?|daughters?|kids?|child|children|girlfriend|boyfriend|fianc\w*|"
                 r"mother|father|mom|mum|dad|parents?|brothers?|sisters?|esposa|marido|filh[oa]s?|namorad[oa]|"
@@ -361,24 +360,79 @@ _BRIDGES = (
 )
 
 
-_PLAIN = frozenset("again now still today usually really ever live called name know tell remember novo ainda hoje sempre chamad nom sabe lembr".split())     # say nothing about what is asked for
+# words that two remarks share by chance: "a good day at the office", "after a day at the desk"
+EVERYDAY = frozenset("""day days night nights morning afternoon evening week weeks weekend month year hour minute moment today tomorrow yesterday tonight soon later early late work job home house place people person man woman
+friend good great nice bad new big small little long start started finish finished buy bought sell get got make made bring brought put turn feel felt look looked lot bit part side end
+noite manha tarde semana fim mes ano hora minuto hoje amanha ontem cedo trabalho casa lugar pessoa pessoas homem mulher amigo amiga bom boa ruim novo nova grande pequeno pequena vou vai fui comprei comprar cheguei chegou
+comecei comecar terminei office shop street boss colleague coworker neighbour neighbor cousin escritorio loja rua chefe colega vizinho vizinha primo prima""".split())
+_SAYS_LITTLE = frozenset("again now still today usually really ever live called name know tell remember novo ainda hoje sempre chamad nom sabe lembr use used work works working write line lines two".split())
+# somebody of the owner's life who does not live with them: what is theirs is not the owner's ("works as a welder", the neighbour)
+_OTHERS = re.compile(r"^(?:the user(?:'s|\u2019s)|my|meu|minha|[oa] (?:\w+ )?(?:do|da) usu[a\u00e1]ri[oa])? ?(?:[\w-]+ ){0,2}?(?:colleague|co-?worker|cousin|neighbou?r|friend|uncle|aunt|climbing partner|teacher|landlord|landlady|godson|goddaughter|boss|sister|brother|"
+                     r"nephew|niece|grand\w+|mother|father|colega|prim[oa]|vizinh[oa]|amig[oa]|ti[oa]|professora?|chefe|irm[a\u00e3]o?|sobrinh[oa]|av[o\u00f3\u00f4]|m[a\u00e3]e|pai)\b", re.I)
+_THE_ONE = re.compile(r"\b(?:the|this|that|[oa]s?|n[oa]s?|d[oa]s?|pr[oa]s?) ([^\W\d_]{3,})", re.I)      # "when do the tomatoes get water?": the owner's
+_A_NAME = re.compile(r"(?<![.!?] )(?<!^)\b[A-Z\u00c0-\u00dc][\w'-]+")
+ROOM, ALL_ROOM = 1200, 3000      # letters of facts: for a question about the owner, for one about everything that is known
 
 
-def relevant_facts(facts: list[str], asked: str) -> list[str]:
-    """The facts a question needs: those sharing a word with it or bridged to its topic (``_BRIDGES``: the
-    weather needs the city), or all of them when the question is about the user (or there is no question, as
-    for the greeting). Measured with the 4B: given every fact, it brought the user's favourite language into a
-    weekend plan in 3 of 3 replies, and told to use a memory only when needed, still did; a fact it is not given
-    cannot leak."""
+def _shared(facts: list[str], asked: str) -> tuple[list[set], set]:
+    """(for every fact the words it has in common with the question that say something, all such words of the question). A word says nothing when everybody
+    uses it, or when it stands in many facts: with four hundred of them "works" is in forty."""
+    plain = {s for w in EVERYDAY for s in _stems(w)} | _SAYS_LITTLE
+    words = {w for w in _stems(asked) if w not in plain}
+    each = [_stems(f) & words for f in facts]
+    often = {w for w in words if sum(w in e for e in each) > max(4, len(facts) // 10)}
+    return [e - often for e in each], words
+
+
+def _that_fit(facts: list[str], worth: dict[str, float], room: int) -> list[str]:
+    """The best of them that fit into so many letters, in the order they are kept in."""
+    out = set()
+    for fact in sorted(worth, key=lambda f: -worth[f]):
+        if len(fact) > room:
+            break
+        room -= len(fact)
+        out.add(fact)
+    return [f for f in facts if f in out]
+
+
+def means_theirs(text: str) -> bool:
+    """May its answer lie in what the owner told? They speak of themself, or of one certain thing ("when do the tomatoes get water?"). "What is oak used
+    for?" is about any oak."""
+    return meant.first_person(text) or _THE_ONE.search(text) is not None
+
+
+def relevant_facts(facts: list[str], asked: str, near: Optional[dict[str, float]] = None) -> list[str]:
+    """The facts a message needs, by one rule for every place that asks (0.108; there were two, and the older one took any word in common for a reason:
+    "a good name for a parrot" brought the boat that was named). ``near``: how near each is in meaning, from the search by meaning, when it runs.
+
+    all                 the question is about everything that is known, or there is none (the greeting)
+    none                a remark: whether something belongs to it is decided in ``past/turn.py``, with the words it was told in
+    by topic            ``_BRIDGES``: the weather needs the city. What is the owner's or their family's, not the neighbour's
+    by words, meaning   a question about the owner, or about something that is theirs ("the boat")
+    the nearest ones    asked how things are in the owner's life: the best first, until ``ROOM`` is full. Until 0.107 all facts were given while they
+                        had 1,800 letters together, and none beyond that: the more was known, the less was found
+    """
     if not asked.strip() or _ABOUT_ME.search(asked) or wants_memory_visual(asked):
-        return list(facts)
-    words = _stems(asked)
-    bridged = [kind for topic, kind in _BRIDGES if topic.search(asked)]
-    near = [f for f in facts if any(kind.search(f) for kind in bridged)]
-    found = [f for f in facts if f in near or _stems(f) & words]
-    if not near and meant.about_owner(asked) and sum(map(len, facts)) <= FEW and not words <= {w for f in found for w in _stems(f)} | _PLAIN:
-        return list(facts)                     # "do I have hobbies?" shares no word with "likes chess": the model sees what fits
-    return found
+        return _that_fit(facts, {f: -i - (1e6 if _OTHERS.match(f) else 0.0) for i, f in enumerate(facts)}, ALL_ROOM)      # the owner first, then those around them
+    if meant.just_says(asked) or meant.only_tells(asked):
+        return []
+    near, own, first = near or {}, meant.about_owner(asked), meant.first_person(asked)
+    topics = [(topic, kind) for topic, kind in _BRIDGES if topic.search(asked)]
+    bridged = {f for f in facts for topic, kind in topics if kind.search(f) and (topic is _PRESENTS or not _OTHERS.match(f))}
+    each, words = _shared(facts, asked)
+    names = {w for n in _A_NAME.findall(asked) for w in _stems(n)}
+    theirs = {s for w in _THE_ONE.findall(asked) for s in _stems(w)} & words
+    bar = 0.70 if own else 0.73 if first else 0.78
+    found = {}
+    for fact, common in zip(facts, each):
+        score = near.get(fact, 0.0)
+        by_words = common if first else common & (names | theirs) or (common if len(common) > 1 else set())
+        if fact in bridged or by_words or score >= bar and (first or theirs):
+            found[fact] = score + 0.1 * len(common) + (0.2 if fact in bridged else 0.0) - (0.1 if _OTHERS.match(fact) and not common else 0.0)
+    if own and not bridged and not words <= {w for f in found for w in _stems(f)}:      # "do I have hobbies?" shares no word with "likes chess"
+        for i, fact in enumerate(facts):
+            found.setdefault(fact, near.get(fact, 0.0) - (0.1 if _OTHERS.match(fact) else 0.0) - i * 1e-6)
+    return _that_fit(facts, found, ROOM)
 
 
 def standing_rules(store, limit: int = 40) -> list[str]:
@@ -389,16 +443,18 @@ def standing_rules(store, limit: int = 40) -> list[str]:
         return []
 
 
-def recall(store, limit: int = 40, asked: str = "") -> tuple[list, list]:
+def recall(store, limit: int = 40, asked: str = "", near: Optional[dict[str, float]] = None, before: Iterable[str] = ()) -> tuple[list, list]:
     """(standing rules, facts) a reply is given: every rule (they apply to every reply), and the facts the question
     needs (``relevant_facts``; all when ``asked`` is empty). What is given counts as used (the brain keeps what is
-    used); the Overview's Hippocampus shows it (the live route)."""
+    used); the Overview's Hippocampus shows it (the live route). ``before``: earlier messages the new one goes on from."""
     try:
-        mems = store.memories(("accepted",), 300)
+        mems = store.memories(("accepted",), 2000)
     except Exception:  # noqa: BLE001 - a closed store adds nothing
         return [], []
     rules = [m["text"] for m in mems if m["kind"] == "procedural"][:limit]
-    facts = relevant_facts([m["text"] for m in mems if m["kind"] == "semantic"], asked)[:limit]
+    known = [m["text"] for m in mems if m["kind"] == "semantic"]
+    facts = relevant_facts(known, asked, near)
+    facts = list(dict.fromkeys([*facts, *(f for b in before for f in relevant_facts(known, b))]))[:limit]
     given = set(rules) | set(facts)
     try:
         store.mark_used(memories=[m["id"] for m in mems if m["text"] in given and m.get("id") is not None])
@@ -410,7 +466,7 @@ def recall(store, limit: int = 40, asked: str = "") -> tuple[list, list]:
 def with_age(store, facts: list) -> list:
     """The facts as the model gets them: with the day they were told where it matters (``clock.dated``)."""
     try:
-        told = {m["text"]: m.get("created", "") for m in store.memories(("accepted",), 300)}
+        told = {m["text"]: m.get("created", "") for m in store.memories(("accepted",), 2000)}
     except Exception:  # noqa: BLE001 - a closed store: the facts as they are
         return list(facts)
     return [clock.dated(f, told[f]) if told.get(f) else f for f in facts]

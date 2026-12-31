@@ -20,6 +20,7 @@ Run and read, in this order:
 3. `docs/STATUS.md`: the top checkpoints since the last handoff, especially every "Open", "Not verified",
    "Limit" and "Still open" row.
 4. The previous `HANDOFF.md`: its open items. Each one is either closed (say where) or carried forward.
+   **A section marked PERMANENT (today 3.5, the idle stage) is carried forward word for word**, until what it is about is built.
 5. The current goal: the user's own words (a `/goal`, the last brief). Quote it, or summarise it faithfully
    if it is very long, and say which parts are done.
 6. What the user reported most recently (bugs they saw, confirmations). These go first in "What is next".
