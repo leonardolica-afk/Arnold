@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.110"
+VERSION = "0.111"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-31"
 
@@ -25,6 +25,15 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.111", "2026-12-31", [
+        "\"Show me the updates\", \"what's new since we last spoke?\" and fifty other ways to say it are answered at once from Arnold's own record, in its words and with its pictures. No model is asked (record/news.py)",
+        "It counts from the last talk: the brain knows which version you spoke with and when. \"Since last week\" and \"since 0.105\" work too",
+        "One line for each new version, the weightiest in full. The others stand under the reply: a click, or \"explain version 0.109\", tells one. \"In detail\" tells all of it",
+        "Regenerate lets the big model tell the same in its own words, and what you ask next is answered with the whole entry in front of it",
+        "Questions about a part by its name are about Arnold: \"where does Laya fit?\", \"what is the decision model?\"",
+        "Fixed: it said that it does not recall old conversations and cannot bring up the past by itself. Both are wrong since 0.102 and 0.107",
+        "Fixed: the \"You\" in a diagram of itself is you, no longer Arnold",
+    ]),
     ("0.110", "2026-12-31", [
         "What changed is replaced, also after months: while it reads a finished chat, Arnold now sees the known facts that belong to it, not only the forty newest (past/keeper.py)",
         "A fact that replaces another carries it along (\"Before: ...\"), so nothing is lost that only the old one had said. Delete the old one and its words go from there too",
@@ -1121,7 +1130,7 @@ CANNOT = [
 CAN_SHORT = ["Chat with local or API models", "Listen and speak", "Interactive visuals",
              "Browser tasks and web search", "Memories, rules, vault",
              "Overview map and model fit"]
-CANNOT_SHORT = [("Bring up the past by itself", "Roadmap stage C"),
+CANNOT_SHORT = [("Switch API models by itself", "Roadmap stage B"),
                 ("Run with the window closed", "Roadmap stage E"), ("Read files or your screen", "Roadmap stage D"),
                 ("Operate the computer", "Roadmap stage F"), ("Run the code it writes", "Roadmap stage F")]
 

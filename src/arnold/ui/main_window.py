@@ -208,6 +208,7 @@ class MainWindow(QMainWindow):
         self.chat.thoughts_requested.connect(self.show_thoughts)
         self.chat.keep_requested.connect(self._keep_visual)
         self.chat.picture_requested.connect(lambda rel, words: self.knowledge.show_picture(rel, words))
+        self.chat.updates_requested.connect(lambda: self.open_target({"page": "updates"}))
         self.chat.note_requested.connect(lambda path, heading: self.open_target({"page": "knowledge", "note": path, "heading": heading}))
         self.stage.graphic_failed.connect(lambda msg: self.header.activity.setText(f"Visual not shown: {msg}"))
         self.stage.graphic_shown.connect(self._on_visual_shown)

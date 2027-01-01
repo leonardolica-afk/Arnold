@@ -195,6 +195,7 @@ class _Chip(QLabel):
 
 
 OFFERS = {"note": "Note this", "draw": "Draw it"}      # what a reply may offer when it was not sure that this was ordered
+ALL_VERSIONS = "all"                             # the link that opens the page of all versions
 NOT_RELATED = "unrelated"                        # the link under a reply that had something earlier in mind
 PLACE_MS = 800                                   # so long an opened chat is held at the message it was opened for
 
@@ -216,6 +217,7 @@ class MessageBubble(QFrame):
     picture = Signal(str, str)       # a picture of the vault inside the reply was clicked: its name, its words
     note = Signal(str, str)          # a note of the owner's vault and its heading: open it
     earlier_chat = Signal(str, str)  # another conversation and the message in it that this reply was told from: open it
+    picked = Signal(str)             # a version of Arnold named under the reply: tell it ("" = open its page)
     unrelated = Signal(str)          # message id: the earlier chats it had in mind do not belong to it
     offered = Signal(str)            # message id: the note or the drawing it offered is wanted
     thoughts = Signal(str)           # message id: show the chain of thought behind this reply
@@ -284,6 +286,13 @@ class MessageBubble(QFrame):
         self.earlier.linkActivated.connect(self._open_earlier)
         self.earlier.hide()
         self._earlier_refs: list[dict] = []
+        self.versions = text_label("")       # what else is new in Arnold: a click tells it here
+        self.versions.setWordWrap(True)
+        self.versions.setTextFormat(Qt.TextFormat.RichText)
+        self.versions.setTextInteractionFlags(self.notes.textInteractionFlags())
+        self.versions.setStyleSheet(self.notes.styleSheet())
+        self.versions.linkActivated.connect(lambda link: self.picked.emit("" if link == ALL_VERSIONS else link))
+        self.versions.hide()
         self.offer = button("", None, lambda: self.offered.emit(self.message_id))      # "Note this", "Draw it": it was not sure that this was wanted
         self.offer.hide()
         box.addWidget(self.header)
@@ -293,6 +302,7 @@ class MessageBubble(QFrame):
         box.addWidget(self.sources)
         box.addWidget(self.notes)
         box.addWidget(self.earlier)
+        box.addWidget(self.versions)
         box.addWidget(self.offer, 0, Qt.AlignmentFlag.AlignLeft)
         box.addWidget(self.visuals)
         box.addWidget(self.footer)
@@ -383,6 +393,7 @@ class MessageBubble(QFrame):
             self._set_sources(message.get("sources") or [])
             self._set_notes(message.get("knowledge") or [] if content else [])
             self._set_earlier(message.get("past") or [] if content else [])
+            self._set_versions(message.get("picks") or [] if content else [])
             offer = OFFERS.get(str(message.get("offer") or ""), "") if status == "ok" and not (message.get("offer") == "draw" and record) else ""
             self.offer.setText(offer)
             self.offer.setVisible(bool(offer))
@@ -511,6 +522,13 @@ class MessageBubble(QFrame):
         self.notes.setText("From your notes: " + ", ".join(rows) if rows else "")
         self.notes.setVisible(bool(rows))
 
+    def _set_versions(self, picks: list) -> None:
+        """"Tell me more about 0.109 · 0.108": a click asks for that version. What each is called stands in the reply."""
+        link = f'<a href="{{}}" style="color:{theme.FOCUS}; text-decoration:none">{{}}</a>'
+        rows = [link.format(html.escape(str(p.get("version", "")), quote=True), html.escape(str(p.get("version", "")))) for p in picks if isinstance(p, dict) and p.get("version")]
+        self.versions.setText("Tell me more about " + "  ·  ".join([*rows, link.format(ALL_VERSIONS, "everything in Arnold Updates")]) if rows else "")
+        self.versions.setVisible(bool(rows))
+
     def _set_earlier(self, refs: list) -> None:
         """"From earlier chats: A present for Ada (24 December)". The title is read now and not kept with the reply: a chat that was
         deleted or taken off the record since has none to show."""
@@ -608,6 +626,7 @@ class ChatPage(QWidget):
     mic_requested = Signal()
     keep_requested = Signal(str, str)         # message id, visual id: it goes into a note
     picture_requested = Signal(str, str)      # a picture of the vault inside a reply: its path, its words
+    updates_requested = Signal()              # the page with every version of Arnold
     note_requested = Signal(str, str)         # a note this reply was given, its heading
     thoughts_requested = Signal(str)          # message id: show the way to this reply
 
@@ -910,6 +929,7 @@ class ChatPage(QWidget):
         bubble.earlier_chat.connect(self._open_earlier)
         bubble.unrelated.connect(self.session.not_related)
         bubble.offered.connect(self.session.take_offer)
+        bubble.picked.connect(self._pick_version)
         bubble.authorize.connect(self._authorize_task)
         bubble.reject.connect(self._reject_task)
         bubble.watch.connect(self.open_browser.emit)
@@ -949,6 +969,12 @@ class ChatPage(QWidget):
         """The title of another chat; "" when it was deleted or is off the record."""
         chat = self.session.store.load(conversation_id) if conversation_id else None
         return "" if chat is None or chat.private else chat.title
+
+    def _pick_version(self, version: str) -> None:
+        if version:
+            self.session.pick_version(version)
+        else:
+            self.updates_requested.emit()
 
     def _open_earlier(self, conversation_id: str, message_id: str) -> None:
         """Open the chat a reply was told from, at the message it was told from."""

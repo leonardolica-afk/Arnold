@@ -21,6 +21,7 @@ from .core import about, clock, learn, meant, orders, websearch
 from .core.about import FOLLOW_UP as _FOLLOW_UP
 from .core.background import run_in_background
 from .core.conversations import Conversation, ConversationStore
+from .core.memory import now
 from .core.quick import answer as quick_answer
 from .cortex import guard as cortex_guard
 from .cortex import narration
@@ -44,6 +45,7 @@ from .llm import answer_now
 from .llm.thinking import LEAST, NONE, allowed_s, at_once, no_thinking, strength
 from .llm.thinking import budget as thinking_budget
 from .past import turn as past_turn
+from .record import news
 from .record import speak as self_talk
 from .record import turn as self_turn
 from .visual import asks, claims, ensemble, grounding, ideas, labs, onstage, photos, planner, records, sets, tours
@@ -199,6 +201,7 @@ class ChatSession(QObject):
         self._answering = False                           # the thinking was asked to end
         self._noting: Optional[tuple] = None              # (the messages, what about, in Portuguese?) of a note being written
         self._making_room = False                         # the model is loaded again with a smaller share of the card
+        self._began = now()                               # what was said before this start was said in an earlier session
         self._subject = ""                                # what this turn asks about Arnold itself (record.speak)
         self._harder = False                              # regenerate: the next message goes to the reasoning model
         self._read = 0.0                                  # how much of the prompt the local model has read
@@ -684,6 +687,25 @@ class ChatSession(QObject):
         self._say_at_once(plan.says, record, user)
         return True
 
+    def _tell_news(self, text: str, extra: dict) -> bool:
+        """What is new, in the words and pictures of its own record. Asked again ("Regenerate"), the big model tells it."""
+        since = None
+        try:
+            since = self.memory.version_before(self._began) if self.memory is not None else None
+        except Exception:  # noqa: BLE001 - a closed store: then the newest are told
+            log.exception("the version of the last talk is unknown")
+        told = news.reply(text, since)
+        user = self.conversation.add("user", text, status="ok", **extra)
+        self.message_added.emit(user)
+        self.consulted.emit([told.main, *(p["version"] for p in told.picks)])
+        self._say_at_once(told.words, _visual_record(told.spec, "template") if told.spec and self.visual_mode != "off" else None, user, picks=told.picks)
+        return True
+
+    def pick_version(self, version: str) -> bool:
+        """A version under such a reply was clicked."""
+        asked = next((str(m.get("content") or "") for m in reversed(self.conversation.messages) if m.get("role") == "user"), "")
+        return self.send(news.pick(version, looks_portuguese_text(asked)))
+
     def _note_turn(self, text: str, about: str, extra: dict) -> bool:
         """A note is ordered: the model reads the conversation and gives its parts, the vault gets the note (``knowledge.scribe``).
         False when nothing was said yet that could be noted."""
@@ -826,12 +848,14 @@ class ChatSession(QObject):
         self._say_at_once(plan.reply, _visual_record(record["spec"], record.get("origin", "template"), record["id"], int(record["rev"]) + 1), user)
         return True
 
-    def _say_at_once(self, words: str, record: Optional[dict], user: dict, notes: Optional[list] = None) -> None:
+    def _say_at_once(self, words: str, record: Optional[dict], user: dict, notes: Optional[list] = None, picks: Optional[list] = None) -> None:
         """A reply that is complete already. It is added empty and then filled, as a streamed one is: the voice speaks
         what is written while it listens."""
         meta = {"kind": "visual", "visual": record} if record is not None else {}
         if notes:
             meta["knowledge"] = notes
+        if picks:
+            meta["picks"] = picks                    # other versions, to be told with a click
         assistant = self.conversation.add("assistant", "", status="streaming", backend="Arnold (local)", **meta)
         self.message_added.emit(assistant)
         if record is not None:
@@ -927,6 +951,9 @@ class ChatSession(QObject):
             shown = told[1] if self.visual_mode != "off" else None
             self._say_at_once(told[0], _visual_record(checked_proposal(shown), "template") if shown else None, user)
             return True
+        if news.asked(text) is not None and not self._harder and self._library("core") is not None:
+            self.decided.emit("what is new", text, None)
+            return self._tell_news(text, extra)      # "show me the updates": its record answers, no model is asked
         try:
             endpoint, unavailable = resolve(self.s.config, self.s.credentials, self.s.runtime), None
         except EndpointUnavailable as exc:

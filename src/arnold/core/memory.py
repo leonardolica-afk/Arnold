@@ -359,6 +359,12 @@ class MemoryStore:
                                 (int(limit),)).fetchall()
         return [(r[0], r[1]) for r in rows]
 
+    def version_before(self, moment: str) -> Optional[tuple[str, str]]:
+        """The version Arnold ran as when the user last said something before ``moment``, and when that was."""
+        said = self._db.execute("SELECT MAX(ts) FROM events WHERE kind = 'chat.user' AND ts < ?", (moment,)).fetchone()[0]
+        ran = self._db.execute("SELECT ref FROM events WHERE kind = 'self.version' AND ts <= ? ORDER BY ts DESC, id DESC LIMIT 1", (said,)).fetchone() if said else None
+        return (ran[0], said) if ran else None
+
     @staticmethod
     def _event(row: sqlite3.Row) -> dict:
         event = dict(row)

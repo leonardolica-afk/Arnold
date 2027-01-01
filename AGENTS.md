@@ -115,6 +115,8 @@ Each step must end with:
   (`scripts/orders_trial.py`, a minute with the real model). A sentence that was looked at goes from `FRESH` to `SEEN`; judge by a new set. A new act that a message may order gets a label there, and a button for the doubtful case.
 - Since 0.108: `learn.relevant_facts` is the only rule for which learned facts a message gets. Whatever changes it, or what is laid beside a message, is measured with `scripts/memory_scale.py` (20, 100 and 400 facts;
   a minute, no big model); judge a change by the sets it was not tuned on (`--set fresh`), and write a new set when one was looked at.
+- Since 0.111: a question for what is new is answered by `record/news.py` without a model. A new plain word goes into `_PLAIN`, and a sentence with another matter into `NEITHER` of `tests/test_news.py`.
+  When an ability arrives, look for the lines that deny it: `about.CANNOT`, `CANNOT_SHORT`, `speak._TOUR`, `core/abilities.py`.
 - Since 0.110: how the memory holds over time is measured with `scripts/memory_months.py` (real models, user-triggered, some ten minutes a life). The lives in `scripts/memory_lives.py` are known by now:
   for a number to trust, write a new one, run it once, and only then mend. Read the replies as well, the judge is kind. Compare facts with `memory.holds_now`, never with the text that has "(Before: ...)" in it.
 - Since 0.106: `past/keeper.py` (goes over finished chats while nobody is there). Its answer is material: whatever new it may bring gets its check in `keeper.check` and an attack in `tests/test_keeper.py`.

@@ -429,6 +429,14 @@ CHAPTERS = (
           files=("src/arnold/past/search.py", "src/arnold/past/turn.py", "src/arnold/core/conversations.py", "src/arnold/core/memory.py"),
           draw=(draw.timeline("From the book to a memory", "All seven steps of the plan. What comes next is living with it.", [("2026-12-15", "The book is begun", "Every message is written down, word for word."), ("2026-12-23", "Facts and rules", "I learn what you tell me in so many words."), ("2026-12-30", "Off the record", "A chat can be kept out of it, and I look things up in it when you ask, also in other words.")]),
                 lambda: anatomy.at("0.110"))),
+    Entry("chapter.show", "chapter", "Show me", date="2026-12-31", version="0.111",
+          plain="I had written down every change in me, and when my owner said 'show me the updates', I answered that I had no details. The book lay in the next room and nobody fetched it. "
+                "Now I open it myself, at the page where we last spoke.",
+          deep="0.111: record/news.py knows a question for what is new by what it does not say: every word has to be a plain one or a word for news, so that an election or a file is left alone. MemoryStore.version_before names the version of the last talk.",
+          why="What one has and cannot show, one does not have, for the other.", cost="The answer from the record reads like release notes. To hear it in my own words, press Regenerate.",
+          words="show updates news what is new 0.111 mostrar novidades", see=("part.record", "decision.own-record"), files=("src/arnold/record/news.py",),
+          draw=(draw.versus("Asked for the updates", "The same question, before and now.", ["0.110", "0.111"], [("What I was given", "Two headlines, cut in half", "Every new entry, whole"), ("Counted from", "An old quote about a session", "The day we last spoke"), ("Who answers", "The big mind, after thinking", "The record, at once"), ("The pictures", "Whatever came near", "Those of the new versions")]),
+                lambda: anatomy.at("0.111"))),
 )
 
 # the chapters on one line: a timeline holds 16 events, so older chapters that belong together share one
@@ -436,8 +444,8 @@ AGES = (("The first sketch", ("chapter.sketch",)), ("Rebuilt, with a face and a 
         ("Knowing myself, reading the world", ("chapter.mirror", "chapter.world", "chapter.bugs")), ("Two minds, and how I got there", ("chapter.minds", "chapter.route")),
         ("A laboratory and good manners", ("chapter.lab", "chapter.manners")), ("My story, thinking in the open", ("chapter.record", "chapter.open")),
         ("A new dress and smooth pictures", ("chapter.dress", "chapter.formulas", "chapter.pace")), ("My own books, and a folder we both read", ("chapter.books", "chapter.notes")),
-        ("The right form for things", ("chapter.forms",)), ("Watching my own clock", ("chapter.clock",)), ("A pen of my own", ("chapter.pen",)), ("What I can do, and since when", ("chapter.honest",)),
-        ("Straight to the answer", ("chapter.direct",)), ("Putting right what was pointed at", ("chapter.pointed",)), ("What was said between us", ("chapter.recall",)))
+        ("The right form for things", ("chapter.forms",)), ("My own clock, and a pen of my own", ("chapter.clock", "chapter.pen")), ("What I can do, and since when", ("chapter.honest",)),
+        ("Straight to the answer", ("chapter.direct",)), ("Putting right what was pointed at", ("chapter.pointed",)), ("What was said between us", ("chapter.recall",)), ("Show me", ("chapter.show",)))
 _EARLY = {"chapter.sketch": "An idea and four pages", "chapter.audit": "Rebuilt in two days", "chapter.face": "Eye, voice, notebook"}      # before there were versions
 
 

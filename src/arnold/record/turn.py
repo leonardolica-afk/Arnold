@@ -48,7 +48,7 @@ def plan(before: planner.Plan, text: str, subject: str, library: Library, mode: 
         return before
     return planner.Plan("show", main["kind"], main, explicit=before.explicit, extras=extras[:max(0, most - 1)], own=True,
                         note=before.note if before.own else planner.note(planner.SHOWN_NOTE.format(what=planner.what_is(main), desc=planner.describe(main)[:400]),
-                                                                         "It was drawn from your own development record."))
+                                                                         "It was drawn from your own development record. \"You\" in it is the person you talk to, never you."))
 
 
 def _same_topic(a: dict, b: dict) -> bool:

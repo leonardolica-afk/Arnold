@@ -88,7 +88,7 @@ PARTS = (
     Part("vault", "Vault", "lock", "0.01", "keep", (("0.01", "Encrypted personal data. It never reaches an API model."), ("0.80", "You choose the password at the first use; none is built in.")), r"vault"),
     Part("self", "Self-knowledge", "document", "0.04", "keep",
          (("0.04", "A file with its version, abilities and limits, in every prompt."), ("0.41", "The same, now written from the full list of changes."),
-          ("0.63", "Arnold Updates: a database of its whole development, with diagrams.")), r"self-knowledge|own (?:version|record|development|improvement)|knows its|milestone|record|updates"),
+          ("0.63", "Arnold Updates: a database of its whole development, with diagrams."), ("0.111", "Says what is new since the last talk, at once and without a model.")), r"self-knowledge|own (?:version|record|development|improvement)|knows its|milestone|record|updates"),
     Part("map", "Overview", "network", "0.05", "care",
          (("0.05", "A live map of all parts and their state."), ("0.52", "Also shows the way each answer took."), ("0.55", "Also lets you cut and join the links, and keep arrangements."),
           ("0.64", "The same, and beside the chat a second map that shows how one reply comes about.")),

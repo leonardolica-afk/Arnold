@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-31 (dd): 0.111 pre-alpha — what is new?
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window.**
+
+First of four versions after the owner's newest conversation (0.111 to 0.114: updates, picture wishes, picture sources, the search model in the Overview).
+
+| item | result |
+|---|---|
+| Cause | “show me the updates” has no “you” in it, so `about.about_me` said no and the big model got two cut headlines; “since our last session” was looked up in old talks |
+| What is new | `record/news.py` answers from the record without a model; `MemoryStore.version_before` counts from the last talk; the other versions are links under the reply (`picks`) |
+| Decided by the owner | the record first, then talk; all versions in short, the weightiest in full |
+| Parts by name | `speak._names_a_part`: “where does Laya fit?” |
+| Put right | the introduction and `CANNOT_SHORT` denied what 0.102 and 0.107 can do |
+| Known limits | the record is in English; “show me what changed” goes to the big model (it may mean a file) |
+| Tests | full suite 6513. New: `test_news.py` |
+
 ## Checkpoint 2026-12-31 (dc): 0.110 pre-alpha — what holds now
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real use over weeks.**

@@ -66,6 +66,12 @@ _ASKED_OF = re.compile(r"\b(?:how|why|when|since when)\s+(?:do|does|did|don'?t|c
                        r"\b(?:do|did|are|have) you (?:still |ever |really )?(?:use|using|used|have|run|running|store|storing|keep|send|sending)\b|\b(?:por ?qu[eê]|como|quando)\s+voc[eê]\b", re.I)
 
 
+# parts with a name of their own, asked about without a "you" ("where does Laya fit?")
+_PART_NAMED = re.compile(r"\b(?:laya|brainstem reflex|(?:the|your|o|seu) (?:decision model|modelo de decisão))\b", re.I)
+_PART_ASKED = re.compile(r"^\W*(?:(?:and|so|ok(?:ay)?|but|e|mas)\W+)?(?:where|what|how|why|who|when|explain|describe|tell me|show me|onde|o que|como|por ?qu[eê]|quem|quando|explique|fale|mostre|qual)\b", re.I)
+_PART_TALK = frozenset("fit fits role job purpose part does used use uses run runs entra papel serve usa exactly system architecture arquitetura".split())
+
+
 @lru_cache(maxsize=1)
 def _known_words() -> tuple[frozenset, ...]:
     """The words that lead to each part, decision, thing left behind and thing ahead."""
@@ -83,9 +89,19 @@ def _own_question(text: str) -> bool:
     return bool(asked) and any(all(w in known for w in asked) for known in _known_words())
 
 
+def _names_a_part(text: str) -> bool:
+    """Is it a question about one of its parts by name, and about nothing beside it ("Laya and her dog")?"""
+    if not (_PART_ASKED.search(text) and _PART_NAMED.search(text)):
+        return False
+    rest = [w for w in terms(_PART_NAMED.sub(" ", _PART_ASKED.sub(" ", text))) if w not in _PART_TALK]
+    return not rest or any(all(w[:6] in known for w in rest) for known in _known_words())
+
+
 def of_arnold(text: str) -> bool:
     """Is the message, by itself, about Arnold?"""
-    return bool(about.about_me(text) or _INTRO.search(text or "") or _own_question(text or ""))
+    from . import news
+
+    return bool(about.about_me(text) or _INTRO.search(text or "") or _own_question(text or "") or _names_a_part(text or "") or news.asked(text))
 
 
 def subject(text: str, earlier: Sequence[str] = ()) -> str:
@@ -192,6 +208,7 @@ def find(text: str, library: Library, most: int = 4) -> Found:
 
 # questions whose words are too common, or too much their own, for a search
 _NAMED = (
+    (_PART_NAMED, ("part.reflex", "decision.two-speeds")),
     (re.compile(r"\blet me (?:think|see)\b|\bfillers?\b|\bcountdown\b|\b(?:stop(?:ped)?|quit) saying\b|\bfirst (?:take|guess|reaction)\b|\benrola\w+\b", re.I), ("retired.fillers", "decision.first-take")),
     (re.compile(r"\b(?:two|2|dois|duas|small|second|other|several|more than one) (?:\w+ )?(?:models?|minds?|modelos?|mentes?)\b|\bbicameral\b", re.I), ("decision.second-mind", "part.cortex", "chapter.minds")),
     (re.compile(r"\b(?:run|write|execute|rodar|executar) (?:code|programs?|scripts?|c[oó]digo)\b", re.I), ("decision.data-not-code",)),
@@ -334,14 +351,14 @@ _TOUR = {
            (0, "When you ask me something, a small, quick mind gives you its first guess, and a big, careful one works out the real answer and puts the guess right where it was wrong. "),
            (1, "What you tell me stays on this machine. The internet comes into it only if you switch on web search, or pick an online model yourself. "),
            (2, "I can explain things, turn them into experiments you can touch, remember what you ask me to remember, and do small jobs on websites while you watch. "),
-           (2, "I can't act on my own, I don't recall our old conversations yet, and I am sometimes wrong. When I guess, I try to say so. "),
+           (2, "I keep what you tell me and look things up in our earlier conversations. I can't act on my own, and I am sometimes wrong. When I guess, I try to say so. "),
            (3, "I'm also rather young. The first sketch is from October 2026. Since then I have been rebuilt, given a voice, taught to draw, and taught some manners. "),
            (3, "Pick anything you see here and ask me about it, as simply or as technically as you like.")),
     "pt": ((0, "Olá. Eu sou o Arnold. Eu moro neste computador, não em um servidor por aí, e sei conversar, ouvir e desenhar. "),
            (0, "Quando você me pergunta algo, uma mente pequena e rápida dá o primeiro palpite, e uma grande e cuidadosa trabalha na resposta de verdade e corrige o palpite onde ele errou. "),
            (1, "O que você me conta fica nesta máquina. A internet só entra na história se você ligar a pesquisa na web ou escolher um modelo online. "),
            (2, "Eu explico coisas, transformo ideias em experimentos que você pode tocar, lembro do que você me pede para lembrar e faço pequenas tarefas em sites enquanto você assiste. "),
-           (2, "Eu não ajo sozinho, ainda não me lembro das nossas conversas antigas e às vezes erro. Quando estou chutando, procuro avisar. "),
+           (2, "Eu guardo o que você me conta e procuro nas nossas conversas antigas. Não ajo sozinho, e às vezes erro. Quando estou chutando, procuro avisar. "),
            (3, "Também sou bem novo. O primeiro rascunho é de outubro de 2026. De lá para cá fui reconstruído, ganhei voz, aprendi a desenhar e aprendi bons modos. "),
            (3, "Escolha qualquer coisa que você vê aqui e me pergunte, do jeito mais simples ou mais técnico que quiser.")),
 }
