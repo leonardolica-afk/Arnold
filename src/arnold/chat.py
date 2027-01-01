@@ -689,14 +689,14 @@ class ChatSession(QObject):
         self._say_at_once(plan.says, record, user)
         return True
 
-    def _tell_news(self, text: str, extra: dict) -> bool:
-        """What is new, in the words and pictures of its own record. Asked again ("Regenerate"), the big model tells it."""
+    def _tell_news(self, text: str, extra: dict, version: str = "") -> bool:
+        """What is new (or what ``version`` brought), in the words and pictures of its own record. Asked again ("Regenerate"), the big model tells it."""
         since = None
         try:
             since = self.memory.version_before(self._began) if self.memory is not None else None
         except Exception:  # noqa: BLE001 - a closed store: then the newest are told
             log.exception("the version of the last talk is unknown")
-        told = news.reply(text, since)
+        told = news.reply(text, since, version=version)
         user = self.conversation.add("user", text, status="ok", **extra)
         self.message_added.emit(user)
         self.consulted.emit([told.main, *(p["label"] for p in told.picks.get("items", []))])
@@ -948,9 +948,10 @@ class ChatSession(QObject):
             shown = told[1] if self.visual_mode != "off" else None
             self._say_at_once(told[0], _visual_record(checked_proposal(shown), "template") if shown else None, user)
             return True
-        if news.asked(text) is not None and not self._harder and self._library("core") is not None:
+        meant = news.pointed(text, (self.conversation.messages[-1].get("picks") if self.conversation.messages else None))
+        if (meant or news.asked(text) is not None) and not self._harder and self._library("core") is not None:
             self.decided.emit("what is new", text, None)
-            return self._tell_news(text, extra)      # "show me the updates": its record answers, no model is asked
+            return self._tell_news(text, extra, meant)      # "show me the updates": its record answers, no model is asked
         try:
             endpoint, unavailable = resolve(self.s.config, self.s.credentials, self.s.runtime), None
         except EndpointUnavailable as exc:

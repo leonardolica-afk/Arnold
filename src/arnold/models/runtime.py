@@ -261,7 +261,9 @@ class LlamaServer(QObject):
         self.exe = str(exe)
         self.args = build_server_args(str(path), self.port, self.alias, ctx_size, gpu_layers, threads, cpu_only, extra)
         proc = QProcess(self)
-        proc.setProcessEnvironment(sanitized_environment({"LLAMA_API_KEY": self.api_key}))
+        # The load report (-lv 4) opens the graphics card to describe it, and holds 172 MB of it even with "--device none"
+        # (measured 2026-12-31): a server that runs on the processor does not get to see the card.
+        proc.setProcessEnvironment(sanitized_environment({"LLAMA_API_KEY": self.api_key, **({"CUDA_VISIBLE_DEVICES": "-1"} if cpu_only else {})}))
         program, arguments = launch_command(self.exe, self.args)
         proc.setProgram(program)
         proc.setArguments(arguments)

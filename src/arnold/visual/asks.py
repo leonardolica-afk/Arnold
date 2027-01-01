@@ -78,6 +78,8 @@ _MISSING = re.compile(
     rf"|\bnao\s+(?:estou\s+|to\s+|consigo\s+)?(?:vejo|vendo|ver|vi|encontr\w+|ach\w+)\s+(?:o|a|os|as|nenhum\w*|nada|esse|essa)\b"
     rf"|\b(?:nada|nao)\s+(?:apareceu|aparece|carregou|abriu|mostrou|surgiu|foi desenhad\w)\b|\bso\s+(?:vejo|estou vendo|aparece)\b|\bvoce\s+nao\s+(?:desenhou|mostrou|fez|abriu)\b"
     rf"|\btela\s+(?:esta\s+|ficou\s+)?(?:vazia|preta|em branco)\b")
+# a model that thinks is none that is drawn: "where does the decision model fit in?" asks for no picture
+_THINKS = re.compile(r"\b(?:decision|language|search|reasoning|small|big|large|ai|embedding) models?\b|\bmodelos? de (?:decisao|linguagem|busca)\b")
 # "I can't see why", "I don't see the point": nothing is missing from the screen.
 _FIGURATIVE = re.compile(r"\bsee\s+(?:the|any|a)\s+(?:point|reason|problem|difference|connection|relation\w*|logic|sense|issue|need)\b|\bsee\s+(?:why|how|what|that)\b"
                          r"|\bver?\s+(?:o|a|nenhum\w*)\s+(?:sentido|motivo|razao|problema|diferenca|relacao|logica)\b")
@@ -123,7 +125,7 @@ def _plain(clause: str) -> str:
 
 def missing(text: str) -> bool:
     """Does the message say that a visual which should be on screen is not?"""
-    t = " ".join(labs.fold(text).split())
+    t = _THINKS.sub(" ", " ".join(labs.fold(text).split()))
     if len(t) > 600 or _FIGURATIVE.search(t):
         return False
     return _MISSING.search(t) is not None

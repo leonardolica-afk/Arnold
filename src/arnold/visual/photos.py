@@ -86,6 +86,10 @@ _TAIL = re.compile(
 _AND_MORE = re.compile(
     r"[\s,]+(?:(?:and|then|but|also|e|ent[a\u00e3]o|mas)\s+)+(?:also\s+|then\s+|please\s+|me\s+|tamb[e\u00e9]m\s+)*(?=(?:tell|explain|say|describe|give|write|summari[sz]e|compare|list|"
     r"what|who|when|where|why|how|diga|conte|fale|explique|descreva|escreva|o que|quem|quando|onde|por ?que|como)\b)", re.I)
+# "... with a summary of what she did": words asked for beside the picture, and no part of a name
+_AND_WORDS = re.compile(
+    r"[\s,]+(?:with|and|plus|along with|together with|com|e|mais)\s+(?=(?:(?:an?|the|some|um|uma|o|a)\s+)?(?:(?:short|brief|quick|small|little|simple|full|breve|pequen[oa]|curt[oa])\s+)?"
+    r"(?:summ?ary|resume of|explanation|description|biography|bio|overview|few words|text about|resumo|explica[c\u00e7][a\u00e3]o|descri[c\u00e7][a\u00e3]o|biografia)\b(?:\s+(?:of|about|on|for|to|d[eoa]s?|sobre)\b|\s*[.?!]*$))", re.I)
 _SOMEBODY = re.compile(r"^(?:the|an?|o|a|um|uma|whoever|quem)\b.{0,60}?\b(?:who|that|whoever|whose|que|quem)\b", re.I)
 _NOTES = re.compile(r"[\s,]*\b(?:(?:in|from|out of) (?:my|the|our) (?:notes?|knowledge base|vault)|(?:n|d)[ao]s? (?:minhas?|nossas?|meu) (?:notas?|base de conhecimento|cofre))\b", re.I)
 _FRONT = re.compile(r"^(?:the|an?|some|os?|as?|uma?|uns|umas)\s+(?=\S)", re.I)
@@ -160,7 +164,7 @@ def clean(subject: str) -> tuple[str, str]:
     """(the subject without the words around it, what the sentence asks for besides)."""
     s = " ".join(str(subject or "").split())
     rest = ""
-    more = _AND_MORE.search(s)
+    more = min(filter(None, (_AND_MORE.search(s), _AND_WORDS.search(s))), key=lambda m: m.start(), default=None)
     if more:
         s, rest = s[:more.start()], s[more.end():]
     s = s.strip(" .?!,;:\"'\u201c\u201d()")
@@ -193,7 +197,7 @@ def _order(sentence: str) -> Optional[tuple[str, bool]]:
     if m and not _NEG.search(s[:m.start("of")]) and not _PLAIN.search(m["of"]):
         return m["of"], False
     m = _BARE.match(s)
-    if m and re.search(r"\b(?:is|are|was|were|has|have|had|looks?|shows?|makes?|\u00e9|est[a\u00e1]|foi|era|tem|mostra|ficou)\b", m["of"], re.I):
+    if m and re.search(r"\b(?:is|are|was|were|has|have|had|looks?|shows?|makes?|\u00e9|est[a\u00e1]|foi|era|tem|mostra|ficou)\b", _AND_WORDS.split(m["of"])[0], re.I):
         return None                                      # "the picture of the lake is lovely" tells something
     return (m["of"], False) if m else None
 
@@ -442,20 +446,20 @@ def words_for(wish: Wish, found, pt: bool = False) -> str:
 
 def _from_elsewhere(wish: Wish, found, pt: bool) -> str:
     """A picture that only its title speaks for: why it is not Wikipedia's, whose it is, and how sure that makes it."""
-    name = found.title or wish.subject
+    name, lacks = found.title or wish.subject, _or([f"\u201c{w}\u201d" for w in found.lacks], pt) if found.lacks else ""
     if pt:
         why = {"bare": f"A Wikip\u00e9dia tem um artigo sobre {name}, mas sem imagem livre.", "error": "A Wikip\u00e9dia n\u00e3o respondeu agora."}.get(
             found.first, f"A Wikip\u00e9dia n\u00e3o tem um artigo chamado \u201c{name}\u201d.")
         if found.first == "more":
-            return f"Aqui est\u00e1 outra, de {found.source}, com o t\u00edtulo \u201c{found.named}\u201d. Escolhi pelo t\u00edtulo e n\u00e3o vi o que h\u00e1 nela."
+            return f"Aqui est\u00e1 outra, de {found.source}, com o t\u00edtulo \u201c{found.named}\u201d. Escolhi pelo t\u00edtulo e n\u00e3o vi o que h\u00e1 nela." + (f" Ele n\u00e3o fala de {lacks}." if lacks else "")
         return f"{why} Esta imagem \u00e9 de {found.source}, com o t\u00edtulo \u201c{found.named}\u201d. Escolhi pelo t\u00edtulo e n\u00e3o vi o que h\u00e1 nela" + (
-            "." if found.first == "bare" else ", ent\u00e3o \u00e9 um palpite.")
+            "." if found.first == "bare" else ", ent\u00e3o \u00e9 um palpite" + (f"; ele n\u00e3o fala de {lacks}." if lacks else "."))
     why = {"bare": f"Wikipedia has an article on {name}, but no free picture.", "error": "Wikipedia did not answer just now."}.get(
         found.first, f"Wikipedia has no article called \u201c{name}\u201d.")
     if found.first == "more":
-        return f"Here is another one, from {found.source}, with the title \u201c{found.named}\u201d. I chose it by that title and have not seen what is in it."
+        return f"Here is another one, from {found.source}, with the title \u201c{found.named}\u201d. I chose it by that title and have not seen what is in it." + (f" It says nothing of {lacks}." if lacks else "")
     return f"{why} This one is from {found.source}, with the title \u201c{found.named}\u201d. I chose it by that title and have not seen what is in it" + (
-        "." if found.first == "bare" else ", so take it as a guess.")
+        "." if found.first == "bare" else ", so take it as a guess" + (f"; it says nothing of {lacks}." if lacks else "."))
 
 
 def _nor_there(found, pt: bool) -> str:

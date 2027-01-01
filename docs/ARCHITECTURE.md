@@ -290,6 +290,13 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * `answer_now`: `thinks_inside` and `echoes` ask again with thinking, `without_afterthought` cuts the end off. `echoes` also reads the first line while it is written. After a refusal and a thought without an end, `_last_try` takes what comes.
 * `learn.relevant_facts`: when a question names nobody (`_SOMEBODY`), what is so of others counts 0.3 less and never as the answer; `_WORK` is a bridge like food and presents; a fact without a number is as near as the last that has one.
 
+### The search model as a part (0.114)
+
+* `Meaning.start` takes `choose_model` (the chosen one, else the tested family), `way_of` (the words, pooling and number of dimensions of its family) and `_place` (processor, or the card with `ROOM_MB` left over).
+* A model that is not `tested`: `measure` on `CHECK` gives the mean and the spread of strangers, `on_scale` maps a nearness to EmbeddingGemma 2's scale, so `BAR`, `BAR_OWN` and the others stay one set. Under `ENOUGH` hits it is not used (`state` "failed").
+* `_run` counts the starts: a batch read by the last model is not kept under the next. `store.meanings_by(model, dimensions)` drops the old numbers.
+* Overview: `Node.core=False` and `beside` send the line to the Hippocampus. `compat.searches` keeps search models out of both minds' lists.
+
 ## What a message means (`core/meant.py`, 0.104)
 
 * `parts` cuts a message into sentences (a request behind a comma is one of its own); `tells`, `asks` and `about_owner` say what each is. Pure, English and Portuguese.

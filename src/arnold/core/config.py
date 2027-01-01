@@ -83,6 +83,7 @@ DEFAULTS: dict[str, Any] = {
         "past_api": False,                # ... and give it to an API model too
         "meaning": True,                  # find what means the same in other words, with a small search model (past/meaning.py)
         "meaning_model": "",              # ... its file or its key in the library; "" = the first of its family that is there
+        "meaning_device": "cpu",          # ... where it runs: cpu | gpu (the processor too while the card is full)
         "unasked": True,                  # bring up something earlier by itself when it is near enough (past/turn.py)
         "keeper": True,                   # go over finished chats while nobody is there: facts, a card, what stayed open, a diary (past/keeper.py)
         "keeper_after_min": 5,            # ... after so many minutes without a word or a key; before the model goes to sleep

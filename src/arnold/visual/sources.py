@@ -17,7 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html.parser import HTMLParser
 from typing import Callable, Optional
 
@@ -43,6 +43,7 @@ _NOT_IT = re.compile(r"\b(?:grave|tomb|tombstone|street|stra(?:ss|\u00df)e|rua|a
 # shops: their pictures carry a watermark and may not be used
 _SHOPS = re.compile(r"(?:^|\.)(?:istockphoto|shutterstock|alamy|dreamstime|gettyimages|depositphotos|123rf|bigstockphoto|stock\.adobe|freepik|vecteezy|pinterest|ebay|amazon|aliexpress|etsy|redbubble)\.", re.I)
 _MAGIC = (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"GIF8")
+_BEFORE_IT = re.compile(r"\s(?:in|on|at|with|under|near|by|of|from|during|behind|beside|over|em|n[oa]s?|com|sob|perto|d[eoa]s?|durante)\s", re.I)      # "an old barn in winter": the barn
 _pause: dict[str, float] = {}
 
 
@@ -52,6 +53,7 @@ class Photo:
     name: str                                     # the title it has there
     credit: str
     source: str
+    lacks: tuple = ()                             # the words asked for that its title does not have
 
 
 def forget() -> None:
@@ -85,6 +87,19 @@ def _spare(subject: str, title: str) -> Optional[int]:
     return sum(not w.isdigit() for w in b - a)
 
 
+def _lacks(subject: str, title: str) -> Optional[tuple]:
+    """The words a title lacks that comes near: it names the thing itself, one word more of what it is ("red barn": a barn owl in winter is
+    no barn), and at least half of all. None when it does not, and for every name: Ada Maria Ruiz is not nearly Ada Maria Lovelace."""
+    if any(w[:1].isupper() for w in subject.split()) or _NOT_IT.search(title) and not _NOT_IT.search(subject):
+        return None
+    words, has = [w for w in subject.split() if _words(w)], _words(title)
+    itself = [w for w in _BEFORE_IT.split(subject, maxsplit=1)[0].split() if _words(w)]
+    gone = tuple(w for w in words if not _words(w) <= has)
+    kept = len(words) - len(gone)
+    near = itself and itself[-1] not in gone and (len(itself) == 1 or any(w not in gone for w in itself[:-1]))
+    return gone if near and kept >= 2 and kept * 2 >= len(words) else None
+
+
 def _photograph(kind: str, raw: bytes) -> bool:
     return str(kind).lower().startswith("image/") and len(raw) <= images.MAX_FETCH and (raw.startswith(_MAGIC) or raw[:4] == b"RIFF" and raw[8:12] == b"WEBP")
 
@@ -94,6 +109,7 @@ class _Look:
 
     def __init__(self, subject: str, avoid: tuple, open_url, fetch, resolve, until: float) -> None:
         self.subject, self.wrong, self.until = subject, {a.casefold() for a in avoid}, until
+        self.nearly: list[tuple] = []                # (words its title lacks, less for every word it does have, words in all, how to get it)
         self.open, self.fetch, self.resolve = open_url or websearch._default_open, fetch, resolve or socket.getaddrinfo
 
     def late(self) -> bool:
@@ -135,6 +151,19 @@ class _Look:
             photo = get()
             if photo is not None:
                 return photo
+        for (spare, _k, get), (name, _g) in zip(fitting, [f for f in found if f[0] and f[0].casefold() not in self.wrong]):
+            lacks = _lacks(self.subject, name) if spare is None else None
+            if lacks:
+                said = name.casefold().split()
+                self.nearly.append((lacks, -sum(w.casefold() in said for w in self.subject.split()), len(_words(name)), get))
+        return None
+
+    def nearest(self) -> Optional[Photo]:
+        """When no title anywhere has every word: the one that lacks least, and which words those are."""
+        for lacks, _said, _n, get in sorted(self.nearly, key=lambda x: (len(x[0]), *x[1:3]))[:TRIES]:
+            photo = None if self.late() else get()
+            if photo is not None:
+                return replace(photo, lacks=lacks)
         return None
 
 
@@ -254,7 +283,7 @@ def find(subject: str, reach: str = OPEN, avoid: tuple = (), open_url: Optional[
             continue
         if photo is not None:
             return photo, asked
-    return None, asked
+    return look.nearest(), asked
 
 
 __all__ = ["ANY", "CHOICES", "OPEN", "Photo", "WIKIMEDIA", "find", "forget", "reach_of"]

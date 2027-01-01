@@ -525,3 +525,23 @@ def test_the_route_says_what_was_read(qapp, world):
     assert watcher.read[0] == "The eye" and any(s.node == "record" and s.what.startswith("The eye") for s in watcher.route.steps)
     turn(qapp, world, "what is the capital of france?")
     assert watcher.read == [] and "record" not in watcher.route.order()
+
+
+TO_WHOM = """where does the decision model fit in? explain it to someone who is not a developer|Where does Laya fit in this system? remember to reply to someone that is not a dev|i am talking about the decision model|explain me the two mind thing|
+what does the small mind do?|which part of you finds things by meaning?|what is the search model for?|onde entra o modelo de decisão? explique para alguém que não é desenvolvedor|how does browser automation work in here?"""
+NOT_ITS = """where does a decision model fit in a hospital?|explain the decision model of my company to my team|what is the decision model in game theory?|Laya and her dog went to the park, explain it to someone who was not there|
+how do I explain a decision tree to someone who is not a developer?|I am talking about the decision model of our bank|qual modelo de carro é melhor?|how does parking work in here?"""
+
+
+@pytest.mark.parametrize("text, its", [(t.strip(), True) for t in TO_WHOM.split("|")] + [(t.strip(), False) for t in NOT_ITS.split("|")])
+def test_a_part_is_known_whoever_it_is_explained_to(text, its):
+    """"Explain it to someone who is not a developer" made the question a stranger's: the big model had no entry and said it knew nothing (2026-12-31)."""
+    assert speak.of_arnold(text) is its
+    if re.search(r"not a dev|não é desenv", text) and its:
+        assert speak.depth(text) == speak.SIMPLE
+
+
+@pytest.mark.parametrize("text, first", [("which part of you finds things by meaning?", "version.0.114"), ("what is the search model for?", "version.0.114"), ("where does the decision model fit in?", "part.reflex"), ("what does the small mind do?", "decision.second-mind"),
+                                         ("explain me the two mind thing", "decision.second-mind"), ("qual parte de voc\u00ea encontra coisas pelo sentido?", "version.0.114")])
+def test_each_part_leads_to_its_own_entry(lib, text, first):
+    assert speak.of_arnold(text) and speak.find(text, lib).entries[0].id == first

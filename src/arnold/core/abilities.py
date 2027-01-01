@@ -102,7 +102,7 @@ def _memory(s) -> State:
 
 def _recall(s) -> State:
     finder = getattr(s, "meaning", None)
-    how = "" if finder is not None and finder.ready() else "By the same words only; the Memory page has the search model."
+    how = "" if finder is not None and finder.ready() else "By the same words only; the search model is in the Overview."
     return _remembers(s, dict.fromkeys(("memory.recall", "memory.past"), "see the Memory page."), "memory.past_api", how)
 
 

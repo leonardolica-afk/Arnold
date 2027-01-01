@@ -2,7 +2,8 @@
 
 The CORE (the reasoning model) offers what the chat's selector offers: reasoning off, every model file in the
 library and every API profile. The Conversational Cortex offers "Automatic" and the downloaded chat models of
-at most 4 B parameters (``cortex.runtime.candidates``). The other parts run one fixed model each (Whisper and
+at most 4 B parameters (``cortex.runtime.candidates``). The search model (``past.meaning``) offers the search models of the
+library; one that nobody has measured says so. The other parts run one fixed model each (Whisper and
 Kokoro, Laya, an image model file), so they offer no list. The Overview's drop-downs and the chat's selector
 read these lists, so the two never disagree.
 """
@@ -45,12 +46,24 @@ def cortex_choices(config, registry) -> list[Choice]:
     return items
 
 
+def meaning_choices(config, registry) -> list[Choice]:
+    from ..past.meaning import choose_model, tested
+
+    key, there = str(config.get("memory.meaning_model", "") or ""), registry.entries()
+    found = [e for e in there if not e.get("missing") and compat.searches(e)]
+    known, own = any(e.get("key") == key for e in found), choose_model(there)
+    return [Choice("auto", "", f"Automatic ({display_name(own)})" if own else "Automatic (EmbeddingGemma 2, not downloaded)", not known)] + [
+        Choice("local", e["key"], display_name(e) + ("" if tested(e) else " \u00b7 untested"), e["key"] == key) for e in found]
+
+
 def node_choices(services, node_id: str) -> list[Choice]:
     """The list a node's drop-down shows ("core" for the CORE); empty for a part with one fixed model."""
     if node_id == "core":
         return core_choices(services.config, services.registry)
     if node_id == "cortex":
         return cortex_choices(services.config, services.registry)
+    if node_id == "meaning":
+        return meaning_choices(services.config, services.registry)
     return []
 
 
@@ -77,4 +90,11 @@ def choose(services, node_id: str, choice: Choice) -> tuple[bool, str]:
             cfg.set("cortex.model", choice.ident if choice.kind == "local" else "")
             cfg.set("cortex.enabled", True)
             return True, "Loading…"
+    elif node_id == "meaning":
+        if choice.kind == "local" and not any(c.ident == choice.ident for c in meaning_choices(cfg, services.registry)):
+            return False, "That is no search model of the library."
+        if choice.kind in ("auto", "local"):
+            cfg.set("memory.meaning_model", choice.ident if choice.kind == "local" else "")
+            cfg.set("memory.meaning", True)
+            return True, "Loading\u2026"
     return False, "Nothing to choose here."

@@ -58,7 +58,7 @@ TARGETS = {
 
 # What a "find" target searches in Models → Discover: (query, model types picked in the filters).
 FINDS = {"voice": ("", {"voice"}), "decision": ("", {"decision"}), "image": ("stable diffusion", {"image"}),
-         "cortex": ("1.5B instruct", {"conversational"})}
+         "cortex": ("1.5B instruct", {"conversational"}), "search": ("embedding", set())}
 
 
 class NoticeCenter(QObject):

@@ -454,6 +454,9 @@ class MemoryStore:
         kinds = list(kinds)
         return {(r[0], r[1]): r[2] for r in self._db.execute(f"SELECT kind, ref, mark FROM meaning WHERE kind IN ({','.join('?' * len(kinds))})", kinds)}
 
+    def meaning_counts(self) -> dict[str, int]:
+        return {r[0]: r[1] for r in self._db.execute("SELECT kind, COUNT(*) FROM meaning GROUP BY kind")}
+
     def keep_meanings(self, rows: Iterable[tuple[str, str, str, bytes]]) -> None:
         with self._db:
             # (a chat may have been deleted while its texts were being read: nothing of it may come back)

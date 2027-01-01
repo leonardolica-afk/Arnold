@@ -1,9 +1,13 @@
 """Finds what means the same in other words, or in the other language: "which wood for the hull?" and "larch for the planks".
 
 A small search model (EmbeddingGemma 2, 310 MB) turns a text into numbers, near each other when the meanings are. It runs on the processor
-only, in a third ``llama-server``, so it takes nothing from the big model's graphics card. The numbers of everything the owner said, of the
+in a third ``llama-server``, so it takes nothing from the big model's graphics card (``memory.meaning_device`` = gpu puts it there). The numbers of everything the owner said, of the
 facts and of the passages of the notes stand in ``arnold.db`` beside what they belong to and go with it (triggers in ``core/memory.py``); a text
 that changed is read again. They are made in the background while no reply is written. Without the model, words alone are used, as before.
+
+Another search model of the library can be chosen. Each has a scale of its own (the tested one puts a question and its answer at 0.80 and two
+strangers at 0.64, another at 0.43 and 0.09), and the bars here were set for the tested one. So another one is first asked about sentences
+whose answer is known (``CHECK``), and its numbers are brought to the scale of the tested one.
 
 ``near`` is asked during a turn. It waits ``WAIT_S`` at most: a computer under load answers from the words, never late.
 """
@@ -15,14 +19,18 @@ import json
 import logging
 import math
 import time
+import re
+import statistics
 from array import array
 from pathlib import Path
-from typing import Iterable, NamedTuple, Optional
+from typing import Callable, Iterable, NamedTuple, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from ..core import learn, meant
 from ..core.background import run_in_background
+from ..decision.runtime import free_vram_mb
+from ..models import compat
 from ..models.runtime import LOOPBACK_HOST, LlamaServer, resolve_server
 from . import search
 
@@ -46,6 +54,57 @@ SAID, ASKED, REPLIED, FACT, NOTE = "said", "asked", "replied", "fact", "note"   
 _ASKED, _TEXT = "task: search result | query: {}", "title: none | text: {}"      # the words the model was trained with
 
 
+
+class Way(NamedTuple):
+    """How one family wants to be asked, as its makers write."""
+    asked: str
+    text: str
+    dims: Optional[int]                        # the first numbers that are enough; None = all of them
+    extra: tuple = ()                          # for the server
+
+
+_WAYS = ((re.compile(r"gemma-embedding|embeddinggemma", re.I), Way(_ASKED, _TEXT, DIM, ("--pooling", "mean"))),
+         (re.compile(r"qwen3-embed", re.I), Way("Instruct: Given a question, find what was said about it\nQuery:{}", "{}", DIM)),
+         (re.compile(r"nomic-embed", re.I), Way("search_query: {}", "search_document: {}", DIM)),
+         (re.compile(r"(?<![a-z])e5(?![a-z])", re.I), Way("query: {}", "passage: {}", None)),
+         (re.compile(r"arctic-embed", re.I), Way("query: {}", "{}", None)),
+         (re.compile(r"bge-(?:small|base|large)-en", re.I), Way("Represent this sentence for searching relevant passages: {}", "{}", None)))
+PLAIN = Way("{}", "{}", None)
+SHORTER = 600                                  # letters of a text for a model whose limit is not known
+CARD_MB, ROOM_MB = 250, 250                    # on the graphics card: what it takes beside its file (190 to 260 MB, measured), and what has to stay free then
+
+# questions and what was told, none of it anybody's: a model that is not known has to bring them together
+CHECK = (("which wood is the hull made of?", "For the planks I decided on larch, because oak was too heavy."), ("what are my pets called?", "We have two cats, Pixel and Byte."),
+         ("when do I see the dentist?", "My appointment for the teeth is on the ninth of March."), ("what colour did I choose for the kitchen?", "I will paint the walls where we cook in a pale green."),
+         ("where does my sister live?", "Clara moved to Lisbon last summer, she is my older sister."), ("which instrument am I learning?", "I started cello lessons a few months ago."),
+         ("what can I not eat?", "Walnuts make my throat swell."), ("how do I get to work?", "I take the tram to the office every morning."),
+         ("qual \u00e9 o nome do meu barco?", "Batizei o veleiro de Aurora."), ("o que o m\u00e9dico me receitou?", "A doutora me passou um rem\u00e9dio para a press\u00e3o."),
+         ("what did I plant behind the house?", "Plantei tr\u00eas limoeiros no quintal."), ("quando come\u00e7am as minhas f\u00e9rias?", "My holidays begin in the second week of July."))
+STRANGERS, SPREAD = 0.637, 0.038               # how near the tested model puts a question to what answers another one (measured 2026-12-31)
+ENOUGH = len(CHECK) // 3                       # fewer brought together, and it cannot be used
+
+
+def tested(entry: Optional[dict]) -> bool:
+    return str((entry or {}).get("architecture") or "") == ARCHITECTURES[0] or Path(str((entry or {}).get("path") or "")).name == FILE
+
+
+def way_of(entry: dict) -> Way:
+    name = f"{entry.get('architecture') or ''} {entry.get('filename') or Path(str(entry.get('path') or '')).name}"
+    return next((w for known, w in _WAYS if known.search(name)), PLAIN)
+
+
+def measure(ask_for: Callable[[list[str]], list[array]], way: Way) -> tuple[float, float, int]:
+    """(how near this model puts two strangers, how much that varies, how many of the known pairs it brought together)."""
+    questions, told = ask_for([way.asked.format(q) for q, _t in CHECK]), ask_for([way.text.format(t) for _q, t in CHECK])
+    rows = [[math.sumprod(q, t) for t in told] for q in questions]
+    others = [x for i, row in enumerate(rows) for j, x in enumerate(row) if i != j]
+    return statistics.mean(others), statistics.pstdev(others), sum(row[i] == max(row) and row.count(row[i]) == 1 for i, row in enumerate(rows))
+
+
+def on_scale(near: float, strangers: float, spread: float) -> float:
+    return min(1.0, STRANGERS + SPREAD * (near - strangers) / spread)
+
+
 class Near(NamedTuple):
     kind: str
     ref: str                                   # the event, the memory, or "path#section" of a note
@@ -56,14 +115,14 @@ def mark(text: str) -> str:
     return hashlib.blake2b(text.encode("utf-8"), digest_size=8).hexdigest()
 
 
-def shorten(numbers: Iterable[float]) -> array:
-    """The first ``DIM`` numbers, made one long again: then the product of two is how near they are."""
-    first = list(numbers)[:DIM]
+def shorten(numbers: Iterable[float], dims: Optional[int] = DIM) -> array:
+    """The first ``dims`` numbers, made one long again: then the product of two is how near they are."""
+    first = list(numbers)[:dims]
     size = math.sqrt(math.sumprod(first, first)) or 1.0
     return array("f", (x / size for x in first))
 
 
-def ask(port: int, key: str, texts: list[str], wait_s: float) -> list[array]:
+def ask(port: int, key: str, texts: list[str], wait_s: float, dims: Optional[int] = DIM) -> list[array]:
     """The server on this computer, asked directly: no proxy and no redirect can come in between."""
     link = http.client.HTTPConnection(LOOPBACK_HOST, port, timeout=wait_s)
     try:
@@ -75,7 +134,7 @@ def ask(port: int, key: str, texts: list[str], wait_s: float) -> list[array]:
         rows = sorted(json.loads(body)["data"], key=lambda r: r["index"])
         if len(rows) != len(texts):
             raise OSError("not every text was answered")
-        return [shorten(r["embedding"]) for r in rows]
+        return [shorten(r["embedding"], dims) for r in rows]
     finally:
         link.close()
 
@@ -115,6 +174,14 @@ class Meaning(QObject):
         self.s = services
         self.server = LlamaServer(self)
         self.server.state_changed.connect(self._on_state)
+        self.server.stopped.connect(self._on_stopped)
+        self.free_vram = free_vram_mb
+        self.entry: Optional[dict] = None      # the model that runs, or ran last
+        self.device_note = ""
+        self.own_check: Optional[tuple[int, int]] = None      # of the known sentences, how many a model that is not tested brought together
+        self._way, self._scale = way_of({"filename": FILE}), None
+        self._checked, self._trouble, self._again = True, "", False
+        self._run = 0                          # one more with every start: what the last model read is not kept under the next
         self.no_model = False
         self.waiting = 0                       # texts that are not read yet
         self._working = False
@@ -139,33 +206,127 @@ class Meaning(QObject):
         if not self.wanted() or self.server.state in ("starting", "loading", "ready"):
             return False
         entry = self.model()
-        self.no_model = entry is None
+        self.no_model, self._trouble, self.own_check = entry is None, "", None
         if entry is None:
             self.changed.emit()
             return False
-        self.s.memory.meanings_by(f"{entry.get('filename') or Path(entry['path']).name} {DIM}")
-        self._todo, self._up_to = [], 0
+        self.entry, self._way, self._scale, self._checked = dict(entry), way_of(entry), None, tested(entry)
+        self.s.memory.meanings_by(f"{entry.get('filename') or Path(entry['path']).name} {self._way.dims or 'all'}")
+        self._todo, self._up_to, self._working, self._last = [], 0, False, ("", None)
+        self._run += 1
+        layers, self.device_note = self._place(entry)
         exe = resolve_server(str(self.s.config.get("reasoning.local.runtime_path", "") or ""))
-        extra = ["--embeddings", "--pooling", "mean", "--batch-size", "1024", "--ubatch-size", "1024", "--threads", "4", "--poll", "0"]
-        ok = self.server.start(entry, exe, ctx_size=1024, gpu_layers=0, alias=ALIAS, cpu_only=True, extra=extra)
-        log.info("search by meaning: %s", "loading" if ok else self.server.error)
+        extra = ["--embeddings", *self._way.extra, "--batch-size", "1024", "--ubatch-size", "1024", "--threads", "4", "--poll", "0"]
+        ok = self.server.start(entry, exe, ctx_size=1024, gpu_layers=layers, alias=ALIAS, cpu_only=layers == 0, extra=extra)
+        log.info("search by meaning: %s, %s", "loading" if ok else self.server.error, self.device_note)
         return ok
 
+    def _place(self, entry: dict) -> tuple[int, str]:
+        """(layers on the graphics card, where that is). The processor is the rule. The card is taken when it was chosen and has room:
+        a full one would spill into the slow shared memory and hold up the big model."""
+        if self.s.config.get("memory.meaning_device", "cpu") != "gpu":
+            return 0, "Processor"
+        free, need = self.free_vram(), int(entry.get("size") or SIZE) // 2 ** 20 + CARD_MB
+        if free is None:
+            return 0, "Processor (how full the graphics card is, is not known)"
+        return (-1, f"Graphics card ({need / 1000:.1f} GB less for the big model)") if free >= need + ROOM_MB else (0, f"Processor (the graphics card has only {free} MB free)")
+
+    def follow(self, key: str) -> None:
+        """A setting was changed."""
+        if not self.wanted():
+            self.stop()
+        elif key in ("memory.meaning_model", "memory.meaning_device"):
+            self.restart()
+        else:
+            self.start()
+        self.changed.emit()
+
+    def restart(self) -> None:
+        if self.server.state in ("starting", "loading", "ready"):
+            self._again = True
+            self._timer.stop()
+            self.server.stop()
+        else:
+            self.start()
+
+    def _on_stopped(self) -> None:
+        if self._again:
+            self._again = False
+            self.start()
+
+    def fetch(self) -> tuple:
+        """Queue the download of the tested model. Only ever from a click."""
+        return self.s.downloads.request(REPO, REVISION, FILE, SIZE, SHA256, "apache-2.0")
+
     def stop(self) -> None:
+        self._again = False
         self._timer.stop()
         self.server.stop()
 
+    @property
+    def state(self) -> str:
+        """off | no_model | starting | loading | checking | ready | failed | stopped"""
+        if not self.wanted():
+            return "off"
+        if self._trouble:
+            return "failed"
+        if self.server.is_ready() and not self._checked:
+            return "checking"
+        return "no_model" if self.no_model and self.server.state == "stopped" else self.server.state
+
+    @property
+    def error(self) -> str:
+        return self._trouble or self.server.error
+
     def shutdown(self) -> None:
+        self._again = False
         self._timer.stop()
         self.server.shutdown()
 
     def ready(self) -> bool:
-        return self.wanted() and self.server.is_ready()
+        return self.wanted() and self._checked and self.server.is_ready()
 
     def _on_state(self, state: str) -> None:
         if state == "ready":
-            self._timer.start(PAUSE_MS)
+            if self._checked:
+                self._timer.start(PAUSE_MS)
+            else:
+                self._measure()
         self.changed.emit()
+
+    def _ask(self, texts: list[str], wait_s: float) -> list[array]:
+        more = {} if self._way.dims == DIM else {"dims": self._way.dims}
+        return ask(self.server.port, self.server.api_key, texts, wait_s, **more)
+
+    # -- a model that nobody has measured ---------------------------------------------------------------------------------------
+    def _measure(self) -> None:
+        run, way = self._run, self._way
+
+        def done(found: tuple) -> None:
+            if run != self._run:
+                return
+            strangers, spread, hits = found
+            self.own_check = (hits, len(CHECK))
+            log.info("the search model was measured: strangers %.3f, spread %.3f, %d of %d brought together", strangers, spread, hits, len(CHECK))
+            if hits < ENOUGH or spread <= 0:
+                failed(f"it cannot tell texts apart ({hits} of {len(CHECK)} known sentences found)")
+                return
+            self._scale, self._checked = (strangers, spread), True
+            self._timer.start(PAUSE_MS)
+            self.changed.emit()
+
+        def failed(why) -> None:
+            if run == self._run:
+                log.warning("the search model is not used: %s", why)
+                self._trouble = f"This model is not used: {why}"[:200]
+                self.server.stop()
+                self.changed.emit()
+
+        run_in_background(lambda: measure(lambda texts: self._ask(texts, SLOW_S), way), done, failed)
+
+    def _like(self, near: float) -> float:
+        """How near, on the scale the bars were set for: as many spreads above two strangers as the tested model would say."""
+        return near if self._scale is None else on_scale(near, *self._scale)
 
     # -- asked in a turn ------------------------------------------------------------------------------------------------------
     def vector(self, text: str) -> Optional[array]:
@@ -175,11 +336,14 @@ class Meaning(QObject):
         if self._last[0] != text:
             began = time.perf_counter()
             try:
-                self._last = (text, ask(self.server.port, self.server.api_key, [_ASKED.format(text)], WAIT_S)[0])
+                self._last = (text, self._ask([self._way.asked.format(text[:self._longest()])], WAIT_S)[0])
             except (OSError, ValueError, KeyError, http.client.HTTPException) as exc:
                 log.info("the meaning was not ready after %.2f s (%s); words alone", time.perf_counter() - began, type(exc).__name__)
                 self._last = (text, None)      # not tried twice in one turn
         return self._last[1]
+
+    def _longest(self) -> int:
+        return LONGEST if self._scale is None else SHORTER
 
     def near(self, text: str, kinds: Iterable[str], most: int = 8, least: float = 0.0) -> list[Near]:
         """What is nearest to a message, the best first."""
@@ -188,12 +352,12 @@ class Meaning(QObject):
         if v is None:
             return []
         known, v = self._all(), list(v)
-        found = [(Near(kind, ref, math.sumprod(v, w)), w) for kind in kinds for ref, w in zip(*known.get(kind, ((), ())))]
+        found = [(Near(kind, ref, self._like(math.sumprod(v, w))), w) for kind in kinds for ref, w in zip(*known.get(kind, ((), ())))]
         out: list[tuple[Near, array]] = []
         for n, w in sorted((x for x in found if x[0].score >= least), key=lambda x: -x[0].score):
             if len(out) == most:
                 break
-            if not any(math.sumprod(w, o) >= REPEATS for _n, o in out):      # three sayings about the guitar left no room for the cello
+            if not any(self._like(math.sumprod(w, o)) >= REPEATS for _n, o in out):      # three sayings about the guitar left no room for the cello
                 out.append((n, w))
         return [n for n, _w in out]
 
@@ -264,10 +428,12 @@ class Meaning(QObject):
             return
         self._working = True
         batch, self._todo = self._todo[:BATCH], self._todo[BATCH:]
-        port, key = self.server.port, self.server.api_key
-        run_in_background(lambda: ask(port, key, [_TEXT.format(t) for _k, t in batch], SLOW_S), lambda found: self._read(batch, found), lambda why: self._failed(batch, why))
+        run, texts = self._run, [self._way.text.format(t[:self._longest()]) for _k, t in batch]
+        run_in_background(lambda: self._ask(texts, SLOW_S), lambda found: self._read(run, batch, found), lambda why: self._failed(run, batch, why))
 
-    def _read(self, batch: list, found: list) -> None:
+    def _read(self, run: int, batch: list, found: list) -> None:
+        if run != self._run:                   # (another model was loaded meanwhile)
+            return
         self._working = False
         try:
             self.s.memory.keep_meanings([(*k, mark(t), v.tobytes()) for (k, t), v in zip(batch, found)])
@@ -276,7 +442,9 @@ class Meaning(QObject):
             return
         self._timer.start(PAUSE_MS)
 
-    def _failed(self, batch: list, why: str) -> None:
+    def _failed(self, run: int, batch: list, why: str) -> None:
+        if run != self._run:
+            return
         self._working, self._todo = False, batch + self._todo
         log.warning("reading for the search by meaning failed: %s", why)
         self._timer.start(int(SLOW_S * 1000))

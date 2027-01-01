@@ -50,6 +50,7 @@ class Found:
     source: str = "Wikipedia"       # who has the picture; another than Wikipedia knows it by its title ``named`` only (sources.py)
     named: str = ""
     credit: str = ""
+    lacks: tuple = ()               # words asked for that its title does not have
     asked: list = field(default_factory=list)        # the other places that were asked
     first: str = ""                 # what Wikipedia had: "none", "bare", "error"
     guess: bool = False             # no title says what was asked for, and this one comes nearest: shown, and called a guess
@@ -277,7 +278,7 @@ def look(subject: str, langs: tuple = ("en",), avoid: tuple = (), reach: str = "
     photo, asked = sources.find(re.sub(r"\s*\(.*?\)$", "", found.title) or subject, reach, avoid)
     if photo is None:
         return replace(found, asked=asked)
-    return replace(found, state="shown", first=found.state, error="", raw=photo.raw, named=photo.name, credit=photo.credit, source=photo.source, asked=asked, step=f"{found.step or 'title'} at {photo.source}")
+    return replace(found, state="shown", first=found.state, error="", raw=photo.raw, named=photo.name, credit=photo.credit, lacks=photo.lacks, source=photo.source, asked=asked, step=f"{found.step or 'title'} at {photo.source}")
 
 
 def another(subject: str, avoid: tuple, reach: str) -> Found:
@@ -287,7 +288,7 @@ def another(subject: str, avoid: tuple, reach: str) -> Found:
     photo, asked = sources.find(re.sub(r"\s*\(.*?\)$", "", subject), reach, avoid)
     if photo is None:
         return Found("none", subject, asked=asked, first="more")
-    return Found("shown", subject, subject, raw=photo.raw, named=photo.name, credit=photo.credit, source=photo.source, asked=asked, first="more", step=f"another at {photo.source}")
+    return Found("shown", subject, subject, raw=photo.raw, named=photo.name, credit=photo.credit, lacks=photo.lacks, source=photo.source, asked=asked, first="more", step=f"another at {photo.source}")
 
 
 def _wikipedia(subject: str, langs: tuple, avoid: tuple) -> Found:

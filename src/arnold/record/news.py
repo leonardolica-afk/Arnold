@@ -83,6 +83,23 @@ def asked(text: str) -> Optional[Asked]:
     return Asked() if _MAYBE.search(text) and _ITS.search(text) else None
 
 
+_NTH = {w: n for n, words in enumerate(("first 1st primeir[oa]", "second 2nd segund[oa]", "third 3rd terceir[oa]", "fourth 4th quart[oa]", "fifth 5th quint[oa]", "sixth 6th sext[oa]", "seventh 7th s[e\u00e9]tim[oa]"), 1) for w in words.split()}
+_NTH[r"last|[u\u00fa]ltim[oa]"] = 0
+_POINTS = re.compile(r"^\W*(?:(?:ok(?:ay)?|yes|sure|cool|and|now|please|sim|e|agora)\W+)*(?:(?:can|could) you |voc[e\u00ea] pode )?(?:me )?(?:(?:tell|explain|show|describe|read|what about|how about|more|fal[ea]|cont[ea]|expli(?:que|ca)|mostr[ea]|mais)\b ?)?"
+                     r"(?:(?:me|more|about|on|to|mais|sobre|d[ao]) )*(?:the |[oa] )?(" + "|".join(_NTH) + r")(?: (?:one|update|version|change|vers[a\u00e3]o|novidade|mudan[c\u00e7]a))?"
+                     r"(?: (?:in (?:more |full |great )?(?:detail|depth)|more|deeper|please|em (?:mais )?detalhes?|por favor))*\W*$", re.I)
+
+
+def pointed(text: str, picks: Optional[dict]) -> str:
+    """The version that "tell me more about the second one" means, right after a list of what is new: counted as it was read ("" for none)."""
+    hit = _POINTS.search(" ".join((text or "").split())) if (picks or {}).get("first") else None
+    if hit is None:
+        return ""
+    told = [picks["first"], *(p.get("label", "") for p in picks.get("items") or [])]
+    nth = next(n for w, n in _NTH.items() if re.fullmatch(w, hit[1], re.I))
+    return told[nth - 1] if nth <= len(told) else ""
+
+
 def pick(version: str, portuguese: bool) -> str:
     """What a click on a version says in the chat."""
     return f"Explique a vers\u00e3o {version}" if portuguese else f"Explain version {version}"
@@ -138,11 +155,11 @@ def _one(version: str, deep: bool, pt: bool) -> Told:
     return Told("\n\n".join(parts), _stage([make() for make in e.draw[:sets.MOST if deep else 3]]), version)
 
 
-def reply(text: str, since: Optional[tuple[str, str]] = None, now: Optional[_dt.datetime] = None) -> Told:
+def reply(text: str, since: Optional[tuple[str, str]] = None, now: Optional[_dt.datetime] = None, version: str = "") -> Told:
     """The answer to a message that ``asked`` knows. ``since``: the version of the last talk and when that was (``MemoryStore.version_before``)."""
     wanted, pt, deep = asked(text) or Asked(), looks_portuguese(text), speak.depth(text) == speak.DEEP
-    if wanted.version:
-        return _one(wanted.version, deep, pt)
+    if version or wanted.version:
+        return _one(version or wanted.version, deep, pt)
     log = [(v, d) for v, d, _n in about.CHANGELOG]
     named, days = re.search(r"(?:since|desde a)(?: version| vers\u00e3o| v)? ?0\.(\d{1,3})\b", text, re.I), clock.span(text, now)
     if named:
@@ -173,7 +190,7 @@ def reply(text: str, since: Optional[tuple[str, str]] = None, now: Optional[_dt.
     if others:
         parts.append(("Tamb\u00e9m novas:" if pt else "Also new:") + "\n\n" + "\n".join(_line(_entry(v), deep) for v in others))
     if len(new) > MOST:
-        parts.append(f"E mais {len(new) - MOST} antigas, na p\u00e1gina Arnold Updates." if pt else f"And {len(new) - MOST} older ones, on the Arnold Updates page.")
+        parts.append(f"E mais {len(new) - MOST} antiga{'s' if len(new) > MOST + 1 else ''}, na p\u00e1gina Arnold Updates." if pt else f"And {len(new) - MOST} older one{'s' if len(new) > MOST + 1 else ''}, on the Arnold Updates page.")
     first_views = [_entry(v).draw[0]() for v in [main, *others][:sets.MOST]]
-    return Told("\n\n".join(parts), _stage(first_views), main, {"lead": "Conte mais sobre" if pt else "Tell me more about", "page": "updates",
+    return Told("\n\n".join(parts), _stage(first_views), main, {"lead": "Conte mais sobre" if pt else "Tell me more about", "page": "updates", "first": main,
                                                                      "items": [{"label": v, "say": pick(v, pt)} for v in others]} if others else {})

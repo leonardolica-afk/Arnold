@@ -85,8 +85,39 @@ def test_last_week_counts_by_the_day_and_not_by_the_last_talk():
 
 
 def test_since_a_version_named():
-    told = news.reply("what changed since 0.105?")
-    assert "0.106" in told.words and "0.104" not in told.words
+    newest = [v for v, _d, _n in about.CHANGELOG[:5]]                 # (a version written here would be too old for the list one day, as 0.106 was)
+    told = news.reply(f"what changed since {newest[3]}?")
+    assert all(f"**{v}:" in told.words for v in newest[:3]) and not any(f"**{v}:" in told.words for v in newest[3:])
+
+
+@pytest.mark.parametrize("text, nth", [("tell me more about the second one", 2), ("the third one in detail please", 3), ("ok, explain the first", 1), ("what about the last one?", 0), ("me fale mais sobre a segunda", 2), ("explique a terceira em detalhes", 3)])
+def test_a_list_can_be_pointed_into(text, nth):
+    """"Tell me more about the second one" went to the big model: 69 s, and a picture of something else (2026-12-31)."""
+    told = news.reply("show me the updates", since=("0.109", "2026-12-30T20:00:00+00:00"))
+    order = [told.main, *(p["label"] for p in told.picks["items"])]
+    assert news.pointed(text, told.picks) == order[nth - 1]
+
+
+@pytest.mark.parametrize("text", ["tell me about the second world war", "the last one who spoke was my sister", "give me a second", "who was the first president?", "first, show me a cat", "the twentieth one"])
+def test_other_words_do_not_point_into_it(text):
+    told = news.reply("show me the updates", since=("0.109", "2026-12-30T20:00:00+00:00"))
+    assert news.pointed(text, told.picks) == ""
+
+
+def test_pointing_needs_a_list():
+    assert news.pointed("tell me more about the second one", None) == "" and news.pointed("the second one", {"items": [{"label": "More", "say": "x"}]}) == ""
+
+
+def test_the_one_pointed_at_is_told_at_once(qapp, world):  # noqa: F811
+    turn(qapp, world, "show me the updates")
+    picks = world.chat.conversation.messages[-1]["picks"]
+    assert turn(qapp, world, "tell me more about the second one") == []
+    assert world.chat.conversation.messages[-1]["content"].startswith(f"**{picks['items'][0]['label']}:")
+
+
+def test_one_older_version_is_not_told_as_many():
+    edge = about.CHANGELOG[news.MOST + 1][0]
+    assert "And 1 older one, on" in news.reply(f"what changed since {edge}?").words
 
 
 def test_many_versions_are_not_all_read_aloud():

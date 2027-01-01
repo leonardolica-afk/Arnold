@@ -98,3 +98,11 @@ def test_only_a_reply_that_places_a_visual_on_the_stage_is_held_to_it(reply, the
 def test_words_about_visuals_are_told_from_words_with_a_loose_sense():
     assert asks.about_visuals("I hated that last graph") and asks.about_visuals("desenha isso")
     assert not asks.about_visuals("that is the thing about models") and not asks.about_visuals("what is your name?")
+
+
+@pytest.mark.parametrize("text, gone", [("where does the decision model fit in? explain it to someone who is not a developer", False), ("where is the decision model in all this?", False), ("onde entra o modelo de decisão?", False),
+                                        ("where does the search model run?", False), ("where is the diagram?", True), ("where is the model you made?", True), ("where did the simulation go?", True), ("onde está o gráfico?", True)])
+def test_a_model_that_thinks_is_no_picture_that_is_missing(text, gone):
+    """The question for a part of Arnold got "It should be on the stage now" (real models, 2026-12-31)."""
+    from arnold.visual import asks
+    assert asks.missing(text) is gone

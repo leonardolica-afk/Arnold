@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.113"
+VERSION = "0.114"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-31"
 
@@ -25,6 +25,20 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.114", "2026-12-31", [
+        "The search model has a part of its own in the Overview, the Entorhinal Cortex, with a line to the Hippocampus: how much it has read, on and off, restart, and the download when it is missing",
+        "Any search model of the library can be chosen there. One that was not tested is marked so, and is measured with twelve known pairs before it is used (past/meaning.py)",
+        "The search model can run on the graphics card. The processor stays the rule: the card takes about 0.5 GB from the big model",
+        "The small mind and the search model no longer hold graphics memory while they run on the processor: 172 MB each (models/runtime.py)",
+        "After a list of what is new, \"tell me more about the second one\" is answered at once from the record (record/news.py)",
+        "When no title has every word asked for, the nearest picture is shown as a guess, and the reply says which words its title lacks",
+        "Fixed: a question about one of my parts is known as one, also with \"explain it to someone who is not a developer\" behind it. The record was not asked, and I said I had no note of it",
+        "Fixed: \"where does the decision model fit in?\" no longer counts as a picture that is missing",
+        "Fixed: \"a picture of X, with a summary of what they did\" looks for X, and the summary comes with it",
+        "Fixed: another search model is loaded at once; the setting did nothing while one was running",
+        "Fixed: a small search model in the library can no longer be taken for the small mind",
+        "scripts/meaning_trial.py measures any search model, on the scale that Arnold brings it to",
+    ]),
     ("0.113", "2026-12-31", [
         "Pictures come from more places: when Wikipedia has none or does not answer, Wikimedia Commons and Openverse are asked. Author and licence stand under the picture (visual/sources.py)",
         "Settings, Voice & appearance, \"Where pictures come from\": the free collections, Wikipedia and Commons only, or any website",

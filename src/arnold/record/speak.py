@@ -26,6 +26,7 @@ CORE_ROOM, CORTEX_ROOM = 5500, 1100                      # characters of the pro
 
 _SIMPLE = re.compile(
     r"\b(?:simpl(?:e|er|y)|plain (?:english|words|language)|layman|beginner|five[- ]year|like i'?m (?:five|5|ten|10)|(?:a|my|your) (?:child|kid|grand\w+|mother|mom|father|dad|neighbou?r)|"
+    r"(?:not|isn'?t|aren'?t) (?:an? |very |so )?(?:devs?|developers?|programmers?|engineers?|technical|experts?)|n[aã]o (?:[eé]|s[aã]o|sou|seja\w*) (?:um |uma )?(?:devs?|desenvolvedor\w*|programador\w*|t[eé]cnic\w+)|"
     r"never (?:heard|seen|used|met)|unaware|(?:a|total|complete) stranger|non[- ]technical|no jargon|dumb it down|"
     r"simples|de forma f[aá]cil|leig[oa]|crian[cç]a|av[oóô]|m[aã]e|sem jarg[aã]o|nunca (?:ouviu|viu|usou))\b", re.I)
 _DEEP = re.compile(
@@ -67,8 +68,13 @@ _ASKED_OF = re.compile(r"\b(?:how|why|when|since when)\s+(?:do|does|did|don'?t|c
 
 
 # parts with a name of their own, asked about without a "you" ("where does Laya fit?")
-_PART_NAMED = re.compile(r"\b(?:laya|brainstem reflex|(?:the|your|o|seu) (?:decision model|modelo de decisão))\b", re.I)
-_PART_ASKED = re.compile(r"^\W*(?:(?:and|so|ok(?:ay)?|but|e|mas)\W+)?(?:where|what|how|why|who|when|explain|describe|tell me|show me|onde|o que|como|por ?qu[eê]|quem|quando|explique|fale|mostre|qual)\b", re.I)
+_PART_NAMED = re.compile(r"\b(?:laya|brainstem reflex|entorhinal cortex|(?:the|your|o|seu) (?:decision model|search model|modelo de (?:decisão|busca))|(?:the|your) (?:small|big) mind|(?:the |your )?two[- ]minds?(?: thing)?|(?:a|sua) mente (?:pequena|grande))\b", re.I)
+_PART_ASKED = re.compile(r"^\W*(?:(?:and|so|ok(?:ay)?|but|no|well|e|mas|n[aã]o)\W+)?(?:i(?:'m| am) (?:talking|asking) about|i (?:mean|meant)|(?:estou )?(?:falando|perguntando) d[eo]|where|what|how|why|who|when|explain|describe|tell me|show me|onde|o que|como|por ?qu[eê]|quem|quando|explique|fale|mostre|qual)\b", re.I)
+# to whom it shall be told says nothing of what is asked: "... explain it to someone who is not a developer" made the decision model a stranger's (2026-12-31)
+_TO_WHOM = re.compile(r"(?:\b(?:please|\w*member to|don'?t forget to|can you|could you|and|but|por favor|lembre-se de)\s+)*(?:\b(?:reply|answer|respond|explain|describe|tell|say|expli(?:que|ca)|responda|conte)\b\s*)?"
+                      r"(?:\b(?:it|this|that|me|isso)\b\s*)*\b(?:to|for|para|pra)\s+(?:someone|somebody|anyone|people|a (?:person|friend)|algu[eé]m|pessoas|quem)\b[^.?!\n]*", re.I)
+_IN_YOU = re.compile(r"\b(?:which|what) (?:part|piece|module|model)s? (?:of|in|inside) (?:you|arnold)\b|\b(?:qual|que) (?:parte|modelo) (?:de|em) voc[eê]\b", re.I)
+_IN_HERE = re.compile(r"^\W*how (?:does|do) (.{3,40}?) works? (?:in |around )?here\W*$|^\W*how (.{3,40}?) works? (?:in |around )?here\W*$", re.I)
 _PART_TALK = frozenset("fit fits role job purpose part does used use uses run runs entra papel serve usa exactly system architecture arquitetura".split())
 
 
@@ -91,6 +97,13 @@ def _own_question(text: str) -> bool:
 
 def _names_a_part(text: str) -> bool:
     """Is it a question about one of its parts by name, and about nothing beside it ("Laya and her dog")?"""
+    text = _TO_WHOM.sub(" ", text)
+    here = _IN_HERE.search(text)
+    if here:
+        asked = terms(here[1] or here[2])
+        return bool(asked) and any(all(w[:6] in known for w in asked) for known in _known_words())
+    if _IN_YOU.search(text):
+        return True
     if not (_PART_ASKED.search(text) and _PART_NAMED.search(text)):
         return False
     rest = [w for w in terms(_PART_NAMED.sub(" ", _PART_ASKED.sub(" ", text))) if w not in _PART_TALK]
@@ -208,7 +221,8 @@ def find(text: str, library: Library, most: int = 4) -> Found:
 
 # questions whose words are too common, or too much their own, for a search
 _NAMED = (
-    (_PART_NAMED, ("part.reflex", "decision.two-speeds")),
+    (re.compile(r"\b(?:laya|brainstem reflex|decision model|modelo de decis[a\u00e3]o)\b", re.I), ("part.reflex", "decision.two-speeds")),
+    (re.compile(r"\b(?:entorhinal|search model|modelo de busca|(?:finds?|found|search\w*|ach\w+|encontr\w+|busc\w+) (?:\w+ ){0,3}(?:by (?:its |their )?meaning|pelo (?:sentido|significado)))\b", re.I), ("version.0.114", "part.memory")),
     (re.compile(r"\blet me (?:think|see)\b|\bfillers?\b|\bcountdown\b|\b(?:stop(?:ped)?|quit) saying\b|\bfirst (?:take|guess|reaction)\b|\benrola\w+\b", re.I), ("retired.fillers", "decision.first-take")),
     (re.compile(r"\b(?:two|2|dois|duas|small|second|other|several|more than one) (?:\w+ )?(?:models?|minds?|modelos?|mentes?)\b|\bbicameral\b", re.I), ("decision.second-mind", "part.cortex", "chapter.minds")),
     (re.compile(r"\b(?:run|write|execute|rodar|executar) (?:code|programs?|scripts?|c[oó]digo)\b", re.I), ("decision.data-not-code",)),

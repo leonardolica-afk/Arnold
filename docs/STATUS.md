@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2026-12-31 (dg): 0.114 pre-alpha — a place for the search model
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window.** Last of the four versions after the owner's newest conversation (0.111 to 0.114).
+
+| item | result |
+|---|---|
+| What is new | Overview node `meaning` (Entorhinal Cortex, linked to the Hippocampus), `choices.meaning_choices`, `memory.meaning_device`, `meaning.way_of`, `measure`, `on_scale`, `compat.searches` |
+| Found on the way | a server with `-lv 4` opens the graphics card for its report and keeps 172 MB, also with `--device none`; `CUDA_VISIBLE_DEVICES=-1` for `cpu_only` ends it (172 → 0 MB) |
+| Three search models, processor, invented words | right one first in other words: EmbeddingGemma 2 13 of 20, bge-small 6, MiniLM 8; something wrong beside 40 messages: 1, 4, 4 |
+| On the card | EmbeddingGemma 2 takes up to 503 MB, bge-small 296 MB; 96 texts 0.8 s instead of 14 s, one question 8 to 14 ms instead of 22 |
+| Real models, invented data (big, small and search model) | 16 questions like those of the owner's newest conversation. First run: "the second one" took 69 s with a wrong picture, a part of Arnold was "not in my record", a summary became part of a name. After the repair: 0.0 s, told from the record, picture and summary; the misspelt name, a landmark and a barn in winter (as a guess) came too |
+| Full suite | 6757 of 6757, 127 s (`scripts/run_tests.py`) |
+| Still seen in that run | two replies about a part began by judging the small model's first take, after 14 and 16 s of thinking |
+| Known limits | a search model made for English only misses Portuguese; Openverse still not seen live (0.113) |
+| Tests | New: `test_search_model.py`; more in `test_news`, `test_record`, `test_asks`, `test_picture_sources` |
+
 ## Checkpoint 2026-12-31 (df): 0.113 pre-alpha — more places for pictures
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window, and Openverse live (it answered 429 all day).**

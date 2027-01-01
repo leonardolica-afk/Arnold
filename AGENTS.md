@@ -115,6 +115,8 @@ Each step must end with:
   (`scripts/orders_trial.py`, a minute with the real model). A sentence that was looked at goes from `FRESH` to `SEEN`; judge by a new set. A new act that a message may order gets a label there, and a button for the doubtful case.
 - Since 0.108: `learn.relevant_facts` is the only rule for which learned facts a message gets. Whatever changes it, or what is laid beside a message, is measured with `scripts/memory_scale.py` (20, 100 and 400 facts;
   a minute, no big model); judge a change by the sets it was not tuned on (`--set fresh`), and write a new set when one was looked at.
+- Since 0.114: a limit for "near enough" in `past/meaning.py` holds for EmbeddingGemma 2; every other search model goes through `measure` and `on_scale`. Judge one with `scripts/meaning_trial.py <file>` (invented words, seconds).
+  A server on the processor is started with `cpu_only=True`, which also hides the graphics card from it.
 - Since 0.113: `visual/sources.py` is the only way to a picture outside Wikipedia. A new place gets its own hosts, names author and licence, and its attacks in `tests/test_attacks.py`. What a stranger wrote (a title) never
   goes into a note for a model.
 - Since 0.112: a wish for a picture is read in `visual/photos.py` only. A sentence that is no order goes into `tests/test_show_me.py` or `test_photo_requests.py` before the pattern is changed. Try Wikipedia by hand slowly

@@ -54,7 +54,8 @@ def test_other_questions_name_no_section(text):
 
 def test_the_minds_are_told_the_newest_changes_of_the_section(lib):
     told = speak.for_core("show me your latest UI improvements", lib)
-    assert "Interface" in told and "0.83" in told and "The map of the notes stands beside" in told
+    newest = [(v, n) for v, _d, notes in about.CHANGELOG for n, letter in zip(notes, sections.OF[v]) if letter == "U"][:8]       # (0.83 was written here and became too old for the room)
+    assert "Interface" in told and all(f"- {v} (" in told and n[:60] in told for v, n in newest)
     assert len(told) <= speak.CORE_ROOM
 
 

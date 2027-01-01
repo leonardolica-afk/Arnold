@@ -282,3 +282,42 @@ def test_each_another_is_a_new_one_and_wikipedia_is_left_out(world, monkeypatch)
     last = world.say("one more")
     assert not captions(last) and "no other picture" in last["content"] and "Wikimedia Commons or Openverse" in last["content"]
     assert len(world.looked) == looked and given[-1] == ("Franz Kafka", ("Franz Kafka", "Kafka in 1906", "Kafka in 1910")) and world.server.posts() == []
+
+
+# -- nearly what was asked for ------------------------------------------------------------------------------------------
+def test_the_nearest_title_is_shown_as_a_guess_when_none_has_every_word():
+    web = Web(**{"commons.wikimedia.org": commons("Winter road.jpg", "Red barn near Ely.jpg", "Barn owl in winter.jpg", "Red barn sign map.jpg")})
+    photo, asked = web.find("a wooden red barn in winter")
+    assert photo.name == "Red barn near Ely" and photo.lacks == ("wooden", "winter") and asked == ["Wikimedia Commons", "Openverse"]
+    found = finder.Found("shown", "a wooden red barn in winter", raw=photo.raw, named=photo.name, source=photo.source, first="none", lacks=photo.lacks)
+    wish = photos.read("show me a picture of a wooden red barn in winter")
+    assert "guess" in photos.words_for(wish, found) and "\u201cwooden\u201d or \u201cwinter\u201d" in photos.words_for(wish, found)
+    assert "\u201cwooden\u201d ou \u201cwinter\u201d" in photos.words_for(wish, found, True)
+
+
+def test_of_two_that_come_near_the_one_that_says_more_of_it_is_taken():
+    web = Web(**{"commons.wikimedia.org": commons("Beautiful red barn.jpg", "Old red barn in Ohio, 1998.jpg")})
+    assert web.find("an old red barn in winter")[0].name.startswith("Old red barn")
+
+
+def test_one_with_every_word_goes_before_a_nearer_place():
+    web = Web(**{"commons.wikimedia.org": commons("Red barn near Ely.jpg"), "api.openverse.org/v1/images/?": openverse("Old red barn in the winter sun")})
+    photo, _asked = web.find("an old red barn in winter")
+    assert photo.name == "Old red barn in the winter sun" and photo.lacks == ()
+
+
+@pytest.mark.parametrize("subject, title", [("Ada Maria Lovelace", "Ada Maria Ruiz"), ("old red barn", "Old red tractor"), ("red panda", "Giant panda"), ("the writer Ana Lima Reis", "Writer Ana Lima Costa"), ("old red barn in winter", "Winter in an old town")])
+def test_another_name_or_another_thing_is_not_nearly_it(subject, title):
+    assert Web(**{"commons.wikimedia.org": commons(title + ".jpg")}).find(subject)[0] is None
+
+
+# -- a picture and some words -------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("text, subject, rest", [
+    ("can i see a picture of Ada Lovelace, with a summary of what she did?", "Ada Lovelace", "a summary of what she did"),
+    ("show me a picture of Ada Lovelace with a short biography", "Ada Lovelace", "a short biography"),
+    ("a photo of the Eiffel Tower and a brief explanation of how it was built", "the Eiffel Tower", "a brief explanation of how it was built"),
+    ("me mostra uma foto da Ada Lovelace com um resumo da vida dela", "Ada Lovelace", "um resumo da vida dela"),
+    ("show me a picture of a girl with a pearl earring", "a girl with a pearl earring", ""), ("show me a picture of a man with a description board", "a man with a description board", "")])
+def test_a_summary_beside_it_is_no_part_of_the_name(text, subject, rest):
+    wish = photos.read(text)
+    assert (wish.subject, wish.rest) == (subject, rest)

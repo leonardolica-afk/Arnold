@@ -159,7 +159,7 @@ class MemoryPage(QWidget):
             pass
 
     def _get_model(self) -> None:
-        self.s.downloads.request(meaning.REPO, meaning.REVISION, meaning.FILE, meaning.SIZE, meaning.SHA256, "apache-2.0")
+        self.s.meaning.fetch()
         self._follow_finder()
 
     def showEvent(self, event) -> None:  # noqa: N802

@@ -148,7 +148,7 @@ def test_overview_is_first_in_the_rail_and_shows_every_real_subsystem(qapp, wind
     win.show_page("overview")
     pump(qapp, 0.05)
     ids = {n.id for n in win.overview.canvas.nodes}
-    assert ids == {"visual", "auditory", "motor", "hippocampus", "brainstem", "prefrontal", "cortex", "record", "knowledge"}
+    assert ids == {"visual", "auditory", "motor", "hippocampus", "meaning", "brainstem", "prefrontal", "cortex", "record", "knowledge"}
     by_id = {n.id: n for n in win.overview.canvas.nodes}
     assert by_id["auditory"].state in ("off", "warn")              # no voice runtime in tests: never "ok"
     assert re.search(r"^\d+ memor(y|ies) \u00b7 \d+ events?$", by_id["hippocampus"].status)   # 0.53: "1 event"

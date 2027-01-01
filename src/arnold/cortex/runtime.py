@@ -33,7 +33,7 @@ def candidates(entries: list[dict]) -> list[dict]:
     small = [e for e in entries
              if not e.get("missing") and e.get("parameters") and e["parameters"] <= MAX_PARAMS
              and compat.assess(str(e.get("architecture") or ""), e.get("has_chat_template"))[0] == compat.OK
-             and fit.category(e) == "conversational"]
+             and fit.category(e) == "conversational" and not compat.searches(e)]
     return sorted(small, key=lambda e: e["parameters"])
 
 

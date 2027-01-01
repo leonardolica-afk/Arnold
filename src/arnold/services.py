@@ -339,11 +339,8 @@ class Services(QObject):
         if key == "memory.brain_max_gb":
             self.memory.max_bytes = self._brain_cap()
             self.memory.fit()                     # a lower cap forgets at once
-        if key in ("memory.meaning", "memory.meaning_model", "memory.recall"):
-            if self.meaning.wanted():
-                self.meaning.start()
-            else:
-                self.meaning.stop()
+        if key in ("memory.meaning", "memory.meaning_model", "memory.meaning_device", "memory.recall"):
+            self.meaning.follow(key)
         if key == "cortex.enabled":
             if self.config.get("cortex.enabled", True):
                 self.cortex.start()
@@ -405,7 +402,7 @@ class Services(QObject):
         if entry.get("missing"):
             return False, "The model file is missing on disk."
         if not compat.runs_alone(entry):            # llama-server would only end with "code 1"
-            return False, compat.assess(str(entry.get("architecture")), None)[1]
+            return False, "That is a search model; it cannot talk. It has its own part in the Overview." if compat.searches(entry) else compat.assess(str(entry.get("architecture")), None)[1]
         self.config.set("reasoning.local.model_key", key)
         self.config.set("reasoning.mode", "local")
         rt = self.runtime

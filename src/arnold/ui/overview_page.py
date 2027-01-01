@@ -6,6 +6,8 @@ Every node is a real part of Arnold, named after the brain region it plays, with
 * Auditory Cortex: speech (Whisper listens, Kokoro speaks);
 * Motor Cortex: the browser (Playwright automation);
 * Hippocampus: memory (the event log and reviewed memories in ``.Brain/arnold.db``);
+* Entorhinal Cortex: the small search model that finds what means the same (``past/meaning.py``). It works for the
+  Hippocampus, so its line goes there and not to the CORE;
 * Arnold Updates: the record of its own development (``record.db``), which either of the two minds may read;
 * Brainstem Reflex: the fast decision model (Laya);
 * Conversational Cortex: the small quick model beside the CORE (small talk alone, an opener on slow turns);
@@ -21,7 +23,7 @@ verdict colour (models in memory: the CORE, the decision model) or its state col
 the frosted inspector, through which the graph keeps glowing. Nothing on this page is sample data:
 a subsystem that is off or not installed says so.
 
-The parts that can run another model (the CORE and the Conversational Cortex) carry a drop-down: their model
+The parts that can run another model (the CORE, the Conversational Cortex and the Entorhinal Cortex) carry a drop-down: their model
 name on the node opens the list (``models.choices``), and the inspector opens with it at the top.
 
 Presets keep an arrangement under a name: where the parts sit, which links are connected and the Conversational
@@ -75,8 +77,8 @@ ZOOM_MIN, ZOOM_MAX = 0.5, 2.2
 ROUTE_COLOR = "#9BDFFF"            # the turn's route: one colour, apart from the state colours (health)
 OUTWARD = {"visual", "cortex", "motor"}          # driven by the CORE; the rest feed it (Auditory: by its step)
 
-DEFAULT_POS = {"visual": (0.19, 0.27), "auditory": (0.56, 0.13), "motor": (0.82, 0.24),
-               "hippocampus": (0.16, 0.51), "brainstem": (0.18, 0.74), "prefrontal": (0.34, 0.90),
+DEFAULT_POS = {"visual": (0.20, 0.20), "auditory": (0.56, 0.13), "motor": (0.82, 0.24),
+               "hippocampus": (0.17, 0.42), "meaning": (0.13, 0.60), "brainstem": (0.18, 0.78), "prefrontal": (0.34, 0.92),
                "cortex": (0.84, 0.48), "record": (0.62, 0.90), "knowledge": (0.83, 0.71)}
 
 
@@ -100,16 +102,18 @@ class Node:
     link: Optional[bool] = None                   # connected to the CORE; None: a link that cannot be cut
     model: str = ""                               # the model the drop-down names on the node
     beside: Optional[tuple] = None                # (another node, connected?): a second line, to that node
+    core: bool = True                             # False: its link goes to ``beside`` instead of the CORE
 
 
 # the links a preset keeps, and the shipped arrangement
-PRESET_LINKS = ("visual", "auditory", "prefrontal", "hippocampus", "cortex", "record", "knowledge")
+PRESET_LINKS = ("visual", "auditory", "prefrontal", "hippocampus", "meaning", "cortex", "record", "knowledge")
 DEFAULT_PRESET = {"name": "Default", "layout": [], "cortex_model": "",
-                  "links": {"visual": True, "auditory": True, "prefrontal": False, "hippocampus": True, "cortex": True, "record": True, "knowledge": True}}
+                  "links": {"visual": True, "auditory": True, "prefrontal": False, "hippocampus": True, "meaning": True, "cortex": True, "record": True, "knowledge": True}}
 
 # where a drop-down's "find more" entry leads
 FIND_MORE = {"core": ("Open Models \u2192", {"page": "models", "section": "My models"}),
-             "cortex": ("Find small models \u2192", {"page": "models", "find": "cortex"})}
+             "cortex": ("Find small models \u2192", {"page": "models", "find": "cortex"}),
+             "meaning": ("Find search models \u2192", {"page": "models", "find": "search"})}
 
 
 def link_on(services, node_id: str) -> Optional[bool]:
@@ -123,6 +127,8 @@ def link_on(services, node_id: str) -> Optional[bool]:
         return bool(getattr(services, "web_search", False))
     if node_id == "hippocampus":
         return bool(cfg.get("memory.recall", True))
+    if node_id == "meaning":
+        return bool(cfg.get("memory.meaning", True))
     if node_id == "cortex":
         return bool(cfg.get("cortex.enabled", True))
     if node_id == "record":
@@ -148,6 +154,8 @@ def set_link(services, node_id: str, on: bool) -> None:
     elif node_id == "hippocampus":
         cfg.set("memory.recall", bool(on))
         cfg.set("memory.auto", bool(on))
+    elif node_id == "meaning":
+        cfg.set("memory.meaning", bool(on))
     elif node_id == "cortex":
         cfg.set("cortex.enabled", bool(on))
     elif node_id == "record":
@@ -287,6 +295,7 @@ def subsystems(services) -> list[Node]:
                                ("Stop System 1", services.decision.stop) if dstate in ("ready", "starting") else
                                ("Download System 1", services.decision.download) if dstate == "not_downloaded" else
                                ("Find System 1 models", {"page": "models", "find": "decision"})]))
+    nodes.append(_meaning_node(services))
     nodes.append(_cortex_node(services))
     nodes.append(_record_node(services))
     nodes.append(_knowledge_node(services))
@@ -359,6 +368,57 @@ def _knowledge_node(services) -> Node:
                          ("Suggest what I say as new notes", "knowledge.suggest", True, False), ("API models too, when I share my profile", "knowledge.share_with_api", True, False)],
                 actions=[("Review", {"page": "knowledge", "section": "review"})], lists=[("Given to the last turn", given)] if given else [],
                 beside=("cortex", small and bool(cfg.get("cortex.enabled", True))))
+
+
+MEANING_STATUS = {"ready": ("Ready", "ok"), "starting": ("Loading", "warn"), "loading": ("Loading", "warn"), "checking": ("Being measured", "warn"), "no_model": ("No model", "warn"),
+                  "failed": ("Failed", "bad")}
+TOLD = {"said": "things you said", "asked": "things you asked", "replied": "replies", "fact": "facts about you", "note": "passages of your notes"}
+
+
+def _meaning_node(services) -> Node:
+    """The search model: which one, where it runs, what it has read, and the offer to fetch the tested one."""
+    from ..past import meaning
+
+    cfg, finder = services.config, getattr(services, "meaning", None)
+    if finder is None:
+        return Node("meaning", "Entorhinal Cortex", "Search model", "Off", "off", "search", "", core=False, beside=("hippocampus", False))
+    entry, state = finder.model(), finder.state
+    entry = finder.entry if state in ("starting", "loading", "checking", "ready", "failed") and finder.entry else entry
+    status, color = MEANING_STATUS.get(state, ("Off", "off"))
+    if state == "off" and cfg.get("memory.meaning", True):
+        status = "Off: memory is off"
+    elif state == "ready" and finder.waiting:
+        status = f"Reading, {finder.waiting} left"
+    name, sure = display_name(entry) if entry else "none", meaning.tested(entry)
+    size = int((entry or {}).get("size") or meaning.SIZE) // 10 ** 6
+    facts = [("Model", name), ("Size", f"{size} MB"), ("Runs on", finder.device_note or ("Graphics card" if cfg.get("memory.meaning_device") == "gpu" else "Processor"))]
+    if entry:
+        facts.append(("Tested", "Yes" if sure else "No: may find less or wrong things"))
+    if finder.own_check and not sure:
+        facts.append(("Own check", "{} of {} found".format(*finder.own_check)))
+    try:
+        read = services.memory.meaning_counts()
+    except Exception:  # noqa: BLE001 - a closed store
+        read = {}
+    facts.append(("Read", f"{sum(read.values())} texts" if read else "nothing yet"))
+    if state == "failed" and finder.error:
+        facts.append(("Error", finder.error))
+    job = services.downloads.active_job_for(meaning.REPO, meaning.REVISION, meaning.FILE)
+    share = job.fraction if job is not None else None
+    if job is not None:
+        facts.append(("Download", f"{share:.0%}" if share is not None else "waiting"))
+    offer = [(f"Get the search model ({meaning.SIZE // 10 ** 6} MB)", finder.fetch)] if meaning.choose_model(services.registry.entries()) is None and job is None else []
+    picked = next((c for c in model_choices.meaning_choices(cfg, services.registry) if c.current), None)
+    return Node("meaning", "Entorhinal Cortex", f"Search model \u00b7 {name if entry else 'finds by meaning'}", status, color, "search", "",
+                ["Finds what means the same in other words, or in the other language: \u201cwhich wood for the hull?\u201d and \u201clarch for the planks\u201d. It searches what you said, the facts about you and your notes. Without it I find the same words only.",
+                 "It answers nothing and writes nothing: it turns a text into numbers, and near numbers mean near meanings. It works on this computer only.",
+                 "My limits for \u201cnear enough\u201d were measured with EmbeddingGemma 2. Any other search model is measured with a few known sentences when it loads, and may still find less or wrong things. Another model reads everything again.",
+                 f"The processor is enough for it. On the graphics card it takes about {(size + meaning.CARD_MB) / 1000:.1f} GB, which the big model then has less; that is for a computer with room to spare."],
+                {"page": "memory", "action": "Open Memory"}, facts=facts,
+                toggles=[("Find by meaning", "memory.meaning", True, False), ("Use the graphics card", "memory.meaning_device", "gpu", "cpu")],
+                actions=offer + [("Restart", finder.restart), ("Find search models", {"page": "models", "find": "search"})],
+                lists=[("What it has read", [f"{n} {TOLD[k]}" for k, n in read.items() if k in TOLD])] if read else [],
+                model=picked.label if picked and picked.kind == "local" else "Automatic", core=False, beside=("hippocampus", bool(cfg.get("memory.meaning", True))))
 
 
 CORTEX_STATUS = {"ready": ("Ready", "ok"), "starting": ("Loading", "warn"), "loading": ("Loading", "warn"),
@@ -483,6 +543,17 @@ def _decision_verdict(services) -> Optional[dict]:
 def _short(text: str, n: int = 38) -> str:
     text = text.split(" (")[0]
     return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def _free_place(at: tuple, taken: list) -> tuple:
+    """The place itself, or the nearest one where no other part lies."""
+    steps = [(dx * 0.05, dy * 0.06) for dx in range(-16, 17) for dy in range(-13, 14)]
+    for dx, dy in sorted(steps, key=lambda s: s[0] ** 2 + s[1] ** 2):
+        x, y = at[0] + dx, at[1] + dy
+        if 0.08 <= x <= 0.92 and 0.06 <= y <= 0.94 and math.hypot(x - 0.5, y - 0.5) > (0.0 if (dx, dy) == (0, 0) else 0.22) \
+                and all(abs(x - a) >= 0.215 or abs(y - b) >= 0.11 for a, b in taken):
+            return x, y
+    return at
 
 
 # -- the canvas -------------------------------------------------------------------------------------------
@@ -698,6 +769,9 @@ class TopologyCanvas(QWidget):
 
     def link_path(self, n: Node) -> QPainterPath:
         """Cubic Bézier from the node's facing edge to the CORE's rim; control points follow the drag."""
+        other = None if n.core else self.beside_path(n)
+        if other is not None:
+            return other
         r = self.node_rect(n)
         c = self.center()
         dx, dy = c.x() - r.center().x(), c.y() - r.center().y()
@@ -748,6 +822,10 @@ class TopologyCanvas(QWidget):
             x, y = saved.get(n.id, (None, None))
             if isinstance(x, (int, float)) and isinstance(y, (int, float)):
                 n.pos = (min(0.95, max(0.05, float(x))), min(0.95, max(0.05, float(y))))
+        if saved:                                            # a part that came after the arrangement was made finds a free place near its own
+            for n in nodes:
+                if n.id not in saved:
+                    n.pos = _free_place(n.pos, [o.pos for o in nodes if o is not n])
         self.nodes, self.core = nodes, core
         self.update()
 
@@ -1004,7 +1082,7 @@ class TopologyCanvas(QWidget):
         p.translate(-c.x(), -c.y())
         compact = self.compact()
         for n in self.nodes:
-            if n.beside:
+            if n.beside and n.core:
                 self._paint_beside(p, n)
         for n in self.nodes:
             self._paint_link(p, n, now)
@@ -1374,6 +1452,8 @@ class OverviewPage(QWidget):
         s.knowledge.proposals_changed.connect(self._refresh_timer.start)
         s.chat.memory_learned.connect(lambda _c: self._refresh_timer.start())     # (learning may follow the reply)
         s.hardware_changed.connect(self._refresh_timer.start)
+        s.meaning.changed.connect(self._refresh_timer.start)
+        s.downloads.job_changed.connect(lambda _id: self._refresh_timer.start())
         if hasattr(s, "web_search_changed"):
             s.web_search_changed.connect(lambda _on: self._refresh_timer.start())
         s.config.subscribe(lambda key: self._refresh_timer.start()
@@ -1525,7 +1605,8 @@ class OverviewPage(QWidget):
         menu = QMenu(self)
         on = link_on(self.s, node_id)
         if on is not None:
-            act = menu.addAction("Disconnect from the CORE" if on else "Connect to the CORE")
+            to = "the CORE" if node.core else f"the {next((n.title for n in self.canvas.nodes if n.id == node.beside[0]), 'CORE')}"
+            act = menu.addAction(f"Disconnect from {to}" if on else f"Connect to {to}")
             act.triggered.connect(lambda _c=False, nid=node_id, v=not on: self._set_link(nid, v))
             menu.addSeparator()
         menu.addAction("Details").triggered.connect(lambda _c=False, nid=node_id: self.inspect(nid))

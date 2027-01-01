@@ -433,14 +433,17 @@ CHAPTERS = (
           plain="I had written down every change in me, and when my owner said 'show me the updates', I answered that I had no details. The book lay in the next room and nobody fetched it. "
                 "Now I open it myself, at the page where we last spoke. "
                 "Then it was pictures. I had an explanation ready for why I find so few: too few sources. It was wrong. The right page had been in my hand, and I had asked for a name that nobody has. Now I read names better, and where I am not sure I show you my guess and call it that. "
-                "And because the sources were few after all, I know three more places now. There only the title speaks for a picture. I asked for a steam train in snow and got one, carved out of snow.",
+                "And because the sources were few after all, I know three more places now. There only the title speaks for a picture. I asked for a steam train in snow and got one, carved out of snow. "
+                "Last, my owner asked about a part of me that no map showed: the small model that finds what means the same. It stands on the map now, and can be exchanged. While I measured it I found that my two small helpers held a piece of the graphics card they never used. They have given it back. "
+                "Then the real models were asked what my owner had asked, in other words, and three more slips came out. I had said that I keep no note of a part of me, and the note was there.",
           deep="0.111: record/news.py knows a question for what is new by what it does not say: every word has to be a plain one or a word for news, so that an election or a file is left alone. MemoryStore.version_before names the version of the last talk. "
                "0.112: photos.thing looks whether what \"show me\" names can be seen; finder.likeness makes a guess of the nearest name; talk about finding pictures is no order. "
-               "0.113: visual/sources.py asks Commons, Openverse and, with leave, any website after Wikipedia; every word asked for has to stand in the title; another one is a wish of its own.",
+               "0.113: visual/sources.py asks Commons, Openverse and, with leave, any website after Wikipedia; every word asked for has to stand in the title; another one is a wish of its own. "
+               "0.114: the Overview shows the search model as the Entorhinal Cortex; past/meaning.py brings a model that was not tested to its own scale; models/runtime.py hides the card from servers that run on the processor; speak._TO_WHOM leaves out to whom a thing is explained; news.pointed reads \"the second one\"; sources._lacks knows the nearest title.",
           why="What one has and cannot show, one does not have, for the other.", cost="The answer from the record reads like release notes. To hear it in my own words, press Regenerate.",
-          words="show updates news what is new pictures 0.111 0.112 0.113 sources mostrar novidades fotos", see=("part.record", "decision.own-record"), files=("src/arnold/record/news.py",),
+          words="show updates news what is new pictures 0.111 0.112 0.113 0.114 sources mostrar novidades fotos", see=("part.record", "decision.own-record"), files=("src/arnold/record/news.py",),
           draw=(draw.versus("Asked for the updates", "The same question, before and now.", ["0.110", "0.111"], [("What I was given", "Two headlines, cut in half", "Every new entry, whole"), ("Counted from", "An old quote about a session", "The day we last spoke"), ("Who answers", "The big mind, after thinking", "The record, at once"), ("The pictures", "Whatever came near", "Those of the new versions")]),
-                lambda: anatomy.at("0.113"))),
+                lambda: anatomy.at("0.114"))),
 )
 
 # the chapters on one line: a timeline holds 16 events, so older chapters that belong together share one

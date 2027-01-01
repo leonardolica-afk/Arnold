@@ -10,6 +10,7 @@ licence, pinned in docs/UPSTREAMS.md). Update it together with the runtime.
 """
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 LLAMA_CPP_BUILD = "b12977"
@@ -43,6 +44,13 @@ zonos3 kokoro tiny-voca eagle3 dflash deepseek2-ocr paddleocr
 #: Helpers that guess a bigger model's next words to make it faster. They cannot run alone: llama-server ends at once.
 DRAFT_ARCHITECTURES = frozenset({"dflash", "eagle3"})
 
+#: Builds that turn a text into numbers, near each other when the meanings are: for searching (past/meaning.py).
+SEARCH_ARCHITECTURES = frozenset("""
+bert modern-bert nomic-bert nomic-bert-moe neo-bert jina-bert-v2 jina-bert-v3 eurobert gemma-embedding gemma-embedding2 llama-embed
+""".split())
+_SEARCH_NAME = re.compile(r"embed(?!ded)|minilm|(?<![a-z])(?:bge|gte|e5)(?![a-z])", re.I)
+_SORTER_NAME = re.compile(r"rerank", re.I)            # puts found texts in order, and gives no numbers to search with
+
 NON_CHAT_PIPELINES = frozenset({
     "feature-extraction", "sentence-similarity", "text-to-speech", "automatic-speech-recognition",
     "text-to-image", "image-classification", "fill-mask", "token-classification", "text-ranking",
@@ -73,9 +81,15 @@ def assess(architecture: str, has_chat_template: Optional[bool], pipeline_tag: s
     return OK, f"'{arch}' is supported by the bundled llama.cpp ({LLAMA_CPP_BUILD})."
 
 
+def searches(entry: dict) -> bool:
+    """A search model. Some are built like a chat model ("Qwen3-Embedding") and only their name tells."""
+    name = str(entry.get("filename") or entry.get("name") or "")
+    return not _SORTER_NAME.search(name) and (str(entry.get("architecture") or "").strip().lower() in SEARCH_ARCHITECTURES or bool(_SEARCH_NAME.search(name)))
+
+
 def runs_alone(entry: dict) -> bool:
     """A file of the library that can be the reasoning model at all."""
-    return str(entry.get("architecture") or "").strip().lower() not in DRAFT_ARCHITECTURES
+    return str(entry.get("architecture") or "").strip().lower() not in DRAFT_ARCHITECTURES and not searches(entry)
 
 
 def kv_cache_bytes(n_layers: Optional[int], n_ctx: int, n_kv_heads: Optional[int],

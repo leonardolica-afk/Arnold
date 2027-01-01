@@ -278,7 +278,7 @@ class ModelsPage(QWidget):
         self.tabs.setCurrentWidget(self.discover_page)
         self.q.setText(query)
         self._searched_once = True
-        self.set_filters(dict(self.filters, cat=set(categories)))
+        self.set_filters(dict(self.filters, cat=set(categories), **({} if categories else {"opt": set()})))      # (a search model is no chat model)
         if search_kind(self.filters) == self._kind:
             self.search()
 
