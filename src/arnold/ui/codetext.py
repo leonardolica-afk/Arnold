@@ -21,7 +21,7 @@ from .widgets import text_label
 
 COLORS = {"word": "#8CCBF2", "type": "#7FD6D0", "text": "#A9D49A", "number": "#E8B878", "comment": "#76828E", "call": "#C9BDF5",
           "mark": "#E39AB4", "key": "#8CCBF2"}
-PLAIN = "#D5DEE6"
+PLAIN = theme.TEXT
 
 
 @dataclass(frozen=True)

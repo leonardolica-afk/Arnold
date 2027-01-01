@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
                                QWidget)
 
@@ -32,6 +32,8 @@ def _count(n: int, one: str, many: str = "") -> str:
 
 
 class MemoryPage(QWidget):
+    navigate = Signal(dict)                    # to the chat where a memory was told
+
     def __init__(self, services) -> None:
         super().__init__()
         self.setObjectName("page")
@@ -102,7 +104,12 @@ class MemoryPage(QWidget):
         left.addWidget(self.memories, 3)
         self.btn_accept = button("Accept", "primary", lambda: self._set_status("accepted"))
         self.btn_reject = button("Forget", None, lambda: self._set_status("rejected"))
-        left.addLayout(_row(self.btn_accept, self.btn_reject))
+        self.btn_chat = button("Open the chat", None, self._open_chat, "Where you said this")
+        left.addLayout(_row(self.btn_accept, self.btn_reject, self.btn_chat))
+        self.said = label("", "faint")           # the owner's own words behind the chosen memory
+        self.said.hide()
+        left.addWidget(self.said)
+        self._from: tuple[str, str] = ("", "")   # that chat, and the message in it
         right = QVBoxLayout()
         right.setSpacing(theme.GAP_S)
         self.heading = label("Event log", "section")
@@ -166,8 +173,8 @@ class MemoryPage(QWidget):
         super().showEvent(event)
         self.refresh()
 
-    def reveal(self, number: int) -> bool:
-        """Show one memory, chosen and in view (a click on it on the map of the notes)."""
+    def reveal(self, number: int | str) -> bool:
+        """Show one memory, chosen and in view (a click on it on the map of the notes, or on its line in a note); "open:4": something left open."""
         self.q.clear()
         self.refresh()
         for widget in (self.memories, self.rules):
@@ -282,7 +289,29 @@ class MemoryPage(QWidget):
         item = getattr(self, "_picked", self.memories).currentItem()
         proposed = item is not None and item.data(Qt.ItemDataRole.UserRole + 1) == "proposed"
         self.btn_accept.setEnabled(proposed)
-        self.btn_reject.setEnabled(item is not None and item.data(Qt.ItemDataRole.UserRole) is not None)
+        ident = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        self.btn_reject.setEnabled(ident is not None)
+        where = self._told(ident) if ident is not None else None
+        self._from = (where["conversation_id"], where["ref"]) if where else ("", "")
+        self.btn_chat.setEnabled(bool(self._from[0]))
+        said = " ".join(where["asked"].split()) if where else ""
+        self.said.setText(f"You said on {clock.day_of(dt.datetime.fromisoformat(where['ts']).astimezone())}: \u201c{said[:180]}{'\u2026' if len(said) > 180 else ''}\u201d" if said else "")
+        self.said.setVisible(bool(said))
+
+    def _told(self, ident) -> dict | None:
+        """The latest exchange a memory, or something left open, comes from."""
+        try:
+            if str(ident).startswith(OPEN):
+                events = [t["event_id"] for t in self.store.threads() if t["id"] == int(str(ident)[len(OPEN):])]
+            else:
+                events = (self.store.memory(int(ident)) or {}).get("sources", [])
+            return next((e for e in map(self.store.exchange, reversed(events)) if e and e["conversation_id"]), None)
+        except Exception:  # noqa: BLE001 - a closed store: then nothing is known about it
+            return None
+
+    def _open_chat(self) -> None:
+        if self._from[0]:
+            self.navigate.emit({"page": "home", "chat": self._from})
 
     def _set_status(self, status: str) -> None:
         item = getattr(self, "_picked", self.memories).currentItem()

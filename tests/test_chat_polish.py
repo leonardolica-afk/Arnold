@@ -135,7 +135,7 @@ def test_the_logs_page_shows_its_path_on_one_line_and_no_raw_error(qapp, window,
     from arnold.ui.logs_page import read_tail
 
     win, _services = window
-    page = win.logs
+    page = win.updates.logs
     assert not page.where.wordWrap()
     assert "Consolas" in page.view.font().families()
     text = read_tail(tmp_path / "missing.log")

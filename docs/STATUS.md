@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2027-01-01 (dk): 0.118 pre-alpha — where I stand
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window.** The browser plan of the same day waits for the owner (`docs/superpowers/specs/2027-01-01-browser-beside-the-chat-design.md`).
+
+| item | result |
+|---|---|
+| Cause of the thin answer | "show me the update" (singular) was not in the patterns of `record/news.py`; it went to the models without the record, first word after 23.6 s |
+| New | `record/desk.py` (`asked`, `tell`, `card`), `ahead.SOON`, `turn_prompt.came_about`; `complete.missing` asks for the next steps with every version |
+| Interface | the open note keeps its links on the map; links from Arnold's notes to the memory and the chat; logs inside Updates; the rail without names; gray text, white for page names only |
+| Real models, invented talk | the three questions answered in 0.4 to 0.5 s without a model; the big model told the true reason 4 of 4 times; the small one used its card in 7 of 8 questions about itself and in none of 4 others |
+| Duplicates | `scripts/find_duplicates.py`: 5277 functions, 0 pairs alike, 0 runs that stand twice |
+| Full suite | 6990 of 6990, 136 s (`scripts/run_tests.py`) |
+| Known limits | the small model still makes something up about itself now and then; an opinion about the versions ("the best thing you learned") is thought about for 37 s; brightness was judged on pictures, not on a screen |
+
 ## Checkpoint 2027-01-01 (dj): 0.117 pre-alpha — found, so said
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window.** The slow first word, `HANDOFF.md` 3.1.

@@ -485,7 +485,7 @@
         var A = [V.X(x), V.Y(y0)], B = [V.X(x + h), V.Y(y1)];
         if (B[0] - A[0] > 14) {
           pen.seg(A[0], A[1], B[0], A[1], "#dfe7ee", 1.2, {dash: [4, 4]}); pen.seg(B[0], A[1], B[0], B[1], "#dfe7ee", 1.2, {dash: [4, 4]});
-          if (B[0] - A[0] > 40) { pen.text("h", (A[0] + B[0]) / 2, A[1] + (B[1] < A[1] ? 16 : -8), {align: "center", color: "#dfe7ee"}); pen.text("Δf", B[0] + 8, (A[1] + B[1]) / 2, {base: "middle", color: "#dfe7ee"}); }
+          if (B[0] - A[0] > 40) { pen.text("h", (A[0] + B[0]) / 2, A[1] + (B[1] < A[1] ? 16 : -8), {align: "center", color: "#d6dadd"}); pen.text("Δf", B[0] + 8, (A[1] + B[1]) / 2, {base: "middle", color: "#d6dadd"}); }
           pen.grip(B[0], B[1], AMBER, L.held === L.grips[1] || L.near === L.grips[1]);
         }
         pen.grip(A[0], A[1], "#ffffff", L.held === L.grips[0] || L.near === L.grips[0]);

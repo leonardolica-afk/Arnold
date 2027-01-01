@@ -49,7 +49,11 @@ outside Git). This guide covers what was built from it, how to tune it and how t
 | **Chat button (0.91)** | On every page but Home. At rest 28 px of it show, inside the 32 px margin of a page, so it covers nothing; the pointer, Tab or its open chat bring it out whole. A page must keep `theme.PAGE` free at the right. |
 | **Mini eye (since 0.07)** | The header mark and the floating chat bubble are the home eye in miniature, with its states and motion. |
 | **Pictures (since 0.07)** | "show me a picture of…" (web search on) shows Wikimedia pictures with credits; "generate an image of…" runs the generator chosen in Settings → Visual answers (a stable-diffusion.cpp program and model). |
-| **Logs** | The application log (bottom of the rail), refreshing while visible. |
+| **Logs** | The last tab of Arnold Updates since 0.118 (before, a page of its own): the application log, refreshing while visible. |
+| **The rail (0.118)** | The small arrow at its foot hides the names under the icons and shows them again (`ui.rail_labels`). In a window lower than 748 px there is no room for names, and no arrow. |
+| **Text colours (0.118)** | Pure white is for the name of a page (`theme.TITLE_INK`, `--title`) and nothing else. All other text is gray: `TEXT`, `TEXT_2`, `MUTED`, `FAINT`; the visual page has the same values in `board.css` and `core.js` (`tests/test_quiet_room.py` compares them). |
+| **The open note on the map (0.118)** | Its dot is larger, with a white ring, a breathing one, four marks and its name on blue. Its links and its neighbours' names stay lit after the pointer has left. A click on the empty ground lets them go, the next brings them back. |
+| **From a note to the talk (0.118)** | In Arnold's own notes the day behind a line is a link: it opens the memory, which shows the words it came from; "Open the chat" goes to that message. |
 | **Polish** | Pill scrollbars at 50 % opacity, 100 % on hover/scroll, fading. The mouse wheel never changes a value in spin boxes, combo boxes or sliders (it scrolls the page). Checkboxes show a check mark. Minimum window 960 × 620. |
 | **Settings → Voice & appearance** | Voice on/off, output and input, voice, speed, volume, recognition language, Start/Stop voice (install with `setup_runtimes.py --voice`), reduced motion, native title bar, "Reload tuning". |
 

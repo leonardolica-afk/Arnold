@@ -331,7 +331,7 @@
           chip(s.do, spot[0], spot[1], q);
           if (said < 1) said = Math.min(1, said + dt / 0.32);
           var size = L.w < 460 ? 11.5 : 13, lines = wrapped(sayNow, Math.min(L.w - 28, 640), size, 400, 2), y0 = L.h - 12 - (lines.length - 1) * size * 1.35;
-          g.save(); g.globalAlpha = q * AV.ease.out(said); lines.forEach(function (x, n) { pen.text(x, L.w / 2, y0 + n * size * 1.35 + (1 - AV.ease.out(said)) * 5, {size: size, align: "center", color: "#dbe5ee", halo: false}); }); g.restore();
+          g.save(); g.globalAlpha = q * AV.ease.out(said); lines.forEach(function (x, n) { pen.text(x, L.w / 2, y0 + n * size * 1.35 + (1 - AV.ease.out(said)) * 5, {size: size, align: "center", color: "#d6dadd", halo: false}); }); g.restore();
           if (F.length) { s.values.forEach(function (v, n) { var d = v - vals[n]; vals[n] = Math.abs(d) < Math.max(1e-6, Math.abs(v) * 0.002) ? v : vals[n] + d * (1 - Math.exp(-dt * 6)); L.stat("f" + n, number(vals[n], n)); }); }
         }
         if (way && way.t >= way.time) way = null;

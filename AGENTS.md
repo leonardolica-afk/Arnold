@@ -28,6 +28,9 @@ Each step must end with:
    how it works), and its sentence in the newest chapter of the story (`src/arnold/record/story.py`; a new subject gets a new chapter).
    `src/arnold/record/complete.py` is the rule in code. `tests/test_reports.py` asks it for every version, and a hook
    (`.claude/settings.json`, `scripts/check_version_entry.py`) holds back `git commit` until it finds nothing missing. Never go round it.
+   **Permanent (owner, 2027-01-01): Claude draws the visuals and writes the report of every update, each time, without being asked.** Arnold
+   explains its own state from there: `src/arnold/record/desk.py` is the one way in for the core and both models (what is new, where it
+   stands, what comes next). So also look at `SOON` in `src/arnold/record/ahead.py` with every version and set `SOON_FOR`.
 7. Then stop - wait for next instruction
 
 ### Task Status Labels
@@ -102,6 +105,8 @@ Each step must end with:
   rule for colours that tell groups and kinds apart), `ui/knowledge_graph.py` (the map beside the note), `ui/map_look.py` (its appearance).
 - Since 0.101: `turn_prompt.py` (what a model is told in a turn: `system`, `beside`; taken out of `chat.py`). `Conversation.private` is a chat off the record:
   whatever writes into `.Brain` or makes something of a chat must look at it first (`tests/test_off_record.py`).
+- Since 0.118: `record/desk.py` (a question for Arnold's own state is answered from Arnold Updates, without a model). A missed wording goes into `tests/test_desk.py`, and a sentence that is **not** such a question
+  into its counter-examples, before a pattern is changed. Text in the window takes its colour from `ui/theme.py`; pure white is for a page's name only. `memory:m12` is a link from Arnold's notes into the memory.
 - Since 0.116: `core/slots.py` (facts with one answer, and what the owner takes back), `knowledge/own.py` (the memory as notes in the vault's folder
   `Arnold`, kept in step both ways), `knowledge/mend.py` (lines in the owner's notes that still say what was corrected). **Arnold writes by itself only in
   that folder; anything in the owner's own notes, and any new note of theirs, waits for a yes.** `Note.kept` tells those notes: recall, review and the gate leave them out.

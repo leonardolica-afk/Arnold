@@ -21,8 +21,8 @@ _ANSWERS = {"yes", "yeah", "yep", "yup", "no", "nope", "nah", "sim", "nao", "cor
             "indeed"}
 _NARRATION = re.compile(r"(?i)\b(?:the user|o usu[aá]rio|a usu[aá]ria)\b")     # it talks about, not to, the user
 # "Sorry, I can't draw, I'm only a virtual assistant": it knows nothing of what Arnold can do, and the drawing appears a moment later
-_UNABLE = re.compile(r"(?i)\b(?:i(?: am|'?m)? (?:can ?not|can'?t|unable to|not able to|don'?t have the ability to) (?:\w+ )?(?:draw|show|display|create|see|sketch|make|note|save|write|remember)|"
-                     r"(?:as|i'?m|i am) (?:just |only )?an? (?:\w+ )?(?:ai|assistant|(?:language )?model|bot)\b|"
+_UNABLE = re.compile(r"(?i)\b(?:i(?: am|'?m)? (?:can ?not|can'?t|unable to|not able to|(?:don'?t|do not) have (?:the |any )?(?:ability|abilities|capabilit(?:y|ies)|capacity|means|tools) (?:to|for|of)) (?:\w+ )?(?:draw|show|display|create|see|sketch|make|note|save|write|remember)|"
+                     r"(?:as|i'?m|i am) (?:just |only )?an? (?:[\w-]+ )?(?:ai|assistant|(?:language )?model|bot)\b|"
                      r"n[a\u00e3]o (?:posso|consigo|sou capaz de|tenho como|d[a\u00e1] pra eu) (?:\w+ )?(?:desenhar|mostrar|exibir|criar|ver|fazer|anotar|salvar|guardar|lembrar)|n[a\u00e3]o tenho (?:\w+ )?capacidade|"
                      r"(?:como|sou) (?:apenas |s[o\u00f3] )?um[a]? (?:ia|assistente|modelo|rob[o\u00f4])\b)")
 _TOKEN = re.compile(r"[\w'\u2019]+")

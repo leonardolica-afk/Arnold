@@ -310,6 +310,7 @@ class Para:
     # -- laying out ---------------------------------------------------------------------------------------------
     def _formats(self, width: float) -> list:
         out = []
+        quiet = {a for a, _b, url in self.links if url.startswith("memory:")}        # where a line of Arnold's notes comes from: there, and quieter than the line
         for start, length, marks in self._runs:
             f = QTextCharFormat()
             if marks & CODE:
@@ -323,6 +324,8 @@ class Para:
                 f.setFont(font)
             if marks & LINK:
                 f.setFontUnderline(True)
+                if start in quiet:
+                    f.setForeground(QColor(theme.MUTED))
             r = QTextLayout.FormatRange()
             r.start, r.length, r.format = start, length, f
             out.append(r)

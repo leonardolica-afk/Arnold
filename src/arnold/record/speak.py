@@ -112,9 +112,9 @@ def _names_a_part(text: str) -> bool:
 
 def of_arnold(text: str) -> bool:
     """Is the message, by itself, about Arnold?"""
-    from . import news
+    from . import desk
 
-    return bool(about.about_me(text) or _INTRO.search(text or "") or _own_question(text or "") or _names_a_part(text or "") or news.asked(text))
+    return bool(about.about_me(text) or _INTRO.search(text or "") or _own_question(text or "") or _names_a_part(text or "") or desk.asked(text))
 
 
 def subject(text: str, earlier: Sequence[str] = ()) -> str:
@@ -266,18 +266,18 @@ def _entry_text(e: Entry, how: str, room: int) -> str:
     head = f"## {kind}: {e.title}" + (f" ({when})" if when else "")
     body = [e.short, e.deep or e.plain] if how == DEEP else [e.short, e.plain]
     if how == NORMAL and e.deep:
-        body.append("In detail: " + _cut(e.deep.replace("\n", " "), 320))
+        body.append("In detail: " + cut(e.deep.replace("\n", " "), 320))
     if how != SIMPLE:
         body += [f"Before: {e.before}" if e.before else "", f"Why: {e.why}" if e.why else "", f"Cost: {e.cost}" if e.cost else ""]
     if how == DEEP and e.files:
         body.append("Files: " + ", ".join(e.files))
     text = "\n".join(x for x in body if x)
     if len(text) > room:
-        text = _cut(text, room)
+        text = cut(text, room)
     return f"{head}\n{text}"
 
 
-def _cut(text: str, room: int) -> str:
+def cut(text: str, room: int) -> str:
     """Whole sentences, as many as fit."""
     cut = text[:room]
     end = max(cut.rfind(". "), cut.rfind(".\n"), cut.rfind("\n- "))
@@ -317,7 +317,7 @@ def for_cortex(text: str, library: Library, room: int = CORTEX_ROOM) -> str:
     found = find(text, library, 2)
     out, left = [], room
     for e in found.entries:
-        piece = _cut((e.short or e.plain).replace("\n", " "), min(left, 620))
+        piece = cut((e.short or e.plain).replace("\n", " "), min(left, 620))
         if len(piece) > left or left < 160:
             break
         out.append(f"{e.title}: {piece}")

@@ -27,7 +27,7 @@
   /* Light on dark: brighter inks for glowing lines and marks that also carry a written label. */
   AV.GLOW = ["#8fd0ff", "#ffc46b", "#5ee0c4", "#ff8fb1", "#b39dff", "#ff9b73", "#9be38a", "#7fa8ff"];
   AV.ACCENT = "#9bdfff";
-  AV.INK = {text: "#d3dae1", soft: "#a3adb7", dim: "#7f8b97", line: "#262d35", grid: "#161c23", axis: "#3a4450", bg: "#06080b"};
+  AV.INK = {text: "#c0c5ca", soft: "#989ea4", dim: "#82888f", line: "#262d35", grid: "#161c23", axis: "#3a4450", bg: "#06080b"};
   AV.FONT = '"Hubot Sans","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
   AV.MONO = '"JetBrains Mono","Cascadia Mono",Consolas,monospace';
   var SCHEMA = window.ARNOLD_SCHEMA;

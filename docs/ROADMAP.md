@@ -38,6 +38,7 @@ After 1.0: reviewed changes to its own personality, measuring continuity (steps 
 | The owner's notes in a drawing only when it is about the owner | 0.99; to be tried in the running app |
 | Attacks as tests, holes closed, code that stood twice joined | 0.100; the full security review stays in stage G |
 | Stage C, begun early at the owner's wish: a memory across conversations in seven steps (`docs/superpowers/specs/2026-12-30-persistent-memory-design.md`) | step 1, chats off the record, 0.101; step 2, looks back when asked, 0.102; search by meaning, 0.105; finished chats, 0.106; unasked recall and a diary, 0.107. All tried with the real models and an invented person; weeks of real use are what is missing |
+| The browser beside the chat: live page, questions instead of giving up, a site asked about when it is needed | plan of 2027-01-01 (`docs/superpowers/specs/2027-01-01-browser-beside-the-chat-design.md`), waits for the owner |
 | Checks by hand: a visible browser session, a real API, a remembered key after a restart, the real window from 0.75 on | the owner |
 
 ## Decisions already made

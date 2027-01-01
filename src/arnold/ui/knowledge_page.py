@@ -9,6 +9,7 @@ the folder: a note changed in Obsidian or by Arnold itself is seen here a moment
 from __future__ import annotations
 
 import datetime as _dt
+import re
 from typing import Optional
 from urllib.parse import unquote, urlsplit
 
@@ -27,7 +28,8 @@ from .kit import stagger_in
 from .knowledge_graph import GraphView, mark
 from .knowledge_review import ReviewView
 from .map_look import MapLook
-from .note_editor import NoteView
+from .memory_page import OPEN
+from .note_editor import MEMORY, NoteView
 from .picture_search import PictureSearch
 from .thought_panel import _Grip
 from .updates_page import _Tabs
@@ -681,7 +683,13 @@ class KnowledgePage(QWidget):
         return True
 
     def follow(self, target: str) -> None:
-        """A link in a note: to another note, to one that is not there yet, or to the web."""
+        """A link in a note: to another note, to one that is not there yet, to what Arnold remembers, or to the web."""
+        if target.startswith(MEMORY):
+            mark = re.fullmatch(MEMORY + r"([mt])(\d{1,12})", target)
+            if mark is None:                               # written by hand, and no memory: nothing to go to
+                return
+            self.navigate.emit({"page": "memory", "memory": int(mark[2]) if mark[1] == "m" else f"{OPEN}{mark[2]}"})
+            return
         if urlsplit(target).scheme.lower() in ("http", "https", "mailto"):
             QDesktopServices.openUrl(QUrl(target))
             return

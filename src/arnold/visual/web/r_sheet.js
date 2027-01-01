@@ -108,7 +108,7 @@
       if (form === "none") return;
       if (!chart) { chart = echarts.init(plot, null, {renderer: "canvas"}); chart.on("click", function (p) { if (p.data && p.data.row != null) ctx.select("row-" + p.data.row); }); }
       var o = {backgroundColor: "transparent", textStyle: {fontFamily: AV.FONT, color: "#c8d3de"}, animationDuration: AV.quiet() ? 0 : 600, animationDurationUpdate: AV.quiet() ? 0 : 450, grid: {left: 6, right: 14, top: 30, bottom: 26, outerBoundsMode: "same", outerBoundsContain: "all"},
-        tooltip: {trigger: form === "scatter" ? "item" : "axis", confine: true, backgroundColor: "#11171ef2", borderColor: "#2f3a46", textStyle: {color: "#e9eef4", fontSize: 12.5}, valueFormatter: function (v) { return AV.fmt(v) + (cols[ys].unit ? " " + cols[ys].unit : ""); }}};
+        tooltip: {trigger: form === "scatter" ? "item" : "axis", confine: true, backgroundColor: "#11171ef2", borderColor: "#2f3a46", textStyle: {color: "#d6dadd", fontSize: 12.5}, valueFormatter: function (v) { return AV.fmt(v) + (cols[ys].unit ? " " + cols[ys].unit : ""); }}};
       var line2 = {lineStyle: {color: "#1d242c"}}, lab = {color: "#9fadbb", fontSize: 11.5, hideOverlap: true, formatter: function (v) { return typeof v === "number" ? AV.short(v) : v; }}, rows = order.filter(function (r) { return typeof data[r][ys] === "number"; });
       var name = function (i) { return cols[i].name + (cols[i].unit ? " (" + cols[i].unit + ")" : ""); };
       note.textContent = "";

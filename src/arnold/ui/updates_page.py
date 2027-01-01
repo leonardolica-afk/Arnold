@@ -21,11 +21,13 @@ from . import motion, theme, visual_sketch
 from .animated import Anim
 from .chrome import _mixc
 from .kit import stagger_in
+from .logs_page import LogsPage
 from .model_detail import Switch
 from .visual_cards import _Miniature, _surface
 from .widgets import Choice, ScrollColumn, button, label, text_label
 
 SHELVES = ("version", "chapter", "decision", "part", "next", "idea", "retired")
+LOGS = "logs"                                 # the last tab: not a shelf of the record, the log of the program
 LIST_W = 316
 READ_W = 760                                  # a line of text stays readable on a wide screen
 PICTURE_W, PICTURE_H = 226, 150
@@ -234,11 +236,13 @@ class UpdatesPage(QWidget):
         self._wait.setSingleShot(True)
         self._wait.setInterval(180)
         self._wait.timeout.connect(self.refresh)
-        self.tabs = _Tabs([(k, {"next": "Next"}.get(k, KINDS[k][1])) for k in SHELVES])
+        self.tabs = _Tabs([(k, {"next": "Next"}.get(k, KINDS[k][1])) for k in SHELVES] + [(LOGS, "Logs")])
         self.tabs.changed.connect(self._on_shelf)
         outer.addWidget(self.tabs)
 
-        cols = QHBoxLayout()
+        self.record = QWidget()                            # everything but the log
+        cols = QHBoxLayout(self.record)
+        cols.setContentsMargins(0, 0, 0, 0)
         cols.setSpacing(24)
         side = QVBoxLayout()
         side.setSpacing(12)
@@ -277,7 +281,10 @@ class UpdatesPage(QWidget):
         self.read.body.setMaximumWidth(READ_W)             # the whole column: its height is then that of the text at this width
         self.read.width_changed.connect(lambda _w: self._place_pictures())
         cols.addWidget(self.read, 1)
-        outer.addLayout(cols, 1)
+        outer.addWidget(self.record, 1)
+        self.logs = LogsPage(services)
+        self.logs.hide()
+        outer.addWidget(self.logs, 1)
         self._pictures: list[Picture] = []
         self._grid: Optional[QGridLayout] = None
         self._follow_switches()
@@ -317,6 +324,11 @@ class UpdatesPage(QWidget):
         return [e for e, _s in library.search(text, limit=40)] if library is not None else []
 
     def refresh(self) -> None:
+        log = self.tabs.current == LOGS and not self.q.text().strip()          # a search looks through the record from here too
+        self.record.setVisible(not log)
+        self.logs.setVisible(log)
+        if log:
+            return
         self.section.setVisible(self.tabs.current == "version" and not self.q.text().strip())
         found = self._found()
         self.list.blockSignals(True)
@@ -343,6 +355,10 @@ class UpdatesPage(QWidget):
             self.show_entry(ident, from_list=True)
 
     # -- the open entry ----------------------------------------------------------------------------------------------
+    def open_logs(self) -> None:
+        self.tabs.select(LOGS, tell=False)
+        self._on_shelf(LOGS)
+
     def open_entry(self, ident: str) -> bool:
         """Show an entry from somewhere else: its shelf opens with it."""
         e = entries.by_id().get(ident)

@@ -28,13 +28,15 @@ HAIRLINE = "#262D35"
 HAIRLINE_SOFT = "#1B2128"
 SELECTED = "#1C2A35"
 SELECTED_EDGE = "#2C4658"
-# text: five steps, and only what a page is called gets the brightest. White (#F1F4F7) for every heading, value and button made
-# them all shout alike; now size and weight say what comes first, and the ink steps back with them.
-TITLE_INK = "#E8ECF0"             # the name of a page, the wordmark
-TEXT = "#D3DAE1"                  # what is read: headings, values, replies
-TEXT_2 = "#A3ADB7"                # what explains it
-MUTED = "#828C96"                 # labels, notes
-FAINT = "#646E78"                 # there when looked for
+# text: pure white belongs to the name of a page (its H1) and to nothing else. All the rest is gray in four steps, soft on the
+# near-black so that an hour of reading does not tire the eyes; size and weight say what comes first. TEXT and
+# TEXT_2 keep a contrast of 5 and more on every surface, MUTED 4 and more, FAINT is for what is only looked for.
+TITLE_INK = "#FFFFFF"             # the name of a page
+TEXT = "#C0C5CA"                  # what is read: headings, values, replies
+TEXT_2 = "#989EA4"                # what explains it
+MUTED = "#82888F"                 # labels, notes
+FAINT = "#666C73"                 # there when looked for
+INK_ON_FILL = "#C9DCE6"           # words on the one button to press
 # signals
 FOCUS = "#9BDFFF"
 CONNECTED = "#65D8E7"
@@ -111,7 +113,7 @@ QPushButton:hover {{ background: #28313B; border-color: #28313B; }}
 QPushButton:pressed {{ background: #171D24; border-color: #171D24; }}
 QPushButton:focus {{ border-color: {FOCUS}; }}
 QPushButton:disabled {{ background: #10151A; color: {FAINT}; border-color: #10151A; }}
-QPushButton[variant="primary"], QPushButton[variant="accent"] {{ background: {PRIMARY_FILL}; color: #DDF4FF;
+QPushButton[variant="primary"], QPushButton[variant="accent"] {{ background: {PRIMARY_FILL}; color: {INK_ON_FILL};
     border: 1px solid {PRIMARY_FILL}; }}
 QPushButton[variant="primary"]:hover, QPushButton[variant="accent"]:hover {{ background: #2E5268; border-color: #2E5268; }}
 QPushButton[variant="primary"]:pressed, QPushButton[variant="accent"]:pressed {{ background: #1B3240; border-color: #1B3240; }}

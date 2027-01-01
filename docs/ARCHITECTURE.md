@@ -182,6 +182,9 @@ What Arnold says about itself comes from entries written by hand, never from a m
 * `reports/` (0.71) has one file per version since 0.68: a summary, how it works, why, the cost, how it was checked, and its own diagrams.
   `entries._version_entry` merges it with the changelog lines. Written with the skill `version-report`.
 * `library.py` copies all of it into `record.db` when the fingerprint of the entries changes, and searches it.
+* `desk.py` (0.118) is the one way in for a question about Arnold's state. `asked(text, picks, goes_on)` returns what is wanted: `NEW` (what is new, one version), `STAND` (where it stands) or `NEXT`
+  (what comes next), else nothing, and then the models answer. `tell(ask, ...)` returns words, pictures and the buttons below. `card()` is the same state in at most 1000 letters, for the small model
+  (`chat._start_opener`). The work of the moment comes from `ahead.SOON`; `complete.missing` asks for it to be looked at with every version (`SOON_FOR`).
 * `speak.py` decides whether a message is about Arnold (`subject`), how deep it goes (`depth`), which entries answer it
   (`find`, those called by name first), and fits them to the reader: about 5,500 characters for the big model, 1,500 when it
   is slow or has a small context, 1,100 for the small one. `turn.py` turns the same entries into a `planner.Plan`, so their

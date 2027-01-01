@@ -1,6 +1,6 @@
-# Arnold: handoff (2026-12-29, brought to 0.117 on 2027-01-01)
+# Arnold: handoff (2026-12-29, brought to 0.118 on 2027-01-01)
 
-This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.117, what the owner asked for,
+This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.118, what the owner asked for,
 how each thing was checked, what comes next, and which mistakes not to repeat.
 
 Earlier handoffs: `docs/history/HANDOFF-2026-12-28.md` (0.69; its sections 4 to 6 still hold and are not repeated here), and older ones beside it.
@@ -24,24 +24,30 @@ until 0.114 (the load report opened the card to describe it); how many layers th
 | Repository | https://github.com/leonardolica-afk/Arnold (**public**, no licence yet) |
 | Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (122 commits on top of it) |
 | Other branches | `main` = tag `v0.01-pre-alpha`; `ui-polish` = `e7f3ab1`; `origin/claude/project-thread-4ryn1l` = the vault's password; carried over in 0.80, the branch can go |
-| Code | one commit for each version from 0.84 on, pushed up to 0.115 on 2026-12-31; 0.116 and 0.117 are local until the owner says push; ask `git status -sb` |
-| Version | 0.117 pre-alpha, 2027-01-01. The source of truth is `src/arnold/core/about.py` |
+| Code | one commit for each version from 0.84 on, pushed up to 0.118 on 2027-01-01; later ones are local until the owner says push; ask `git status -sb` |
+| Version | 0.118 pre-alpha, 2027-01-01. The source of truth is `src/arnold/core/about.py` |
 | Machine | Windows 11 Pro; Ryzen 9 5900X (24 threads); 96 GB RAM; RTX 4070 Ti 12 GB; 3840 × 2160 at 120 Hz, scale 150 % |
 | Project folder | `C:\Users\Lica\OneDrive\Área de Trabalho\Arnold`. The "Á" matters |
-| Last full suite | **6885 of 6885 passed**, 16 processes (`scripts/run_tests.py`, 2027-01-01) |
+| Last full suite | **6990 of 6990 passed**, 16 processes (`scripts/run_tests.py`, 2027-01-01) |
 
 **Reading order:** `docs/PRIORITIES.md` (the skill `recurring-limits` runs first); this page; `docs/ROADMAP.md` (stages A to G up to 1.0); `AGENTS.md`; `CLAUDE.md`;
-`docs/STATUS.md`, checkpoints (cw) to (dj) for the newest work, (bo) to (cv) for what came before; `docs/ARCHITECTURE.md` for the part you touch.
+`docs/STATUS.md`, checkpoints (cw) to (dk) for the newest work, (bo) to (cv) for what came before; `docs/ARCHITECTURE.md` for the part you touch.
 
 **A first message for the next session:**
 
 > Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I restarted
-> Arnold and used 0.117 for a while: go through the checks of 3.0 in my newest conversation and the log, then go on with the slow first
+> Arnold and used 0.118 for a while: go through the checks of 3.0 in my newest conversation and the log, then go on with the slow first
 > word (3.1). This is what I noticed on the screen: ...
 
 ---
 
 ## 1. The current goal
+
+**The newest request (2027-01-01, second), shortened:** *a direct question for the newest update must be quick and come from Arnold Updates; the small model knows the state, the past steps and the next; the open note stays lit
+on the map; the logs move into Updates; a rail without names; calmer text; links from Arnold's notes to the talk; a plan for a browser like Comet; a view on Blood; push.* All built in 0.118 except the browser, which is a
+plan that waits for three decisions of the owner (at the end of `docs/superpowers/specs/2027-01-01-browser-beside-the-chat-design.md`). Blood: not now (it is before its alpha, and the waiting is the models', not Arnold's code).
+
+The request before it:
 
 **The newest request (2027-01-01), shortened:** *read my last conversation; this session is for making Arnold able to create its own knowledge: a corrected favourite has to become a memory,
 ideally in a note of favourites, and Arnold must not stand alone on the map; make the repository private; read all past conversations and add Arnold's notes from them; go on with the slow first word.*
@@ -145,6 +151,10 @@ model is not run before stage F, and nothing changes the computer before the per
 
 | ask Arnold, or look | it should | where to start if not |
 |---|---|---|
+| "show me the update", "where do you stand?", "what comes next?" (0.118) | answer at once, with pictures, the running version first | `record/desk.py` |
+| press a dot on the map, move the pointer away (0.118) | keep its links and names; a click on the ground lets go | `held` in `ui/knowledge_graph.py` |
+| press the day behind a line in a note of Arnold's (0.118) | open the memory; "Open the chat" goes to the message | `_TOLD` in `ui/note_editor.py`, `_told` in `ui/memory_page.py` |
+| the brightness of text on the real screen (0.118) | be easy to read for an hour | `TEXT` in `ui/theme.py`, `board.css`, `core.js` |
 | correct a favourite, then ask for it in another chat | answer the new one; the line in `Arnold/Favorites` says it too | `core/slots.py`, `core/learn.py` |
 | change, take out or add a line in one of Arnold's notes | "Arnold read its notes" after about 12 s, and the Memory page agrees | `take_in` in `knowledge/own.py` |
 | the map | "What Arnold knows" joined with the index note | `knowledge/graph.py` |

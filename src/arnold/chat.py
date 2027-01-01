@@ -45,7 +45,7 @@ from .llm import answer_now
 from .llm.thinking import LEAST, NONE, allowed_s, at_once, no_thinking, strength
 from .llm.thinking import budget as thinking_budget
 from .past import turn as past_turn
-from .record import news
+from .record import desk
 from .record import speak as self_talk
 from .record import turn as self_turn
 from .visual import asks, claims, ensemble, fit, grounding, ideas, labs, onstage, photos, planner, records, sets, tours
@@ -718,14 +718,14 @@ class ChatSession(QObject):
         self._say_at_once(plan.says, record, user)
         return True
 
-    def _tell_news(self, text: str, extra: dict, version: str = "") -> bool:
-        """What is new (or what ``version`` brought), in the words and pictures of its own record. Asked again ("Regenerate"), the big model tells it."""
+    def _tell_of_itself(self, text: str, extra: dict, ask: desk.Ask) -> bool:
+        """What is new, one version, where it stands or what comes next, in the words and pictures of its own record. Asked again ("Regenerate"), the big model tells it."""
         since = None
         try:
             since = self.memory.version_before(self._began) if self.memory is not None else None
         except Exception:  # noqa: BLE001 - a closed store: then the newest are told
             log.exception("the version of the last talk is unknown")
-        told = news.reply(text, since, version=version)
+        told = desk.tell(ask, text, since)
         user = self.conversation.add("user", text, status="ok", **extra)
         self.message_added.emit(user)
         self.consulted.emit([told.main, *(p["label"] for p in told.picks.get("items", []))])
@@ -983,10 +983,10 @@ class ChatSession(QObject):
             shown = told[1] if self.visual_mode != "off" else None
             self._say_at_once(told[0], _visual_record(checked_proposal(shown), "template") if shown else None, user)
             return True
-        meant = news.pointed(text, (self.conversation.messages[-1].get("picks") if self.conversation.messages else None))
-        if (meant or news.asked(text) is not None) and not self._harder and self._library("core") is not None:
-            self.decided.emit("what is new", text, None)
-            return self._tell_news(text, extra, meant)      # "show me the updates": its record answers, no model is asked
+        ask = desk.asked(text, last.get("picks"), bool(self._subject) or (last.get("picks") or {}).get("page") == "updates") if not self._harder else None
+        if ask is not None and self._library("core") is not None:
+            self.decided.emit({desk.NEW: "what is new", desk.STAND: "where it stands", desk.NEXT: "what comes next"}[ask.what], text, None)
+            return self._tell_of_itself(text, extra, ask)      # "show me the update", "what's next for you?": its record answers, no model is asked
         try:
             endpoint, unavailable = resolve(self.s.config, self.s.credentials, self.s.runtime), None
         except EndpointUnavailable as exc:
@@ -1270,7 +1270,7 @@ class ChatSession(QObject):
             self.consulted.emit([e.title for e in self_talk.find(self._subject, self._library("core")).entries])
         meta = {}
         if route is not None:
-            meta["route"] = {"by": route.by, "why": route.why, "opener_s": None, "first_word_s": None}
+            meta["route"] = {"by": route.by, "why": route.why, "opener_s": None, "first_word_s": None, "record": bool(self._subject) and self._library("core") is not None}
         if quick:
             meta["by"] = "cortex"
         elif self._knew:
@@ -2217,7 +2217,8 @@ class ChatSession(QObject):
             elif m.get("role") == "user":
                 asked = str(m.get("content") or "")
                 break
-        self._ask_cortex(cortex_prompts.take_messages(cortex_prompts.voice(*self._who(), portuguese=op["pt"]), text, slow,
+        stands = desk.card() if self._library("cortex") is not None else ""
+        self._ask_cortex(cortex_prompts.take_messages(cortex_prompts.voice(*self._who(), portuguese=op["pt"], stands=stands), text, slow,
                                                       str(plan.kind or ""), (asked, said) if said else None, op["pt"], known, notes), tokens=96)
 
     def _new_opener(self, endpoint, text: str, slow: str, query: str, kind: str, message: dict) -> dict:

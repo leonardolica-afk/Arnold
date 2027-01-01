@@ -40,7 +40,7 @@
     return new echarts.graphic.LinearGradient(0, 0, 0, 1, [{offset: 0, color: AV.rgba(color, from == null ? 0.26 : from)}, {offset: 1, color: AV.rgba(color, 0)}]);
   }
   function light(hex) { var c = AV.rgb(hex).map(function (v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
-  function inkOn(hex) { return light(hex) > 0.2 ? "#071018" : "#f4f8fb"; }      // near-black or near-white, by the fill
+  function inkOn(hex) { return light(hex) > 0.2 ? "#071018" : "#d6dadd"; }      // near-black or near-white, by the fill
   function along(ramp, t) { t = AV.clamp(t, 0, 1) * (ramp.length - 1); var i = Math.min(ramp.length - 2, Math.floor(t)); return AV.mix(ramp[i], ramp[i + 1], t - i); }
   function unitOf(spec) { return spec.unit ? " " + spec.unit : ""; }
   function vf(spec) { return function (v) { return typeof v === "number" ? AV.fmt(v) + unitOf(spec) : v; }; }
@@ -77,7 +77,7 @@
       animationDuration: AV.quiet() ? 0 : 900, animationEasing: "cubicOut",
       animationDurationUpdate: AV.quiet() ? 0 : 620, animationEasingUpdate: "cubicInOut",
       tooltip: {trigger: "item", confine: true, backgroundColor: "#11171ef5", borderColor: "#2c3742", padding: [8, 12], borderRadius: 10,
-                textStyle: {color: "#e9eef4", fontSize: 12.5}, extraCssText: "box-shadow:0 12px 34px #000a", transitionDuration: 0.12, valueFormatter: vf(spec)},
+                textStyle: {color: "#d6dadd", fontSize: 12.5}, extraCssText: "box-shadow:0 12px 34px #000a", transitionDuration: 0.12, valueFormatter: vf(spec)},
       legend: legend ? {top: box.compact ? 2 : 8, left: 2, right: box.menu ? 150 : 8, type: "scroll", textStyle: {color: "#b7c3cf", fontSize: 12}, icon: "roundRect",
                         itemWidth: 11, itemHeight: 11, itemGap: 18, itemStyle: {borderWidth: 0}, inactiveColor: "#3a4550", inactiveBorderWidth: 0, pageTextStyle: {color: LAB}, pageIconColor: LAB, pageIconInactiveColor: "#3a4550"} : {show: false},
       grid: {left: 8, right: box.compact ? 12 : 20, top: top, bottom: 8, outerBoundsMode: "same", outerBoundsContain: "all"}
@@ -427,9 +427,9 @@
     if (kind === "funnel") {
       // steps of one process, not kinds of things: one hue, lighter as fewer remain
       var most = Math.max.apply(null, data.map(function (x) { return x.value; })) || 1;
-      data.forEach(function (x) { x.itemStyle = {color: along(["#03546e", "#009ac7"], x.value / most)}; x.label = {color: "#f4f8fb"}; });
+      data.forEach(function (x) { x.itemStyle = {color: along(["#03546e", "#009ac7"], x.value / most)}; x.label = {color: "#d6dadd"}; });
       o.series = moving([{type: "funnel", data: data.slice().sort(function (a, b) { return b.value - a.value; }), left: "8%", width: "84%",
-                   top: box.menu ? 44 : 10, bottom: 10, gap: 3, sort: "descending", label: {position: "inside", color: "#f2f6fa", fontWeight: 600,
+                   top: box.menu ? 44 : 10, bottom: 10, gap: 3, sort: "descending", label: {position: "inside", color: "#d6dadd", fontWeight: 600,
                    fontSize: 12.5, width: Math.max(60, width * 0.5), overflow: "truncate",
                    formatter: function (p) { return p.name + "  " + AV.short(p.value); }},
                    itemStyle: {borderColor: SURFACE, borderWidth: 1}}]);
@@ -439,7 +439,7 @@
                itemStyle: {borderRadius: 5, borderColor: SURFACE, borderWidth: 2},
                label: {color: INK, fontSize: 12, position: "outside", alignTo: "labelLine", bleedMargin: 6,
                        formatter: function (p) { return "{n|" + wrapped(p.name, compact ? 70 : 118) + "}\n{v|" + AV.fmt(p.percent, 1) + "%}"; },
-                       rich: {n: {color: INK, fontSize: 12, lineHeight: 17}, v: {color: "#f1f4f7", fontWeight: 600, fontSize: 12.5, lineHeight: 17}}},
+                       rich: {n: {color: INK, fontSize: 12, lineHeight: 17}, v: {color: "#d6dadd", fontWeight: 600, fontSize: 12.5, lineHeight: 17}}},
                labelLine: {lineStyle: {color: "#4a5866"}}, emphasis: {scale: true, scaleSize: 5}};
     if (kind === "donut") ser.radius = ["48%", "72%"];
     else if (kind === "rose") { ser.radius = ["14%", "74%"]; ser.roseType = "area"; }
@@ -450,7 +450,7 @@
     if (compact) { ser.label.show = items.length <= 5; ser.radius = kind === "donut" ? ["38%", "56%"] : kind === "rose" ? ["12%", "56%"] : "50%"; }
     o.series = moving([ser]);
     if (kind === "donut") {
-      o.graphic = [{id: "sum", type: "text", left: "center", top: "middle", style: {text: total < 1e5 ? AV.fmt(total) : AV.short(total), fill: "#f1f4f7", font: "600 " + (compact ? 20 : 26) + "px " + FONT}}];
+      o.graphic = [{id: "sum", type: "text", left: "center", top: "middle", style: {text: total < 1e5 ? AV.fmt(total) : AV.short(total), fill: "#d6dadd", font: "600 " + (compact ? 20 : 26) + "px " + FONT}}];
       if (spec.unit && !compact) o.graphic.push({id: "sum-unit", type: "text", left: "center", top: Math.round(box.h / 2 + 20), style: {text: spec.unit, fill: LAB, font: "12.5px " + FONT}});
     }
     return o;
@@ -603,7 +603,7 @@
                  axisTick: {show: false}, splitLine: {length: 5, distance: -24, lineStyle: {color: "#3a4450", width: 1.5}},
                  axisLabel: {distance: -12, color: "#7f8c99", fontSize: 11, formatter: ticks([lo, hi])},
                  pointer: {show: false}, anchor: {show: false}, title: {offsetCenter: [0, "34%"], color: "#a9b6c3", fontSize: 13.5},
-                 detail: {valueAnimation: true, offsetCenter: [0, "2%"], fontSize: box.compact ? 28 : 42, fontWeight: 600, color: "#f1f4f7",
+                 detail: {valueAnimation: true, offsetCenter: [0, "2%"], fontSize: box.compact ? 28 : 42, fontWeight: 600, color: "#d6dadd",
                           formatter: function (v) { return AV.fmt(v) + unitOf(spec); }},
                  data: [{value: spec.value, name: spec.y_label || ""}]}];
     return o;

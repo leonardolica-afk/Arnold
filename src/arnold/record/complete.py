@@ -13,7 +13,7 @@ from typing import Optional
 
 from ..core import about
 from ..visual.spec import checked_proposal
-from . import entries, reports, sections
+from . import ahead, entries, reports, sections
 from .reports import Report
 from .titles import TITLES
 
@@ -56,6 +56,8 @@ def missing(ver: str, report: Optional[Report] = None) -> list[str]:
         out.append("a section for each note (record/sections.py)")
     if not told_in_story(ver):
         out.append(f"its place in the story: the chapter it belongs to must speak of {ver} (record/story.py)")
+    if ver == about.VERSION and ahead.SOON_FOR != ver:
+        out.append("what is worked on next: look at SOON in record/ahead.py again and set SOON_FOR to this version (both models tell it)")
     r = report or reports.every().get(ver)
     if r is None:
         return out + [f"its report (record/reports/v{ver.replace('.', '_')}.py): summary, in depth, pictures"]

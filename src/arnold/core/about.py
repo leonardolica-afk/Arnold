@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.117"
+VERSION = "0.118"
 STAGE = "pre-alpha"
 RELEASED = "2027-01-01"
 
@@ -25,6 +25,19 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.118", "2027-01-01", [
+        "Asked for the newest update, where it stands or what comes next, Arnold answers at once from Arnold Updates, without a model. That holds with a slip of the fingers and in Portuguese too. Before, \"show me the update\" went to the models, and the first word came after 24 seconds",
+        "Asked for what is new when nothing is new since the last talk, Arnold tells the version it is running, not an older one",
+        "The small model knows where Arnold stands: the version, the last four, the way so far and the next steps, in under a thousand letters. It keeps them to itself when the talk is about something else",
+        "Asked why it did not say something sooner, the big model is told how its last replies really came about, and is asked to invent no other reason",
+        "The map of the notes stays lit for the open note: its links and the names of its neighbours remain after the pointer has left. A click on the empty ground lets them go, another brings them back",
+        "The open note can be told from every other dot: larger, with a white ring, a breathing one around it, four marks and its name on a blue ground",
+        "In Arnold's own notes the day behind a line is a link. It opens that memory, which now shows the words it came from, with a button to the place in the chat",
+        "The logs are the last tab of Arnold Updates, no longer a page of their own",
+        "A small arrow at the foot of the rail hides the names under the icons, and shows them again",
+        "Calmer text: only the name of a page is pure white. Everything else is gray in four steps, in the window and on the visuals",
+        "A version is finished only when its next steps were looked at again too: the check before a commit asks for it",
+    ]),
     ("0.117", "2027-01-01", [
         "After a web search, an easy question is answered without thinking first: in a trial with the real model the first word came after 1.4 to 3.6 seconds instead of 7 to 21",
         "The same when you ask to be shown something: once the drawing stands there, the words follow at once. In the trial that was 11 to 26 seconds sooner; the drawing itself takes as long as before",
@@ -1101,7 +1114,7 @@ MILESTONES = [
     ("2026-12-28", "Maths in the conversation", "Formulas, logic, tables and coloured code in the chat, read aloud as a person "
      "would (0.66)", "done"),
     ("2026-12-28", "Pictures that keep pace", "Diagrams that follow the voice, a globe and a map drawn by the graphics card (0.67)", "done"),
-    ("2026-12-29", "First phase, what code can do", "0.84 to 0.100 brought whole answers from online models, a sense of time, exact abilities, easy questions answered at once, a complete history, tidy pages, a living map of the notes, notes with pictures and read aloud, the right photograph or none, notes drawn only for their owner, attacks tried against itself", "done"),
+    ("2026-12-29", "First phase, what code can do", "0.84 to 0.100: whole answers from online models, a sense of time, easy questions at once, a living map of the notes, attacks tried on itself", "done"),
     ("next", "Finish phase 1", "Stage A of the roadmap to 1.0: updates in sections, API answers that arrive whole, a sense of time, knowing "
      "what I can do, an end to overthinking, and the owner's own checks", "open"),
     ("next", "Frontier models", "Stage B: the same questions on local and API models, a router that changes only among the models the user "
@@ -1227,6 +1240,9 @@ def brief() -> str:
     versions in a line each. Never longer than ``BRIEF_BUDGET``: the version lines shrink."""
     done = [label for _d, label, _x, state in MILESTONES if state == "done"]
     ahead = [label for _d, label, _x, state in MILESTONES if state != "done"]
+    from ..record.ahead import SOON                 # (the record reads this file first)
+
+    soon = "; ".join(name for name, _what in SOON)
     latest = next((label, detail) for _d, label, detail, state in reversed(MILESTONES) if state == "done")
     text = ""
     for limit in (150, 110, 80, 50):
@@ -1234,7 +1250,7 @@ def brief() -> str:
         text = (f"About yourself: you are Arnold {VERSION} {STAGE} (released {RELEASED}). {PURPOSE} "
                 f"You are under active development: your owner, who builds you, tests you and ships new versions "
                 f"often, and your development record lists every one. Milestones done: {'; '.join(done)}. The "
-                f"newest, {latest[0]}: {latest[1]}. Next: {'; '.join(ahead)}. Newest changes: {newest}. "
+                f"newest, {latest[0]}: {latest[1]}. Worked on now: {soon}. Next: {'; '.join(ahead)}. Newest changes: {newest}. "
                 f"The standing rules and the facts the user tells you are saved to your memory as you talk and "
                 f"apply in every conversation (the user reviews them on the Memory page); what was said in earlier "
                 f"conversations is looked up when the user asks about it and then stands beside the message, and between sessions you are not running. When asked "

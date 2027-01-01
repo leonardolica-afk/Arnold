@@ -154,7 +154,7 @@
     P.series.forEach(function (s, j) {
       var y = P.top + 20 + H * j, h = Math.min(H - 3, 90), g = P.g.append("g"); defs.append("clipPath").attr("id", "hz" + key + j).append("rect").attr("x", 6).attr("y", y).attr("width", P.w - 12).attr("height", h); box(g, 6, y, P.w - 12, h, "#0c1218", 2); var c = g.append("g").attr("clip-path", "url(#hz" + key + j + ")");
       [1, -1].forEach(function (sign) { for (var b = 0; b < bands; b++) c.append("path").attr("d", d3.area().x(function (_, i) { return x(i); }).y0(y + h).y1(function (v) { return y + h - h * AV.clamp((sign * (v - base) / top) * bands - b, 0, 1); }).curve(d3.curveMonotoneX)(s.values)).attr("fill", (sign > 0 ? pos : neg)[b]); });
-      P.text(12, y + Math.min(h / 2, 12), s.name, {g: g, bold: 1, fill: "#f1f4f7", max: P.w * 0.4}).attr("paint-order", "stroke").attr("stroke", "#080b0fcc").attr("stroke-width", 3); P.on(g, j, s.name, told(P, s));
+      P.text(12, y + Math.min(h / 2, 12), s.name, {g: g, bold: 1, fill: "#d6dadd", max: P.w * 0.4}).attr("paint-order", "stroke").attr("stroke", "#080b0fcc").attr("stroke-width", 3); P.on(g, j, s.name, told(P, s));
     });
   });
   shape("stripes", function (P) {
@@ -166,7 +166,7 @@
     var v = P.series[0].values, n = v.length, top = d3.max(v) || 1, H = P.bottom - P.top, R = Math.min(H / 2 - 22, P.w / 2 - 60), hole = R * 0.22, r = d3.scaleRadial().domain([0, top]).range([hole, R]), g0 = P.g.append("g").attr("transform", "translate(" + P.w / 2 + "," + (P.top + H / 2) + ")"), slot = 2 * Math.PI / n;
     r.ticks(3).slice(1).forEach(function (t) { g0.append("circle").attr("r", r(t)).attr("fill", "none").attr("stroke", "#1f2831"); });
     v.forEach(function (t, i) { var g = g0.append("g"), a = i * slot, every = Math.max(1, Math.ceil(n / 24)); g.append("path").attr("d", AV.ringPath(hole, R, a, a + slot)).attr("fill", "transparent"); g.append("path").attr("d", AV.ringPath(hole, Math.max(hole + 0.5, r(t)), a + slot * 0.05, a + slot * 0.95, 3)).attr("fill", P.hue(0)); if (i % every === 0) { var m = a + slot / 2, x = Math.sin(m) * (R + 13); P.text(x, -Math.cos(m) * (R + 13), P.cats[i], {g: g, a: Math.abs(x) < 12 ? "middle" : x > 0 ? "start" : "end", size: 11.5, fill: LAB, max: 76}); } P.on(g, i, P.cats[i], P.val(t)); });
-    r.ticks(3).slice(1).forEach(function (t) { P.text(0, -r(t), AV.short(t), {g: g0, a: "middle", size: 10.5, fill: "#e3edf6"}).attr("paint-order", "stroke").attr("stroke", "#080b0fcc").attr("stroke-width", 3); });
+    r.ticks(3).slice(1).forEach(function (t) { P.text(0, -r(t), AV.short(t), {g: g0, a: "middle", size: 10.5, fill: "#d6dadd"}).attr("paint-order", "stroke").attr("stroke", "#080b0fcc").attr("stroke-width", 3); });
   });
 
   // -- clouds of points ----------------------------------------------------------------------------------------------

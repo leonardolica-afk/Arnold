@@ -32,6 +32,8 @@ notes specific to working on this machine.
   (`VERSION` +0.01, `RELEASED`, a `CHANGELOG` entry; milestones/`CAN`/`CANNOT` when they change).
 - **Every new version ends with its entry in Arnold Updates** (owner's rule, 2026-12-30): release notes, a summary, an explanation
   in depth, every change in detail, interactive visuals of its own, and its sentence in the story. Use the skill `version-report`.
+  **Permanent (2027-01-01): you draw the visuals and write the report of every update, always, without being asked**, because Arnold
+  answers "what is new?", "where do you stand?" and "what comes next?" from there (`record/desk.py`). `SOON` in `record/ahead.py` is part of it.
   A hook holds back `git commit` while something is missing (`scripts/check_version_entry.py` says what); never go round it.
 - Claude Code is a development tool only: Arnold must never depend on Claude Code
   authentication or subscriptions at run time.

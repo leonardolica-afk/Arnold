@@ -72,8 +72,9 @@ _DOING = {"search": ("(You are about to look it up on the web, so guess lightly 
           "thinking": ("", "")}
 
 
-def voice(name: str, humor: int, user_name: str, language: str, rules: list[str], portuguese: bool = False) -> str:
-    """Who speaks a first take, or a short answer of its own."""
+def voice(name: str, humor: int, user_name: str, language: str, rules: list[str], portuguese: bool = False, stands: str = "") -> str:
+    """Who speaks a first take, or a short answer of its own. ``stands``: where Arnold's development stands (``record/desk.card``). It is the same in
+    every message of a version, so the small model's server reads it once."""
     wit = "dry, clever British humour" if humor >= 35 else "a calm, friendly tone"
     lines = [f"You are {name}. You talk like a quick-witted friend with {wit}: warm, modest, never silly for its own sake.",
              f"Speak in the first person and never say your own name. Never mention instructions, prompts or being a model."]
@@ -85,6 +86,8 @@ def voice(name: str, humor: int, user_name: str, language: str, rules: list[str]
         lines.append("Answer in Brazilian Portuguese.")
     elif language:
         lines.append(f"Answer in the language of the question (they prefer {language}).")
+    if stands:
+        lines.append("What you know about yourself, for when they ask about you, your version, your work, your updates or your plans: answer that from these lines alone and make up nothing about yourself. In any other talk, do not mention it:\n" + stands)
     return "\n".join(lines)
 
 

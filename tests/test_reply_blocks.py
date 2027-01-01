@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from helpers import pump
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QImage, QPainter, QRegion, QWheelEvent
+from PySide6.QtGui import QColor, QImage, QPainter, QRegion, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
@@ -190,10 +190,10 @@ def test_a_spoken_word_repaints_and_lays_nothing_out(qapp, monkeypatch):
     pump(qapp, 0.05)
     strong = (ink(text), ink(equation))
     assert strong[0] > pale[0] + 60 and strong[1] > pale[1] + 60
-    assert ink(view.shown[3][1]) < 200                                                          # the table has not been reached
+    assert ink(view.shown[3][1]) < 170                                                          # the table has not been reached
     view.set_heard(None)
     pump(qapp, 0.05)
-    assert ink(view.shown[3][1]) > 210 and not laid
+    assert ink(view.shown[3][1]) >= QColor(theme.TEXT).lightness() - 12 and not laid
     view.hide()
 
 
@@ -271,7 +271,7 @@ def test_a_table_aligns_numbers_and_copies_as_cells(qapp):
     sized(qapp, t, 600)
     assert t.most() == 0 and sum(t.columns) < 600
     sized(qapp, t, 120)
-    assert t.most() > 0 and ink(t) > 200
+    assert t.most() > 0 and ink(t) >= QColor(theme.TEXT).lightness() - 12
     t.hide()
 
 

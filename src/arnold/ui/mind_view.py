@@ -195,7 +195,7 @@ class _Art:
             sheen.setColorAt(0.0, QColor(255, 255, 255, 46))
             sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
             p.fillPath(shine, sheen)
-            ink = mixed(0.55, "#FFFFFF")
+            ink = mixed(0.55, theme.TEXT)
             s = r * (0.98 if r > 11 else 1.12)
             icons.paint(p, icon, QRectF(c.x() - s / 2, c.y() - s / 2 + r * 0.03, s, s), ink, max(1.0, min(1.7, r / 13)))
             p.end()
@@ -225,7 +225,7 @@ class _Art:
             edge.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             p.strokePath(path, edge)
             p.setFont(font)
-            p.setPen(QColor(theme.TEXT if strong else "#C4D0DA"))
+            p.setPen(QColor(theme.TEXT if strong else theme.TEXT_2))
             for i, line in enumerate(lines):
                 p.drawText(QPointF((w - fm.horizontalAdvance(line)) / 2, 2 + fm.ascent() + i * step), line)
             p.end()

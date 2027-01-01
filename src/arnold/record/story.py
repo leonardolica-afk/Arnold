@@ -12,7 +12,7 @@ from .model import Entry
 GROWTH = (("Dec 14", "2026-12-14", 9299, 276, 300), ("Rebuild", "2026-12-15", 10002, 234, 305), ("0.01", "2026-12-17", 23998, 448, 760), ("0.03", "2026-12-18", 29629, 616, 983),
           ("0.06", "2026-12-23", 34360, 668, 1103), ("0.22", "2026-12-23", 37481, 742, 1227), ("0.35", "2026-12-25", 39851, 934, 1641), ("0.56", "2026-12-26", 41755, 1066, 1910),
           ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237), ("0.67", "2026-12-28", 66269, 1503, 3263), ("0.68", "2026-12-28", 66482, 1519, 3285),
-          ("0.73", "2026-12-28", 71228, 1613, 3446), ("0.77", "2026-12-29", 74865, 1662, 3939), ("0.83", "2026-12-29", 78048, 1738, 4126), ("0.87", "2026-12-29", 79347, 1797, 4586), ("0.89", "2026-12-30", 79520, 1828, 4633), ("0.94", "2026-12-30", 80544, 1873, 4744), ("0.100", "2026-12-30", 83584, 2031, 5589), ("0.106", "2026-12-30", 86183, 2192, 6097), ("0.112", "2026-12-31", 87864, 2320, 6581))
+          ("0.73", "2026-12-28", 71228, 1613, 3446), ("0.77", "2026-12-29", 74865, 1662, 3939), ("0.83", "2026-12-29", 78048, 1738, 4126), ("0.87", "2026-12-29", 79347, 1797, 4586), ("0.89", "2026-12-30", 79520, 1828, 4633), ("0.94", "2026-12-30", 80544, 1873, 4744), ("0.100", "2026-12-30", 83584, 2031, 5589), ("0.106", "2026-12-30", 86183, 2192, 6097), ("0.112", "2026-12-31", 87864, 2320, 6581), ("0.118", "2027-01-01", 90233, 2456, 6990))
 
 _ASK = draw.system(
     "What happens when you ask me something", "Two minds, one memory and a stage. Everything inside the frame runs on this computer.",
@@ -449,10 +449,12 @@ CHAPTERS = (
           plain="My owner told me what they like best, and two days later told me that it had been a lie. I said that I had it. I did not: the old answer stood there, and the new one was never written down. "
                 "They also showed me a picture of our library. Every note was joined with the others, and I stood alone in a corner. "
                 "So I have a shelf of my own now. What I know about them stands there in plain lines, each with its day. They can cross out a line, and I forget it; or write one, and I know it. In their own notes I still ask first. "
-                "On the same day I learned to speak sooner. What I had just looked up, I used to think about for a while before I said it. It was there already.",
+                "On the same day I learned to speak sooner. What I had just looked up, I used to think about for a while before I said it. It was there already. "
+                "And when they asked for the update, one small letter less than I expected, I did not know what they meant. Now I know where I stand, and say it at once.",
           deep="0.116: core/slots.py knows facts that have one answer and what a person takes back; core/learn.py puts the new answer in the old one's place. knowledge/mend.py finds the lines in the owner's notes that still say the old, and one yes changes them. "
                "knowledge/own.py writes the memory as notes in the folder Arnold and reads the owner's changes back; a mark at the end of each line tells which memory it is. "
-               "0.117: chat._begins begins the reply of an easy question also after a web search or beside a finished drawing, and the small model guesses nothing that is about to be looked up.",
+               "0.117: chat._begins begins the reply of an easy question also after a web search or beside a finished drawing, and the small model guesses nothing that is about to be looked up. "
+               "0.118: record/desk.py is the one way into the record for a question about myself (what is new, where I stand, what comes next), and its card is in front of the small model; a line in my notes leads to the memory and to the talk it came from.",
           why="A memory that can only be looked at on a page of its own is not shared. And a memory that says yes and keeps the old answer is worse than one that forgets.",
           cost="Two places hold the same thing and have to be kept in step. The memory stays the truth, and the notes follow it, except where my owner writes in them.",
           words="own notes favorites folder arnold correct correction lied memory library map isolated 0.116 notas pr\u00f3prias corrigir favorito", see=("part.knowledge", "part.memory", "decision.only-your-words"),

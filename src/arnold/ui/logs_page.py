@@ -1,4 +1,4 @@
-"""Logs page: the tail of Arnold's own log file (already redacted when written)."""
+"""Logs, the last tab of Arnold Updates: the tail of Arnold's own log file (already redacted when written)."""
 from __future__ import annotations
 
 from PySide6.QtCore import QTimer
@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QPlainTextEdit, QVBoxLayout, QWidget
 
 from ..core.paths import logs_dir
 from . import theme
-from .widgets import button, label, page_header, row
+from .widgets import button, label, row
 
 TAIL_BYTES = 200_000
 
@@ -31,13 +31,12 @@ def read_tail(path, limit: int = TAIL_BYTES) -> str:
 class LogsPage(QWidget):
     def __init__(self, services) -> None:
         super().__init__()
-        self.setObjectName("page")
         self.s = services
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(*theme.PAGE)
+        outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(10)
         self.path = logs_dir() / "arnold.log"
-        outer.addWidget(page_header("Logs", "Arnold's own log (secrets are redacted before anything is written)."))
+        outer.addWidget(label("What Arnold writes down as it runs, newest at the end. Secrets are taken out before anything is written.", "muted"))
         self.where = label(str(self.path), "faint", selectable=True, wrap=False)   # wrapped, it broke at each backslash
         self.btn_refresh = button("Refresh", None, self.refresh)
         self.follow = True

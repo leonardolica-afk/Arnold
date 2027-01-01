@@ -185,6 +185,8 @@ class NavRail(QWidget):
             else:
                 b = self._make(key, icon, label, show_label=False)
             self._box.addWidget(b, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.words = IconButton("fold", "Hide the names", "", QSize(28, 20), self)        # tiny, at the foot: icons alone, or with their names
+        self._box.addWidget(self.words, 0, Qt.AlignmentFlag.AlignHCenter)
         self.current = ""
         self.compact = False
         self.anim = Anim(self)
@@ -218,6 +220,14 @@ class NavRail(QWidget):
                     b.setFixedSize(QSize(68, 54))
         self.updateGeometry()
         self._retarget(animated=False)
+
+    def set_choice(self, words: bool, possible: bool) -> None:
+        """The small button at the foot says what a press does; in a window too low for names there is nothing to choose."""
+        self.words.setVisible(possible)
+        self.words.set_icon("fold" if words else "unfold")
+        tip = "Hide the names" if words else "Show the names"
+        self.words.setToolTip(tip)
+        self.words.setAccessibleName(tip)
 
     def select(self, key: str, emit: bool = False, animated: bool = True) -> None:
         if key not in self.buttons:
@@ -368,7 +378,7 @@ class Header(QWidget):
         self.mark = MiniEye(32, self)          # the home eye, small (its source is set by the main window)
         box.addWidget(self.mark)
         self.wordmark = text_label(name)
-        self.wordmark.setStyleSheet(f"color: {theme.TITLE_INK}; font-size: 16px; font-weight: 600; letter-spacing: -0.2px;")
+        self.wordmark.setStyleSheet(f"color: {theme.TEXT}; font-size: 16px; font-weight: 600; letter-spacing: -0.2px;")
         box.addWidget(self.wordmark)
         box.addSpacing(14)
         self.status_button = ModelBubble(self)       # the model in use; its sheet is the main window's

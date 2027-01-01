@@ -38,7 +38,7 @@ CHECK = ('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox
 _glyphs: Optional[Path] = None
 
 
-def glyph_dir(text: str = "#AFB9C3", faint: str = "#646E78", ink: str = "#06080B") -> Path:
+def glyph_dir(text: str = "#A4AAB0", faint: str = "#666C73", ink: str = "#06080B") -> Path:
     """The folder of the stylesheet's SVG glyphs (forward slashes are used in the stylesheet)."""
     global _glyphs
     if _glyphs is not None and (_glyphs / "check.svg").is_file():

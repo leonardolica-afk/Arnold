@@ -36,7 +36,6 @@ from .knowledge_page import KnowledgePage
 from .kit import EdgeTab
 from .layout_host import SplitHost
 from .library_page import LibraryPage
-from .logs_page import LogsPage
 from .memory_page import MemoryPage
 from .floating_chat import ChatBubble, FloatingChat
 from .model_bubble import ModelSheet
@@ -48,7 +47,7 @@ from .presence import Presence
 from .settings_page import SettingsPage
 from .stage import Stage
 from .toast import ActionToast
-from .updates_page import UpdatesPage
+from .updates_page import LOGS, UpdatesPage
 from .vault_page import VaultPage
 from .thought_panel import SideHost, ThoughtPanel, ThoughtTab
 from .tuning import T
@@ -62,9 +61,9 @@ NAV = [("overview", "overview", "Overview"), ("home", "home", "Home"), ("memory"
        ("knowledge", "book", "Knowledge"),
        ("models", "models", "Models"), ("library", "gallery", "Library"),
        ("browser", "browser", "Browser"), ("vault", "lock", "Vault"), ("settings", "settings", "Settings")]
-NAV_BOTTOM = [("updates", "journal", "Updates", about.version_label()), ("logs", "logs", "Logs")]    # the version, always in sight, leads to its story
-PAGES = ["overview", "home", "memory", "knowledge", "models", "library", "browser", "vault", "settings", "updates", "logs"]
-ALIASES = {"chat": "home"}
+NAV_BOTTOM = [("updates", "journal", "Updates", about.version_label())]    # the version, always in sight, leads to its story
+PAGES = ["overview", "home", "memory", "knowledge", "models", "library", "browser", "vault", "settings", "updates"]
+ALIASES = {"chat": "home", "logs": "updates"}                       # the logs are a tab of Arnold Updates
 
 
 class MainWindow(QMainWindow):
@@ -92,7 +91,7 @@ class MainWindow(QMainWindow):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
         self.rail = NavRail(NAV, NAV_BOTTOM)
-        self.rail.setFixedWidth(T.layout.rail_w)
+        self._fit_rail()
         body.addWidget(self.rail)
 
         self.stage = Stage()
@@ -117,12 +116,11 @@ class MainWindow(QMainWindow):
         self.updates = UpdatesPage(services)
         self.updates.show_visual.connect(self._show_record_visual)
         self.updates.asked.connect(self._ask_about_record)
-        self.logs = LogsPage(services)
         self.overview = OverviewPage(services)
         step()
         self.stack = PageStack()
         self.pages = {"overview": self.overview, "home": self.home, "memory": self.memory, "knowledge": self.knowledge, "models": self.models, "library": self.library, "browser": self.browser,
-                      "vault": self.vault, "settings": self.settings, "updates": self.updates, "logs": self.logs}
+                      "vault": self.vault, "settings": self.settings, "updates": self.updates}
         for name in PAGES:
             self.stack.addWidget(self.pages[name])
         self.pages["chat"] = self.home            # the chat lives on Home, beside the stage
@@ -189,12 +187,14 @@ class MainWindow(QMainWindow):
         self.presence = Presence(services.governor, parent=self)
         self.overview.navigate.connect(self.open_target)
         self.knowledge.navigate.connect(self.open_target)
+        self.memory.navigate.connect(self.open_target)
         self.knowledge.on_stage.connect(lambda spec: self._show_record_visual(spec, "note-picture"))
         self.settings.navigate.connect(self.open_target)
         self.overview.open_model.connect(self._open_model_info)
 
         # wiring
         self.rail.selected.connect(self.show_page)
+        self.rail.words.clicked.connect(self._toggle_rail_words)
         self.header.chat.clicked.connect(self.toggle_chat)
         self.header.web.setChecked(bool(getattr(services, "web_search", False)))
         self.header.web.toggled.connect(services.set_web_search)
@@ -256,7 +256,7 @@ class MainWindow(QMainWindow):
 
     # -- navigation ---------------------------------------------------------------------------
     def show_page(self, name: str, animated: bool = True) -> None:
-        open_chat = name == "chat"
+        open_chat, asked = name == "chat", name
         name = ALIASES.get(name, name)
         page = self.pages[name]
         self.stack.switch_to(page, animated=animated)
@@ -264,6 +264,8 @@ class MainWindow(QMainWindow):
         self._place_floating()
         if open_chat:
             self.open_chat()
+        elif asked == LOGS:
+            self.updates.open_logs()
 
     def _on_web_search(self, on: bool) -> None:
         """The switch follows the session state (the chat's "Enable Web Search" turns it on too)."""
@@ -279,6 +281,8 @@ class MainWindow(QMainWindow):
         page = ALIASES.get(target.get("page", ""), target.get("page", ""))
         if page not in self.pages:
             return False
+        if target.get("page") == LOGS:
+            page = LOGS
         if target.get("panel") == "performance":      # it lies over whatever page is open
             if not self.monitor.is_open:
                 self.toggle_monitor()
@@ -299,7 +303,10 @@ class MainWindow(QMainWindow):
             query, cats = FINDS[target["find"]]
             self.models.find(query, cats)
         elif page == "memory" and target.get("memory"):
-            self.memory.reveal(int(target["memory"]))
+            self.memory.reveal(target["memory"])
+        elif page == "home" and target.get("chat"):
+            self.open_chat()
+            self.chat._open_earlier(*target["chat"])
         elif page == "knowledge" and target.get("section") == "review":
             self.knowledge.view.select("review")
         elif page == "knowledge" and target.get("note"):
@@ -621,10 +628,20 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        compact_rail = self.height() < T.layout.rail_compact_below
-        self.rail.set_compact(compact_rail)
-        self.rail.setFixedWidth(T.layout.rail_compact_w if compact_rail else T.layout.rail_w)
+        self._fit_rail()
         self.sheet.relayout()
+
+    def _fit_rail(self) -> None:
+        """Icons alone when the window is too low for the words under them, or when the words are switched off."""
+        low = self.height() < T.layout.rail_compact_below
+        words = bool(self.s.config.get("ui.rail_labels", True))
+        self.rail.set_compact(low or not words)
+        self.rail.set_choice(words, possible=not low)
+        self.rail.setFixedWidth(T.layout.rail_compact_w if self.rail.compact else T.layout.rail_w)
+
+    def _toggle_rail_words(self) -> None:
+        self.s.config.set("ui.rail_labels", not self.s.config.get("ui.rail_labels", True))
+        self._fit_rail()
 
     # -- status -------------------------------------------------------------------------------------
     def _on_config(self, key: str) -> None:

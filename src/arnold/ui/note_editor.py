@@ -369,6 +369,8 @@ class NoteText(QPlainTextEdit):
                     return
 
 
+MEMORY = "memory:"                                         # a link to what Arnold remembers: "memory:m12", "memory:t4"
+_TOLD = re.compile(r"\*\(((?:told|from what you said)(?:, \d{4}-\d\d-\d\d)?)\)\*[ \t]+\^([mt]\d+)[ \t]*$", re.M)
 _MARK = re.compile(r"(?<=\s)\^[\w-]+[ \t]*$", re.M)
 
 
@@ -482,7 +484,14 @@ class Reader(ScrollColumn):
         begin, out, at = N.split_front(text)[1], [], 0
         words, at, marks = "", begin, [(0, begin)]
         places = [] if places is None else places
-        for k in note.links:
+        # a line of Arnold's own ends in when it was told and the mark of its memory: both become the way back to that talk
+        told = list(_TOLD.finditer(text, begin)) if str(note.front.get("keeper", "")).lower() == "arnold" else []
+        for k in sorted([*note.links, *told], key=lambda x: x.start() if isinstance(x, re.Match) else x.start):
+            if isinstance(k, re.Match):
+                if k.start() >= at:
+                    words, at = words + text[at:k.start()] + f"[{k[1]}]({MEMORY}{k[2]})", k.end()
+                    marks.append((len(words), at))
+                continue
             if k.start < at:
                 continue
             words, before = words + text[at:k.start], text[text.rfind("\n", 0, k.start) + 1:k.start]
@@ -555,6 +564,9 @@ class Reader(ScrollColumn):
                 return True
         elif kind == QEvent.Type.ToolTip:
             url = prose._link_at(e.pos())
+            if url.startswith(MEMORY):
+                QToolTip.showText(e.globalPos(), "Show this in Memory, with what you said and the chat", prose)
+                return True
             if url.startswith("note:"):
                 target = unquote(url[5:])
                 QToolTip.showText(e.globalPos(), as_text(target if self.known(target) else f"{target}: no note yet. Click to make it."), prose)

@@ -183,6 +183,18 @@ def _path_back(p: QPainterPath) -> None:
     p.lineTo(14.5, 18)
 
 
+def _path_fold(p: QPainterPath) -> None:                # "make this narrower": an arrowhead, wide and quiet
+    p.moveTo(16, 4)
+    p.lineTo(8, 12)
+    p.lineTo(16, 20)
+
+
+def _path_unfold(p: QPainterPath) -> None:
+    p.moveTo(8, 4)
+    p.lineTo(16, 12)
+    p.lineTo(8, 20)
+
+
 def _path_fit(p: QPainterPath) -> None:
     for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
         cx, cy = 12 + 7 * sx, 12 + 7 * sy
@@ -682,7 +694,7 @@ _PATHS = {"journal": _path_journal, "drop": _path_drop, "bell": _path_bell, "loc
           "settings": _path_settings, "logs": _path_logs, "pulse": _path_pulse, "mic": _path_mic,
           "stop": _path_stop, "chat": _path_chat, "close": _path_close, "minimize": _path_minimize,
           "maximize": _path_maximize, "restore": _path_restore, "send": _path_send, "plus": _path_plus,
-          "history": _path_history, "back": _path_back, "fit": _path_fit, "speaker": _path_speaker,
+          "history": _path_history, "back": _path_back, "fit": _path_fit, "fold": _path_fold, "unfold": _path_unfold, "speaker": _path_speaker,
           "muted": _path_muted, "overview": _path_overview, "regen": _path_regen, "debug": _path_debug,
           "filter": _path_filter, "search": _path_search, "warn": _path_warn, "grip": _path_grip,
           "wave": _path_wave, "image": _path_image, "code": _path_code, "chip": _path_chip, "cube": _path_cube,

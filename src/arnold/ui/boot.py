@@ -23,17 +23,17 @@ from .tuning import T
 
 log = logging.getLogger(__name__)
 FADE_MS = 220
-RAIL = ("overview", "home", "memory", "models", "browser", "lock", "settings")
+RAIL = ("overview", "home", "memory", "book", "models", "gallery", "browser", "lock", "settings")      # the icons of main_window.NAV
 STEPS = 16                                  # about as many as the start-up has; the line never says "done" by itself
 
 
 class BootWindow(QWidget):
-    def __init__(self, page: str = "home", chat: bool = False) -> None:
+    def __init__(self, page: str = "home", chat: bool = False, names: bool = True) -> None:
         super().__init__(None, Qt.WindowType.SplashScreen | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)      # its end is not Arnold's end
-        self.page, self.chat = page, chat
+        self.page, self.chat, self.names = page, chat, names
         self.done = 0
         self.anim = Anim(self, on_frame=self._fade)
         self.anim.track("gone", 0.0)
@@ -45,7 +45,7 @@ class BootWindow(QWidget):
         try:
             general = config.get("general") or {}
             page = {"chat": "home"}.get(general.get("startup_page", "chat"), general.get("startup_page"))
-            boot = cls(page or "home", chat=general.get("startup_page", "chat") == "chat")
+            boot = cls(page or "home", chat=general.get("startup_page", "chat") == "chat", names=bool((config.get("ui") or {}).get("rail_labels", True)))
             saved = general.get("geometry") if general.get("remember_window", True) else ""
             if not (saved and boot.restoreGeometry(QByteArray.fromBase64(str(saved).encode()))):
                 boot.resize(1280, 820)
@@ -87,11 +87,15 @@ class BootWindow(QWidget):
         if gone >= 0.999:
             self.close()
 
+    def rail(self) -> int:
+        """The rail's width, as the real window will have it."""
+        return T.layout.rail_w if self.names and self.height() >= T.layout.rail_compact_below else T.layout.rail_compact_w
+
     # -- the outline -------------------------------------------------------------------------------------------
     def blocks(self) -> tuple[list[skeleton.Block], list[skeleton.Block]]:
         """Frames and blocks of the page's part, in window coordinates."""
         w, h = self.width(), self.height()
-        top, rail = T.layout.header_h, T.layout.rail_w
+        top, rail = T.layout.header_h, self.rail()
         frames: list[skeleton.Block] = []
         out: list[skeleton.Block] = [(62, top / 2 - 7, 62, 14, 4), (150, top / 2 - 5, 96, 10, 4)]
         right = w - 24
@@ -121,7 +125,7 @@ class BootWindow(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
-        top, rail = T.layout.header_h, T.layout.rail_w
+        top, rail = T.layout.header_h, self.rail()
         p.fillRect(self.rect(), QColor(theme.CANVAS))
         frames, blocks = self.blocks()
         chat = frames and self.page == "home"
@@ -148,7 +152,10 @@ class BootWindow(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawEllipse(QPointF(36, top / 2), 13, 13)
         for i, name in enumerate(RAIL):
-            icons.paint(p, name, QRectF((rail - 1) / 2 - 11, top + 17 + i * 62, 22, 22), skeleton.LIT, 1.4)
+            named = rail == T.layout.rail_w
+            icons.paint(p, name, QRectF((rail - 1) / 2 - 11, top + (17 + i * 62 if named else 21 + i * 48), 22, 22), skeleton.LIT, 1.4)
+            if not named:
+                continue
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(skeleton.BASE)
             p.drawRoundedRect(QRectF((rail - 1) / 2 - 17, top + 49 + i * 62, 34, 7), 3, 3)

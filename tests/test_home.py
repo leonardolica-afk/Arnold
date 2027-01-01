@@ -72,7 +72,7 @@ def test_a_reply_with_a_diagram_opens_it_on_the_stage(qapp, home):
 
 def test_rail_navigation_keeps_home_alive(qapp, home):
     window, services = home
-    for name in ("memory", "models", "browser", "settings", "logs", "home"):
+    for name in ("memory", "models", "browser", "settings", "updates", "home"):
         window.show_page(name)
         pump(qapp, 0.02)
         assert window.stack.currentWidget() is window.pages[name] and window.rail.current == name

@@ -86,7 +86,7 @@
     function land() { var then = after; after = null; if (flight) { flight.stop(); flight = null; } rows.forEach(function (r) { r.box.style.opacity = ""; }); clear(); return then; }
     function place(r, i) {
       var a = r.box.getBoundingClientRect(), v = view.getBoundingClientRect();
-      return {set: AV.typeset(spec.steps[i].tex), x: a.left - v.left, y: a.top - v.top, k: size / 100, color: "#f1f4f7"};
+      return {set: AV.typeset(spec.steps[i].tex), x: a.left - v.left, y: a.top - v.top, k: size / 100, color: "#d6dadd"};
     }
     /* Line i grows out of line i - 1 (the first one is written). */
     function reveal(i, then) {

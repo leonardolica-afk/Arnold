@@ -46,6 +46,7 @@ DEFAULTS: dict[str, Any] = {
         "reduced_motion": "system",       # system | on | off
         "chat_width": 0,                  # user-chosen open width of the chat pane (0 = default)
         "native_title_bar": False,        # escape hatch: use the standard Windows frame
+        "rail_labels": True,              # the names under the icons of the rail (a low window never shows them)
         "thoughts_open": False,           # Home's chain of thought: open, its width (0 = default), the map in it
         "thoughts_width": 0,
         "thoughts_map": True,

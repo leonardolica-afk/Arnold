@@ -13,6 +13,10 @@ changed, why, and how does it work?"; Arnold, not you, will be answering, and it
 an explanation in depth, every change in detail, interactive visuals of its own, and its place in the story. The rule in code is
 `src/arnold/record/complete.py`. A hook asks it before `git commit` and names what is missing; write that, never go round it.
 
+**How Arnold reads it:** `record/desk.py` is the one way in. "What is new?" is answered with `short`, the release notes and your pictures, word
+for word and without a model; "where do you stand?" takes the first sentence of `short` and the story; the small model gets a card made of the
+same. So the first sentence of `short` has to stand alone.
+
 `entries.py` merges the report into the entry `version.0.NN`, and `record.db` is rebuilt at the next start. Nothing is registered
 by hand. `tests/test_reports.py` fails while a version has no report.
 
@@ -26,6 +30,8 @@ by hand. `tests/test_reports.py` fails while a version has no report.
    becomes today; `plain` changes when the chapter means something new by now. A new subject starts a new chapter (three or more
    versions are usual for one), with two pictures and a line in `AGES`. More than sixteen `AGES`: let older ones share a line.
    Now and then add a row to `GROWTH`, counted from the repository.
+   Then say what is worked on next: `SOON` in `record/ahead.py` (three lines, in the order of `docs/PRIORITIES.md`), and set `SOON_FOR`
+   to this version. Both models and `record/desk.py` tell it when somebody asks "what comes next?".
 5. **Look at every picture** (below) and correct what is cut, crowded or untrue.
 6. **What is missing?** `.venv\Scripts\python.exe -I scripts\check_version_entry.py`
 7. **Tests:** `scripts\run_tests.py test_reports test_record test_about`, then the whole suite, then commit report and change together.

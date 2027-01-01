@@ -12,6 +12,13 @@ STAGES = [("Stage A", "Finish phase 1", "Whole answers from APIs, a sense of tim
           ("Stage E", "Always on", "A core without a window, tasks at a set time, asking other models."), ("Stage F", "Autonomy", "Code in a sandbox, operating the computer, projects while it is idle."),
           ("Stage G", "Arnold 1.0", "No new functions: long tests, speed, security, an installer.")]
 
+# What is worked on next, in the order of docs/PRIORITIES.md and the owner's wishes. Both models say it when they are asked, so it is looked at with every
+# version: ``complete.missing`` asks for SOON_FOR to be the newest one (names up to 30 letters, a line each in the first person).
+SOON_FOR = "0.118"
+SOON = (("The browser beside the chat", "A page you watch while I work in it, more sites when you allow them, and a question to you instead of giving up."),
+        ("Words before the drawing", "When you ask to be shown something, I would begin to speak while I draw. My owner decides whether."),
+        ("The checks only you can do", "An online model, a key that is remembered after a restart, the real window: a list goes through them by hand."))
+
 NEXT = (
     Entry("next.phase-one", "next", "Finish the first phase", plain="First I finish what I have begun: answers from online models that arrive whole, a sense of how long it has been, knowing what I can and cannot do, and an end to thinking too long. Then my owner has a list to go through by hand, things only a person at this computer can judge.",
           deep="Stage A of docs/ROADMAP.md, which on 2026-12-29 replaced the numbered steps 0 to 7. Quick and visible things come first, with two exceptions: slow first words come before everything, and permissions before anything that can change the computer. The checks by hand are in docs/PHASE1_ACCEPTANCE.md, section 5: a visible browser session, a real API, a remembered key after a restart.",
@@ -77,6 +84,12 @@ IDEAS = (
           words="proposal streaming visuals live drawing proposta desenho ao vivo", see=("part.visual",), files=("src/arnold/visual/lenient.py", "src/arnold/visual/composer.py"),
           draw=(draw.versus("Waiting or watching", "A proposal for diagrams.", ["Today", "Growing"], [("First thing you see", "When all of it is written", "After the first box"), ("Can something vanish?", "No", "Rarely, at the final check"), ("Good for", "Charts, formulas", "Diagrams, timelines, lessons")]),)),
 )
+
+
+def plan() -> dict:
+    """What comes next, on one line: what is being worked on, then the stages up to 1.0."""
+    return draw.timeline("What comes next", "First what I am worked on now, then the stages up to 1.0. No dates, because none are promised.",
+                         [(f"Now, {n}", name, what) for n, (name, what) in enumerate(SOON, 1)] + STAGES[1:])()
 
 
 def now() -> dict:

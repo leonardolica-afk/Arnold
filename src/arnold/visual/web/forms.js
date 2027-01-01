@@ -145,7 +145,7 @@
       var r1 = R - i * step, r0 = r1 - Math.min(step * 0.72, 26), one = g.append("g"), a = 1.5 * Math.PI * x / top;
       one.append("path").attr("d", AV.ringPath(r0, r1, 0, 1.5 * Math.PI, 4)).attr("fill", "#121a22");
       one.append("path").attr("d", AV.ringPath(r0, r1, 0, Math.max(a, 0.02), 4)).attr("fill", P.hue(0)).attr("fill-opacity", 1 - 0.55 * i / Math.max(1, n));
-      if (step > 9) { P.text(-8, -(r0 + r1) / 2, T(P.cats[i], cx - 70, 12) + "  ", {g: one, a: "end", size: 12}).append("tspan").attr("font-weight", 600).attr("fill", "#f1f4f7").text(AV.short(x)); }
+      if (step > 9) { P.text(-8, -(r0 + r1) / 2, T(P.cats[i], cx - 70, 12) + "  ", {g: one, a: "end", size: 12}).append("tspan").attr("font-weight", 600).attr("fill", "#d6dadd").text(AV.short(x)); }
       P.on(one, i, P.cats[i], P.val(x));
     });
   });
@@ -178,7 +178,7 @@
           g.append("path").attr("d", path).attr("transform", at).attr("fill", QUIET).attr("fill-rule", "evenodd"); g.append("g").attr("transform", at).append("path").attr("d", path).attr("fill", P.hue(0)).attr("fill-rule", "evenodd").attr("clip-path", "url(#" + id + ")"); }
         else g.append("path").attr("d", path).attr("transform", at).attr("fill", P.hue(0)).attr("fill-rule", "evenodd");
       }
-      P.text(left + Math.ceil(count - 0.02) * cell + 8, y + row / 2, AV.short(x.value), {g: g, bold: 1, fill: "#f1f4f7", size: 13});
+      P.text(left + Math.ceil(count - 0.02) * cell + 8, y + row / 2, AV.short(x.value), {g: g, bold: 1, fill: "#d6dadd", size: 13});
       P.on(g, i, x.label, P.val(x.value));
     });
     P.text(left, P.bottom - 8, P.tr("One icon stands for ~Cada ícone representa ") + P.val(per), {size: 12, fill: LAB});
@@ -205,7 +205,7 @@
       l.forEach(function (c) {
         var g = P.g.append("g"), cx = x + c.slot / 2;
         g.append("circle").attr("cx", cx).attr("cy", base - c.r).attr("r", c.r).attr("fill", P.hue(0)).attr("fill-opacity", 0.85);
-        P.text(cx, base + 13, c.d.x.label, {g: g, a: "middle", max: c.slot - 4, size: 12.5}); P.text(cx, base + 29, AV.short(c.d.x.value) + P.unit, {g: g, a: "middle", bold: 1, fill: "#f1f4f7", max: c.slot});
+        P.text(cx, base + 13, c.d.x.label, {g: g, a: "middle", max: c.slot - 4, size: 12.5}); P.text(cx, base + 29, AV.short(c.d.x.value) + P.unit, {g: g, a: "middle", bold: 1, fill: "#d6dadd", max: c.slot});
         P.on(g, c.d.i, c.d.x.label, P.val(c.d.x.value)); x += c.slot;
       });
       y = base + 44;
@@ -245,7 +245,7 @@
       r.slice().reverse().forEach(function (v, k) { box(g, left, y, s(v) - left, h, greys[Math.min(3, r.length - 1 - k)], 3); });
       box(g, left, y + h * 0.33, s(x.value) - left, h * 0.34, P.hue(0), 3);
       if (x.target != null) box(g, s(x.target) - 1.75, y + h * 0.14, 3.5, h * 0.72, "#f1f4f7", 1);
-      P.text(left - 10, y + h / 2, x.label, {g: g, a: "end", size: 12.5, max: left - 14}); P.text(right + 8, y + h / 2, AV.short(x.value), {g: g, bold: 1, size: 13, fill: "#f1f4f7"});
+      P.text(left - 10, y + h / 2, x.label, {g: g, a: "end", size: 12.5, max: left - 14}); P.text(right + 8, y + h / 2, AV.short(x.value), {g: g, bold: 1, size: 13, fill: "#d6dadd"});
       if (own && row > 40) s.ticks(4).forEach(function (v) { P.text(s(v), y + h + 9, AV.short(v), {g: g, a: "middle", size: 10.5, fill: "#7f8c99"}); });
       P.on(g, i, x.label, [P.tr("Actual~Realizado") + ": " + P.val(x.value)].concat(x.target != null ? [P.tr("Target~Meta") + ": " + P.val(x.target)].concat(x.target ? [AV.fmt(100 * x.value / x.target, 0) + "% " + P.tr("of the target~da meta")] : []) : []));
     });
@@ -256,7 +256,7 @@
     var a = P.series[0].values, b = P.series[1].values, s = span([a, b]), y = d3.scaleLinear().domain(s.lo === s.hi ? [s.lo - 1, s.hi + 1] : [s.lo, s.hi]).range([P.bottom - 14, P.top + 44]);
     var side = Math.min(P.w * 0.3, d3.max(P.cats, function (c) { return AV.textWidth(c, 12); }) + 70), x0 = side, x1 = P.w - side;
     P.legend([P.tr("Rose~Subiu"), P.tr("Fell~Caiu")], [P.hue(0), P.hue(1)]);
-    [x0, x1].forEach(function (x, k) { line(P.g, x, P.top + 34, x, P.bottom - 6, "#2a333d"); P.text(x, P.top + 20, P.series[k].name, {a: "middle", bold: 1, size: 13, fill: "#e3edf6"}); });
+    [x0, x1].forEach(function (x, k) { line(P.g, x, P.top + 34, x, P.bottom - 6, "#2a333d"); P.text(x, P.top + 20, P.series[k].name, {a: "middle", bold: 1, size: 13, fill: "#d6dadd"}); });
     function spread(v) {                                     // labels pushed apart, in order
       var at = v.map(function (t, i) { return {i: i, y: y(t)}; }).sort(function (p, q) { return p.y - q.y; }), out = [], k;
       for (k = 1; k < at.length; k++) at[k].y = Math.max(at[k].y, at[k - 1].y + 14);
@@ -353,7 +353,7 @@
     });
     [lo].concat(B.map(function (b) { return b.to; })).forEach(function (v) { P.text(Math.sin(a(v)) * R * 0.67, -Math.cos(a(v)) * R * 0.67, AV.short(v), {g: g0, a: "middle", size: 11, fill: LAB}); });
     var t = a(s.value), n = g0.append("g"); n.append("path").attr("d", "M" + -5 + ",0L0," + -R * 0.72 + "L5,0Z").attr("fill", "#f1f4f7").attr("transform", "rotate(" + t * 180 / Math.PI + ")"); n.append("circle").attr("r", 9).attr("fill", "#f1f4f7"); P.on(n, 0, s.y_label || s.title, P.val(s.value));
-    P.text(cx, cy + 34, P.val(s.value) + (here && here.label ? "  ·  " + here.label : ""), {a: "middle", bold: 1, size: P.compact ? 18 : 24, fill: "#f1f4f7", max: P.w - 10}); if (s.y_label) P.text(cx, cy + 56, s.y_label, {a: "middle", size: 12.5, fill: LAB});
+    P.text(cx, cy + 34, P.val(s.value) + (here && here.label ? "  ·  " + here.label : ""), {a: "middle", bold: 1, size: P.compact ? 18 : 24, fill: "#d6dadd", max: P.w - 10}); if (s.y_label) P.text(cx, cy + 56, s.y_label, {a: "middle", size: 12.5, fill: LAB});
   });
 
   // -- words ---------------------------------------------------------------------------------------------------------

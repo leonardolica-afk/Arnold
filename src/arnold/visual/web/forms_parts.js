@@ -27,7 +27,7 @@
       for (var j = 0; j < n[i] && k < 100; j++) one(g, k++, P.hue(i));
       box(g, lx, ly - 6, 12, 12, P.hue(i), 3);
       var part = people ? AV.fmt(x.value, 1) + "%" : share(x.value, sum);
-      if (beside) { P.text(lx + 22, ly - 8, part, {g: g, bold: 1, size: 17, fill: "#f1f4f7"}); P.text(lx + 22, ly + 11, x.label, {g: g, size: 12.5, max: P.w - lx - 26}); }
+      if (beside) { P.text(lx + 22, ly - 8, part, {g: g, bold: 1, size: 17, fill: "#d6dadd"}); P.text(lx + 22, ly + 11, x.label, {g: g, size: 12.5, max: P.w - lx - 26}); }
       else P.text(lx + 20, ly, part + "  " + x.label, {g: g, size: 12.5, max: P.w - lx - 24});
       P.on(g, i, x.label, part + (people || P.unit === " %" ? "" : " · " + P.val(x.value)));
     });
@@ -41,10 +41,10 @@
     it.forEach(function (x, i) {
       var b = a + Math.PI * x.value / sum, g = g0.append("g"), mid = (a + b) / 2, lx = Math.sin(mid) * (R + 14), ly = -Math.cos(mid) * (R + 14 + 10 * Math.cos(mid)), side = Math.abs(Math.sin(mid)) < 0.25 ? "middle" : lx < 0 ? "end" : "start";
       g.append("path").attr("d", AV.ringPath(R * 0.62, R, a, b, 4)).attr("fill", P.hue(i)).attr("stroke", SURFACE).attr("stroke-width", 2);
-      if (b - a > 0.09 && !P.compact) { P.text(lx, ly - 7, x.label, {g: g, a: side, max: 128}); P.text(lx, ly + 9, share(x.value, sum), {g: g, a: side, bold: 1, fill: "#f1f4f7"}); }
+      if (b - a > 0.09 && !P.compact) { P.text(lx, ly - 7, x.label, {g: g, a: side, max: 128}); P.text(lx, ly + 9, share(x.value, sum), {g: g, a: side, bold: 1, fill: "#d6dadd"}); }
       P.on(g, i, x.label, [P.val(x.value), share(x.value, sum)]); a = b;
     });
-    P.text(cx, cy - R * 0.2, AV.short(sum), {a: "middle", bold: 1, size: Math.max(20, R * 0.17), fill: "#f1f4f7"}); if (P.unit) P.text(cx, cy - 4, P.unit.trim(), {a: "middle", size: 12.5, fill: LAB});
+    P.text(cx, cy - R * 0.2, AV.short(sum), {a: "middle", bold: 1, size: Math.max(20, R * 0.17), fill: "#d6dadd"}); if (P.unit) P.text(cx, cy - 4, P.unit.trim(), {a: "middle", size: 12.5, fill: LAB});
     if (P.compact) P.legend(it.map(function (x) { return x.label; }), it.map(function (_, i) { return P.hue(i); }));
   });
 
@@ -87,7 +87,7 @@
     var y = d3.scaleBand().domain(d3.range(n).reverse()).range([t, low]).padding(0.14), s = d3.scaleLinear().domain([0, top]).nice(4).range([0, (P.w - mid) / 2 - 22]), tk = s.ticks(P.compact ? 2 : 4), f = K.ticks(tk), skip = Math.ceil(12 / y.step());
     [-1, 1].forEach(function (side, k) {
       tk.forEach(function (v) { var x = cx + side * (mid / 2 + s(v)); line(P.g, x, t, x, low, v ? "#1b222a" : "#3a4450"); P.text(x, low + 12, f(v), {a: "middle", size: 11, fill: LAB}); });
-      P.text(cx + side * (mid / 2 + 4), P.top + 10, P.series[k].name, {a: k ? "start" : "end", bold: 1, size: 13, fill: "#e3edf6"});
+      P.text(cx + side * (mid / 2 + 4), P.top + 10, P.series[k].name, {a: k ? "start" : "end", bold: 1, size: 13, fill: "#d6dadd"});
     });
     P.cats.forEach(function (c, i) {
       var g = P.g.append("g"), h = y.bandwidth(); box(g, cx - mid / 2 - s(a[i]), y(i), s(a[i]), h, P.hue(0), 3); box(g, cx + mid / 2, y(i), s(b[i]), h, P.hue(1), 3);
@@ -219,7 +219,7 @@
     }
     S.forEach(function (s, i) { write([i], i, s.name, s); });
     O.forEach(function (o, j) { write(o.of, n + j, o.of.map(function (i) { return S[i].name; }).join(" + "), o); });
-    c.forEach(function (q, i) { var under = n === 3 && i === 2; P.text(AV.clamp(q.x + (n === 2 || i < 2 ? (i ? 1 : -1) * q.r * 0.35 : 0), 50, P.w - 50), under ? Math.min(P.bottom - 6, q.y + q.r + 14) : Math.max(P.top + 8, q.y - q.r - 13), S[i].name + (S[i].size != null ? "  ·  " + AV.short(S[i].size) + P.unit : ""), {a: "middle", bold: 1, size: 13.5, fill: "#e3edf6", max: P.w / 2.2}); });
+    c.forEach(function (q, i) { var under = n === 3 && i === 2; P.text(AV.clamp(q.x + (n === 2 || i < 2 ? (i ? 1 : -1) * q.r * 0.35 : 0), 50, P.w - 50), under ? Math.min(P.bottom - 6, q.y + q.r + 14) : Math.max(P.top + 8, q.y - q.r - 13), S[i].name + (S[i].size != null ? "  ·  " + AV.short(S[i].size) + P.unit : ""), {a: "middle", bold: 1, size: 13.5, fill: "#d6dadd", max: P.w / 2.2}); });
   }
   shape("venn", function (P) { sets(P, false); });
   shape("euler", function (P) { sets(P, true); });
