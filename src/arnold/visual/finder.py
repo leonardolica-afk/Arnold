@@ -7,8 +7,8 @@ title says what was asked for. In this order, and no further than needed:
 2. the nearest titles, spelling mistakes forgiven;
 3. the full-text search.
 
-What comes from 2 and 3 has to share its words with the subject (``fits``). Nothing fits: nothing is shown, and the nearest names
-are given back so that Arnold can ask.
+What comes from 2 and 3 has to share its words with the subject (``fits``). Nothing fits: the title that reads most like the subject is
+shown and called a guess (``likeness``); when none does, nothing is shown, and the nearest names are given back so that Arnold can ask.
 """
 from __future__ import annotations
 
@@ -47,11 +47,14 @@ class Found:
     near: list = field(default_factory=list)
     respelled: bool = False
     error: str = ""
+    guess: bool = False             # no title says what was asked for, and this one comes nearest: shown, and called a guess
     step: str = ""                  # which of the three ways found it
 
     def record(self) -> dict:
         """What is kept with the reply: a later question about the picture is answered from it."""
         out = {"subject": self.subject, "state": self.state, "titles": [self.title] if self.state == "shown" else []}
+        if self.guess:
+            out["guess"] = True
         if self.near and self.state != "shown":
             out["near"] = self.near[:3]                      # "yes" takes the first of them
         if self.error:
@@ -105,6 +108,13 @@ def fits(subject: str, title: str) -> Optional[int]:
     return None
 
 
+def likeness(subject: str, title: str) -> float:
+    """How alike two names read, letter by letter (0 to 1): "marei curie" and "Marie Curie" 0.9, two strangers under 0.7."""
+    from .labs import fold
+
+    return SequenceMatcher(None, fold(subject), fold(re.sub(r"\s*\(.*?\)$", "", title or ""))).ratio()
+
+
 def _misspelled(subject: str, title: str) -> bool:
     """Every word was meant and one was written differently ("Franz Kafca"): the reply says how it was read."""
     a, b = _words(subject), _words(re.sub(r"\s*\(.*?\)$", "", title))
@@ -143,6 +153,7 @@ def _mixed(page: dict) -> bool:
     return "disambiguation" in (page.get("pageprops") or {})
 
 
+ALIKE = 0.8                     # from here on a name is near enough to be a guess
 _kept: dict[tuple, tuple[float, Found]] = {}      # what the web gave: the same wish gets the same picture, and needs no network for it
 KEPT_S, KEPT = 900.0, 16
 
@@ -176,7 +187,7 @@ def _find(subject: str, lang: str, avoid: tuple, open_url: Optional[Callable], r
     plain = re.sub(r"^(?:the|an?|some|os?|as?|uma?|uns|umas)\s+(?=\S)", "", subject, flags=re.I)
     wrong = {t.casefold() for t in avoid}
     near: list[str] = []
-    chosen, step = None, ""
+    chosen, step, seen = None, "", []
     try:
         names = list(dict.fromkeys(n for n in (plain, plain.title() if plain.islower() else plain, subject, _AROUND.split(plain, maxsplit=1)[0])))
         got = _ask(lang, {"titles": "|".join(names), "redirects": 1}, open_url, pause)
@@ -201,6 +212,7 @@ def _find(subject: str, lang: str, avoid: tuple, open_url: Optional[Callable], r
             params = {"generator": "prefixsearch", "gpssearch": plain, "gpsprofile": "fuzzy", "gpslimit": 5} if kind == "spelling" else {
                 "generator": "search", "gsrsearch": plain, "gsrlimit": 6}
             pages = [p for p in _pages(_ask(lang, params, open_url, pause)) if not _mixed(p) and p["title"].casefold() not in wrong]
+            seen += pages
             fitting = [(p, fits(plain, p["title"])) for p in pages if not _BESIDE.search(p["title"]) or _BESIDE.search(plain)]
             good = [(p, n) for p, n in fitting if n is not None]
             if good:
@@ -218,12 +230,17 @@ def _find(subject: str, lang: str, avoid: tuple, open_url: Optional[Callable], r
         return Found("error", subject, error="Wikipedia is busy right now; ask again in a moment.")
     except Exception as exc:  # noqa: BLE001
         return Found("error", subject, error=f"Wikipedia could not be reached ({websearch._reason(exc)}).")
-    if chosen is None:
-        return Found("none", subject, near=near)
+    guess = chosen is None
+    if guess:                                                 # the owner's choice: the best one, and said to be a guess
+        alike = {p["title"]: p for p in seen if p.get("thumbnail") and not _BESIDE.search(p["title"]) and likeness(plain, p["title"]) >= ALIKE}
+        chosen = max(alike.values(), key=lambda p: likeness(plain, p["title"]), default=None)
+        if chosen is None:
+            return Found("none", subject, near=near)
+        near, step = [t for t in dict.fromkeys([*alike, *near]) if t != chosen["title"]][:3], "likeness"
     title = str(chosen["title"])
     about = websearch.sanitize(str(chosen.get("description") or ""))[0].strip()
     respelled = _misspelled(re.sub(r"^(?:the|an?|some|os?|as?|uma?|uns|umas)\s+(?=\S)", "", subject, flags=re.I), title)
-    out = Found("bare", subject, title, about, near=near, respelled=respelled, step=step)
+    out = Found("bare", subject, title, about, near=near, respelled=respelled and not guess, guess=guess, step=step)
     thumb = (chosen.get("thumbnail") or {}).get("source", "")
     if not images._image_url_ok(thumb) or not websearch.public_url(thumb, resolve):
         return out

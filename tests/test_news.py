@@ -54,7 +54,7 @@ def test_since_the_last_talk_every_version_is_named():
     assert all(v in told.words for v in newer[:news.MOST]) and "0.102" in told.words and "30 December" in told.words
     assert told.main in newer and entries.by_id()[f"version.{told.main}"].short in told.words
     assert checked_proposal(told.spec) == told.spec and told.spec["title"] == entries.by_id()[f"version.{told.main}"].visuals[0]["title"]
-    assert [p["version"] for p in told.picks] == [v for v in newer if v != told.main][:news.MOST - 1]
+    assert [p["label"] for p in told.picks["items"]] == [v for v in newer if v != told.main][:news.MOST - 1]
 
 
 def test_the_more_is_asked_for_the_more_is_told():
@@ -81,7 +81,7 @@ def test_last_week_counts_by_the_day_and_not_by_the_last_talk():
     now = dt.datetime(2026, 12, 31, 12, tzinfo=dt.timezone.utc)
     told = news.reply("what can you do now that you could not do last week?", since=(about.VERSION, now.isoformat()), now=now)
     first = entries.by_id()[f"version.{told.main}"].date
-    assert first >= "2026-12-21" and "Nothing new" not in told.words and len(told.picks) >= 3
+    assert first >= "2026-12-21" and "Nothing new" not in told.words and len(told.picks["items"]) >= 3
 
 
 def test_since_a_version_named():
@@ -91,7 +91,7 @@ def test_since_a_version_named():
 
 def test_many_versions_are_not_all_read_aloud():
     told = news.reply("show me the updates", since=("0.50", "2026-12-26T20:00:00+00:00"))
-    assert len(told.picks) == news.MOST - 1 and "older" in told.words and len(told.words) < 2600
+    assert len(told.picks["items"]) == news.MOST - 1 and "older" in told.words and len(told.words) < 2600
 
 
 def test_one_version_in_words_and_pictures():
@@ -128,8 +128,8 @@ def test_no_model_is_asked_and_the_next_question_has_the_entry(qapp, world):  # 
     assert turn(qapp, world, "show me the updates") == []
     reply = world.chat.conversation.messages[-1]
     assert about.VERSION in reply["content"] and reply["visual"]["spec"] and reply["picks"] and reply["status"] == "ok"
-    ver = reply["picks"][0]["version"]
-    assert turn(qapp, world, news.pick(ver, False)) == []
+    ver = reply["picks"]["items"][0]["label"]
+    assert turn(qapp, world, reply["picks"]["items"][0]["say"]) == []
     assert entries.by_id()[f"version.{ver}"].short in world.chat.conversation.messages[-1]["content"]
     world.server.script = ["Because it was asked for."]
     asked = turn(qapp, world, "why?")
@@ -171,12 +171,12 @@ def test_the_introduction_knows_that_it_remembers(portuguese):
 def test_the_others_can_be_picked_under_the_reply(qapp):
     from arnold.ui.chat_page import ALL_VERSIONS, MessageBubble
 
-    bubble = MessageBubble({"id": "a", "role": "assistant", "content": "News.", "status": "ok", "picks": [{"version": "0.109", "title": "An order"}, {"version": "<b>"}]}, "Arnold")
+    bubble = MessageBubble({"id": "a", "role": "assistant", "content": "News.", "status": "ok", "picks": news.reply("show me the updates").picks | {"lead": "<b>More</b>"}}, "Arnold")
     heard = []
     bubble.picked.connect(heard.append)
-    assert not bubble.versions.isHidden() and "&lt;b&gt;" in bubble.versions.text()
-    bubble.versions.linkActivated.emit("0.109")
-    bubble.versions.linkActivated.emit(ALL_VERSIONS)
-    assert heard == ["0.109", ""]
+    assert not bubble.choices.isHidden() and "&lt;b&gt;" in bubble.choices.text()
+    for link in ("0", ALL_VERSIONS, "99", "http://x"):
+        bubble.choices.linkActivated.emit(link)
+    assert len(heard) == 2 and heard[0].startswith("Explain version 0.") and heard[1] == ""
     plain = MessageBubble({"id": "b", "role": "assistant", "content": "Hello.", "status": "ok"}, "Arnold")
-    assert plain.versions.isHidden()
+    assert plain.choices.isHidden()

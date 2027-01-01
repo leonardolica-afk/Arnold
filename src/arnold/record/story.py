@@ -12,7 +12,7 @@ from .model import Entry
 GROWTH = (("Dec 14", "2026-12-14", 9299, 276, 300), ("Rebuild", "2026-12-15", 10002, 234, 305), ("0.01", "2026-12-17", 23998, 448, 760), ("0.03", "2026-12-18", 29629, 616, 983),
           ("0.06", "2026-12-23", 34360, 668, 1103), ("0.22", "2026-12-23", 37481, 742, 1227), ("0.35", "2026-12-25", 39851, 934, 1641), ("0.56", "2026-12-26", 41755, 1066, 1910),
           ("0.59", "2026-12-27", 47032, 1163, 2416), ("0.60", "2026-12-27", 51775, 1225, 2682), ("0.62", "2026-12-28", 56020, 1341, 2911), ("0.63", "2026-12-28", 58510, 1384, 3023), ("0.64", "2026-12-28", 61807, 1430, 3084), ("0.65", "2026-12-28", 62738, 1459, 3127), ("0.66", "2026-12-28", 66122, 1496, 3237), ("0.67", "2026-12-28", 66269, 1503, 3263), ("0.68", "2026-12-28", 66482, 1519, 3285),
-          ("0.73", "2026-12-28", 71228, 1613, 3446), ("0.77", "2026-12-29", 74865, 1662, 3939), ("0.83", "2026-12-29", 78048, 1738, 4126), ("0.87", "2026-12-29", 79347, 1797, 4586), ("0.89", "2026-12-30", 79520, 1828, 4633), ("0.94", "2026-12-30", 80544, 1873, 4744), ("0.100", "2026-12-30", 83584, 2031, 5589), ("0.106", "2026-12-30", 86183, 2192, 6097))
+          ("0.73", "2026-12-28", 71228, 1613, 3446), ("0.77", "2026-12-29", 74865, 1662, 3939), ("0.83", "2026-12-29", 78048, 1738, 4126), ("0.87", "2026-12-29", 79347, 1797, 4586), ("0.89", "2026-12-30", 79520, 1828, 4633), ("0.94", "2026-12-30", 80544, 1873, 4744), ("0.100", "2026-12-30", 83584, 2031, 5589), ("0.106", "2026-12-30", 86183, 2192, 6097), ("0.112", "2026-12-31", 87864, 2320, 6581))
 
 _ASK = draw.system(
     "What happens when you ask me something", "Two minds, one memory and a stage. Everything inside the frame runs on this computer.",
@@ -431,12 +431,14 @@ CHAPTERS = (
                 lambda: anatomy.at("0.110"))),
     Entry("chapter.show", "chapter", "Show me", date="2026-12-31", version="0.111",
           plain="I had written down every change in me, and when my owner said 'show me the updates', I answered that I had no details. The book lay in the next room and nobody fetched it. "
-                "Now I open it myself, at the page where we last spoke.",
-          deep="0.111: record/news.py knows a question for what is new by what it does not say: every word has to be a plain one or a word for news, so that an election or a file is left alone. MemoryStore.version_before names the version of the last talk.",
+                "Now I open it myself, at the page where we last spoke. "
+                "Then it was pictures. I had an explanation ready for why I find so few: too few sources. It was wrong. The right page had been in my hand, and I had asked for a name that nobody has. Now I read names better, and where I am not sure I show you my guess and call it that.",
+          deep="0.111: record/news.py knows a question for what is new by what it does not say: every word has to be a plain one or a word for news, so that an election or a file is left alone. MemoryStore.version_before names the version of the last talk. "
+               "0.112: photos.thing looks whether what \"show me\" names can be seen; finder.likeness makes a guess of the nearest name; talk about finding pictures is no order.",
           why="What one has and cannot show, one does not have, for the other.", cost="The answer from the record reads like release notes. To hear it in my own words, press Regenerate.",
-          words="show updates news what is new 0.111 mostrar novidades", see=("part.record", "decision.own-record"), files=("src/arnold/record/news.py",),
+          words="show updates news what is new pictures 0.111 0.112 mostrar novidades fotos", see=("part.record", "decision.own-record"), files=("src/arnold/record/news.py",),
           draw=(draw.versus("Asked for the updates", "The same question, before and now.", ["0.110", "0.111"], [("What I was given", "Two headlines, cut in half", "Every new entry, whole"), ("Counted from", "An old quote about a session", "The day we last spoke"), ("Who answers", "The big mind, after thinking", "The record, at once"), ("The pictures", "Whatever came near", "Those of the new versions")]),
-                lambda: anatomy.at("0.111"))),
+                lambda: anatomy.at("0.112"))),
 )
 
 # the chapters on one line: a timeline holds 16 events, so older chapters that belong together share one

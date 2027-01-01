@@ -1,5 +1,18 @@
 # Status
 
+## Checkpoint 2026-12-31 (de): 0.112 pre-alpha — show me X
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window.**
+
+| item | result |
+|---|---|
+| Causes | the name was taken from Arnold's own reply with “That's” before it; “show me X” without “picture” never looked; a remark was taken for an order (“images from the web” gave the subject “the web”); a slip in a short word fitted nothing. Arnold's own theory (too few sources, too strict) was not the cause |
+| What is new | `photos.thing`, `chat._see_whether`, `photos.takes` (what a camera can see), `finder.likeness` (a guess from 0.8), `photos.about_looking`, choices under the reply (`picks`) |
+| Decided by the owner | the best one is shown and marked as a guess |
+| Seen live | four misspelled people: four found, two of them as a guess. Then Wikipedia answered 429 |
+| Known limits | what can be seen is a list of words in `photos._TO_SEE` |
+| Tests | full suite 6581: one failed (the figures of size in the story were six versions old), corrected, its files run again. New: `test_show_me.py` |
+
 ## Checkpoint 2026-12-31 (dd): 0.111 pre-alpha — what is new?
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window.**

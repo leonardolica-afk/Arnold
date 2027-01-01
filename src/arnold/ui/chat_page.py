@@ -217,7 +217,7 @@ class MessageBubble(QFrame):
     picture = Signal(str, str)       # a picture of the vault inside the reply was clicked: its name, its words
     note = Signal(str, str)          # a note of the owner's vault and its heading: open it
     earlier_chat = Signal(str, str)  # another conversation and the message in it that this reply was told from: open it
-    picked = Signal(str)             # a version of Arnold named under the reply: tell it ("" = open its page)
+    picked = Signal(str)             # one of the choices under the reply: what it says in the chat ("" = open the page of all versions)
     unrelated = Signal(str)          # message id: the earlier chats it had in mind do not belong to it
     offered = Signal(str)            # message id: the note or the drawing it offered is wanted
     thoughts = Signal(str)           # message id: show the chain of thought behind this reply
@@ -286,13 +286,14 @@ class MessageBubble(QFrame):
         self.earlier.linkActivated.connect(self._open_earlier)
         self.earlier.hide()
         self._earlier_refs: list[dict] = []
-        self.versions = text_label("")       # what else is new in Arnold: a click tells it here
-        self.versions.setWordWrap(True)
-        self.versions.setTextFormat(Qt.TextFormat.RichText)
-        self.versions.setTextInteractionFlags(self.notes.textInteractionFlags())
-        self.versions.setStyleSheet(self.notes.styleSheet())
-        self.versions.linkActivated.connect(lambda link: self.picked.emit("" if link == ALL_VERSIONS else link))
-        self.versions.hide()
+        self.choices = text_label("")        # another version to tell, another name to look for: a click says it
+        self.choices.setWordWrap(True)
+        self.choices.setTextFormat(Qt.TextFormat.RichText)
+        self.choices.setTextInteractionFlags(self.notes.textInteractionFlags())
+        self.choices.setStyleSheet(self.notes.styleSheet())
+        self.choices.linkActivated.connect(self._pick)
+        self.choices.hide()
+        self._said_by: list[str] = []
         self.offer = button("", None, lambda: self.offered.emit(self.message_id))      # "Note this", "Draw it": it was not sure that this was wanted
         self.offer.hide()
         box.addWidget(self.header)
@@ -302,7 +303,7 @@ class MessageBubble(QFrame):
         box.addWidget(self.sources)
         box.addWidget(self.notes)
         box.addWidget(self.earlier)
-        box.addWidget(self.versions)
+        box.addWidget(self.choices)
         box.addWidget(self.offer, 0, Qt.AlignmentFlag.AlignLeft)
         box.addWidget(self.visuals)
         box.addWidget(self.footer)
@@ -393,7 +394,7 @@ class MessageBubble(QFrame):
             self._set_sources(message.get("sources") or [])
             self._set_notes(message.get("knowledge") or [] if content else [])
             self._set_earlier(message.get("past") or [] if content else [])
-            self._set_versions(message.get("picks") or [] if content else [])
+            self._set_choices(message.get("picks") or {} if content else {})
             offer = OFFERS.get(str(message.get("offer") or ""), "") if status == "ok" and not (message.get("offer") == "draw" and record) else ""
             self.offer.setText(offer)
             self.offer.setVisible(bool(offer))
@@ -522,12 +523,20 @@ class MessageBubble(QFrame):
         self.notes.setText("From your notes: " + ", ".join(rows) if rows else "")
         self.notes.setVisible(bool(rows))
 
-    def _set_versions(self, picks: list) -> None:
-        """"Tell me more about 0.109 · 0.108": a click asks for that version. What each is called stands in the reply."""
+    def _set_choices(self, picks: dict) -> None:
+        """"Tell me more about 0.109 · 0.108", "Or did you mean: ...": a click says it in the chat."""
+        items = [i for i in picks.get("items") or [] if isinstance(i, dict) and i.get("label") and i.get("say")]
+        self._said_by = [str(i["say"]) for i in items]
         link = f'<a href="{{}}" style="color:{theme.FOCUS}; text-decoration:none">{{}}</a>'
-        rows = [link.format(html.escape(str(p.get("version", "")), quote=True), html.escape(str(p.get("version", "")))) for p in picks if isinstance(p, dict) and p.get("version")]
-        self.versions.setText("Tell me more about " + "  ·  ".join([*rows, link.format(ALL_VERSIONS, "everything in Arnold Updates")]) if rows else "")
-        self.versions.setVisible(bool(rows))
+        rows = [link.format(n, html.escape(str(i["label"])[:60])) for n, i in enumerate(items)] + ([link.format(ALL_VERSIONS, "everything in Arnold Updates")] if picks.get("page") == "updates" else [])
+        self.choices.setText(f"{html.escape(str(picks.get('lead', '')))} " + "  ·  ".join(rows) if rows else "")
+        self.choices.setVisible(bool(rows))
+
+    def _pick(self, link: str) -> None:
+        if link == ALL_VERSIONS:
+            self.picked.emit("")
+        elif link.isdigit() and int(link) < len(self._said_by):
+            self.picked.emit(self._said_by[int(link)])
 
     def _set_earlier(self, refs: list) -> None:
         """"From earlier chats: A present for Ada (24 December)". The title is read now and not kept with the reply: a chat that was
@@ -929,7 +938,7 @@ class ChatPage(QWidget):
         bubble.earlier_chat.connect(self._open_earlier)
         bubble.unrelated.connect(self.session.not_related)
         bubble.offered.connect(self.session.take_offer)
-        bubble.picked.connect(self._pick_version)
+        bubble.picked.connect(self._pick)
         bubble.authorize.connect(self._authorize_task)
         bubble.reject.connect(self._reject_task)
         bubble.watch.connect(self.open_browser.emit)
@@ -970,9 +979,9 @@ class ChatPage(QWidget):
         chat = self.session.store.load(conversation_id) if conversation_id else None
         return "" if chat is None or chat.private else chat.title
 
-    def _pick_version(self, version: str) -> None:
-        if version:
-            self.session.pick_version(version)
+    def _pick(self, say: str) -> None:
+        if say:
+            self.session.send(say)
         else:
             self.updates_requested.emit()
 

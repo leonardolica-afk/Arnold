@@ -56,7 +56,7 @@ class Told:
     words: str
     spec: Optional[dict]
     main: str = ""                                        # the version told in full
-    picks: list[dict] = field(default_factory=list)       # the others: {"version", "title"}, to be picked with a click
+    picks: dict = field(default_factory=dict)             # the others, to be told with a click (``chat._say_at_once``)
 
 
 def asked(text: str) -> Optional[Asked]:
@@ -175,4 +175,5 @@ def reply(text: str, since: Optional[tuple[str, str]] = None, now: Optional[_dt.
     if len(new) > MOST:
         parts.append(f"E mais {len(new) - MOST} antigas, na p\u00e1gina Arnold Updates." if pt else f"And {len(new) - MOST} older ones, on the Arnold Updates page.")
     first_views = [_entry(v).draw[0]() for v in [main, *others][:sets.MOST]]
-    return Told("\n\n".join(parts), _stage(first_views), main, [{"version": v, "title": _entry(v).title} for v in others])
+    return Told("\n\n".join(parts), _stage(first_views), main, {"lead": "Conte mais sobre" if pt else "Tell me more about", "page": "updates",
+                                                                     "items": [{"label": v, "say": pick(v, pt)} for v in others]} if others else {})

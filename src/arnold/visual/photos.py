@@ -58,6 +58,12 @@ _GAVE = re.compile(r"\b(?:you|voc[e\u00ea])\s+(?:gave|showed|show|give|pick|choo
 _TOLD = re.compile(r"\b(?:you|voc[e\u00ea])\s+(?:just\s+)?(?:gave|showed|picked|sent|mostrou|deu|mandou)\b", re.I)
 _THAT_ONE = re.compile(rf"\b(?:that|this|those|these|wrong|ess[ae]s?|est[ae]s?|aquel[ae]s?)\s+(?:\w+\s+)?{_PIC}\b", re.I)
 _MEANT = re.compile(r"\b(?:i\s+(?:meant|mean|asked(?: you)? for)|(?:eu\s+)?(?:quis dizer|quero dizer|pedi))\s+(?!(?:to|that|how|what|why|when|if|que|como)\b)(?P<of>.{2,80})$", re.I)
+# "you still struggle to show images", "the way you find pictures": about the showing, and no order to show
+_ABOUT_SHOWING = re.compile(
+    r"\b(?:struggl\w*|fail(?:s|ed|ing)?|(?:has|have|having|had) (?:a lot of |some |any |so many )?(?:trouble|problems?|difficult\w+|limit\w*)|difficult\w*|hard(?:er)?|unable|(?:not|n'?t) able|limit(?:s|ed|ations?)|bad at|good at|better at|worse at|abilit\w+|"
+    r"(?:how|when|where|why|whether|if|that|way|ways|because) (?:(?:do|does|did|can|could) )?(?:you|it|he|arnold|the \w+(?: \w+)?)|(?:engine|system|arnold|it|you) (?:can(?:not|'?t)?|could|does|do|still|sometimes|never|always|should|will|would)|"
+    r"dificuldade\w*|problemas?|n\u00e3o consegue|limita\w+|quando voc\u00ea|como voc\u00ea)\b", re.I)
+_SOURCE = re.compile(r"^(?:the |a |o )?(?:web|internet|net|wikipedia|wikimedia|commons|openverse|google|bing|online|wikip\u00e9dia)\b", re.I)      # where pictures come from, never what is in them
 _NEG = re.compile(r"\b(?:don'?t|do not|didn'?t|did not|never|not|no longer|stop|n[a\u00e3]o|nunca|pare)\b", re.I)
 
 # -- the subject --
@@ -114,6 +120,7 @@ class Wish:
     rest: str = ""                 # what else the message asks for: a model answers that
     notes: bool = False            # "... in my notes": never from the web
     guess: bool = False            # "now calm": a name perhaps; taken for one only when the look finds a name of that kind (``takes``)
+    thing: bool = False            # "show me X", with no word of a picture: one only if X is somebody or something that can be seen (``takes``)
     looks: bool = False            # "what does X look like?": a question, and a picture is the best answer to it
 
 
@@ -165,6 +172,8 @@ def _order(sentence: str) -> Optional[tuple[str, bool]]:
     m = _ORDER.search(s) or (_HAVE.search(s) if sentence.rstrip().endswith("?") else None)
     if m and re.match(r"(?:how|why|what|when|como|por ?que|o que)\b", m["of"].strip(), re.I):
         return None                                      # "a picture of how it works" is a drawing
+    if m and (_SOURCE.match(m["of"].strip()) or _ABOUT_SHOWING.search(s[:m.start()])):
+        return None
     if m:
         if _NEG.search(s[:m.start("of")]) or _TOLD.search(s[:m.start("of")]):
             return None
@@ -326,9 +335,43 @@ def _next(said: list[str], look: dict) -> Optional[Wish]:
     return Wish("look", name, guess=not (led and capital))
 
 
+# "can you show me Ada Lovelace?": nobody said "picture"
+_SHOW_IT = re.compile(r"^(?:(?:ok(?:ay)?|hey|hi|please|now|and|so|arnold|agora|e|por favor)[\s,]+)*(?:(?:can|could|would|will|may) (?:you|i|we)(?: please)? |(?:voc\u00ea )?pode(?:ria)? |(?:i(?:'d| would) (?:like|love)|i want) to |quero |queria )?(?:please )?"
+                      r"(?:show(?: me| us)?|see|let (?:me|us) see|have a look at|me mostr[ae]r?|mostr[ae]r?(?: me)?|ver|me deixa ver|deixa eu ver)\s+(?P<of>.{2,90})$", re.I)
+_NO_THING = re.compile(r"\b(?:how|why|what|when|where|who|which|if|whether|that|this|these|those|more|another|again|something|anything|everything|example|examples|code|notes?|steps?|difference|list|table|chart|graph|diagram|map|plot|timeline|simulation|lab|model|3d|animation|"
+                       r"result|results|settings?|page|memor\w+|updates?|versions?|way|stage|screen|visual\w*|como|por ?que|qual|onde|quando|quem|algo|mais|outr[oa]|exemplos?|notas?|diferen\u00e7a|lista|tabela|gr\u00e1fico|mapa|isso|isto)\b", re.I)
+_SOMEONE = re.compile(r"^(?:him|her|them|ele|ela|eles|elas)$", re.I)
+
+
+def thing(text: str, messages: Optional[list] = None) -> Optional[Wish]:
+    """"Show me X" where X may be somebody or something that has a photograph. Only the look itself can tell."""
+    said = sentences(text)
+    m = _SHOW_IT.search(said[0].strip(" .?!")) if said and not _PICS.search(text) else None
+    if m is None or _NEG.search(said[0]):
+        return None
+    subject, more = clean(m["of"])
+    rest = " ".join([*(x for x in said[1:] if len(re.findall(r"\w+", _IDLE.sub(" ", x))) >= 2), more]).strip()
+    if _SOMEONE.match(subject):
+        name = whom(messages or [])
+        return Wish("look", name, pointed=True, rest=rest, thing=True) if name else None
+    if not subject or len(subject.split()) > 6 or points(subject) or of_somebody(subject) or private(subject) or _NO_THING.search(subject) or _TALK.search(subject) or not re.search(r"[^\W\d_]{3}", subject):
+        return None
+    return Wish("look", subject, rest=rest, thing=True)
+
+
+# what an article's short description says of somebody, or of something a camera can stand in front of
+_TO_SEE = re.compile(
+    r"\b(?:born |nascid[oa] )?\(?(?:c\. ?)?\d{3,4} ?[\u2013-] ?(?:c\. ?)?\d{2,4}\)|\bborn \d{4}|\b(?:city|town|capital|village|municipality|island|archipelago|mountain|peak|volcano|lake|river|waterfall|beach|bay|park|reef|canyon|desert|glacier|forest|building|tower|bridge|church|cathedral|basilica|mosque|"
+    r"castle|palace|temple|abbey|fort|museum|stadium|monument|memorial|statue|sculpture|painting|landmark|skyscraper|lighthouse|pyramid|ruins|archaeological site|species|breed|genus|subspecies|mammal|bird|fish|reptile|amphibian|insect|plant|flower|fruit|dish|"
+    r"actor|actress|singer|writer|author|poet|novelist|painter|artist|musician|composer|scientist|physicist|chemist|mathematician|politician|president|footballer|player|athlete|director|philosopher|inventor|architect|photographer|king|queen|emperor|"
+    r"cidade|capital|ilha|montanha|rio|lago|praia|torre|ponte|igreja|catedral|castelo|pal\u00e1cio|museu|est\u00e1dio|monumento|est\u00e1tua|pintura|esp\u00e9cie|ra\u00e7a|g\u00eanero|ator|atriz|cantora?|escritora?|poeta|pintora?|cientista|f\u00edsic[oa]|pol\u00edtic[oa]|futebolista|jogadora?)\b", re.I)
+
+
 def takes(wish: Wish, found) -> bool:
     """Is what was found what a guess meant? Only somebody or something with a name of its own ("Akira Kurosawa", a person with their
     years), never the article on a common word ("Calm")."""
+    if wish.thing:
+        return found.state == "shown" and bool(_TO_SEE.search(found.about))
     if not wish.guess:
         return True
     title = re.sub(r"\s*\(.*?\)$", "", found.title)
@@ -348,6 +391,9 @@ def _or(names: list[str], pt: bool) -> str:
 def words_for(wish: Wish, found, pt: bool = False) -> str:
     """The reply to a look, made of what was found (``finder.Found``) and of nothing else."""
     title, near = found.title, _or(found.near[:3], pt)
+    if found.state == "shown" and found.guess:
+        what = f"**{title}**" + (f" ({found.about})" if found.about else "")
+        return (f"N\u00e3o tenho certeza de quem ou do que \u00e9 \u201c{wish.subject}\u201d. Meu palpite: {what}." if pt else f"I'm not sure what you mean by \u201c{wish.subject}\u201d. My guess: {what}.")
     if found.state == "shown":
         what = f"{title}: {found.about}" if found.about else title
         read_as = f"\u201c{wish.subject}\u201d" if found.respelled else ""
@@ -368,6 +414,11 @@ def words_for(wish: Wish, found, pt: bool = False) -> str:
             f" Voc\u00ea quis dizer {near}?" if near else " Como se escreve o nome completo?")
     return f"I found no Wikipedia article that fits {name}, so I show nothing rather than a guess." + (
         f" Did you mean {near}?" if near else " What is the full name?")
+
+
+def picks(near: list[str], pt: bool = False) -> dict:
+    """The other names, to be clicked under the reply."""
+    return {"lead": "Ou quis dizer:" if pt else "Or did you mean:", "items": [{"label": n, "say": f"Me mostra uma foto de {n}" if pt else f"Show me a picture of {n}"} for n in near[:3]]}
 
 
 def whom_words(pt: bool = False) -> str:
@@ -393,6 +444,8 @@ def note_for(wish: Wish, found) -> str:
     """What a model is told before it answers the rest of the message: only what is there."""
     if found.state == "shown":
         about = f" ({found.about})" if found.about else ""
+        if found.guess:
+            about += f". It is a guess: the user wrote \u201c{wish.subject}\u201d, so begin by saying whom or what you took it for"
         return (f"[Beside this reply Arnold is showing one photo: the lead picture of the Wikipedia article \u201c{found.title}\u201d{about}. The user sees it already; "
                 "never say that you cannot show pictures, and do not describe what is in it: you have not seen it. Answer the rest of the message.]")
     return (f"[Arnold looked for a picture of \u201c{wish.subject}\u201d and found none that fits, so no picture is shown. Say that in a few words, never that a "
@@ -443,6 +496,17 @@ def no_photo_line(pt: bool = False) -> str:
     return "(Nenhuma imagem est\u00e1 sendo mostrada com esta resposta.)" if pt else "(No picture is shown with this reply.)"
 
 
+def about_looking(text: str, messages: list) -> str:
+    """What the model is told when the talk is about finding pictures: what its last look really did, or nothing."""
+    last = last_look(messages, 4)
+    if last is None or not _PICS.search(text or ""):
+        return ""
+    titles = ", ".join(t for t in last.get("titles") or [] if t) or ", ".join(last.get("near") or [])
+    came = ("showed the picture of" if last.get("state") == "shown" else "showed nothing" + ("; near it were" if titles else "")) + (f" {titles}" if titles else "")
+    return (f"[Facts for an answer about finding pictures: Arnold's last look was for \u201c{last.get('subject', '')}\u201d and {came}. " + (f"Reason: {last['error']} " if last.get("error") else "")
+            + "Nothing is looked for now. If the name it looked for is wrong, say so plainly; do not invent other causes.]")
+
+
 # "the pictures are right there beside this": said of nothing
 _CLAIMS = re.compile(
     rf"\b(?:here(?:'s| is| are)|(?:is|are|'s|'re) (?:right )?(?:here|there|beside|next to|on (?:the|your) (?:screen|right|left|stage))|i(?:'m| am) showing|you can see|beside this|"
@@ -456,4 +520,4 @@ def claims_photo(reply: str) -> bool:
 
 __all__ = ["PERSON_NOTE", "Wish", "after_line", "again_words", "claims_photo", "described", "last_look", "no_note_words", "no_photo_line", "note_for", "of_somebody", "points", "private",
            "private_words", "read", "record_of",
-           "sentences", "takes", "whom", "whom_words", "why_words", "words_for"]
+           "about_looking", "picks", "sentences", "takes", "thing", "whom", "whom_words", "why_words", "words_for"]

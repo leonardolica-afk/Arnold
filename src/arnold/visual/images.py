@@ -83,6 +83,9 @@ _INSTITUTION = {"Union", "States", "Republic", "Kingdom", "Party", "Committee", 
                 "Supreme", "Central", "Communist", "Uni\u00e3o", "Rep\u00fablica", "Partido"}
 
 
+_SHORTENED = re.compile(r"(?:that|it|he|she|here|there|this|who|what|let|they|these|those|we|you|i)['\u2019](?:s|re|m|d|ll|ve)$", re.I)
+
+
 def person_in(answer: str) -> str:
     """The first full name (two or more capitalised words) in the reply's first sentence: whom a "show me who
     ..." question is about ("Nikita Khrushchev held the top power in the USSR in 1960" -> "Nikita Khrushchev")."""
@@ -98,7 +101,7 @@ def person_in(answer: str) -> str:
             runs.append(run)
         run = []
     for run in runs:
-        while run and run[0] in _LEADING:
+        while run and (run[0] in _LEADING or _SHORTENED.match(run[0])):       # "That's Mary Shelley" named nobody called That's
             run = run[1:]
         if len(run) >= 2 and not any(w in _INSTITUTION for w in run):
             return " ".join(run)

@@ -48,7 +48,7 @@ from .past import turn as past_turn
 from .record import news
 from .record import speak as self_talk
 from .record import turn as self_turn
-from .visual import asks, claims, ensemble, grounding, ideas, labs, onstage, photos, planner, records, sets, tours
+from .visual import asks, claims, ensemble, fit, grounding, ideas, labs, onstage, photos, planner, records, sets, tours
 from .visual.composer import VisualComposer
 from .visual.desk import VisualDesk
 from .visual.spec import VisualError, checked_proposal, describe, item_ids
@@ -130,6 +130,7 @@ def _found_summary(found, full: bool = False) -> str:
 
 
 EMPTY_TURNS = 3             # after so many turns in a row without a begun reply the way is given up until the next start
+PEEK_LIMIT_S = 6            # so long "show me X" waits to learn whether X can be seen
 LOOK_LIMIT_S = 45           # a look for a picture that has brought nothing by then ends, and the reply says so
 ANSWER_WITHIN_MS = 12_000                    # a model that was told to stop thinking and has not begun to answer by then is asked again
 
@@ -170,6 +171,7 @@ class ChatSession(QObject):
         self.ahead = ReadAhead(self.client, self)          # the big model reads while the small one guesses
         self.judge = Judge(self.client, self)              # one word from it first, where no rule is sure what is ordered
         self._judged = ""                                  # the message that waits for that word
+        self._peek: Optional[object] = None                # a look whether "show me X" means something that has a photograph
         self.memory = getattr(services, "memory", None)   # long-term event log (core/memory.py), optional
         self._request: Optional[ChatRequest] = None
         self._reasoned = False
@@ -246,7 +248,7 @@ class ChatSession(QObject):
     # -- conversations -----------------------------------------------------
     @property
     def busy(self) -> bool:
-        return self._request is not None or self._search_token is not None or self.drawing_first or self._holding is not None or self.judge.asking
+        return self._request is not None or self._search_token is not None or self.drawing_first or self._holding is not None or self.judge.asking or self._peek is not None
 
     def doing(self) -> tuple[str, float, str]:
         """(what the running turn is doing, for how many seconds, a detail): "guessing" (the small model forms its first
@@ -697,14 +699,9 @@ class ChatSession(QObject):
         told = news.reply(text, since)
         user = self.conversation.add("user", text, status="ok", **extra)
         self.message_added.emit(user)
-        self.consulted.emit([told.main, *(p["version"] for p in told.picks)])
+        self.consulted.emit([told.main, *(p["label"] for p in told.picks.get("items", []))])
         self._say_at_once(told.words, _visual_record(told.spec, "template") if told.spec and self.visual_mode != "off" else None, user, picks=told.picks)
         return True
-
-    def pick_version(self, version: str) -> bool:
-        """A version under such a reply was clicked."""
-        asked = next((str(m.get("content") or "") for m in reversed(self.conversation.messages) if m.get("role") == "user"), "")
-        return self.send(news.pick(version, looks_portuguese_text(asked)))
 
     def _note_turn(self, text: str, about: str, extra: dict) -> bool:
         """A note is ordered: the model reads the conversation and gives its parts, the vault gets the note (``knowledge.scribe``).
@@ -848,14 +845,14 @@ class ChatSession(QObject):
         self._say_at_once(plan.reply, _visual_record(record["spec"], record.get("origin", "template"), record["id"], int(record["rev"]) + 1), user)
         return True
 
-    def _say_at_once(self, words: str, record: Optional[dict], user: dict, notes: Optional[list] = None, picks: Optional[list] = None) -> None:
+    def _say_at_once(self, words: str, record: Optional[dict], user: dict, notes: Optional[list] = None, picks: Optional[dict] = None) -> None:
         """A reply that is complete already. It is added empty and then filled, as a streamed one is: the voice speaks
         what is written while it listens."""
         meta = {"kind": "visual", "visual": record} if record is not None else {}
         if notes:
             meta["knowledge"] = notes
         if picks:
-            meta["picks"] = picks                    # other versions, to be told with a click
+            meta["picks"] = picks                    # {"lead", "items": [{"label", "say"}], "page"}: what a click under the reply says
         assistant = self.conversation.add("assistant", "", status="streaming", backend="Arnold (local)", **meta)
         self.message_added.emit(assistant)
         if record is not None:
@@ -982,6 +979,35 @@ class ChatSession(QObject):
         self.judge.ask(endpoint, text, heard)
         self.busy_changed.emit(True)
 
+    def _may_be_seen(self, wish) -> bool:
+        """"Show me X": may Wikipedia be asked whether X can be seen? Not for a name of the owner's notes, and only while the web is on."""
+        vault = getattr(self.s, "knowledge", None)
+        return wish is not None and self._may_fetch_pictures() and not (vault is not None and vault.ready and vault.index.resolve(wish.subject))
+
+    def _see_whether(self, text: str, wish, again: Callable) -> bool:
+        """Nobody said "picture", so the look comes before the turn: somebody or something that can be seen is shown, for anything else
+        the turn goes on as if nothing had been looked for."""
+        self._assistant_id = self._user_id = ""      # (nothing of this turn exists yet)
+        token = self._peek = object()
+        self._judged = text
+
+        def looked(found, _spec) -> None:
+            if token is not self._peek:
+                return                               # stopped
+            self._peek, self._judged = None, ""
+            taken = photos.takes(wish, found)
+            self.decided.emit(f"looked whether it can be seen: {found.state}, {'taken' if taken else 'left'}", text, None)
+            try:
+                again(dataclasses.replace(wish, thing=False) if taken else None)
+            finally:
+                if not self.busy:                    # answered at once after all
+                    self.turn_ended.emit()
+                    self.busy_changed.emit(False)
+
+        self._find_picture(wish.subject, (), looked, looks_portuguese_text(text), PEEK_LIMIT_S)
+        self.busy_changed.emit(True)
+        return True
+
     def _note_ordered(self, text: str, extra: dict) -> bool:
         """A note was ordered in words no pattern knows. The message's own matter goes in as it stands, else the conversation's."""
         if knowledge_turn.wish(self.s, "note this") is None:
@@ -1010,7 +1036,8 @@ class ChatSession(QObject):
                 self.message_updated.emit(m["id"])
 
     def _go_on(self, text: str, extra: dict, endpoint, unavailable, current: Optional[dict], said: str, showed: Optional[dict],
-               order: Optional[orders.Order]) -> bool:
+               order: Optional[orders.Order], seen: Optional[tuple] = None) -> bool:
+        """``seen``: what a look whether "show me X" can be seen came to, as (the wish or None,)."""
         if order is not None and order.what == orders.NOTE and self._note_ordered(text, extra):
             return True
         away = endpoint is not None and past_turn.stays_here(self.s, endpoint.kind)
@@ -1027,7 +1054,7 @@ class ChatSession(QObject):
         if drawing:
             self.decided.emit("generated image", text, None)
             return self._generate_image(text, drawing, extra)     # local, no model request
-        wish = photos.read(text, self.conversation.messages) if self.visual_mode != "off" else None
+        wish = seen[0] if seen and seen[0] else photos.read(text, self.conversation.messages) if self.visual_mode != "off" else None
         if wish is not None and wish.kind in ("look", "whom", "why") and self._picture_at_hand(text, wish, extra):
             self.decided.emit("picture at hand", text, None)
             return True                                   # answered from the conversation or the notes: no web, no model
@@ -1036,6 +1063,11 @@ class ChatSession(QObject):
         later = ideas.wants_later(text)              # "... in the background": the same request, made after the answer
         plan = planner.plan(ideas.without_later(text) if later else text, self.visual_mode, current, endpoint.kind if endpoint else "none",
                             previous, self._recent_visual(away=away), records.labs_shown(self.conversation.messages), said, showed, order)
+        if seen is None and wish is None and not (person or later or self._subject) and self.visual_mode != "off" and plan.action in ("pass", "maybe") \
+                and not (plan.explicit and plan.kind or plan.edit_of or plan.revise or plan.illustrative or plan.pictures or fit.named_type(text)):
+            perhaps = photos.thing(text, self.conversation.messages)
+            if self._may_be_seen(perhaps):           # "can you show me X?": a photograph, if X has one
+                return self._see_whether(text, perhaps, lambda found: self._go_on(text, extra, endpoint, unavailable, current, said, showed, order, (found,)))
         if later and endpoint is not None and plan.action in ("pass", "maybe") and not (plan.edit_of or plan.revise or plan.illustrative):
             plan = planner.for_later(plan, plan.question or ideas.without_later(text))
         if self.visual_mode != "off" and self.memory is not None and learn.wants_memory_visual(text):
@@ -1070,6 +1102,8 @@ class ChatSession(QObject):
             return self._local_turn(text, plan, current, extra)
         if plan.action == "reopen":
             return self._reopen_turn(text, plan, extra)
+        if wish is None and plan.action == "none" and not plan.note and self.visual_mode != "off":
+            plan.note = photos.about_looking(text, self.conversation.messages)       # "you still struggle with pictures": what its last look really did
         if self._subject and not (picture or person or later) and self._library("core") is not None:
             plan = self_turn.plan(plan, text, self._subject, self._library("core"), self.visual_mode, self._beside(text) + 1,
                                   looks_portuguese_text(text), endpoint is not None, records.titles_shown(self.conversation.messages))
@@ -1416,9 +1450,9 @@ class ChatSession(QObject):
         self._look_up(wish, text)
         return True
 
-    def _find_picture(self, subject: str, avoid: tuple, then: Callable, portuguese: bool = False) -> None:
+    def _find_picture(self, subject: str, avoid: tuple, then: Callable, portuguese: bool = False, limit_s: Optional[float] = None) -> None:
         """Look for the picture of ``subject`` in the background; ``then(found, spec)`` with the visual, or None. ``then`` is called once,
-        and at the latest after ``LOOK_LIMIT_S``: what comes later is dropped."""
+        and at the latest after ``limit_s`` (``LOOK_LIMIT_S``): what comes later is dropped."""
         from .visual import finder, images
 
         own = str(self.s.config.get("search.language", "en") or "en")
@@ -1452,7 +1486,7 @@ class ChatSession(QObject):
             end(finder.Found("error", subject, error="the search broke off."), None)
 
         run_in_background(work, done, failed)
-        QTimer.singleShot(int(LOOK_LIMIT_S * 1000), self, lambda: end(finder.Found("error", subject, error="it took too long."), None))
+        QTimer.singleShot(int((limit_s or LOOK_LIMIT_S) * 1000), self, lambda: end(finder.Found("error", subject, error="it took too long."), None))
 
     def _look_up(self, wish, text: str) -> None:
         """The look comes first and the reply after it, so that no reply speaks of a picture that is not there."""
@@ -1490,6 +1524,8 @@ class ChatSession(QObject):
         for key in ("route", "knowledge"):
             message.pop(key, None)                       # no model spoke
         message.update(content=photos.words_for(wish, found, looks_portuguese_text(text)), status="ok", backend="Arnold (local)")
+        if found.near and (found.state == "none" or found.guess):
+            message["picks"] = photos.picks(found.near, looks_portuguese_text(text))
         if user is not None:
             user["status"] = "ok"
         self.message_updated.emit(message["id"])
@@ -2529,8 +2565,9 @@ class ChatSession(QObject):
         self._drop_opener()
         self.ahead.stop()
         drawing = self.drawing_first
-        if self.judge.asking:                        # nothing was answered yet: the message stays, unsent
+        if self.judge.asking or self._peek is not None:       # nothing was answered yet: the message stays, unsent
             self.judge.stop()
+            self._peek = None
             text, self._judged = self._judged, ""
             self.message_added.emit(self.conversation.add("user", text, status="unsent"))
             self._save()

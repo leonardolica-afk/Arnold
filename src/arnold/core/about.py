@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.111"
+VERSION = "0.112"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-31"
 
@@ -25,6 +25,13 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.112", "2026-12-31", [
+        "\"Can you show me Mary Shelley?\" brings a photograph without the word picture: somebody or something a camera can see is shown, everything else is drawn as before (visual/photos.py)",
+        "A misspelled name gets the picture that comes nearest, called a guess, with the other names under the reply to click (visual/finder.py)",
+        "Fixed: \"a picture of him\" looked for the name with the word before it (\"That's ...\") and refused the right article",
+        "Fixed: a remark about Arnold's trouble with pictures was taken for an order to find one. It is answered now, with what the last look really did",
+        "A name that one of your notes has is not sent to Wikipedia by \"show me\"",
+    ]),
     ("0.111", "2026-12-31", [
         "\"Show me the updates\", \"what's new since we last spoke?\" and fifty other ways to say it are answered at once from Arnold's own record, in its words and with its pictures. No model is asked (record/news.py)",
         "It counts from the last talk: the brain knows which version you spoke with and when. \"Since last week\" and \"since 0.105\" work too",
