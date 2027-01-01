@@ -250,8 +250,8 @@ class RouteWatcher(QObject):
             self._step("leave", "visual")
 
     def _on_learned(self, changes: list) -> None:
-        verbs = {"added": "Remembered", "replaced": "Rule updated", "forgot": "Forgot"}
-        self.learned += [f"{verbs.get(c.get('action'), 'Remembered')}: {c.get('text', '')}" for c in changes]
+        verbs = {"added": "Remembered", "replaced": "Rule updated", "corrected": "Corrected", "forgot": "Forgot"}
+        self.learned += [f"{verbs.get('corrected' if c.get('old') else c.get('action'), 'Remembered')}: {c.get('text', '')}" for c in changes]
         gone = sum(1 for c in changes if c.get("action") == "forgot")
         words = [w for w in (f"learned {len(changes) - gone}" if len(changes) > gone else "",
                              f"forgot {gone}" if gone else "") if w]

@@ -69,8 +69,8 @@ class ReviewView(ScrollColumn):
         if self.k.index is None:
             return
         waiting = self.k.proposals()
-        self._head("Suggestions", len(waiting), "What Arnold would add. It writes none of it by itself." if waiting else
-                   "Nothing waits for you. When you tell Arnold something your notes do not say, it asks here first.")
+        self._head("Suggestions", len(waiting), "What Arnold would add or correct in your notes. Without your yes it writes only in its own folder." if waiting else
+                   "Nothing waits for you. Arnold keeps what you tell it in its own notes; before it changes one of yours, it asks here.")
         for p in waiting:
             self.add(self._suggestion(p))
         if self.found is None:
@@ -137,6 +137,14 @@ class ReviewView(ScrollColumn):
         lay = box.layout()
         lay.addWidget(label(p["text"], "subtitle"))
         lay.addWidget(label(f"{HOW.get(p['how'], '')}, {p['when'].replace('T', ' ')}." + (f" {p['why'][0].upper()}{p['why'][1:]}." if p["why"] else ""), "muted"))
+        if p["verdict"] == gate.MEND:
+            for path, line, new in p["places"]:
+                lay.addWidget(label(f"{_name(path)}: \u201c{_words(line)}\u201d becomes \u201c{_words(new)}\u201d", "muted"))
+            row = _Flow(8)
+            row.addWidget(button("Change it" if len(p["places"]) == 1 else f"Change all {len(p['places'])}", "primary", lambda: self._do(lambda: self.k.mend(p["id"]))))
+            row.addWidget(button("Not this", "quiet", lambda: self.k.dismiss(p["id"]), "Your notes stay as they are"))
+            lay.addLayout(row)
+            return box
         against = p["verdict"] == gate.AGAINST and p["similar"]
         if against:
             where, line = p["similar"][0]
@@ -144,7 +152,9 @@ class ReviewView(ScrollColumn):
         row = _Flow(8)                                    # on the next line where the page is narrow
         if against:
             row.addWidget(button("Replace the old line", "primary", lambda: self._do(lambda: self.k.accept(p["id"], instead=True))))
-        row.addWidget(button(f"Add to {_short(_name(p['note']))}", None if against else "primary", lambda: self._do(lambda: self.k.accept(p["id"])), _name(p["note"])))
+        new = self.k.index is not None and p["note"] not in self.k.index.notes and p["note"] != gate.INBOX
+        name = _short(_name(p["note"]))
+        row.addWidget(button(f"Make the note \u201c{name}\u201d" if new else f"Add to {name}", None if against else "primary", lambda: self._do(lambda: self.k.accept(p["id"])), _name(p["note"])))
         other = button("Another note\u2026", "quiet")
         other.clicked.connect(lambda: self._choose(p, other))
         row.addWidget(other)

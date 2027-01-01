@@ -57,6 +57,7 @@ _WISHES = [re.compile(_PRE + body + _POST, _T) for body in (
     rf"tom[ae]r? nota(?: (?:disso|disto|de tudo))?",
     rf"(?P<verb2>cri[ae]r?|fa[zç]a?|fazer|escrev[ae]r?|abr[ae]|adicion[ae]r?|salv[ae]r?|mont[ae]r?)(?P<me2> (?:pra|para) mim| me)? {_UMA_NOTA}(?: (?:pra|para) mim)?(?: (?:{_SOBRE} )?(?P<focus2>.{{2,140}}?))?")]
 _ABILITY = re.compile(rf"^(?:\W|please|arnold|hey|e|and|ei)*(?:{_ASK})\s+(?:also |tamb[eé]m )?\w+ (?:notes?|an? notes?|notas?|uma nota)\s*[.!?]*$", re.I)       # "can you create notes?" asks what it can do
+_YOUR_OWN = re.compile(r"\bnotes? (?:\w+ )?(?:of|for) your ?(?:own|self)\b|\byour own (?:\w+ )?notes?\b|\b(?:suas? pr[o\u00f3]prias? notas?|notas? (?:s[o\u00f3] )?(?:suas?|pr[o\u00f3]prias?))\b", re.I)      # Arnold's own notes write themselves (``own.py``)
 _JUST_THIS = re.compile(rf"^(?:{_THIS}|{_ISSO}|disso|disto|this one|that one|(?:esse|essa|este|esta)|this (?:topic|subject)|(?:esse|este) (?:assunto|tema)|the (?:above|conversation|chat))$", re.I)
 
 
@@ -84,7 +85,7 @@ def told_with(text: str) -> str:
 
 def _wish(text: str) -> Optional[str]:
     text = re.sub(r"\s+", " ", text or "").strip()
-    if not 4 <= len(text) <= 240 or _ABILITY.match(text):
+    if not 4 <= len(text) <= 240 or _ABILITY.match(text) or _YOUR_OWN.search(text):
         return None
     for pattern in _WISHES:
         m = pattern.match(text)

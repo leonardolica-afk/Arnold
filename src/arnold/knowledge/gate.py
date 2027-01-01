@@ -3,6 +3,7 @@
 Seven questions are asked of every statement: is it useful beyond this conversation, does the vault have it already, is it
 confirmed or guessed, does it contradict something, is it sensitive, which note does it belong to, and should it be written
 at all. Nothing contradicting and nothing guessed is ever written by itself; a statement keeps who said it and when.
+Arnold's own notes (``own.py``, folder ``Arnold``) follow its memory and are not asked about here.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from .index import Index
 from .recall import _GENERIC, _SECRET, _terms
 
 NEW, KNOWN, AGAINST, SENSITIVE, REFUSED, PASSING = "new", "known", "against", "sensitive", "refused", "passing"
+MEND = "mend"                                                        # the owner corrected something, and lines of theirs still say the old (``mend.py``)
 TOLD, INFERRED, WRITTEN = "told", "inferred", "written"              # said by the owner; concluded by Arnold; dictated for the vault
 INBOX, HEADING = "Learned in conversation.md", "Noted by Arnold"
 
@@ -56,7 +58,7 @@ def _lines(note: N.Note) -> list[str]:
 
 def plain(line: str) -> str:
     """A line without the note about where it came from."""
-    return re.sub(r"\s*\*\([^)]*\)\*\s*$", "", line).strip()
+    return re.sub(r"(?:\s*\*\([^)]*\)\*)?(?:\s+\^[\w-]+)?\s*$", "", line).strip()
 
 
 @lru_cache(maxsize=60000)
@@ -97,7 +99,7 @@ def judge(index: Index, statement: str, how: str = TOLD, target: str = "") -> Ju
         near = {p for places in index.stems(sorted(_line_stems(text))).values() for p, _n in places}      # only a line with a word in common can be alike
         everywhere = any(slot.search(text) for slot in _SLOTS.values())                              # ... or say something else about the same thing
         for path, note in index.notes.items():
-            if path not in near and not everywhere:
+            if note.kept or path not in near and not everywhere:      # (Arnold's own notes say what it knows: no reason to keep it from the owner's)
                 continue
             for line in _lines(note):
                 like = alike(text, line)
@@ -134,7 +136,7 @@ def place(index: Index, text: str, least: float = 3.0) -> str:
     rows, score, by_name = index.stems(sorted(terms)), {}, set()
     total = max(1, len(index.notes))
     for t, places in rows.items():
-        paths = {p for p, _n in places}
+        paths = {p for p, _n in places if not index.notes[p].kept}
         for p in paths:
             note = index.notes[p]
             named = t in learn._stems(f"{note.name} {' '.join(note.tags)} {' '.join(s.heading for s in note.sections)}")
@@ -176,7 +178,8 @@ def replace_line(text: str, old: str, line: str) -> str:
     at = next((i for i, r in enumerate(rows) if old and re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?", "", r).strip() == old), None)
     if at is None:
         return ""
-    rows[at] = re.match(r"^\s*", rows[at]).group() + line
+    mark = r"^\s*" if line.startswith("- ") else r"^\s*(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?"      # (a line without a bullet of its own gets the old one's)
+    rows[at] = re.match(mark, rows[at]).group() + line
     return "\n".join(rows)
 
 

@@ -29,7 +29,7 @@ from .cortex import prompts as cortex_prompts
 from .cortex import route as cortex_route
 from .cortex import triage
 from .cortex.runtime import ALIAS as CORTEX_ALIAS
-from .knowledge import recall, scribe
+from .knowledge import mend, recall, scribe
 from .knowledge import turn as knowledge_turn
 from .knowledge.files import VaultError
 from .llm.ahead import ReadAhead
@@ -178,6 +178,7 @@ class ChatSession(QObject):
         self._last_send: Optional[tuple] = None          # (endpoint, messages, max_tokens, think) of the request
         self._assistant_id = ""
         self._learned_first = ""                          # the user message learned before its reply (_learn_first)
+        self._mending: Optional[dict] = None              # lines of the owner's notes that still say what was just corrected (knowledge/mend.py)
         self._knew: list = []                             # the passages of the owner's notes the current turn was given
         self._past: Optional[past_turn.Look] = None       # what the current turn looked up in earlier conversations
         self._recall: tuple = ([], [])                    # the rules and facts the current turn was given (recalled)
@@ -462,7 +463,7 @@ class ChatSession(QObject):
         just given and knows it was saved (it said "I can't carry that across sessions" about a rule it had
         saved: learning ran after the reply). ``_remember`` links the message once recorded. Returns the note
         for the model, or ""."""
-        self._learned_first = ""
+        self._learned_first, self._mending = "", None
         if self.memory is None or self.conversation.private or not self.s.config.get("memory.auto", True):
             return ""
         try:
@@ -472,8 +473,36 @@ class ChatSession(QObject):
             return ""
         self._learned_first = text
         if changes:
+            self._look_for_old(changes)              # (before the notice: what is offered under the reply is not suggested a second time)
             self.memory_learned.emit(changes)
-        return learn.saved_note(changes)
+        note = learn.saved_note(changes) or learn.nothing_saved(text)
+        return f"{note}\n\n{mend.ask(len(self._mending['places']))}" if self._mending else note
+
+    def _look_for_old(self, changes: list[dict]) -> None:
+        """Do the owner's own notes still say what they just corrected? Then it is offered to change it there; nothing is changed by itself."""
+        vault = getattr(self.s, "knowledge", None)
+        if vault is None or not vault.ready or not self.s.config.get("knowledge.suggest", True):
+            return
+        try:
+            for c in changes:
+                if c.get("kind") == "semantic" and c.get("action") in ("added", "replaced") and (places := mend.find(vault.index, c["text"], c.get("old", ""))):
+                    self._mending = vault.propose_mend(c["text"], places, self.conversation.id)
+        except Exception:  # noqa: BLE001 - the vault was closed in between: the memory is right all the same
+            log.exception("the notes could not be looked through for a correction")
+
+    def _mend_turn(self, text: str, asked: dict, extra: dict) -> None:
+        """The yes to "shall I change it in your notes too?": the vault does it, no model is asked."""
+        pt = looks_portuguese_text(text)
+        try:
+            paths = self.s.knowledge.mend(asked["id"])
+            names = ", ".join(f"\u201c{p.rsplit('/', 1)[-1].removesuffix('.md')}\u201d" for p in paths)
+            words = (f"Pronto, mudei em {names}. A vers\u00e3o anterior continua guardada." if pt else f"Done, I changed it in {names}. The version before is kept.") if paths else (
+                "Essas linhas j\u00e1 n\u00e3o est\u00e3o l\u00e1; n\u00e3o mudei nada." if pt else "Those lines are not there any more, so I changed nothing.")
+        except VaultError as exc:
+            paths, words = [], str(exc)
+        user = self.conversation.add("user", text, status="ok", **extra)
+        self.message_added.emit(user)
+        self._say_at_once(words, None, user, [r for p in paths for r in knowledge_turn.ref(self.s.knowledge, p)])
 
     def _save(self) -> None:
         self.store.save(self.conversation)
@@ -924,8 +953,14 @@ class ChatSession(QObject):
         self._end_visual_job()
         self.desk.begin_turn()
         self._drop_opener()
+        last = self.conversation.messages[-1] if self.conversation.messages else {}
+        asked = last.get("mend") if last.get("offer") == orders.MEND and mend.says_yes(text) else None
         self._withdraw_offers()
         self._turn_t0 = time.monotonic()
+        if asked:
+            self.decided.emit("yes to its question about the notes", text, None)
+            self._mend_turn(text, asked, {"via": via} if via else {})
+            return True
         extra = {"via": via} if via else {}
         current = self.verified_visual(visual, text)
         said, showed = self._last_reply()
@@ -1033,6 +1068,7 @@ class ChatSession(QObject):
 
     def _withdraw_offers(self) -> None:
         for m in self.conversation.messages:
+            m.pop("mend", None)
             if m.pop("offer", None):
                 self.message_updated.emit(m["id"])
 
@@ -1244,6 +1280,9 @@ class ChatSession(QObject):
         if order is not None and (order.offer == orders.NOTE and knowledge_turn.wish(self.s, "note this") is not None
                                   or order.offer == orders.DRAW and self.visual_mode != "off" and plan.action in ("none", "maybe")):
             meta["offer"] = order.offer                            # a button under the reply; nothing is done without it
+        if self._mending:
+            meta.update(offer=orders.MEND, mend=self._mending)
+            self._mending = None
         if whole is not None:
             meta["visual"] = _visual_record(whole, "your values" if plan.action == "show" and plan.kind in ("chart", "sheet") else "template")
         for spec in alone:

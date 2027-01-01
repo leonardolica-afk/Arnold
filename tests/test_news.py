@@ -109,7 +109,7 @@ def test_pointing_needs_a_list():
     assert news.pointed("tell me more about the second one", None) == "" and news.pointed("the second one", {"items": [{"label": "More", "say": "x"}]}) == ""
 
 
-def test_the_one_pointed_at_is_told_at_once(qapp, world):  # noqa: F811
+def test_the_one_pointed_at_is_told_at_once(qapp, world, talked):  # noqa: F811
     turn(qapp, world, "show me the updates")
     picks = world.chat.conversation.messages[-1]["picks"]
     assert turn(qapp, world, "tell me more about the second one") == []
@@ -156,7 +156,16 @@ def test_the_version_of_the_last_talk(tmp_path):
 
 
 # -- in a turn -------------------------------------------------------------------------------------------------------------
-def test_no_model_is_asked_and_the_next_question_has_the_entry(qapp, world):  # noqa: F811
+LAST = ("0.110", "2026-12-31T09:30:00+00:00")             # the last talk, for a list of several whatever day the newest version came out
+
+
+@pytest.fixture
+def talked(monkeypatch):
+    real = news.reply
+    monkeypatch.setattr(news, "reply", lambda text, since=None, **more: real(text, LAST, **more))      # (this stand-in chat has no memory to ask)
+
+
+def test_no_model_is_asked_and_the_next_question_has_the_entry(qapp, world, talked):  # noqa: F811
     assert turn(qapp, world, "show me the updates") == []
     reply = world.chat.conversation.messages[-1]
     assert about.VERSION in reply["content"] and reply["visual"]["spec"] and reply["picks"] and reply["status"] == "ok"
@@ -203,7 +212,7 @@ def test_the_introduction_knows_that_it_remembers(portuguese):
 def test_the_others_can_be_picked_under_the_reply(qapp):
     from arnold.ui.chat_page import ALL_VERSIONS, MessageBubble
 
-    bubble = MessageBubble({"id": "a", "role": "assistant", "content": "News.", "status": "ok", "picks": news.reply("show me the updates").picks | {"lead": "<b>More</b>"}}, "Arnold")
+    bubble = MessageBubble({"id": "a", "role": "assistant", "content": "News.", "status": "ok", "picks": news.reply("show me the updates", LAST).picks | {"lead": "<b>More</b>"}}, "Arnold")
     heard = []
     bubble.picked.connect(heard.append)
     assert not bubble.choices.isHidden() and "&lt;b&gt;" in bubble.choices.text()

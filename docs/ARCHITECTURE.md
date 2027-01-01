@@ -228,6 +228,12 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * `scribe.py` (0.82) makes a note from the conversation, only when the whole message orders it (`wish`). `ChatSession._note_turn` asks the
   model for data (`SCHEMA`), `read` cleans it, `write` sends every line through `gate.sensitive`, links known names, and creates the file in
   `From Arnold/`. `as_it_was` is the way without a model. `Note.by_arnold` tells such notes from the owner's.
+* `own.py` (0.116) keeps Arnold's own notes (folder `Arnold`, front matter `keeper: arnold`) in step with the memory, which stays the truth. `MemoryStore.on_change` -> 0.7 s -> `write_out`;
+  a change in the folder -> 12 quiet seconds -> `take_in` (changed, taken out, added lines), then `write_out`. A line ends in `^m12` (memory 12) or `^t4` (left open). `knowledge/own.json` holds what each line said
+  when it was last written: only a line that differs from it was changed by the owner. `brain:` names the memory the numbers belong to; lines of another one are learned, never counted as taken out. A missing note is
+  written again. Written without an earlier version, and what is forgotten leaves the earlier versions too.
+* `mend.py` (0.116): after a correction (`learn` returns `old`), lines of the owner's that give the old answer become one proposal of the kind `MEND`; "yes" or the button changes them all.
+* A told fact without a fitting note of the owner's is no proposal any more while `knowledge.own` is on; one that came up again and again (`keeper.lasting`) is offered as a new note (`own.YOURS`).
 * `gate.py` judges a statement: new, known, against another line, sensitive, refused (passwords, documents, accounts), passing. Only what
   the owner dictates is written at once; what was learned in the chat becomes a proposal (`proposals.json`), and a no is remembered.
   Lines go under "Noted by Arnold" with their origin and date, every write is in `written.jsonl` and the text before it in `history/`.

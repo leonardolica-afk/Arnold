@@ -17,14 +17,26 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.115"
+VERSION = "0.116"
 STAGE = "pre-alpha"
-RELEASED = "2026-12-31"
+RELEASED = "2027-01-01"
 
 TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 events
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.116", "2027-01-01", [
+        "What you correct is corrected: \"I lied, my favorite drink is tea\" takes the place of the old answer in the memory, also with a slip of the fingers, in another order of words or in Portuguese. Before, the reply said \"got it\" and both answers stayed",
+        "When your own notes still say the old, Arnold asks once, and a yes changes those lines in all of them",
+        "Arnold keeps notes of its own, in the folder Arnold of your notes: favorites, tastes, people, work, how things should be done, what is still open. Each line has its day",
+        "Change a line there and Arnold knows it so; take one out and it is forgotten; add one and it is learned",
+        "On the map Arnold is joined with your index note and with the notes its lines are about. Before, it stood alone",
+        "Fewer questions: a new fact that belongs to no note of yours goes into Arnold's own, and is offered to you as a new note only when it came up again and again",
+        "A switch on the Overview turns Arnold's own notes off",
+        "Fixed: a question or a remark about \"the second one\" could be kept as something you like",
+        "Fixed: \"can you keep notes of your own?\" was taken for an order to write a note",
+        "What is forgotten also leaves the earlier versions of Arnold's notes; passwords written into them are not learned; your own text in them stays",
+    ]),
     ("0.115", "2026-12-31", [
         "HANDOFF.md brought up to date: the memory in seven steps, the four versions after a real conversation, five checks for the next one, and the faults that were seen and not mended. Arnold itself did not change",
     ]),
@@ -1117,7 +1129,10 @@ CAN = [
     "open a folder of Markdown notes (an Obsidian vault) on the Knowledge page: browse, write, search, follow links and see them as a "
     "map, in step with every other program that changes the files",
     "think with those notes: a question gets the passages it is about, with the notes named under the reply; asked how I know something, I name the note, how "
-    "sure it is and how old; new facts are suggested for the notes and written only after a yes",
+    "sure it is and how old; what belongs in one of the user's own notes is suggested and written only after a yes",
+    "keep notes of its own about what the user tells it, in the folder Arnold of the notes: favorites, tastes, people, work, rules, what is still open; a line the user "
+    "changes or takes out there changes its memory too",
+    "correct itself: when the user says that a fact was wrong or has changed, the new one takes the place of the old in its memory, and with a yes in the user's notes",
     "write notes from the conversation when the user orders it in plain words: \u201cnote this\u201d, \u201ccreate me a note\u201d, \u201ccreate a note about \u2026\u201d (also in Portuguese); "
     "\u201cadd to my notes: \u2026\u201d writes the user's own words",
     "say exactly what it can and cannot do when asked, with the state of that moment (on, off, not set up) and the way to get it",

@@ -20,13 +20,14 @@ from PySide6.QtCore import QObject, Signal
 from ..core import learn
 from ..core.background import run_in_background
 from ..core.paths import data_dir, data_dir_is_default
-from . import gate, pictures
+from . import gate, own, pictures
 from . import note as N
 from .files import Conflict, Files, Text, VaultError, clean
 from .index import Changes, Hit, Index
 from .watch import Watcher
 
 log = logging.getLogger(__name__)
+YOURS = {f"{name}.md" for name in own.YOURS.values()}
 SUPPLIED = "Arnold_Personal_Knowledge_Vault"            # beside the program: used until another folder is chosen
 
 
@@ -144,9 +145,9 @@ class Knowledge(QObject):
     def _told(self, **what) -> None:
         self.changed.emit(Changes(**what))
 
-    def write(self, rel: str, text: str, expect: Optional[str]) -> Text:
-        """Save a note (raises ``Conflict`` when somebody else changed it since ``expect``)."""
-        done = self._open_files().write(rel, text, expect)
+    def write(self, rel: str, text: str, expect: Optional[str], keep: bool = True) -> Text:
+        """Save a note (raises ``Conflict`` when somebody else changed it since ``expect``). ``keep``: the version before stays among the earlier ones."""
+        done = self._open_files().write(rel, text, expect, keep)
         self.index.touch(rel)
         self._told(**{"added" if expect is None else "changed": [rel]})
         return done
@@ -350,6 +351,58 @@ class Knowledge(QObject):
         self._keep()
         return True
 
+    def propose_mend(self, statement: str, places: list, source: str = "") -> dict:
+        """The owner said something new, and these lines of their notes still say the old (``mend.Place``). It waits like any suggestion; one yes changes all
+        of them. Returns what the reply carries for its button."""
+        kept, key = self._kept(), " ".join(sorted(learn._stems(statement))) or statement.lower()
+        kept["open"] = [p for p in kept["open"] if p["key"] != key]
+        rows = [[p.path, p.line, p.new] for p in places]
+        entry = {"id": uuid.uuid4().hex[:12], "key": key, "text": statement, "note": rows[0][0], "how": gate.TOLD, "verdict": gate.MEND, "why": "", "similar": [r[:2] for r in rows], "places": rows,
+                 "source": source, "when": _dt.datetime.now().isoformat(timespec="minutes")}
+        kept["open"].append(entry)
+        self._keep()
+        return {"id": entry["id"], "places": rows}
+
+    def mend(self, ident: str) -> list[str]:
+        """The owner's yes to ``propose_mend``. Returns the notes that were changed; a line that is not there any more is left out, and what could not be
+        written waits on."""
+        kept = self._kept()
+        p = next((x for x in kept["open"] if x["id"] == ident and x["verdict"] == gate.MEND), None)
+        if p is None:
+            raise VaultError("This suggestion is not there any more.")
+        done, left = [], []
+        for path, line, new in p["places"]:
+            try:
+                if self._mend_line(path, line, new):
+                    done.append(path)
+                    self.log_write({"note": path, "line": new, "how": gate.TOLD, "source": p["source"], "instead_of": line})
+            except VaultError as exc:
+                log.warning("a line in a note could not be corrected: %s", exc)
+                left.append([path, line, new])
+        if left:
+            p.update(places=left, similar=[r[:2] for r in left], note=left[0][0])
+        else:
+            kept["open"].remove(p)
+        self._keep()
+        if not done and left:
+            raise VaultError("The notes are held by another program. Nothing was changed; it waits under Knowledge, Review.")
+        return list(dict.fromkeys(done))
+
+    def _mend_line(self, path: str, line: str, new: str) -> bool:
+        for _try in range(4):
+            if not self._open_files().exists(path):
+                return False
+            old = self.read(path)
+            text = gate.replace_line(old.text, line, new)
+            if not text:
+                return False
+            try:
+                self.write(path, text, old.digest)
+                return True
+            except Conflict:
+                continue
+        raise VaultError("The note is being changed by another program.")
+
     def consider(self, statements: list[str], how: str, source: str = "") -> int:
         """Statements from a conversation: those that are new, private or against the notes are proposed. Returns how many."""
         if self.index is None or not self.config.get("knowledge.suggest", True):
@@ -357,7 +410,16 @@ class Knowledge(QObject):
         return self._offer([gate.judge(self.index, s, how) for s in statements], how, source)
 
     def _offer(self, judged: list, how: str, source: str) -> int:
-        return sum(self.propose(j, how, source) for j in judged if j.verdict in (gate.NEW, gate.SENSITIVE, gate.AGAINST))
+        n = 0
+        for j in judged:
+            if j.verdict not in (gate.NEW, gate.SENSITIVE, gate.AGAINST):
+                continue
+            if j.verdict == gate.NEW and j.path == gate.INBOX and self.config.get("knowledge.own", True):
+                if how != gate.INFERRED:
+                    continue                             # it stands in Arnold's own notes; the owner is not asked about every word
+                j.path = f"{own.YOURS[own.subject('semantic', j.text)]}.md"      # it came up again and again: a note of theirs, if they want one
+            n += self.propose(j, how, source)
+        return n
 
     def consider_later(self, statements: list[str], how: str, source: str, then) -> None:
         """The same with the reading off the window's thread; ``then(how many)`` when something was proposed."""
@@ -378,8 +440,13 @@ class Knowledge(QObject):
         p = next((x for x in kept["open"] if x["id"] == ident), None)
         if p is None:
             raise VaultError("This suggestion is not there any more.")
+        if p["verdict"] == gate.MEND:
+            return (self.mend(ident) or [p["note"]])[0]
         where, old = (p["similar"][0] if p["similar"] else ("", ""))
-        done = self.note_down(p["text"], where if instead else path or p["note"], p["how"], p["source"], old if instead else "")
+        to = where if instead else path or p["note"]
+        if to in YOURS and not self._open_files().exists(to):
+            self.create(to)                              # the yes to a new note
+        done = self.note_down(p["text"], to, p["how"], p["source"], old if instead else "")
         kept["open"].remove(p)
         self._keep()
         return done
@@ -401,6 +468,14 @@ class Knowledge(QObject):
             kept["open"].remove(p)
             kept["no"] = (kept["no"] + [p["key"]])[-1000:]
             self._keep()
+
+    def own_lines(self) -> dict[str, str]:
+        """In which of Arnold's own notes each fact stands (``own.py``): {"m12": "Arnold/Favorites.md"}."""
+        try:
+            data = json.loads((self.data / "own.json").read_text(encoding="utf-8"))
+            return dict(data["where"]) if self.files is not None and data["root"] == str(self.files.root) else {}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
 
     # -- what Arnold itself wrote, for the owner to check --------------------------------------------------------------
     def log_write(self, entry: dict) -> None:

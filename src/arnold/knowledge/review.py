@@ -25,7 +25,7 @@ class Finding:
 
 def review(index: Index) -> list[Finding]:
     with index.lock:
-        notes = dict(index.notes)
+        notes = {p: n for p, n in index.notes.items() if not n.kept}      # (Arnold's own follow its memory, and say on purpose what yours say too)
         joined = {p: (index.outgoing(p), index.backlinks(p)) for p in notes}
     out: list[Finding] = []
     names: Counter = Counter()

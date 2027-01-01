@@ -182,10 +182,14 @@ class GraphView(QWidget):
             return
         before = {d.key: self._spot(i) for i, d in enumerate(self.graph.dots)}
         facts, known = self.memory() if self.look.get("learned", True) else [], self._places
+        stands = self.k.own_lines() if facts else {}        # what stands in a note of Arnold's circles that one
 
         def work():
             placed, count = [], len(index.notes)
             for n, text in facts:
+                if stands.get(f"m{n}") in index.notes:
+                    placed.append((n, text, stands[f"m{n}"]))
+                    continue
                 there, when = known.get((n, text), ("", -1))
                 if when != count:                          # another note may suit it better
                     there = gate.place(index, text, 1.8)
@@ -507,7 +511,7 @@ class GraphView(QWidget):
                 self._moon = fact
                 self.update()
             self.setToolTip(as_text(f"{self.graph.facts[fact].text}\nLearned by Arnold in a conversation" if fact >= 0 else self._words(over) if over >= 0 else ""))
-            hand = over >= 0 and over != self.graph.arnold or fact >= 0 or any(r.contains(pos) for r, _g in self._names)
+            hand = over >= 0 and (over != self.graph.arnold or bool(self.graph.dots[over].path)) or fact >= 0 or any(r.contains(pos) for r, _g in self._names)
             self.setCursor(Qt.CursorShape.PointingHandCursor if hand else Qt.CursorShape.ArrowCursor)
             return
         i, start, pan, moved = self._drag
@@ -542,7 +546,7 @@ class GraphView(QWidget):
         then, _there, speed = self._fling
         if i < 0 and moved and not reduced_motion() and motion.clock() - then < 0.08 and speed.manhattanLength() > 120:
             self._look_at(self.zoom, self.pan + speed * 0.14, 460)                # let go in motion: it glides to a stop
-        if i >= 0 and not moved and i != self.graph.arnold:
+        if i >= 0 and not moved and (i != self.graph.arnold or self.graph.dots[i].path):
             d = self.graph.dots[i]
             self.opened.emit(d.path, d.name)
         self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -573,7 +577,8 @@ class GraphView(QWidget):
         facts = sum(f.at == i for f in self.graph.facts)
         more = f"\n{facts} thing{'s' * (facts != 1)} Arnold learned about this" if facts else ""
         if i == self.graph.arnold:
-            return f"Arnold\nWrote {d.weight} of these notes" + (f"\nKnows {facts} thing{'s' * (facts != 1)} no note speaks of" if facts else "")
+            wrote = sum(x.own and bool(x.path) for x in self.graph.dots)
+            return f"Arnold\n{'Its own notes: ' if d.path else 'Wrote '}{wrote}{'' if d.path else ' of these notes'}" + (f"\nKnows {facts} thing{'s' * (facts != 1)} no note speaks of" if facts else "")
         if d.missing:
             return f"{d.name}\nNo note yet: click to make it"
         out, back = self.graph.around(i)

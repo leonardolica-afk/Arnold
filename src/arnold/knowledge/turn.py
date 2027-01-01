@@ -25,6 +25,7 @@ _ADD = [re.compile(p, _T) for p in (
 _MAKE = [re.compile(p, _T) for p in (
     r"^(?:please |arnold,? )*(?:create|make|start|open)(?: me)? a (?:new )?note (?:called|named|titled|about) [\"“]?(?P<note>[^\"”:\n]{2,80}?)[\"”]?(?:\s*:\s*(?P<text>.+))?[.!]?$",
     r"^(?:por favor,? |arnold,? )*(?:crie|cria|fa[cç]a|faz|abra|abre) uma (?:nova )?nota (?:chamada|sobre|com o nome) [\"“]?(?P<note>[^\"”:\n]{2,80}?)[\"”]?(?:\s*:\s*(?P<text>.+))?[.!]?$")]
+OWN = "What the user tells you about themself is kept by the program, in notes of your own (folder \u201cArnold\u201d in the Library), without their asking; they can correct a line there."
 HANDS_OFF = ("You can keep notes for the user, but not from inside a reply: never say that you wrote one. When something is worth keeping, tell them to say \u201cnote this\u201d or "
              "\u201ccreate me a note about \u2026\u201d; then the note is made from this conversation. \u201cAdd to my notes: \u2026\u201d writes their own words.")
 _GOES_ON = re.compile(r"^(?:and|but|so|or|why|how come|what about|e|mas|ent[aã]o|ou|por ?qu[eê]|que tal)\b|\b(?:it|that|this|them|those|these|isso|isto|dele|dela|deles|nele|nela)\b", re.I)
@@ -69,7 +70,7 @@ def guide(services, tight: bool = False) -> str:
     if index is None or not index.notes:
         return ""
     how = recall.guide_for(recall.guide(index, chosen, recall.GUIDE_TIGHT if tight else recall.GUIDE_ROOM))
-    return f"{how}\n{HANDS_OFF}".strip()
+    return f"{how}\n{OWN + ' ' if services.config.get('knowledge.own', True) else ''}{HANDS_OFF}".strip()
 
 
 def for_prompt(services, kind: str, asked: str, messages: list[dict], tight: bool = False) -> tuple[str, str, list[Passage]]:

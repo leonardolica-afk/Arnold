@@ -27,7 +27,7 @@ import re
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from . import clock
 from .paths import data_dir
@@ -261,6 +261,7 @@ class MemoryStore:
         self.path = path or (data_dir() / ".Brain" / "arnold.db")
         self._max_bytes = int(max_bytes)       # 0: no cap
         self.meaning_changes = 0               # whoever keeps the meanings in memory reads them again when this moves
+        self.on_change: Callable[[], None] = lambda: None      # a fact, a rule or something left open came, changed or went (knowledge/own.py)
         self._after_pass: Optional[int] = None   # the size a finished pass left (the next one waits for growth)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(str(self.path))
@@ -299,6 +300,14 @@ class MemoryStore:
     def _set_meta(self, key: str, value: str) -> None:
         with self._db:
             self._db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (key, value))
+
+    def brain_id(self) -> str:
+        """A name for this one memory: its numbers mean nothing in another (``knowledge/own.py``)."""
+        mark = self._meta("brain.id")
+        if not mark:
+            mark = os.urandom(4).hex()
+            self._set_meta("brain.id", f"b{mark}")
+        return self._meta("brain.id")
 
     # -- events ---------------------------------------------------------------------------
     def append_event(self, kind: str, text: str = "", *, source: str = "chat", conversation_id: str = "",
@@ -502,6 +511,7 @@ class MemoryStore:
         """Something the owner still wanted to do or find out, and where it was said."""
         with self._db:
             self._db.execute("INSERT INTO threads(event_id, conversation_id, ts, text) SELECT id, conversation_id, ts, ? FROM events WHERE id = ?", (text.strip(), int(event_id)))
+        self.on_change()
 
     def threads(self, since: str = "", closed: bool = False) -> list[dict]:
         """What is still open, the newest first (``closed``: also what is not)."""
@@ -524,6 +534,7 @@ class MemoryStore:
     def close_thread(self, thread_id: int) -> None:
         with self._db:
             self._db.execute("UPDATE threads SET closed = 1 WHERE id = ?", (int(thread_id),))
+        self.on_change()
 
     def thread_named(self, thread_id: int) -> None:
         """It was brought up by itself: once is enough."""
@@ -583,6 +594,7 @@ class MemoryStore:
             if supersedes is not None and status == "accepted":      # (a proposed one replaces nothing until the owner says yes)
                 self._db.execute("UPDATE memories SET status = 'superseded', updated = ? WHERE id = ?",
                                  (stamp, supersedes))
+        self.on_change()
         return memory_id
 
     def add_sources(self, memory_id: int, sources: Iterable[int]) -> None:
@@ -602,10 +614,12 @@ class MemoryStore:
                     self._db.execute("UPDATE memories SET status = 'superseded', updated = ? WHERE id = ?", (now(), before["supersedes"]))
                 elif status == "rejected" and before["status"] == "accepted":      # undone: what it had replaced holds again
                     self._db.execute("UPDATE memories SET status = 'accepted', updated = ? WHERE id = ? AND status = 'superseded'", (now(), before["supersedes"]))
+        self.on_change()
 
     def edit_memory(self, memory_id: int, text: str) -> None:
         with self._db:
             self._db.execute("UPDATE memories SET text = ?, updated = ? WHERE id = ?", (text.strip(), now(), memory_id))
+        self.on_change()
 
     def memory(self, memory_id: int) -> Optional[dict]:
         row = self._db.execute(f"SELECT {_MEMORY_COLUMNS} WHERE m.id = ?", (memory_id,)).fetchone()
@@ -789,6 +803,7 @@ class MemoryStore:
             days = {moment.date().isoformat() for r in self._db.execute("SELECT DISTINCT ts FROM events WHERE conversation_id = ?", (conversation_id,)) if (moment := clock.parsed(r[0]))}
             self._db.executemany("DELETE FROM diary WHERE day = ? AND text <> ''", [(d,) for d in days])
             cur = self._db.execute("DELETE FROM events WHERE conversation_id = ?", (conversation_id,))
+        self.on_change()
         return cur.rowcount, len(orphaned)
 
     # -- one-time import --------------------------------------------------------------------

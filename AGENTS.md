@@ -102,6 +102,9 @@ Each step must end with:
   rule for colours that tell groups and kinds apart), `ui/knowledge_graph.py` (the map beside the note), `ui/map_look.py` (its appearance).
 - Since 0.101: `turn_prompt.py` (what a model is told in a turn: `system`, `beside`; taken out of `chat.py`). `Conversation.private` is a chat off the record:
   whatever writes into `.Brain` or makes something of a chat must look at it first (`tests/test_off_record.py`).
+- Since 0.116: `core/slots.py` (facts with one answer, and what the owner takes back), `knowledge/own.py` (the memory as notes in the vault's folder
+  `Arnold`, kept in step both ways), `knowledge/mend.py` (lines in the owner's notes that still say what was corrected). **Arnold writes by itself only in
+  that folder; anything in the owner's own notes, and any new note of theirs, waits for a yes.** `Note.kept` tells those notes: recall, review and the gate leave them out.
 - Since 0.102: `past/` (what was said in earlier chats: `search.py` decides whether a message asks for it and finds it, `turn.look` is the one entry the chat calls).
   An online model gets none of it unless `memory.past_api` is on, nor a reply that was made with it (`Conversation.context_messages(without_past=True)`).
 - Since 0.103: `core/evidence.py` (how each local reply came about, kept in `<data>/evidence` for finding faults; read it with `scripts/read_evidence.py`).

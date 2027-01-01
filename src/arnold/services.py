@@ -117,6 +117,8 @@ class Services(QObject):
         from .core.placer import Placer
         self.placer = Placer(self, self)                  # puts the big model back on the card when nobody waits
         self.placer.settled.connect(self.chat.model_is_back)
+        from .knowledge.own import OwnNotes
+        self.own_notes = OwnNotes(self.config, self.memory, self.knowledge, self)      # what it knows, as notes of its own in the vault
         from .past.keeper import Keeper
         self.keeper = Keeper(self, self)                  # goes over finished chats while nobody is there
         from .browser.controller import BrowserController
@@ -162,6 +164,7 @@ class Services(QObject):
         self.chat.message_added.connect(self._notice_chat)
         self.chat.memory_learned.connect(self._notice_memory)
         self.keeper.kept.connect(self._notice_kept)
+        self.own_notes.took.connect(self._notice_own)
         self.keeper.lasting.connect(lambda fact, chat: self._suggest_notes([fact], INFERRED, chat))
         self.chat.busy_changed.connect(lambda busy: None if busy else self.meaning.soon())
         self.knowledge.changed.connect(lambda _changes: self.meaning.soon())
@@ -208,15 +211,20 @@ class Services(QObject):
     def _notice_memory(self, changes: list) -> None:
         """ "Memory updated": what a message taught Arnold (core.learn), one notice per message."""
         words = {"added": "Remembered", "replaced": "Rule updated", "forgot": "Forgot"}
-        lines = [f"{words.get(c['action'], 'Remembered')}: {c['text']}" for c in changes]
+        lines = [f"{'Corrected' if c.get('old') else words.get(c['action'], 'Remembered')}: {c['text']}" for c in changes]
         self.notices.post(SUCCESS, "memory", "Memory updated", "\n".join(lines)[:600], target=TARGETS["memory"])
-        facts = [c["text"] for c in changes if c.get("action") == "added" and c.get("kind") == "semantic"]
+        facts = [c["text"] for c in changes if c.get("action") in ("added", "replaced") and c.get("kind") == "semantic"]
         self._suggest_notes(facts, TOLD, self.chat.conversation.id)
 
     def _notice_kept(self, facts: int, chats: int) -> None:
         if facts:
             self.notices.post(INFO, "memory", "Arnold went over your chats", f"{facts} new {'memory' if facts == 1 else 'memories'} from what you said in {chats} {'chat' if chats == 1 else 'chats'}. "
                               "Look at them on the Memory page; Forget takes one back.", target=TARGETS["memory"])
+
+    def _notice_own(self, added: int, changed: int, gone: int) -> None:
+        """The owner changed something in Arnold's notes: what became of it, so that nothing is forgotten unseen."""
+        words = [f"{n} {what}" for n, what in ((added, "learned"), (changed, "changed"), (gone, "forgotten")) if n]
+        self.notices.post(INFO, "memory", "Arnold read its notes", f"You changed them, so its memory followed: {', '.join(words)}.", target=TARGETS["memory"])
 
     def _suggest_notes(self, facts: list, how: str, source: str) -> None:
         self.knowledge.consider_later(facts, how, source, lambda n: self.notices.post(
@@ -491,5 +499,6 @@ class Services(QObject):
         self.vault.lock()
         self.runtime.shutdown()
         self.record.close()
+        self.own_notes.stop()
         self.knowledge.stop()
         self.memory.close()

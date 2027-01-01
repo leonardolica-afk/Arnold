@@ -440,7 +440,7 @@ ABILITIES: tuple[Ability, ...] = (
     _a("web", "I can search the web.", "turn on the Web search switch in the header, then ask, or say \u201csearch the web for \u2026\u201d.", _web),
     _a("browser", "I can do tasks on websites in a browser of my own.", "press the browser button beside the message, then Authorize and run.",
        _browser),
-    _a("notes", "I can read the user's notes and write new ones.", "say \u201cnote this\u201d, \u201ccreate me a note about \u2026\u201d or \u201cadd to my notes: \u2026\u201d.",
+    _a("notes", "I can read and write notes, the user's and my own.", "say \u201cnote this\u201d, \u201ccreate me a note about \u2026\u201d or \u201cadd to my notes: \u2026\u201d.",
        _notes),
     _a("vault", "I can keep personal details encrypted in a vault.", "type them on the Vault page, never in the chat.", _vault),
     _a("memory", "I can remember facts and rules the user tells me.", "say \u201cremember that \u2026\u201d or \u201calways \u2026\u201d; the Memory page lists them.",

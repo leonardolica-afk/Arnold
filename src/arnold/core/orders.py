@@ -18,6 +18,7 @@ from . import meant
 
 _F = re.I | re.U
 NOTE, DRAW, TALK = "note", "draw", "talk"
+MEND = "mend"                      # offered only: to change the owner's notes where they still say what was just corrected (knowledge/mend.py)
 SURE = 0.80                        # so much of its trust in one word, and it is done without asking back
 SURE_NOTE = 0.85                   # a note is written into the owner's files: a little more
 OFFER = 0.20                       # so much for a note or a drawing that was not done, and a button offers it
@@ -157,7 +158,7 @@ def verdict(share: dict[str, float]) -> Order:
 
 def said(offer: str, portuguese: bool) -> str:
     """The words a button under a reply says for the owner: the plain ones, which no rule doubts."""
-    return {NOTE: ("note this", "anota isso"), DRAW: ("draw it", "desenha isso")}[offer][portuguese]
+    return {NOTE: ("note this", "anota isso"), DRAW: ("draw it", "desenha isso"), MEND: ("yes, change my notes", "sim, muda minhas notas")}[offer][portuguese]
 
 
 # -- a note that was ordered in other words ----------------------------------------------------------------------------

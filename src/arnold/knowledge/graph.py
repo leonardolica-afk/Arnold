@@ -12,6 +12,7 @@ import random
 from collections import Counter
 from dataclasses import dataclass, field
 
+from . import own
 from .index import Index
 
 
@@ -58,21 +59,21 @@ class Graph:
 
 def groups(index: Index) -> dict[str, str]:
     with index.lock:
-        own = {p: WROTE for p, n in index.notes.items() if n.by_arnold}
-        notes = {p: n for p, n in index.notes.items() if p not in own}
+        mine = {p: WROTE for p, n in index.notes.items() if n.by_arnold}
+        notes = {p: n for p, n in index.notes.items() if p not in mine}
         if any(n.folder for n in notes.values()):
-            return {p: n.folder.split("/")[0] or "Top level" for p, n in notes.items()} | own
+            return {p: n.folder.split("/")[0] or "Top level" for p, n in notes.items()} | mine
         out = {p: len(index.outgoing(p)[0]) for p in notes}
         # the index note: one that says it is one, else the note with most links, if it leads to a good part of the vault
         hub = max(notes, key=lambda p: (str(notes[p].front.get("type", "")).lower() in ("index", "moc", "map"), out[p]), default="")
         if not hub or out[hub] < max(3, len(notes) // 3):
-            return {p: (n.tags[0] if n.tags else "Notes") for p, n in notes.items()} | own
+            return {p: (n.tags[0] if n.tags else "Notes") for p, n in notes.items()} | mine
         found = {hub: "Index"}
         for link in notes[hub].links:
             to = index.resolve(link.target, hub)
-            if to and to not in found and to not in own:
+            if to and to not in found and to not in mine:
                 found[to] = _heading_at(index, hub, link.start) or "Index"
-        return {p: found.get(p, "Other notes") for p in notes} | own
+        return {p: found.get(p, "Other notes") for p in notes} | mine
 
 
 def _heading_at(index: Index, path: str, at: int) -> str:
@@ -82,7 +83,8 @@ def _heading_at(index: Index, path: str, at: int) -> str:
 
 
 def build(index: Index, missing: bool = True, facts: list[tuple[int, str, str]] = ()) -> Graph:
-    """``facts``: (number, words, the note they belong to or "") of what Arnold learned by itself."""
+    """``facts``: (number, words, the note they belong to or "") of what Arnold learned by itself. The first page of its own notes, when there is one, is its
+    dot; until 0.116 it always was one without a note, which stood alone as long as Arnold had written nothing."""
     with index.lock:
         group, dots, at, lines = groups(index), [], {}, set()
         for p, n in sorted(index.notes.items()):
@@ -105,10 +107,17 @@ def build(index: Index, missing: bool = True, facts: list[tuple[int, str, str]] 
         out.append(Dot(p, n, g, weight[i], m, bool(note and note.by_arnold), note.confidence if note else "", index.stamps[p][0] / 1e9 if p in index.stamps else 0.0))
     graph = Graph(out, sorted(lines), [g for g, _n in sizes.most_common()])
     wrote = [i for i, d in enumerate(out) if d.own]
-    if out and (wrote or facts):
+    front = next((i for i, d in enumerate(out) if d.path == own.FRONT_PATH and d.own), -1)
+    if front >= 0:
+        graph.arnold = front
+        linked = {b for a, b in graph.lines if a == front} | {a for a, b in graph.lines if b == front}
+        graph.ties = [(front, i) for i in wrote if i != front and i not in linked]
+        graph.facts = [Fact(n, text, at.get(p, front)) for n, text, p in facts]
+    elif out and (wrote or facts):
         graph.arnold = len(out)
         out.append(Dot("", ARNOLD, "", len(wrote), own=True))
-        graph.ties = [(graph.arnold, i) for i in wrote]
+        home = own.hub(index)
+        graph.ties = [(graph.arnold, i) for i in wrote] or ([(graph.arnold, at[home])] if home in at else [])
         graph.facts = [Fact(n, text, at.get(p, graph.arnold)) for n, text, p in facts]
     return graph
 

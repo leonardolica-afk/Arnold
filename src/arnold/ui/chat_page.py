@@ -34,7 +34,7 @@ from ..visual.spec import VisualError, from_legacy_diagram
 from . import at_work, mdlite, motion, theme, visual_sketch
 from .animated import driver, ms, reduced_motion
 from .at_work import AtWork
-from ..knowledge import pictures
+from ..knowledge import gate, mend, pictures
 from .blocks import BlockView
 from .chrome import IconButton
 from .tuning import T
@@ -396,6 +396,9 @@ class MessageBubble(QFrame):
             self._set_earlier(message.get("past") or [] if content else [])
             self._set_choices(message.get("picks") or {} if content else {})
             offer = OFFERS.get(str(message.get("offer") or ""), "") if status == "ok" and not (message.get("offer") == "draw" and record) else ""
+            asked = (message.get("mend") or {}).get("places") or [] if status == "ok" and message.get("offer") == "mend" else []
+            offer = mend.button(asked) if asked else offer
+            self.offer.setToolTip(as_text("\n\n".join(f"{p[0].rsplit('/', 1)[-1].removesuffix('.md')}\nnow: {gate.plain(p[1])}\nthen: {gate.plain(p[2])}" for p in asked[:6])))
             self.offer.setText(offer)
             self.offer.setVisible(bool(offer))
             lines = [str(x) for x in (message.get("opener_lines") or []) if str(x).strip()]

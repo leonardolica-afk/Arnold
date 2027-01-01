@@ -72,6 +72,11 @@ class Note:
         return str(self.front.get("author") or "").strip().lower() == "arnold" or str(self.front.get("type") or "") == "inbox"
 
     @property
+    def kept(self) -> bool:
+        """Is it one of Arnold's own, which follow its memory (``knowledge/own.py``)?"""
+        return str(self.front.get("keeper") or "").strip().lower() == "arnold"
+
+    @property
     def updated(self) -> str:
         return str(self.front.get("updated") or self.front.get("created") or "")[:10]
 

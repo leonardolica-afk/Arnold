@@ -94,6 +94,7 @@ DEFAULTS: dict[str, Any] = {
         "core": True,                     # the reasoning model is given the passages a question needs (local models only)
         "cortex": True,                   # ... and the small model a shorter form of them
         "share_with_api": False,          # ... and an API model, when the profile may be shared with it too
+        "own": True,                      # Arnold keeps notes of its own in the folder "Arnold" of the vault (knowledge/own.py)
         "suggest": True,                  # what is learned in the chat is proposed for the vault (never written by itself)
         "always": "",                     # the note whose words go with every reply; "" = the one of type "interaction-guide"
         "pinned": [],                     # notes the owner pinned

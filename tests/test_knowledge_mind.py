@@ -140,6 +140,7 @@ def known(qapp, vault, tmp_path):
 
 
 def test_a_suggestion_is_written_only_after_a_yes(known, vault):
+    known.config.set("knowledge.own", False)                           # (with notes of its own, what has no place among the owner's stands there: test_own_notes)
     before = {p: p.read_bytes() for p in vault.rglob("*.md")}
     assert known.consider(["Has a parrot called Rio.", "Works daily with Blender and Krita.", "Password: hunter2hunter2"], gate.TOLD, "c1") == 1
     assert {p: p.read_bytes() for p in vault.rglob("*.md")} == before
@@ -151,6 +152,7 @@ def test_a_suggestion_is_written_only_after_a_yes(known, vault):
 
 
 def test_no_is_remembered_after_a_restart(known, tmp_path):
+    known.config.set("knowledge.own", False)
     known.consider(["Has a parrot called Rio."], gate.TOLD)
     known.dismiss(known.proposals()[0]["id"])
     known._waiting = None                                              # as after a start
@@ -322,7 +324,8 @@ def test_the_review_on_the_page(qapp, known, vault):
     page.resize(1200, 700)
     page.show()
     assert wait_until(qapp, lambda: page.whole.currentIndex() == 1, 3)
-    known.consider(["Asks for 5000 a month.", "Has a parrot called Rio."], gate.TOLD)
+    known.consider(["Asks for 5000 a month."], gate.TOLD)
+    known.consider(["Has a parrot called Rio."], gate.INFERRED)                      # it came up again and again: offered as a new note
     page.view.select("review")
     view = page.review
     assert wait_until(qapp, lambda: view.found is not None, 5)

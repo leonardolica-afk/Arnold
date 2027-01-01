@@ -369,6 +369,9 @@ class NoteText(QPlainTextEdit):
                     return
 
 
+_MARK = re.compile(r"(?<=\s)\^[\w-]+[ \t]*$", re.M)
+
+
 def _index(text: str, units: int) -> int:
     """A place in Qt's text (UTF-16) as a place in Python's."""
     return len(text.encode("utf-16-le", "surrogatepass")[:2 * units].decode("utf-16-le", "ignore"))
@@ -496,7 +499,7 @@ class Reader(ScrollColumn):
             marks.append((len(words), at))
         out.append(("text", words + text[at:]))
         places.append(marks)
-        return out
+        return [(kind, _MARK.sub(lambda m: " " * len(m.group()), part) if kind == "text" else part) for kind, part in out]      # ("^m12" at the end of a line, which Obsidian hides too)
 
     def _add_chips(self, note: N.Note) -> None:
         chips: list[QWidget] = []

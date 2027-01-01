@@ -445,15 +445,27 @@ CHAPTERS = (
           words="show updates news what is new pictures 0.111 0.112 0.113 0.114 sources mostrar novidades fotos", see=("part.record", "decision.own-record"), files=("src/arnold/record/news.py",),
           draw=(draw.versus("Asked for the updates", "The same question, before and now.", ["0.110", "0.111"], [("What I was given", "Two headlines, cut in half", "Every new entry, whole"), ("Counted from", "An old quote about a session", "The day we last spoke"), ("Who answers", "The big mind, after thinking", "The record, at once"), ("The pictures", "Whatever came near", "Those of the new versions")]),
                 lambda: anatomy.at("0.115"))),
+    Entry("chapter.own", "chapter", "Notes of my own", date="2027-01-01", version="0.116",
+          plain="My owner told me what they like best, and two days later told me that it had been a lie. I said that I had it. I did not: the old answer stood there, and the new one was never written down. "
+                "They also showed me a picture of our library. Every note was joined with the others, and I stood alone in a corner. "
+                "So I have a shelf of my own now. What I know about them stands there in plain lines, each with its day. They can cross out a line, and I forget it; or write one, and I know it. In their own notes I still ask first.",
+          deep="0.116: core/slots.py knows facts that have one answer and what a person takes back; core/learn.py puts the new answer in the old one's place. knowledge/mend.py finds the lines in the owner's notes that still say the old, and one yes changes them. "
+               "knowledge/own.py writes the memory as notes in the folder Arnold and reads the owner's changes back; a mark at the end of each line tells which memory it is.",
+          why="A memory that can only be looked at on a page of its own is not shared. And a memory that says yes and keeps the old answer is worse than one that forgets.",
+          cost="Two places hold the same thing and have to be kept in step. The memory stays the truth, and the notes follow it, except where my owner writes in them.",
+          words="own notes favorites folder arnold correct correction lied memory library map isolated 0.116 notas pr\u00f3prias corrigir favorito", see=("part.knowledge", "part.memory", "decision.only-your-words"),
+          files=("src/arnold/knowledge/own.py", "src/arnold/core/slots.py", "src/arnold/knowledge/mend.py"),
+          draw=(draw.versus("Whose notes are these?", "Two kinds of notes in one library.", ["Yours", "Mine"], [("Who writes", "You; I only after a yes", "I, by myself"), ("What is in them", "Whatever you like", "What I learned from you"), ("You change a line", "I read it so", "My memory changes too"), ("You take one out", "It is gone", "I forget it")]),
+                lambda: anatomy.at("0.116"))),
 )
 
 # the chapters on one line: a timeline holds 16 events, so older chapters that belong together share one
 AGES = (("The first sketch", ("chapter.sketch",)), ("Rebuilt, with a face and a voice", ("chapter.audit", "chapter.face")), ("Learning to draw", ("chapter.seeing",)),
         ("Knowing myself, reading the world", ("chapter.mirror", "chapter.world", "chapter.bugs")), ("Two minds, and how I got there", ("chapter.minds", "chapter.route")),
         ("A laboratory and good manners", ("chapter.lab", "chapter.manners")), ("My story, thinking in the open", ("chapter.record", "chapter.open")),
-        ("A new dress and smooth pictures", ("chapter.dress", "chapter.formulas", "chapter.pace")), ("My own books, and a folder we both read", ("chapter.books", "chapter.notes")),
+        ("A new dress and smooth pictures", ("chapter.dress", "chapter.formulas", "chapter.pace")), ("My own books, a folder we both read", ("chapter.books", "chapter.notes")),
         ("The right form for things", ("chapter.forms",)), ("My own clock, and a pen of my own", ("chapter.clock", "chapter.pen")), ("What I can do, and since when", ("chapter.honest",)),
-        ("Straight to the answer", ("chapter.direct",)), ("Putting right what was pointed at", ("chapter.pointed",)), ("What was said between us", ("chapter.recall",)), ("Show me", ("chapter.show",)))
+        ("Straight to the answer, and putting things right", ("chapter.direct", "chapter.pointed")), ("What was said between us", ("chapter.recall",)), ("Show me", ("chapter.show",)), ("Notes of my own", ("chapter.own",)))
 _EARLY = {"chapter.sketch": "An idea and four pages", "chapter.audit": "Rebuilt in two days", "chapter.face": "Eye, voice, notebook"}      # before there were versions
 
 

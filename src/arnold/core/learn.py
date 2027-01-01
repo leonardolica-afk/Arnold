@@ -9,7 +9,8 @@ Memory page shows them and one click forgets them. "Forget that …" rejects the
 
 Extraction is deterministic (patterns, English and Portuguese) and runs on this computer: no extra
 model request, nothing leaves the machine. Questions, hypotheticals and quoted or code text are
-skipped. A new rule that contradicts an older one ("always X" after "never X") supersedes it.
+skipped. A new rule that contradicts an older one ("always X" after "never X") supersedes it, and so does
+a new answer where there can be only one (``core/slots.py``: a favourite, a home, a name).
 
 The learned memories reach the model through ``prompt_section``, under the same gate as the private
 profile (local models always; API models only when the user allowed sharing the profile).
@@ -19,7 +20,8 @@ from __future__ import annotations
 import re
 from typing import Iterable, Optional
 
-from . import clock, meant
+from . import clock, meant, slots
+from .memory import holds_now, with_before
 
 MAX_LEN = 220
 MIN_LEN = 6
@@ -125,7 +127,7 @@ def _clauses(text: str) -> list[str]:
     return out
 
 
-_NO_FACT = re.compile(r"^(?:how|what|the way|it|that|this|these|those|your?|yours|como|isso|isto|o jeito|voc[eê]|seu|sua)\b", re.I)      # "I like how you explained it"
+_NO_FACT = re.compile(r"^(?:how|what|the way|(?:the|that|this) (?:\w+ )?ones?|it|that|this|these|those|your?|yours|como|isso|isto|o jeito|voc[eê]|seu|sua)\b", re.I)      # "I like how you explained it"
 
 
 def _clean(body: str) -> str:
@@ -141,9 +143,15 @@ def _rule_text(polarity: str, body: str, portuguese: bool) -> str:
 
 
 def extract(text: str) -> dict:
-    """{"rules": [(polarity, body, statement)], "facts": [statement], "forget": [phrase]} from one message."""
-    found = {"rules": [], "facts": [], "forget": []}
+    """{"rules": [(polarity, body, statement)], "facts": [statement], "forget": [phrase], "denied": [what has no such favourite], "untrue": [the facts
+    that were said because an earlier one was not so]} from one message."""
+    found = {"rules": [], "facts": [], "forget": [], "denied": [], "untrue": []}
+    lied = False                                       # "I lied. My favourite ...": it holds for what follows
     for clause in _clauses(text):
+        clause, back = slots.took_back(clause)
+        lied = lied or back
+        if not clause:
+            continue
         hit = False
         for pat in _FORGET:
             m = re.match(pat, clause, flags=re.I)
@@ -164,6 +172,14 @@ def extract(text: str) -> dict:
                 break
         if hit:
             continue
+        best = None if re.match(r"(?:please )?(?:remember|lembr|keep|bear|guard)", clause, re.I) else slots.favourite(clause)
+        if best is not None:
+            if best[0]:
+                found["facts"].append(best[0])
+                found["untrue"] += best[:1] if lied else []
+            else:
+                found["denied"].append(best[1])
+            continue
         for pat, template in _FACT_PATTERNS:
             m = re.match(pat, clause, flags=re.I)
             if m:
@@ -176,6 +192,7 @@ def extract(text: str) -> dict:
                     statement = template.format(*groups)
                     statement = statement[0].upper() + statement[1:]
                     found["facts"].append(statement.rstrip(".") + ".")
+                    found["untrue"] += found["facts"][-1:] if lied else []
                 break
     return found
 
@@ -214,7 +231,7 @@ def learn(store, text: str, event_id: Optional[int] = None, *, link_only: bool =
         return []
     sources = [event_id] if event_id else []
     current = store.memories(("accepted", "proposed"), 1000)
-    known = {_norm(m["text"]): m for m in current}
+    known = {_norm(holds_now(m["text"])): m for m in current}
     changes: list[dict] = []
     for phrase in ([] if link_only else found["forget"]):
         for m in store.search_memories(phrase, ("accepted", "proposed"), 3):
@@ -248,16 +265,66 @@ def learn(store, text: str, event_id: Optional[int] = None, *, link_only: bool =
     for statement in found["facts"]:
         if again(statement) or link_only:
             continue
-        mid = store.add_memory(statement, "semantic", sources=sources, status="accepted", origin="auto")
-        changes.append({"action": "added", "id": mid, "kind": "semantic", "text": statement})
+        untrue = statement in found["untrue"]
+        old = _in_its_place(current, statement, untrue)
+        kept = statement if not old or untrue else with_before(statement, _plainly(old[0]["text"]))      # (what was never so leaves no "before that")
+        mid = store.add_memory(kept, "semantic", sources=sources, status="accepted", origin="auto", supersedes=int(old[0]["id"]) if old else None)
+        for m in old[1:]:
+            store.set_memory_status(int(m["id"]), "superseded")
+        gone = {m["id"] for m in old}
+        current = [m for m in current if m["id"] not in gone] + [{"id": mid, "kind": "semantic", "text": kept}]
+        changes.append({"action": "replaced" if old else "added", "id": mid, "kind": "semantic", "text": statement, **({"old": holds_now(old[0]["text"])} if old else {})})
         known[_norm(statement)] = {"text": statement}
+    for what in [] if link_only else found["denied"]:
+        for m in _in_its_place(current, f"The user's favorite {what} is {what}.", True):
+            store.set_memory_status(int(m["id"]), "rejected")
+            changes.append({"action": "forgot", "id": m["id"], "kind": m["kind"], "text": holds_now(m["text"])})
     return changes
+
+
+def keep(store, statement: str, kind: str = "semantic") -> tuple[int, bool]:
+    """A fact or a rule the owner wrote down themself, in one of Arnold's notes: (its number, is it new?). It takes the place of what it answers anew."""
+    current = [m for m in store.memories(("accepted",), 2000) if m["kind"] == kind]
+    same = next((m for m in current if _norm(holds_now(m["text"])) == _norm(statement)), None)
+    if same is not None:
+        return int(same["id"]), False
+    old = _in_its_place(current, statement, False)
+    kept = with_before(statement, _plainly(old[0]["text"])) if old else statement
+    return store.add_memory(kept, kind, status="accepted", origin="user", supersedes=int(old[0]["id"]) if old else None), True
+
+
+def _in_its_place(current: list[dict], statement: str, untrue: bool) -> list[dict]:
+    """The facts that answer the same question as ``statement``, where there is one answer (``slots``), the newest first."""
+    place = slots.slot(statement)
+    if place is None or place.many and not untrue:
+        return []
+    return [m for m in current if m["kind"] == "semantic" and place.same(slots.slot(holds_now(m["text"])))]
+
+
+def _plainly(text: str) -> str:
+    """An old favourite in one form: "The user likes lemons, they are my favorite froit." as "The user's favorite froit is lemons."."""
+    place = slots.slot(holds_now(text))
+    return f"The user's favorite {place.of} is {place.value}." if place is not None and place.kind == "favorite" and re.search(r"\b(?:my|minha|meu)\b", text, re.I) else text
+
+
+_OF_MINE = re.compile(r"\b(?:my|mine|meu|minha|i (?:like|love|hate|prefer|live|work|am|have)|(?:eu )?(?:gosto|moro|trabalho|prefiro|tenho|sou))\b", re.I)
+
+
+def nothing_saved(text: str) -> str:
+    """For the reply to a message that takes something about its writer back, when no memory was changed by it: "got it" was said then, and
+    the old one stayed (0.115)."""
+    for clause in _clauses(text):
+        rest, back = slots.took_back(clause)
+        if back and _OF_MINE.search(rest or text):
+            return ("[The user takes something back. Nothing in your lasting memory was changed by this message: if it is about them, say that you take it so in this "
+                    "conversation and will go over it later, and never that it is saved.]")
+    return ""
 
 
 def saved_note(changes: list[dict]) -> str:
     """For the reply to the message that taught these changes: what was just saved or removed, so it neither
     says it cannot keep a rule it keeps nor promises to remember what was not saved."""
-    saved = [c["text"] for c in changes if c.get("action") in ("added", "replaced")]
+    saved = [c["text"] + (" (in place of what you remembered before)" if c.get("old") else "") for c in changes if c.get("action") in ("added", "replaced")]
     gone = [c["text"] for c in changes if c.get("action") == "forgot"]
     parts = []
     if saved:

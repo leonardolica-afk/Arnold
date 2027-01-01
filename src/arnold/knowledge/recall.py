@@ -144,7 +144,7 @@ def find(index: Index, asked: str, room: int = CORE_ROOM, own_name: str = "Arnol
         scored = []
         for (path, n), hit in by_place.items():
             note = index.notes.get(path)
-            if note is None or n >= max(1, len(note.sections)) or not note.sections or str(note.front.get("type", "")).lower() in GUIDE:
+            if note is None or note.kept or n >= max(1, len(note.sections)) or not note.sections or str(note.front.get("type", "")).lower() in GUIDE:
                 continue
             section = note.sections[n]
             if _only_links(section) or not section.text.strip():
@@ -186,7 +186,7 @@ def at(index: Index, places: Iterable[str], room: int) -> list[Passage]:
         for place in places:
             path, _hash, n = place.rpartition("#")
             note = index.notes.get(path)
-            if note is None or int(n) >= len(note.sections) or left < 160 or str(note.front.get("type", "")).lower() in GUIDE:
+            if note is None or note.kept or int(n) >= len(note.sections) or left < 160 or str(note.front.get("type", "")).lower() in GUIDE:
                 continue
             got = _passage(note, note.sections[int(n)], min(left, 700))
             if got.text:
@@ -208,7 +208,7 @@ def _portrait(index: Index, room: int) -> list[Passage]:
         for note in sorted(index.notes.values(), key=rank):
             if left < 160 or len(out) >= 8:
                 break
-            if str(note.front.get("type", "")).lower() in GUIDE or not note.front.get("type"):
+            if note.kept or str(note.front.get("type", "")).lower() in GUIDE or not note.front.get("type"):      # (Arnold's own say what its memory brings anyway)
                 continue
             section = next((s for most in (12, 5) for s in note.sections if len(s.text.split()) > most and not _only_links(s)), None)
             if section is not None:

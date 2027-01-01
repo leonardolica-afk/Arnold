@@ -365,7 +365,7 @@ def _knowledge_node(services) -> Node:
                 {"page": "knowledge", "action": "Open Knowledge"},
                 facts=[("Read by", readers), ("Folder", index.files.root.name), ("Suggestions", str(waiting) if waiting else "none"), ("Last turn", f"{len(given)} given" if given else "nothing given")],
                 toggles=[("The big model reads it", "knowledge.core", True, False), ("The small model reads it, for its first take", "knowledge.cortex", True, False),
-                         ("Suggest what I say as new notes", "knowledge.suggest", True, False), ("API models too, when I share my profile", "knowledge.share_with_api", True, False)],
+                         ("Arnold keeps notes of its own", "knowledge.own", True, False), ("Suggest what I say as new notes", "knowledge.suggest", True, False), ("API models too, when I share my profile", "knowledge.share_with_api", True, False)],
                 actions=[("Review", {"page": "knowledge", "section": "review"})], lists=[("Given to the last turn", given)] if given else [],
                 beside=("cortex", small and bool(cfg.get("cortex.enabled", True))))
 

@@ -1,5 +1,21 @@
 # Status
 
+## Checkpoint 2027-01-01 (di): 0.116 pre-alpha — notes of my own
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window.** Design: `docs/superpowers/specs/2027-01-01-arnolds-own-notes-design.md`.
+
+| item | result |
+|---|---|
+| The request | Arnold makes knowledge of its own; a corrected favourite becomes a memory and a line in a note; its dot on the map is joined with the rest |
+| The owner's rule | its own folder without asking, by subject; the owner's notes, and new ones for them, only after a yes; a correction goes through both |
+| Cause of the lost correction | a favourite was learned only where the sentence began with it, and a told fact never replaced an older one; the reply said "got it" all the same |
+| New | `core/slots.py`, `knowledge/own.py`, `knowledge/mend.py`; `MemoryStore.on_change` and `brain_id`; `Files.forget_versions`; switch `knowledge.own` (Overview) |
+| Changed | a told fact that belongs to none of the owner's notes is no suggestion any more (three older tests say so now: two run with the switch off, one offers a new note) |
+| Real models, invented person, nine messages | correction kept, the line in a note changed after "yes", the next question answered right. Two faults found and mended: "winter, not autumn" was kept whole; "can you keep notes of your own?" ordered a note |
+| Tests | New: `test_corrections.py`, `test_own_notes.py` |
+| Full suite | 6878 of 6878, 116 s (`scripts/run_tests.py`) |
+| Known limits | an old answer in the other language is not found in the owner's notes; a taste ("I like tea") has no single answer and is not replaced |
+
 ## Checkpoint 2026-12-31 (dh): 0.115 pre-alpha — a letter that is true again
 
 **Status: completed; the work branch is pushed at the owner's request.** Nothing in the program changed.

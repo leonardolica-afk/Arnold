@@ -133,8 +133,8 @@ class Files:
         except FileNotFoundError:
             raise VaultError("This note does not exist any more.") from None
 
-    def write(self, rel: str, text: str, expect: Optional[str]) -> Text:
-        """Write a note. ``expect``: the digest of the version it is based on; None: the note must not exist yet."""
+    def write(self, rel: str, text: str, expect: Optional[str], keep: bool = True) -> Text:
+        """Write a note. ``expect``: the digest of the version it is based on; None: the note must not exist yet. ``keep``: the version before."""
         path = self.note_path(rel)
         with self.lock:
             old = self.read(rel) if path.exists() else None
@@ -150,7 +150,8 @@ class Files:
             if old is not None:
                 if digest(raw) == old.digest:
                     return old
-                self._keep(rel, path)
+                if keep:
+                    self._keep(rel, path)
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(f".{path.stem[:40]}.{os.getpid()}-{threading.get_ident()}.tmp")
             try:
@@ -237,6 +238,11 @@ class Files:
         shutil.copyfile(path, shelf / f"{time.time_ns()}.md")
         for old in sorted(shelf.glob("*.md"))[:-KEEP]:
             old.unlink(missing_ok=True)
+
+    def forget_versions(self, rel: str) -> None:
+        """What is forgotten stands in no earlier version either."""
+        for _when, file in self.versions(rel):
+            file.unlink(missing_ok=True)
 
     def follow(self, rel: str, to: str) -> None:
         """The earlier versions of a note go with its new name."""

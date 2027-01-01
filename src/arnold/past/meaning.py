@@ -400,7 +400,7 @@ class Meaning(QObject):
         here = vault is not None and vault.ready and vault.index is not None
         if here:
             with vault.index.lock:
-                texts.update({(NOTE, f"{n.path}#{i}"): f"{n.name}. {x.heading}. {x.text}" for n in vault.index.notes.values() for i, x in enumerate(n.sections) if len(x.text.split()) >= 3})
+                texts.update({(NOTE, f"{n.path}#{i}"): f"{n.name}. {x.heading}. {x.text}" for n in vault.index.notes.values() if not n.kept for i, x in enumerate(n.sections) if len(x.text.split()) >= 3})
         kept = store.meaning_marks((FACT, NOTE))
         gone = [k for k in kept if k not in texts and (k[0] == FACT or here or not self.s.config.get("knowledge.path", ""))]
         if gone:
