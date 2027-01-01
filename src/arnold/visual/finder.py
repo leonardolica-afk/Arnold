@@ -47,12 +47,19 @@ class Found:
     near: list = field(default_factory=list)
     respelled: bool = False
     error: str = ""
+    source: str = "Wikipedia"       # who has the picture; another than Wikipedia knows it by its title ``named`` only (sources.py)
+    named: str = ""
+    credit: str = ""
+    asked: list = field(default_factory=list)        # the other places that were asked
+    first: str = ""                 # what Wikipedia had: "none", "bare", "error"
     guess: bool = False             # no title says what was asked for, and this one comes nearest: shown, and called a guess
     step: str = ""                  # which of the three ways found it
 
     def record(self) -> dict:
         """What is kept with the reply: a later question about the picture is answered from it."""
-        out = {"subject": self.subject, "state": self.state, "titles": [self.title] if self.state == "shown" else []}
+        out = {"subject": self.subject, "state": self.state, "titles": [self.named or self.title] if self.state == "shown" else []}
+        if self.named:
+            out["source"] = self.source
         if self.guess:
             out["guess"] = True
         if self.near and self.state != "shown":
@@ -259,7 +266,31 @@ def _find(subject: str, lang: str, avoid: tuple, open_url: Optional[Callable], r
     return out
 
 
-def look(subject: str, langs: tuple = ("en",), avoid: tuple = ()) -> Found:
+def look(subject: str, langs: tuple = ("en",), avoid: tuple = (), reach: str = "", known: bool = False) -> Found:
+    """Wikipedia first. It has no picture, or does not answer: the places of ``reach`` (``sources.OPEN``, ...; "" = none) are asked, by the
+    name the article has if there is one. ``known``: only for what has an article."""
+    from . import sources
+
+    found = _wikipedia(subject, langs, avoid)
+    if found.state == "shown" or not reach or known and found.state != "bare":
+        return found
+    photo, asked = sources.find(re.sub(r"\s*\(.*?\)$", "", found.title) or subject, reach, avoid)
+    if photo is None:
+        return replace(found, asked=asked)
+    return replace(found, state="shown", first=found.state, error="", raw=photo.raw, named=photo.name, credit=photo.credit, source=photo.source, asked=asked, step=f"{found.step or 'title'} at {photo.source}")
+
+
+def another(subject: str, avoid: tuple, reach: str) -> Found:
+    """One more picture of the same, after one was shown: Wikipedia has only the one, so the other places are asked at once."""
+    from . import sources
+
+    photo, asked = sources.find(re.sub(r"\s*\(.*?\)$", "", subject), reach, avoid)
+    if photo is None:
+        return Found("none", subject, asked=asked, first="more")
+    return Found("shown", subject, subject, raw=photo.raw, named=photo.name, credit=photo.credit, source=photo.source, asked=asked, first="more", step=f"another at {photo.source}")
+
+
+def _wikipedia(subject: str, langs: tuple, avoid: tuple) -> Found:
     """``find`` in the Wikipedia of the words asked in, then in the one of the settings ("Cristo Redentor" is an article of the
     Portuguese one only)."""
     first = None

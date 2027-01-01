@@ -51,7 +51,13 @@ _YOU_NOT = re.compile(r"\byou\s+(?:did(?:n'?t| not)|never|have(?:n'?t| not))\b|\
 _WRONG = re.compile(
     rf"\bwrong\b.{{0,20}}\b(?:{_PIC}|one|person|guy|man|woman|thing)\b|\b{_PIC}\b.{{0,24}}\b(?:wrong|errad[ao]s?)\b"
     r"|\b(?:that|this|it|he|she|these|those)(?:'?s| is|'?re| are)?\s*(?:not|n'?t)\s+(?:him|her|it|them|the (?:right|same)|who|what i)\b"
+    rf"|\b(?:not|n'?t) the right (?:{_PIC}|one)\b|\bn[a\u00e3]o [e\u00e9] a (?:foto|imagem) cert[ao]\b"
     r"|\bn[a\u00e3]o [e\u00e9] (?:el[ea]|ess[ea]|isso)\b|\b(?:pessoa|foto|imagem) errada\b", re.I)
+# right after a picture: the same again, only not that one
+_ANOTHER = re.compile(
+    r"(?:(?:no|nope|nah|not (?:that|this)(?: one)?|n[a\u00e3]o(?: ess[ea])?|ok(?:ay)?|nice|good|great|thanks|legal|hmm*|and|now|e)[\s,.!]+)*(?:(?:can|could) (?:you|i) |please |(?:voc[e\u00ea] )?pode )?"
+    r"(?:(?:show|give|find|get|bring)(?: me)?|try|see|let me see|i want(?: to see)?|me (?:mostra|mostre|d[a\u00e1])|mostra[r]?|mostre|quero(?: ver)?|procur[ae])?\s*"
+    rf"(?:another|a different|one more|(?:uma )?outra|mais uma)(?:\s+(?:one|{_PIC}))?(?:\s+(?:of (?:it|him|her|them|that)|dele|dela|disso))?(?:[\s,]+(?:please|por favor|then|instead))?[\s.!?]*", re.I)
 _WHY = re.compile(r"\b(?:why|how come|how (?:did|could|can|does|is) (?:that|this|it|you)|explain|expla\w*|what (?:happened|went wrong)"
                   r"|come to happen|por ?qu[e\u00ea]|como (?:isso|foi que)|expli\w+|o que (?:houve|aconteceu))\b", re.I)
 _GAVE = re.compile(r"\b(?:you|voc[e\u00ea])\s+(?:gave|showed|show|give|pick|choose|chose|have shown|have given|picked|sent|put|displayed|mostrou|deu|mandou|colocou)\b", re.I)
@@ -116,6 +122,7 @@ class Wish:
     subject: str = ""
     again: bool = False            # the last look brought nothing, or the wrong one
     wrong: bool = False
+    another: bool = False          # one was shown: the same again in another picture
     pointed: bool = False          # the words were "him", "it": the conversation said whom
     rest: str = ""                 # what else the message asks for: a model answers that
     notes: bool = False            # "... in my notes": never from the web
@@ -205,6 +212,16 @@ def record_of(message: Optional[dict]) -> Optional[dict]:
     return None
 
 
+def _same_one(record: dict) -> str:
+    """Whom or what a look was of: the article it came to. The title of a picture from another place is no name."""
+    return record["subject"] if record.get("source") or record.get("state") != "shown" else (record.get("titles") or [record["subject"]])[0]
+
+
+def titles_shown(messages: list) -> tuple:
+    """Every picture of this conversation that came from a look."""
+    return tuple(dict.fromkeys(t for m in messages for t in (record_of(m) or {}).get("titles") or []))
+
+
 def last_look(messages: list, replies: int = 3) -> Optional[dict]:
     """The newest look among the last few replies."""
     said = [m for m in messages if m.get("role") == "assistant"][-replies:]
@@ -245,7 +262,7 @@ def whom(messages: list, back: int = 4) -> str:
         reply = replies.get(id(q)) or {}
         said, record = str(reply.get("content") or ""), record_of(reply)
         if record and not points(record["subject"]):
-            return (record.get("titles") or [record["subject"]])[0] if record.get("state") == "shown" else record["subject"]
+            return _same_one(record)
         asked = _named_by(str(q.get("content") or ""))
         if asked and not (_FRONT.match(asked) and asked[asked.find(" ") + 1:][:1].islower() and _name_in(said)):
             return respell(asked, said) or asked
@@ -296,6 +313,8 @@ def _read(text: str, messages: Optional[list] = None) -> Optional[Wish]:
             name = whom(messages)
             return Wish("look", name, pointed=True, rest=rest, looks=got[1]) if name else None if got[1] else Wish("whom", rest=rest)
         return Wish("look", subject, rest=rest, looks=got[1])
+    if just is not None and just.get("state") == "shown" and _ANOTHER.fullmatch(spoken.strip()):
+        return Wish("look", _same_one(just), another=True)
     after = _next(said, just) if just is not None else None
     if after is not None:
         return after
@@ -391,6 +410,8 @@ def _or(names: list[str], pt: bool) -> str:
 def words_for(wish: Wish, found, pt: bool = False) -> str:
     """The reply to a look, made of what was found (``finder.Found``) and of nothing else."""
     title, near = found.title, _or(found.near[:3], pt)
+    if found.state == "shown" and found.named:
+        return _from_elsewhere(wish, found, pt) + ((f" Ou voc\u00ea quis dizer {near}?" if pt else f" Or did you mean {near}?") if near else "")
     if found.state == "shown" and found.guess:
         what = f"**{title}**" + (f" ({found.about})" if found.about else "")
         return (f"N\u00e3o tenho certeza de quem ou do que \u00e9 \u201c{wish.subject}\u201d. Meu palpite: {what}." if pt else f"I'm not sure what you mean by \u201c{wish.subject}\u201d. My guess: {what}.")
@@ -406,19 +427,51 @@ def words_for(wish: Wish, found, pt: bool = False) -> str:
     if found.state == "error":
         return (f"N\u00e3o consegui trazer uma foto de {name}: {found.error} Nada est\u00e1 sendo mostrado." if pt else
                 f"I could not get a picture of {name}: {found.error} Nothing is shown.")
+    if found.first == "more":
+        return (f"N\u00e3o achei outra imagem de {name}" + (f" em {_or(found.asked, pt)}." if found.asked else ".") if pt else
+                f"I found no other picture of {name}" + (f" on {_or(found.asked, pt)}." if found.asked else "."))
     if found.state == "bare":
         return (f"A Wikip\u00e9dia tem um artigo sobre {title}, mas sem uma imagem livre que eu possa mostrar." if pt else
-                f"Wikipedia has an article on {title}, but no free picture in it that I could show.")
+                f"Wikipedia has an article on {title}, but no free picture in it that I could show.") + _nor_there(found, pt)
     if pt:
-        return f"N\u00e3o achei na Wikip\u00e9dia um artigo que corresponda a {name}, ent\u00e3o n\u00e3o mostro nada." + (
+        return f"N\u00e3o achei na Wikip\u00e9dia um artigo que corresponda a {name}, ent\u00e3o n\u00e3o mostro nada." + _nor_there(found, pt) + (
             f" Voc\u00ea quis dizer {near}?" if near else " Como se escreve o nome completo?")
-    return f"I found no Wikipedia article that fits {name}, so I show nothing rather than a guess." + (
+    return f"I found no Wikipedia article that fits {name}, so I show nothing rather than a guess." + _nor_there(found, pt) + (
         f" Did you mean {near}?" if near else " What is the full name?")
 
 
-def picks(near: list[str], pt: bool = False) -> dict:
-    """The other names, to be clicked under the reply."""
-    return {"lead": "Ou quis dizer:" if pt else "Or did you mean:", "items": [{"label": n, "say": f"Me mostra uma foto de {n}" if pt else f"Show me a picture of {n}"} for n in near[:3]]}
+def _from_elsewhere(wish: Wish, found, pt: bool) -> str:
+    """A picture that only its title speaks for: why it is not Wikipedia's, whose it is, and how sure that makes it."""
+    name = found.title or wish.subject
+    if pt:
+        why = {"bare": f"A Wikip\u00e9dia tem um artigo sobre {name}, mas sem imagem livre.", "error": "A Wikip\u00e9dia n\u00e3o respondeu agora."}.get(
+            found.first, f"A Wikip\u00e9dia n\u00e3o tem um artigo chamado \u201c{name}\u201d.")
+        if found.first == "more":
+            return f"Aqui est\u00e1 outra, de {found.source}, com o t\u00edtulo \u201c{found.named}\u201d. Escolhi pelo t\u00edtulo e n\u00e3o vi o que h\u00e1 nela."
+        return f"{why} Esta imagem \u00e9 de {found.source}, com o t\u00edtulo \u201c{found.named}\u201d. Escolhi pelo t\u00edtulo e n\u00e3o vi o que h\u00e1 nela" + (
+            "." if found.first == "bare" else ", ent\u00e3o \u00e9 um palpite.")
+    why = {"bare": f"Wikipedia has an article on {name}, but no free picture.", "error": "Wikipedia did not answer just now."}.get(
+        found.first, f"Wikipedia has no article called \u201c{name}\u201d.")
+    if found.first == "more":
+        return f"Here is another one, from {found.source}, with the title \u201c{found.named}\u201d. I chose it by that title and have not seen what is in it."
+    return f"{why} This one is from {found.source}, with the title \u201c{found.named}\u201d. I chose it by that title and have not seen what is in it" + (
+        "." if found.first == "bare" else ", so take it as a guess.")
+
+
+def _nor_there(found, pt: bool) -> str:
+    """The other places that had none either."""
+    if not found.asked:
+        return ""
+    return f" Em {_or(found.asked, pt)} tamb\u00e9m n\u00e3o h\u00e1 uma com esse nome." if pt else f" There is none of that name on {_or(found.asked, pt)} either."
+
+
+def picks(near: list[str], pt: bool = False, another: bool = False) -> dict:
+    """The other names, to be clicked under the reply. ``another``: and another picture of the same."""
+    items = [{"label": n, "say": f"Me mostra uma foto de {n}" if pt else f"Show me a picture of {n}"} for n in near[:3]]
+    if another:
+        items.append({"label": "Outra imagem", "say": "Me mostra outra imagem"} if pt else {"label": "Another picture", "say": "Show me another picture"})
+    lead = ("Ou quis dizer:" if pt else "Or did you mean:") if near else "N\u00e3o \u00e9 essa?" if pt else "Not the one?"
+    return {"lead": lead, "items": items}
 
 
 def whom_words(pt: bool = False) -> str:
@@ -430,6 +483,11 @@ def why_words(record: dict, pt: bool = False) -> str:
     """What happened with the last pictures, from the record of that look."""
     subject, titles = record.get("subject", ""), [t for t in record.get("titles") or [] if t]
     names = ", ".join(f"\u201c{t}\u201d" for t in titles)
+    place = record.get("source") or ""
+    if record.get("state") == "shown" and titles and place:
+        return (f"Procurei \u201c{subject}\u201d e mostrei uma imagem de {place} com o t\u00edtulo {names}. Escolho pelo t\u00edtulo e n\u00e3o vejo o que h\u00e1 na foto; se ela n\u00e3o for a certa, diga e eu procuro outra." if pt else
+                f"I looked up \u201c{subject}\u201d and showed a picture from {place} with the title {names}. I choose by the title and do not see what is in the picture; "
+                "if it is the wrong one, say so and I'll look for another.")
     if record.get("state") == "shown" and titles:
         return (f"Procurei \u201c{subject}\u201d na Wikip\u00e9dia e mostrei a imagem principal de: {names}. Escolho pelo nome do artigo, n\u00e3o vejo o que h\u00e1 na foto; "
                 "se o nome procurado estava errado, a foto tamb\u00e9m. Diga o nome completo e eu procuro de novo." if pt else
@@ -444,6 +502,9 @@ def note_for(wish: Wish, found) -> str:
     """What a model is told before it answers the rest of the message: only what is there."""
     if found.state == "shown":
         about = f" ({found.about})" if found.about else ""
+        if found.named:                                  # (its title was written by a stranger: the model does not get it)
+            return (f"[Beside this reply Arnold is showing one photo it found for \u201c{wish.subject}\u201d on {found.source}, chosen by its title, so it may be the wrong one; say so in a few "
+                    "words. The user sees it already; never say that you cannot show pictures, and do not describe what is in it: you have not seen it. Answer the rest of the message.]")
         if found.guess:
             about += f". It is a guess: the user wrote \u201c{wish.subject}\u201d, so begin by saying whom or what you took it for"
         return (f"[Beside this reply Arnold is showing one photo: the lead picture of the Wikipedia article \u201c{found.title}\u201d{about}. The user sees it already; "
@@ -465,8 +526,8 @@ def private(subject: str) -> bool:
 
 def private_words(subject: str, pt: bool = False) -> str:
     whose = f"\u201c{subject}\u201d"
-    return (f"N\u00e3o tenho uma foto de {whose}: as fotos v\u00eam da Wikip\u00e9dia e das suas notas, e nenhuma nota tem essa." if pt else
-            f"I have no picture of {whose}: pictures come from Wikipedia and from your notes, and no note has one.")
+    return (f"N\u00e3o tenho uma foto de {whose}: fotos de pessoas v\u00eam da Wikip\u00e9dia, de cole\u00e7\u00f5es livres e das suas notas, e nenhuma nota tem essa." if pt else
+            f"I have no picture of {whose}: pictures of people come from Wikipedia, free collections and your notes, and no note has one.")
 
 
 def no_note_words(subject: str, pt: bool = False) -> str:
@@ -480,12 +541,17 @@ def described(subject: str) -> bool:
 
 def again_words(record: dict, pt: bool = False) -> str:
     title = (record.get("titles") or [record.get("subject", "")])[0]
+    if record.get("source"):
+        return (f"A imagem \u00e9 \u201c{title}\u201d, de {record['source']}. Coloquei no palco de novo." if pt else
+                f"The picture is \u201c{title}\u201d, from {record['source']}. I've put it on the stage again.")
     return (f"A imagem \u00e9 a do artigo \u201c{title}\u201d da Wikip\u00e9dia. Coloquei no palco de novo." if pt else
             f"The picture is the one of the Wikipedia article \u201c{title}\u201d. I've put it on the stage again.")
 
 
 def after_line(found, pt: bool = False) -> str:
     """Arnold's line under a reply whose picture was looked for after it."""
+    if found.state == "shown" and found.named:
+        return f"(A imagem ao lado, escolhida pelo t\u00edtulo: {found.named}, de {found.source}.)" if pt else f"(The picture beside this, chosen by its title: {found.named}, from {found.source}.)"
     if found.state == "shown":
         return f"(A imagem ao lado: {found.title}, da Wikip\u00e9dia.)" if pt else f"(The picture beside this: {found.title}, from Wikipedia.)"
     return (f"(N\u00e3o achei uma imagem de {found.subject} que eu possa mostrar.)" if pt else

@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.112"
+VERSION = "0.113"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-31"
 
@@ -25,6 +25,14 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.113", "2026-12-31", [
+        "Pictures come from more places: when Wikipedia has none or does not answer, Wikimedia Commons and Openverse are asked. Author and licence stand under the picture (visual/sources.py)",
+        "Settings, Voice & appearance, \"Where pictures come from\": the free collections, Wikipedia and Commons only, or any website",
+        "\"Show me another one\" after a picture brings a different picture of the same thing, also by a click under the reply",
+        "A picture that only its title speaks for is called a guess, and the reply names the place and the title",
+        "A page cannot send the look for a picture into the home network, a file has to be a photograph, and a stranger's title cannot give orders (tests/test_attacks.py)",
+        "Fixed: \"that is not the right picture\" is understood as a wrong one",
+    ]),
     ("0.112", "2026-12-31", [
         "\"Can you show me Mary Shelley?\" brings a photograph without the word picture: somebody or something a camera can see is shown, everything else is drawn as before (visual/photos.py)",
         "A misspelled name gets the picture that comes nearest, called a guess, with the other names under the reply to click (visual/finder.py)",
@@ -1111,7 +1119,7 @@ CAN = [
     "leave a chat out of its memory: a chat off the record is not remembered, learned from or summed up (History, at the top of the chat)",
     "keep pictures in the notes: pasted, dropped, from a file, a piece of the screen or Wikipedia, with their source under them; show them in the chat and on the stage, "
     "and keep a picture or a drawing of a reply in a note",
-    "show pictures from Wikimedia Commons while Web search is on, and generate images when a stable-diffusion.cpp model is set up",
+    "show pictures from Wikipedia and free collections (or any website, if allowed) while Web search is on, and generate images when a stable-diffusion.cpp model is set up",
     "answer small talk and simple questions at once with a small local model (the Conversational Cortex), and on a harder "
     "one give its first take while the big model works on the full answer; sums, conversions and the time need no model",
     "stop thinking when it takes too long or when the user presses Answer now, and answer with what there is",

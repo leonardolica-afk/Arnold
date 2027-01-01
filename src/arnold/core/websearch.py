@@ -166,11 +166,12 @@ def _default_open(request: urllib.request.Request, timeout: float, own: str = ""
     return _open(request, timeout, MAX_PAGE_BYTES, _NoRedirectToPrivate(), own)[:3]
 
 
-def open_whole(request: urllib.request.Request, timeout: float, most: int, hosts: tuple) -> tuple[int, str, bytes]:
-    """A file that is of no use in part (a photograph), from ``hosts`` and nowhere else: all of it, or ``URLError``."""
-    if host_name(request.full_url) not in hosts:
+def open_whole(request: urllib.request.Request, timeout: float, most: int, hosts: Optional[tuple]) -> tuple[int, str, bytes]:
+    """A file that is of no use in part (a photograph), from ``hosts`` and nowhere else: all of it, or ``URLError``. ``hosts`` None: from
+    any public address, which only ``visual/sources.py`` asks for, with the owner's leave."""
+    if hosts is not None and host_name(request.full_url) not in hosts or hosts is None and not public_url(request.full_url):
         raise urllib.error.URLError("this host is not asked for files")
-    status, kind, body, said = _open(request, timeout, most + 1, _NoOtherHost(hosts))
+    status, kind, body, said = _open(request, timeout, most + 1, _NoOtherHost(hosts) if hosts is not None else _NoRedirectToPrivate())
     if len(body) > most:
         raise urllib.error.URLError("the file is too large")
     if said >= 0 and len(body) != said:
@@ -1107,13 +1108,14 @@ REFUSAL_PAUSE_S = 15 * 60
 _refused_until = 0.0
 
 
-def _web_results(query: str, lang: str, open_url: Opener) -> tuple[list[Result], int]:
+def _web_results(query: str, lang: str, open_url: Opener, careful: bool = False) -> tuple[list[Result], int]:
+    """``careful``: the search engine leaves out what is not for children (a picture is shown, not only read)."""
     global _refused_until
     import time
 
     if time.monotonic() < _refused_until:
         return [], 202
-    data = urllib.parse.urlencode({"q": query, "kl": "wt-wt" if lang == "en" else f"{lang}-{lang}"}).encode()
+    data = urllib.parse.urlencode({"q": query, "kl": "wt-wt" if lang == "en" else f"{lang}-{lang}", **({"kp": "1"} if careful else {})}).encode()
     req = urllib.request.Request(WEB_SEARCH_URL, data=data, headers={
         "User-Agent": BROWSER_UA, "Accept-Language": f"{lang},en;q=0.8",
         "Content-Type": "application/x-www-form-urlencoded"})

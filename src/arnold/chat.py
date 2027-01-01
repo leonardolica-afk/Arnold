@@ -1004,7 +1004,7 @@ class ChatSession(QObject):
                     self.turn_ended.emit()
                     self.busy_changed.emit(False)
 
-        self._find_picture(wish.subject, (), looked, looks_portuguese_text(text), PEEK_LIMIT_S)
+        self._find_picture(wish.subject, (), looked, looks_portuguese_text(text), PEEK_LIMIT_S, known=True)
         self.busy_changed.emit(True)
         return True
 
@@ -1392,7 +1392,7 @@ class ChatSession(QObject):
         if message is None:
             return False
         source = str(spec.get("source", ""))
-        records.add(message, _visual_record(spec, "web pictures" if source.startswith("Wikimedia") else "your notes" if source == "Your notes" else "generated"))
+        records.add(message, _visual_record(spec, "your notes" if source == "Your notes" else "generated" if source == "Generated locally" else "web pictures"))
         if content is not None:
             message["content"] = content
         if current:
@@ -1425,7 +1425,7 @@ class ChatSession(QObject):
             if old is not None and images.whole(old["spec"]):        # (gone from the disk, or damaged: it is looked for anew)
                 words = photos.again_words(last, pt)
                 record = _visual_record(old["spec"], old.get("origin", "web pictures"), old["id"], int(old["rev"]) + 1)
-        elif (not wish.again or last is None) and not _FROM_WEB.search(text) and self._vault_picture(text, wish.subject, extra):
+        elif (not wish.again or last is None) and not wish.another and not _FROM_WEB.search(text) and self._vault_picture(text, wish.subject, extra):
             return True                                   # the owner's own picture
         elif wish.notes:
             words = photos.no_note_words(wish.subject, pt)
@@ -1450,22 +1450,27 @@ class ChatSession(QObject):
         self._look_up(wish, text)
         return True
 
-    def _find_picture(self, subject: str, avoid: tuple, then: Callable, portuguese: bool = False, limit_s: Optional[float] = None) -> None:
+    def _find_picture(self, subject: str, avoid: tuple, then: Callable, portuguese: bool = False, limit_s: Optional[float] = None, known: bool = False,
+                      another: bool = False) -> None:
         """Look for the picture of ``subject`` in the background; ``then(found, spec)`` with the visual, or None. ``then`` is called once,
-        and at the latest after ``limit_s`` (``LOOK_LIMIT_S``): what comes later is dropped."""
-        from .visual import finder, images
+        and at the latest after ``limit_s`` (``LOOK_LIMIT_S``): what comes later is dropped. ``known``: places beside Wikipedia are asked only
+        for what has an article there."""
+        from .visual import finder, images, sources
 
         own = str(self.s.config.get("search.language", "en") or "en")
         langs, began, ended = ("pt", own) if portuguese else (own,), time.monotonic(), []
+        reach = sources.reach_of(self.s.config.get("visual.picture_sources"))
 
         def work() -> tuple:
-            found = finder.look(subject, langs, avoid)
+            found = finder.another(subject, avoid, reach) if another else finder.look(subject, langs, avoid, reach, known)
             info = images.put(found.raw) if found.state == "shown" else None
             if found.state == "shown" and info is None:
                 found.state, found.error = "error", "the file that came is not a picture I can read."
             found.raw = b""
             if info is None:
                 return found, None
+            if found.named:
+                return found, images.image_spec(found.title or subject[:1].upper() + subject[1:], f"Found on {found.source} by its title.", [dict(info, caption=found.named, credit=found.credit)], found.source)
             caption = f"{found.title}: {found.about}" if found.about else found.title
             return found, images.image_spec(found.title, f"The lead picture of the Wikipedia article \u201c{found.title}\u201d.", [dict(
                 info, caption=caption, credit=f"Wikimedia Commons, from the Wikipedia article \u201c{found.title}\u201d")], "Wikimedia Commons (via Wikipedia)")
@@ -1497,8 +1502,9 @@ class ChatSession(QObject):
         self.message_updated.emit(message["id"])
         self.searching.emit(wish.subject)
         self.busy_changed.emit(True)
-        self._find_picture(wish.subject, tuple((last or {}).get("titles") or ()), lambda found, spec: self._looked(token, wish, text, found, spec),
-                           looks_portuguese_text(text))
+        avoid = photos.titles_shown(self.conversation.messages) if wish.another else tuple((last or {}).get("titles") or ())
+        self._find_picture(wish.subject, avoid, lambda found, spec: self._looked(token, wish, text, found, spec),
+                           looks_portuguese_text(text), another=wish.another)
 
     def _looked(self, token: object, wish, text: str, found, spec: Optional[dict]) -> None:
         if token is not self._search_token:
@@ -1524,8 +1530,8 @@ class ChatSession(QObject):
         for key in ("route", "knowledge"):
             message.pop(key, None)                       # no model spoke
         message.update(content=photos.words_for(wish, found, looks_portuguese_text(text)), status="ok", backend="Arnold (local)")
-        if found.near and (found.state == "none" or found.guess):
-            message["picks"] = photos.picks(found.near, looks_portuguese_text(text))
+        if found.named or found.near and (found.state == "none" or found.guess):
+            message["picks"] = photos.picks(found.near, looks_portuguese_text(text), bool(found.named))
         if user is not None:
             user["status"] = "ok"
         self.message_updated.emit(message["id"])

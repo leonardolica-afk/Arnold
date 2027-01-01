@@ -45,6 +45,17 @@ def pytest_configure(config) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_picture_places(monkeypatch):
+    """No test asks Commons, Openverse or a website: a look for a picture that Wikipedia's stand-in does not have ends there."""
+    from arnold.visual import sources
+
+    def nobody(_look):
+        raise OSError("no network in the tests")
+    real = dict(sources._ASK)
+    monkeypatch.setattr(sources, "_ASK", {place: lambda look, ask=ask: ask(look) if look.fetch else nobody(look) for place, ask in real.items()})
+
+
+@pytest.fixture(autouse=True)
 def destroy_new_windows():
     """Destroy the top-level widgets a test created, after its own fixtures closed them.
 

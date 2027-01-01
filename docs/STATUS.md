@@ -1,5 +1,17 @@
 # Status
 
+## Checkpoint 2026-12-31 (df): 0.113 pre-alpha — more places for pictures
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window, and Openverse live (it answered 429 all day).**
+
+| item | result |
+|---|---|
+| What is new | `visual/sources.py` (Commons, Openverse, any website), `finder.look(reach, known)`, `finder.another`, `photos._ANOTHER`, setting `visual.picture_sources` (open, wikimedia, any) |
+| Decided by the owner | the free collections are the rule; the other two ways stand in Settings |
+| Seen live | Commons: three of three things without an article. Any website: one shop picture with a watermark (shops left out since), then none |
+| Known limits | only the title speaks for such a picture; pictures inside diagrams and for notes still come from Wikipedia alone |
+| Tests | full suite 6662 of 6662. New: `test_picture_sources.py`, attacks in `test_attacks.py`. `conftest.no_picture_places` keeps every test off these sites |
+
 ## Checkpoint 2026-12-31 (de): 0.112 pre-alpha — show me X
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window.**

@@ -26,6 +26,7 @@ from ..core.qtlife import retire
 from ..llm.endpoints import DEFAULT_API_CONTEXT, GOOGLE_CONTEXT, PROVIDERS, chat_models, models_endpoint, validate_api_base_url
 from ..models.registry import default_hf_cache, display_name
 from ..models.runtime import resolve_server
+from ..visual import sources
 from .forms import Group, SwitchRow
 from .skeleton import Skeleton
 from .widgets import Choice, OneLine, Pill, ScrollColumn, as_text, button, flow, label, row
@@ -305,8 +306,10 @@ class SettingsPage(QWidget):
         form.addRow("", self._bind_check(SwitchRow("\u2026 also with an API, where each one is billed"), "visual.studio_api"))
         form.addRow("", label("A lesson, an animation or a 3D scene of what was just explained, made while nobody is waiting. It appears "
                               "as a card under its reply, never over what you are looking at, and stops the moment you write.", "faint"))
-        form.addRow("", self._bind_check(SwitchRow("Show pictures from Wikimedia Commons when web search is on"),
-                                         "visual.web_images"))
+        form.addRow("", self._bind_check(SwitchRow("Show pictures from the web when web search is on"), "visual.web_images"))
+        form.addRow("Where pictures come from", self._bind_combo(Choice(), "visual.picture_sources", list(sources.CHOICES)))
+        form.addRow("", label("Wikipedia is always asked first. The free collections are Wikimedia Commons and Openverse: they name the author and the licence under every picture. Any website finds the most, "
+                              "and costs the most: pages nobody has checked are opened, a picture may be protected by copyright, and wrong or unsuitable ones come more often.", "faint"))
         for key, text, hint, pick in (
                 ("visual.image_runtime", "Image generator", "sd-cli.exe from stable-diffusion.cpp (optional)",
                  "Executables (*.exe)"),

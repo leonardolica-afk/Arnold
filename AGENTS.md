@@ -115,6 +115,8 @@ Each step must end with:
   (`scripts/orders_trial.py`, a minute with the real model). A sentence that was looked at goes from `FRESH` to `SEEN`; judge by a new set. A new act that a message may order gets a label there, and a button for the doubtful case.
 - Since 0.108: `learn.relevant_facts` is the only rule for which learned facts a message gets. Whatever changes it, or what is laid beside a message, is measured with `scripts/memory_scale.py` (20, 100 and 400 facts;
   a minute, no big model); judge a change by the sets it was not tuned on (`--set fresh`), and write a new set when one was looked at.
+- Since 0.113: `visual/sources.py` is the only way to a picture outside Wikipedia. A new place gets its own hosts, names author and licence, and its attacks in `tests/test_attacks.py`. What a stranger wrote (a title) never
+  goes into a note for a model.
 - Since 0.112: a wish for a picture is read in `visual/photos.py` only. A sentence that is no order goes into `tests/test_show_me.py` or `test_photo_requests.py` before the pattern is changed. Try Wikipedia by hand slowly
   (one look every few seconds): it answers 429 for minutes after a burst.
 - Since 0.111: a question for what is new is answered by `record/news.py` without a model. A new plain word goes into `_PLAIN`, and a sentence with another matter into `NEITHER` of `tests/test_news.py`.
@@ -192,7 +194,8 @@ Each step must end with:
   Wikipedia or SearXNG); results are untrusted data with sources: hidden text, invisible characters and
   lines addressed to an AI are removed (`websearch.sanitize`), the block is fenced with a random
   boundary and the model is told never to follow instructions inside it; private addresses are never
-  fetched; pictures only from Wikimedia's image hosts, re-encoded locally.
+  fetched; pictures only from Wikimedia's and Openverse's image hosts (any public https address only with
+  `visual.picture_sources` = any), re-encoded locally.
 - Child processes: `JsonLineProcess.write` sends ASCII-escaped JSON (children run as `python -I`, which
   reads stdin in the ANSI code page on Windows; the project folder has non-ASCII letters).
 - Memory learned automatically only from the user's own messages (never from web pages, files or model

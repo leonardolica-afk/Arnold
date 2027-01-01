@@ -447,7 +447,7 @@ ABILITIES: tuple[Ability, ...] = (
        _memory),
     _a("visuals", "I can draw charts, diagrams, maps and 3D scenes and run live labs.", "say \u201cdraw \u2026\u201d; the Library page has examples.",
        _visuals),
-    _a("pictures", "I can show pictures from notes and Wikimedia.", "say \u201cshow me a picture of \u2026\u201d; the web needs the Web search switch.",
+    _a("pictures", "I can show pictures from notes and the web.", "say \u201cshow me a picture of \u2026\u201d; the web needs the Web search switch.",
        _pictures),
     _a("images", "I can generate images with a local image model.", "say \u201cgenerate an image of \u2026\u201d.", _images),
     _a("voice", "I can speak, read a note aloud, and listen.", "press Ctrl+Space to talk; switches: Settings, Voice & appearance.", _voice),

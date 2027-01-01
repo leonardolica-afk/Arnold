@@ -68,6 +68,7 @@ DEFAULTS: dict[str, Any] = {
         "auto_default_v2": False,         # one-time move of the old default ("request") to "auto"
         "views": 3,                       # views a reply shows at most when Arnold adds companions (1 to 4)
         "web_images": True,               # illustrate with images from Wikimedia when web search is on
+        "picture_sources": "open",        # where a photo may come from after Wikipedia: open | wikimedia | any (visual/sources.py)
         "image_runtime": "",              # stable-diffusion.cpp "sd" executable (image generation)
         "image_model": "",                # its model file (.gguf / .safetensors); both set = images on
         "small_model": True,              # the small model copies out short lists the answer already holds

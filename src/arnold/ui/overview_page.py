@@ -204,7 +204,7 @@ def subsystems(services) -> list[Node]:
                       "Off" if vmode == "off" else "Ready" if gen else "No image model",
                       vstate_v, "image", "",
                       ["Charts, diagrams, 3D models, globes and simulations, drawn locally in the stage.",
-                       "With web search on it can show pictures from Wikimedia Commons and use real figures "
+                       "With web search on it can show pictures from Wikipedia and free collections and use real figures "
                        "for charts.",
                        "Image generation: " + ("stable-diffusion.cpp is set up." if gen else
                                                "not set up yet (an \u201csd\u201d executable and a model file in "
@@ -213,7 +213,7 @@ def subsystems(services) -> list[Node]:
                        "action": "Open settings"},
                       facts=[("Mode", {"auto": "Whenever a visual helps", "request": "Only when asked",
                                        "off": "Off"}.get(vmode, vmode)),
-                             ("Pictures from the web", "On" if cfg.get("visual.web_images", True) else "Off"),
+                             ("Pictures from the web", {"wikimedia": "Wikipedia, Commons", "any": "Any website"}.get(cfg.get("visual.picture_sources"), "Free collections") if cfg.get("visual.web_images", True) else "Off"),
                              ("Image generation", _images.generator_label(cfg))],
                       toggles=[("Show visuals", "visual.mode", "auto", "off"),
                                ("Pictures from the web (with web search)", "visual.web_images", True, False)],
