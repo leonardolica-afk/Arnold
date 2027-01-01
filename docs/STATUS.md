@@ -1,5 +1,19 @@
 # Status
 
+## Checkpoint 2027-01-01 (dj): 0.117 pre-alpha — found, so said
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window.** The slow first word, `HANDOFF.md` 3.1.
+
+| item | result |
+|---|---|
+| What the log of 0.115 says | 5 of 17 replies over 20 s: four "show me" requests (a drawing or a photograph first, then 5 to 15 s of thought), one thought of 29 s. The two web searches took 4 and 13 s |
+| Trial | `scripts/begun_trial.py`: the chat's own prompts, asked with a thought and with the reply begun; invented pages (against common knowledge, without the answer, with an order in them). Begun: 16 of 16 after a search, 6 of 6 beside a drawing |
+| Changed | `chat._begins` and `direct` no longer leave those turns out; `chat._start_opener` guesses nothing before a search; `answer_now._EARLIER` leaves web results out of the comparison with the instructions |
+| First word, real models, one run each | search 10.8, 17.7, 9.1, 9.5, 7.2 s before; 3.6, 1.5, 1.7, 1.6, 1.4 s after. Drawing 73.6, 34.6, 60.8 s before; 59.2, 23.8, 35.2 s after |
+| Found on the way | a fact quoted from a page was taken for a recital and thrown away (two of five searches) |
+| Full suite | 6885 of 6885, 136 s (`scripts/run_tests.py`) |
+| Known limits | the drawing itself is now most of the wait; a page that contradicts common knowledge is believed in some runs and doubted in others, with and without a thought; on one run a doubting reply claimed sources it did not have |
+
 ## Checkpoint 2027-01-01 (di): 0.116 pre-alpha — notes of my own
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window.** Design: `docs/superpowers/specs/2027-01-01-arnolds-own-notes-design.md`.

@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.116"
+VERSION = "0.117"
 STAGE = "pre-alpha"
 RELEASED = "2027-01-01"
 
@@ -25,6 +25,13 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.117", "2027-01-01", [
+        "After a web search, an easy question is answered without thinking first: in a trial with the real model the first word came after 1.4 to 3.6 seconds instead of 7 to 21",
+        "The same when you ask to be shown something: once the drawing stands there, the words follow at once. In the trial that was 11 to 26 seconds sooner; the drawing itself takes as long as before",
+        "Before a web search the small model no longer guesses. It only says that it looks it up, so the reply no longer begins with taking a wrong guess back",
+        "Fixed: a reply that quoted a fact from a web page was taken for the model reading out its instructions, thrown away and begun again with a long thought",
+        "scripts/begun_trial.py asks the chat's own prompts both ways, with invented web pages: one against common knowledge, one without the answer, one that gives orders",
+    ]),
     ("0.116", "2027-01-01", [
         "What you correct is corrected: \"I lied, my favorite drink is tea\" takes the place of the old answer in the memory, also with a slip of the fingers, in another order of words or in Portuguese. Before, the reply said \"got it\" and both answers stayed",
         "When your own notes still say the old, Arnold asks once, and a yes changes those lines in all of them",

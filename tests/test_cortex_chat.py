@@ -105,21 +105,22 @@ def test_portuguese_small_talk_asks_the_cortex_for_portuguese(qapp, world):
     assert sent[-1]["content"] == "valeu!\n\n(Reply in Portuguese.)"     # asked again last: the real 1.5B (0.34)
 
 
-def test_a_slow_turn_gets_the_openers_line_before_the_reply(qapp, world):
+def test_a_slow_turn_gets_the_openers_line_before_the_reply(qapp, world, monkeypatch):
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
     world.cortex.reply = OPENER
     world.model.script = [("delay", 1.5, "The president is Lula.")]
     seen = []
     world.chat.message_updated.connect(
         lambda mid: seen.append((dict(world.chat.conversation.find(mid) or {}).get("opener"),
                                  (world.chat.conversation.find(mid) or {}).get("content", ""))))
-    reply = turn(qapp, world, "who is the president of brazil?", search=True)
+    reply = turn(qapp, world, "who is the president of brazil?")
     first = next(i for i, (opener, _) in enumerate(seen) if opener)
     assert seen[first] == (OPENER, "")                                     # the line came before the reply
     assert reply["opener"] == OPENER and reply["content"] == "The president is Lula."
     assert reply["route"]["by"] == "model" and reply["route"]["opener_s"] is not None
     assert reply["route"]["first_word_s"] >= reply["route"]["opener_s"]
     sent = world.cortex.posts()[0]["payload"]["messages"]
-    assert sent[-1]["content"].startswith("who is the president of brazil?") and "look it up on the web" in sent[-1]["content"]
+    assert sent[-1]["content"].startswith("who is the president of brazil?")
     assert "first guess" in sent[0]["content"]
 
 
@@ -134,13 +135,24 @@ def test_the_reasoning_model_gets_the_first_take_beside_the_message(qapp, world,
     assert reply["opener"] == take and world.chat.conversation.messages[-2]["content"] == "how does a plane stay in the air?"
 
 
-def test_a_first_take_reaches_only_its_own_turn(qapp, world):
+def test_what_is_looked_up_is_not_guessed_first(qapp, world):
+    """The guess before a search was nearly always wrong, and the reply began with taking it back (0.117)."""
+    world.model.script = [("delay", 0.5, "Lula.")]
+    reply = turn(qapp, world, "who is the president of brazil?", search=True)
+    assert reply["opener_lines"][0] == guard.fallback("search", False) and reply["route"]["opener_s"] < 0.5
+    assert all("first guess" not in str(p["payload"]["messages"]) for p in world.cortex.posts())
+    assert "[Your quick first take" not in str(world.model.posts()[0]["payload"]["messages"])
+
+
+def test_a_first_take_reaches_only_its_own_turn(qapp, world, monkeypatch):
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
     world.cortex.reply = OPENER
     world.model.script = [("delay", 0.5, "The president is Lula."), "He took office in 2023."]
-    turn(qapp, world, "who is the president of brazil?", search=True)
+    turn(qapp, world, "who is the president of brazil?")
     assert world.chat.conversation.messages[-1]["opener"] == OPENER
     told = ["\n".join(m["content"] for m in p["payload"]["messages"]) for p in world.model.posts()]
-    assert sum(OPENER in t for t in told) == 1                             # beside the message, with the web's results
+    assert sum(OPENER in t for t in told) == 1                             # beside the message
+    world.cortex.reply = "I reckon a few years, give or take an election. Let me check."
     turn(qapp, world, "since when has he been in office?")
     assert all(OPENER not in m["content"] for m in world.model.posts()[-1]["payload"]["messages"])
     events = world.memory.events(conversation_id=world.chat.conversation.id)
@@ -176,9 +188,10 @@ def test_the_model_waits_only_so_long_for_the_first_take(qapp, world, monkeypatc
 
     monkeypatch.setattr(world.chat, "_local_thinks", lambda: thinks)
     monkeypatch.setattr(chat_module, "TAKE_WAIT_MS" if thinks else "TAKE_WAIT_FAST_MS", 300)
+    monkeypatch.setattr(world.chat, "_visual_first", lambda plan, current: False)
     world.cortex.script = [("delay", 1.5, OPENER)]
     world.model.reply = "Lula."
-    reply = turn(qapp, world, "who is the president of brazil?", search=True)
+    reply = turn(qapp, world, "who is the president of brazil?")
     pump(qapp, 2.0)                                                        # the take arrives after the reply
     assert reply["content"] == "Lula." and not reply.get("opener")
     assert "[Your quick first take" not in str(world.model.posts()[0]["payload"]["messages"])
@@ -195,13 +208,17 @@ def test_a_reply_that_comes_at_once_waits_for_no_first_take(qapp, world, monkeyp
     assert world.model.posts()[-1]["payload"]["messages"][-1] == {"role": "assistant", "content": "\n"}
 
 
-def test_a_web_search_still_thinks_and_gets_its_first_take(qapp, world, monkeypatch):
+@pytest.mark.parametrize("text, begun", [("who is the president of brazil?", True), ("which is the better boat for two people, and how many days would it take us to build it in a shed?", False)])
+def test_what_the_web_found_is_told_at_once_where_the_question_is_easy(qapp, world, monkeypatch, text, begun):
+    """Measured with the real model (scripts/begun_trial.py): 16 replies of 16 as good as after a thought, and that thought took 3 to 15 s."""
     monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
     world.s.config.set("reasoning.effort", "medium")
     world.s.runtime.model = {"filename": "Muse-Glimmer-1.5-30B-IQ2_XS.gguf", "key": "k1"}
     world.model.script = [("delay", 1.0, "Lula.")]
-    turn(qapp, world, "who is the president of brazil?", search=True)
-    assert world.cortex.posts() and world.model.posts()[-1]["payload"]["messages"][-1]["role"] == "user"
+    turn(qapp, world, text, search=True)
+    sent = world.model.posts()[-1]["payload"]["messages"]
+    assert world.search["calls"] and (sent[-1] == {"role": "assistant", "content": "\n"}) is begun
+    assert "A page." in str(sent)                                          # the results are in the prompt either way
 
 
 def test_stop_while_the_model_waits_for_the_first_take(qapp, world, monkeypatch):
@@ -367,10 +384,9 @@ def test_the_big_model_answers_when_the_cortex_fails_or_is_not_ready(qapp, world
     assert not [m for m in world.chat.conversation.messages if m["role"] == "notice"]
 
 
-def test_stop_and_a_new_turn_cancel_a_running_opener(qapp, world):
+def test_stop_and_a_new_turn_cancel_a_running_opener(qapp, world, monkeypatch):
+    monkeypatch.setattr(world.chat, "_local_thinks", lambda: True)
     world.cortex.script = [("delay", 2.0, "Hold on, checking!")]
-    world.search["delay"] = 3.0
-    world.chat.search_next = True
     assert world.chat.send("who is the president of brazil?")
     pump(qapp, 0.4)
     world.chat.stop()
@@ -395,12 +411,12 @@ def test_stop_during_a_cortex_reply_marks_it_stopped(qapp, world):
 
 
 def test_the_models_error_after_an_opener_stays_an_error(qapp, world):
-    world.cortex.reply = OPENER
-    world.search["delay"] = 1.0                                            # the opener arrives during the search
+    opener = guard.fallback("search", False)
+    world.search["delay"] = 1.0                                            # the line is said while it searches
     world.model.behaviour = "http500"
     reply = turn(qapp, world, "who is the president of brazil?", search=True)
-    assert reply["status"] == "error" and reply["opener"] == OPENER
-    assert OPENER not in reply["content"]
+    assert reply["status"] == "error" and reply["opener_lines"][0] == opener
+    assert opener not in reply["content"]
 
 
 def test_small_talk_reaches_the_cortex_beside_a_thinking_model(qapp, world, monkeypatch):

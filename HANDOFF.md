@@ -1,6 +1,6 @@
-# Arnold: handoff (2026-12-29, brought to 0.115 on 2026-12-31)
+# Arnold: handoff (2026-12-29, brought to 0.117 on 2027-01-01)
 
-This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.115 (0.115 is this page; the program is that of 0.114), what the owner asked for,
+This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.117, what the owner asked for,
 how each thing was checked, what comes next, and which mistakes not to repeat.
 
 Earlier handoffs: `docs/history/HANDOFF-2026-12-28.md` (0.69; its sections 4 to 6 still hold and are not repeated here), and older ones beside it.
@@ -24,24 +24,35 @@ until 0.114 (the load report opened the card to describe it); how many layers th
 | Repository | https://github.com/leonardolica-afk/Arnold (**public**, no licence yet) |
 | Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (122 commits on top of it) |
 | Other branches | `main` = tag `v0.01-pre-alpha`; `ui-polish` = `e7f3ab1`; `origin/claude/project-thread-4ryn1l` = the vault's password; carried over in 0.80, the branch can go |
-| Code | one commit for each version from 0.84 on, pushed up to 0.115 on 2026-12-31; for later ones ask `git status -sb` |
-| Version | 0.115 pre-alpha, 2026-12-31. The source of truth is `src/arnold/core/about.py` |
+| Code | one commit for each version from 0.84 on, pushed up to 0.115 on 2026-12-31; 0.116 and 0.117 are local until the owner says push; ask `git status -sb` |
+| Version | 0.117 pre-alpha, 2027-01-01. The source of truth is `src/arnold/core/about.py` |
 | Machine | Windows 11 Pro; Ryzen 9 5900X (24 threads); 96 GB RAM; RTX 4070 Ti 12 GB; 3840 × 2160 at 120 Hz, scale 150 % |
 | Project folder | `C:\Users\Lica\OneDrive\Área de Trabalho\Arnold`. The "Á" matters |
-| Last full suite | **6761 of 6761 passed**, 16 processes (`scripts/run_tests.py`, 2027-01-01) |
+| Last full suite | **6885 of 6885 passed**, 16 processes (`scripts/run_tests.py`, 2027-01-01) |
 
 **Reading order:** `docs/PRIORITIES.md` (the skill `recurring-limits` runs first); this page; `docs/ROADMAP.md` (stages A to G up to 1.0); `AGENTS.md`; `CLAUDE.md`;
-`docs/STATUS.md`, checkpoints (cw) to (dh) for the newest work, (bo) to (cv) for what came before; `docs/ARCHITECTURE.md` for the part you touch.
+`docs/STATUS.md`, checkpoints (cw) to (dj) for the newest work, (bo) to (cv) for what came before; `docs/ARCHITECTURE.md` for the part you touch.
 
 **A first message for the next session:**
 
 > Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I restarted
-> Arnold and used 0.115 for a while: go through the checks of 3.0 in my newest conversation and the log, then go on with the slow first
+> Arnold and used 0.117 for a while: go through the checks of 3.0 in my newest conversation and the log, then go on with the slow first
 > word (3.1). This is what I noticed on the screen: ...
 
 ---
 
 ## 1. The current goal
+
+**The newest request (2027-01-01), shortened:** *read my last conversation; this session is for making Arnold able to create its own knowledge: a corrected favourite has to become a memory,
+ideally in a note of favourites, and Arnold must not stand alone on the map; make the repository private; read all past conversations and add Arnold's notes from them; go on with the slow first word.*
+
+| asked | state | version | checked how |
+|---|---|---|---|
+| A correction is kept, in the memory and (after a yes) in the owner's notes | done | 0.116 | real models, an invented person; 66+ tests |
+| Notes of Arnold's own, by subject, in the folder `Arnold`; no permission there, always in the owner's notes | done, kept in step both ways | 0.116 | tests, pictures; not the real window |
+| The same from all past conversations | done on the owner's computer on 2027-01-01, by hand through Arnold's own code, with a backup beside the data folder (`Arnold-backups`) | - | read again afterwards: no note of the owner's changed |
+| The slow first word | web searches and "show me" answer without a thought when the question is easy | 0.117 | `begun_trial.py`, real models |
+| The repository private | **open**: needs the owner's `gh auth login` on this computer, then `gh repo edit --visibility private` | - | |
 
 The owner's requests since the handoff of 2026-12-28, shortened. The owner has talked with versions up to 0.110 (18 replies measured there); nobody has used 0.111 to 0.114 in the real window.
 
@@ -130,7 +141,17 @@ model is not run before stage F, and nothing changes the computer before the per
 
 ### 3.0 First: does the newest work hold in a real conversation?
 
-The owner's newest conversation led to 0.111 to 0.114. Look for these in the next one (`scripts/recent_limits.py --read`, `scripts/read_evidence.py --last 3`):
+**New since 0.116, look for these first:**
+
+| ask Arnold, or look | it should | where to start if not |
+|---|---|---|
+| correct a favourite, then ask for it in another chat | answer the new one; the line in `Arnold/Favorites` says it too | `core/slots.py`, `core/learn.py` |
+| change, take out or add a line in one of Arnold's notes | "Arnold read its notes" after about 12 s, and the Memory page agrees | `take_in` in `knowledge/own.py` |
+| the map | "What Arnold knows" joined with the index note | `knowledge/graph.py` |
+| a short question with Web search on | "Let me look that up.", then the answer in a few seconds, without an apology for a guess | `_begins`, `_start_opener` in `chat.py` |
+
+The owner's conversation before led to 0.111 to 0.114. Their checks, as far as 0.115 showed them on 2027-01-01: the updates are answered at once (**holds**); photographs of two people came (**holds**), a misspelled
+name brought words and no picture (**open**); layers 50 of 53; the Entorhinal Cortex was not looked at. Look for these in the next one (`scripts/recent_limits.py --read`, `scripts/read_evidence.py --last 3`):
 
 | ask Arnold, or look | it should | where to start if not |
 |---|---|---|
@@ -169,8 +190,8 @@ The trial ran on 2026-12-30 with the owner's yes (`scripts/answer_now_trial.py`;
 
 So 0.89 begins the reply for what `thinking.at_once` calls easy. Left to do, in order:
 1. **Look at real replies** (`performance.jsonl`, `version` 0.89): `first_word_s` of easy questions should be the reading time alone, 1 to 5 s.
-2. **Web searches still think** (three of the ten latest long thoughts). The trial needs questions with search results in the prompt; then drop `not query` in `send` and the `searched` test in `_begins`.
-   It runs the real model: ask first.
+2. **Web searches and drawings: done in 0.117** (`scripts/begun_trial.py`). What is left of a "show me" request is the drawing itself, 20 to 60 s before the first word. Words first and the drawing beside them would
+   change a rule (`docs/LESSONS.md`: a visual that was asked for is drawn first, so that the answer never claims one that is not there): the owner decides.
 3. **The last five layers (0.92).** Built: `core/placer.py` loads again when all of them fit. Look in the newest log for "loaded again by itself" and in
    `performance.jsonl` for `layers_on` = `layers`. With "Balanced" (2 GB kept free) they fit only while other programs hold less than about 2.2 GB; the
    Performance panel now says so and names "Strong" (1.5 GB) when that would do. Whether the screen stays smooth there is not measured.

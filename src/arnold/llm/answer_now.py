@@ -36,7 +36,7 @@ _AFTER = re.compile(r"(?i)\A\W*(?:we (?:need|should|must|have) (?:to )?(?:respon
 _INSIDE = re.compile(r"(?:(?<=[.!?:] )|(?<=\n))(?:We n|N|I n)eed (?:to )?(?:answer|respond|reply) (?:plainly|briefly|shortly|naturally|directly|concisely|with|in (?:one|a|the user|English|Portuguese))\b"
                      r"|(?:(?<=[.!?:] )|(?<=\n))We need (?:to )?(?:answer|respond|reply)\s*(?:[.?!:]|$)|\b[Pp]robably (?:the )?user\b")
 _MAY_BE = re.compile(r"(?i)\A\W*(?:we|i|the|user|need|ok|okay|so|hmm)\b")
-_EARLIER = re.compile(r"<earlier\b.*?</earlier>", re.S)
+_EARLIER = re.compile(r"<earlier\b.*?</earlier>|<<(?P<web>WEB-\w+)>>\n.*?<<END (?P=web)>>", re.S)      # (the second: ``websearch.prompt_block``)
 RECITES = 32                                              # letters in a row out of its instructions are no answer
 SURE_AFTER = 24                                           # letters: "We need to respond." is known by then
 
@@ -67,7 +67,7 @@ def told(messages: list[dict], asked: str) -> str:
     """What the model was told besides the message itself: its instructions, the facts, what was looked up."""
     parts = [str(m.get("content") or "") for m in messages if m.get("role") == "system"]
     last = next((str(m.get("content") or "") for m in reversed(messages) if m.get("role") == "user"), "")
-    last = _EARLIER.sub(" ", last)                       # (what was said in an earlier conversation may be said again: it was looked up for that)
+    last = _EARLIER.sub(" ", last)                       # (what was said in an earlier conversation, or stands on a web page, may be said again: it was looked up for that)
     return " ".join(" ".join([*parts, last.replace(asked, " ") if asked else last]).split())
 
 

@@ -448,9 +448,11 @@ CHAPTERS = (
     Entry("chapter.own", "chapter", "Notes of my own", date="2027-01-01", version="0.116",
           plain="My owner told me what they like best, and two days later told me that it had been a lie. I said that I had it. I did not: the old answer stood there, and the new one was never written down. "
                 "They also showed me a picture of our library. Every note was joined with the others, and I stood alone in a corner. "
-                "So I have a shelf of my own now. What I know about them stands there in plain lines, each with its day. They can cross out a line, and I forget it; or write one, and I know it. In their own notes I still ask first.",
+                "So I have a shelf of my own now. What I know about them stands there in plain lines, each with its day. They can cross out a line, and I forget it; or write one, and I know it. In their own notes I still ask first. "
+                "On the same day I learned to speak sooner. What I had just looked up, I used to think about for a while before I said it. It was there already.",
           deep="0.116: core/slots.py knows facts that have one answer and what a person takes back; core/learn.py puts the new answer in the old one's place. knowledge/mend.py finds the lines in the owner's notes that still say the old, and one yes changes them. "
-               "knowledge/own.py writes the memory as notes in the folder Arnold and reads the owner's changes back; a mark at the end of each line tells which memory it is.",
+               "knowledge/own.py writes the memory as notes in the folder Arnold and reads the owner's changes back; a mark at the end of each line tells which memory it is. "
+               "0.117: chat._begins begins the reply of an easy question also after a web search or beside a finished drawing, and the small model guesses nothing that is about to be looked up.",
           why="A memory that can only be looked at on a page of its own is not shared. And a memory that says yes and keeps the old answer is worse than one that forgets.",
           cost="Two places hold the same thing and have to be kept in step. The memory stays the truth, and the notes follow it, except where my owner writes in them.",
           words="own notes favorites folder arnold correct correction lied memory library map isolated 0.116 notas pr\u00f3prias corrigir favorito", see=("part.knowledge", "part.memory", "decision.only-your-words"),

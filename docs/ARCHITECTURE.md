@@ -119,7 +119,8 @@ decided by code before any model is asked:
 |---|---|
 | a sum, a percentage, a conversion, the time or the date (`core/quick.py`) | code, at once |
 | small talk (`cortex/route.py`) or a simple question of a known form (`cortex/triage.py`) | the small model alone. For a question its own word probabilities decide afterwards whether it knew; when it guessed, its words become the first take and the big model answers |
-| anything else, when the big model needs a while (it thinks, a search runs, a visual is drawn first) | the small model gives a **first take** at once; the big model gets the message with that take beside it, elaborates or corrects it |
+| anything else, when the big model needs a while (it thinks, a search runs, a visual is drawn first) | the small model gives a **first take** at once; the big model gets the message with that take beside it, elaborates or corrects it. Before a web search it only says that it looks it up (0.117): what has to be looked up cannot be guessed |
+| an easy question (`thinking.at_once`) | the big model, its reply begun for it (`chat._begins`), without a thought; since 0.117 also after a web search or beside a visual that was drawn first |
 | anything else, when the big model is quick | the big model alone |
 
 The first take passes `cortex/guard.py`: no announcement ("let me think about it"), no link, no figure before a search, no

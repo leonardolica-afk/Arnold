@@ -111,14 +111,12 @@ def test_a_refused_progress_line_gets_no_fixed_line(qapp, world, quick, monkeypa
 
 
 def test_search_results_give_the_cortex_its_next_line(qapp, world, quick):
-    world.cortex.reply = "Argentina, I think."
-    guess = "I think it is Lula, but my newspaper may be old. Let me check."
-    world.cortex.script = [guess, "I found a page on Wikipedia and I'm reading it."]
+    world.cortex.script = ["I found a page on Wikipedia and I'm reading it."]
     world.search["delay"] = 0.3
     world.model.script = [("delay", 1.5, "The president is Lula.")]
     reply = turn(qapp, world, "who is the president of brazil?", search=True)
-    assert reply["opener_lines"] == [guess, "I found a page on Wikipedia and I'm reading it."]
-    progress = world.cortex.posts()[1]["payload"]["messages"][-1]["content"]
+    assert reply["opener_lines"] == ["Let me look that up.", "I found a page on Wikipedia and I'm reading it."]
+    progress = world.cortex.posts()[0]["payload"]["messages"][-1]["content"]
     assert "Brazil" in progress and "example.org" in progress               # the result's title and site
 
 

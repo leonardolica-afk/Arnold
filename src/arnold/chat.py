@@ -1243,7 +1243,7 @@ class ChatSession(QObject):
         # guarded line at once while the reasoning model works (cortex/route.py).
         # (a first take beside a photograph guessed about the photograph: "I don't have any", "it is right there")
         cortex_ep, route, slow = None if picture or person or self._past is not None or (meant.only_tells(text) or meant.just_says(text)) and not cortex_route.is_small_talk(text) else self._cortex_endpoint(), None, ""
-        direct = not query and not self._visual_first(plan, current) and self._answers_at_once(endpoint, text)
+        direct = self._answers_at_once(endpoint, text)
         if cortex_ep is not None:
             waits = self._local_thinks() and not direct if endpoint.kind == "local" else self._remote_waits(endpoint)
             slow = "search" if query else "visual" if self._visual_first(plan, current) else "thinking" if waits else ""
@@ -2203,6 +2203,10 @@ class ChatSession(QObject):
         long (cortex/narration.py). The later line reaches only the user, so the guard refuses in it every number, link
         and name it was not given (those of the thinking or the pages included: drafts can be wrong)."""
         op = self._new_opener(endpoint, text, slow, query, str(plan.kind or ""), message)
+        if slow == "search":                         # what has to be looked up cannot be guessed: the reply spent its words on taking the guess back (0.117)
+            self._say_line(op, message, cortex_guard.fallback(slow, op["pt"], self._takes()), True)
+            self._next_line()
+            return
         library = self._library("cortex") if self._subject else None
         known = self_talk.for_cortex(self._subject, library) if library is not None else ""
         notes = knowledge_turn.for_take(self.s, text, self.conversation.messages[:-2], self._knew)
@@ -2433,14 +2437,14 @@ class ChatSession(QObject):
 
     def _begins(self, endpoint, think: bool) -> bool:
         """Is the reply begun for the model? Where it shall not think at all (asked again after a thought that did not end, a
-        greeting, "At once" in Settings), and for a question that needs no thought (``_answers_at_once``). What the web found is
-        thought about: the trial had no such question."""
+        greeting, "At once" in Settings), and for a question that needs no thought (``_answers_at_once``), also when the web was
+        searched for it or its visual stands there already (0.117; scripts/begun_trial.py)."""
         if endpoint.kind != "local" or endpoint.model == CORTEX_ALIAS or self._no_opening or not self._deaf():
             return False
         ctx = self._turn_ctx or {}
         if ctx.get("thinks") and think:
             return False
-        return not think or self.s.config.get("reasoning.effort", "") == NONE or bool(ctx.get("direct") and not ctx.get("searched"))
+        return not think or self.s.config.get("reasoning.effort", "") == NONE or bool(ctx.get("direct"))
 
     def _answers_at_once(self, endpoint, text: str) -> bool:
         """An easy question for a model whose thinking cannot be ended: it answers without a thought, unless "Deep" or the

@@ -271,12 +271,14 @@ def test_an_api_model_gets_notes_only_with_both_switches(mind):
     assert turn.may_read(mind.s, "core", "local")
 
 
-def test_the_first_take_reads_a_few_lines(qapp, mind):
-    say(qapp, mind, "how should I light my scene in Blender?", search=True)
+def test_the_first_take_reads_a_few_lines(qapp, mind, monkeypatch):
+    monkeypatch.setattr(mind.chat, "_local_thinks", lambda: True)      # (before a search nothing is guessed since 0.117)
+    say(qapp, mind, "how should I light my scene in Blender?")
     first = mind.cortex.posts()[0]["payload"]["messages"][0]["content"]
     assert "From the user's own notes" in first and "Blender" in first
     mind.s.config.set("knowledge.cortex", False)
-    say(qapp, mind, "and how should I texture my scene in Blender?", search=True)
+    say(qapp, mind, "and how should I texture my scene in Blender?")
+    assert len(mind.cortex.posts()) >= 2
     assert "own notes" not in mind.cortex.posts()[-1]["payload"]["messages"][0]["content"]
 
 
