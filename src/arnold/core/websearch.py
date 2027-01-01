@@ -1173,6 +1173,7 @@ _LIVE = re.compile(r"\b(news|headlines?|weather|forecast|stock price|share price
                    r"cota[cç][aã]o|quem ganhou|placar|bolsa de valores)\b", re.I)
 _TIMELY = re.compile(r"\b(today|tonight|yesterday|this (?:week|weekend|month)|right now|at the moment|"
                      r"hoje|ontem|agora mesmo|esta semana|neste momento)\b", re.I)
+_SAYS = re.compile(r"\b(?:is|are|was|were|has|have|had|did|got|went|came|est[a\u00e1]|t[a\u00e1]|estava|foi|ficou|tem|teve|[a-z]{3,}ed|(?:look|seem|feel|smell|sound|taste|get)s?)\b", re.I)
 _RECENTISH = re.compile(r"\b(latest|newest|most recent|recent(?:ly)?|current(?:ly)?|up to date|prices?|release date|"
                         r"[uú]ltim[ao]s?|recentes?|atual(?:mente)?|pre[cç]os?)\b", re.I)
 _PERSONAL = re.compile(r"\b(you|your|yours|yourself|i|me|my|mine|we|our|voc[eê]|seu|sua|eu|meu|minha|n[oó]s)\b", re.I)
@@ -1185,12 +1186,12 @@ def needs_web(text: str, year: Optional[int] = None) -> bool:
     the user ask to search? Lightweight and local: never for questions about Arnold itself, the clock,
     small talk ("how are you today?") or a follow-up about the conversation ("more about those"). What is only told ("good news: I got the job today") asks for nothing."""
     t = meant.asked_for(text or "")
-    if not t.strip() or about.about_me(t) or _CLOCK.search(t) or clock.asks_the_time(t):
+    if not t.strip() or meant.just_says(t) and not _ASK_WEB.search(t) or about.about_me(t) or _CLOCK.search(t) or clock.asks_the_time(t):
         return False
     if _ASK_WEB.search(t) or _LIVE.search(t):
         return True
     personal = bool(_PERSONAL.search(t))
-    if _TIMELY.search(t) and not personal:
+    if _TIMELY.search(t) and not personal and (any(meant.asks(p) for p in meant.parts(t)) or len(t.split()) <= 5 and not _SAYS.search(t)):      # ("Rex has been quiet today" asks nothing)
         return True
     now = year or _dt.date.today().year
     if any(int(y) >= now - 1 for y in _YEAR.findall(t)):

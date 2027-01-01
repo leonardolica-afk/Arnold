@@ -282,6 +282,14 @@ program, only with the ordinary data folder, so no test or trial can touch it). 
 * Remark: none (`_by_itself` decides). Question about the world: a name, a thing with an article that is known ("the boat"), or two telling words. Question about the owner: telling words, meaning, then the nearest until `ROOM`.
 * A telling word is not in `EVERYDAY` and stands in at most a tenth of the facts. `_OTHERS`: what is said of people outside the household is not the owner's, except for presents.
 
+### What changed since (0.110)
+
+* `keeper._known` gives the model the facts near the chat (meaning, words) and the newest, at most `KNOWN`; `_open` does the same for open things. The form stands in the prompt: without it the model thought aloud about it.
+* `memory.with_before` writes the replaced fact behind the new one, `holds_now` takes it off for every comparison. The trigger `before_of_memory` clears it when the old memory is deleted, whichever way.
+* `store.since()` maps an event to what holds now; `past/turn._since` writes that, or "done or given up since", beside a quote. `turn.tongue` hints at the language when the quotes are in the other one, `clock.week_in` glosses the weekdays.
+* `answer_now`: `thinks_inside` and `echoes` ask again with thinking, `without_afterthought` cuts the end off. `echoes` also reads the first line while it is written. After a refusal and a thought without an end, `_last_try` takes what comes.
+* `learn.relevant_facts`: when a question names nobody (`_SOMEBODY`), what is so of others counts 0.3 less and never as the answer; `_WORK` is a bridge like food and presents; a fact without a number is as near as the last that has one.
+
 ## What a message means (`core/meant.py`, 0.104)
 
 * `parts` cuts a message into sentences (a request behind a comma is one of its own); `tells`, `asks` and `about_owner` say what each is. Pure, English and Portuguese.

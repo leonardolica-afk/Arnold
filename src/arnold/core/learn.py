@@ -303,6 +303,10 @@ def _stems(text: str) -> set[str]:
 # narrow bridges, each from words of a kind of question to words of a kind of fact. "local" alone ("a local
 # model") and "tempo" alone ("quanto tempo", how long) are left out on purpose.
 _BRIDGES = (
+    # 0.110: "what do I do for a living?" shares no word with "drives line 12 during the day at work"
+    (_WORK := re.compile(r"\b(?:for a living|my (?:job|work|profession|occupation|trade)|work (?:do i do|am i in)|where do i work|what do i work|do i work|meu (?:trabalho|emprego|of[i\u00ed]cio)|minha profiss[a\u00e3]o|"
+                r"fa[c\u00e7]o da vida|(?:com o que|em que|onde|no que) (?:[e\u00e9] que )?eu trabalho|eu trabalho (?:com|em|no) (?:o )?qu[e\u00ea])\b", re.I),
+     re.compile(r"\b(?:works? (?:as|at|for|in)|working as|at work|jobs?|profession|employ\w*|for a living|retired|trabalh\w*|emprego|profiss\w+|aposentad\w*)\b", re.I)),
     (re.compile(r"\b(?:weather|forecast|rain\w*|snow\w*|temperature|sunny|humid\w*|near me|nearby|around here|"
                 r"time zone|timezone|what time|o tempo|tempo (?:hoje|amanh[a\u00e3]|agora)|clima|previs[a\u00e3]o|"
                 r"chuv\w*|temperatura|perto de mim|aqui perto|fuso|que horas|"
@@ -369,6 +373,10 @@ _SAYS_LITTLE = frozenset("again now still today usually really ever live called 
 # somebody of the owner's life who does not live with them: what is theirs is not the owner's ("works as a welder", the neighbour)
 _OTHERS = re.compile(r"^(?:the user(?:'s|\u2019s)|my|meu|minha|[oa] (?:\w+ )?(?:do|da) usu[a\u00e1]ri[oa])? ?(?:[\w-]+ ){0,2}?(?:colleague|co-?worker|cousin|neighbou?r|friend|uncle|aunt|climbing partner|teacher|landlord|landlady|godson|goddaughter|boss|sister|brother|"
                      r"nephew|niece|grand\w+|mother|father|colega|prim[oa]|vizinh[oa]|amig[oa]|ti[oa]|professora?|chefe|irm[a\u00e3]o?|sobrinh[oa]|av[o\u00f3\u00f4]|m[a\u00e3]e|pai)\b", re.I)
+# does the question speak of somebody but the owner? If not, what is so of others is no answer to it, whatever word they have in common
+_SOMEBODY = re.compile(r"(?i)\b(?:who|whose|whom|quem|any(?:one|body)|some(?:one|body)|algu[e\u00e9]m|people|friends?|family|fam[i\u00ed]lia|parents|pais|m[uo]m|mum|dad|wife|husband|partner|esposa|marido|filh[oa]s?|son|daughter|kids|children|"
+                       r"colleagues?|co-?workers?|cousins?|neighbou?rs?|uncles?|aunts?|teachers?|landlord|landlady|godson|goddaughter|boss|sisters?|brothers?|nephews?|nieces?|grand\w+|mother|father|"
+                       r"colegas?|prim[oa]s?|vizinh[oa]s?|amig[oa]s?|ti[oa]s?|professor\w*|chefe|irm[a\u00e3]\w*|sobrinh[oa]s?|av[o\u00f3\u00f4]s?|m[a\u00e3]e|pai|he|she|they|his|her|their|ele|ela|eles|elas|dele|dela)\b")
 _THE_ONE = re.compile(r"\b(?:the|this|that|[oa]s?|n[oa]s?|d[oa]s?|pr[oa]s?) ([^\W\d_]{3,})", re.I)      # "when do the tomatoes get water?": the owner's
 _A_NAME = re.compile(r"(?<![.!?] )(?<!^)\b[A-Z\u00c0-\u00dc][\w'-]+")
 ROOM, ALL_ROOM = 1200, 3000      # letters of facts: for a question about the owner, for one about everything that is known
@@ -423,15 +431,16 @@ def relevant_facts(facts: list[str], asked: str, near: Optional[dict[str, float]
     names = {w for n in _A_NAME.findall(asked) for w in _stems(n)}
     theirs = {s for w in _THE_ONE.findall(asked) for s in _stems(w)} & words
     bar = 0.70 if own else 0.73 if first else 0.78
-    found = {}
+    alone = own and not names and _SOMEBODY.search(asked) is None      # "what do I do for a living?": the uncle who lives in Graz is no answer
+    found, last = {}, min(near.values(), default=0.0)      # (only the nearest ones have a number: the others are at most as near as the last of them)
     for fact, common in zip(facts, each):
-        score = near.get(fact, 0.0)
+        score = max(near.get(fact, last), bar if fact in bridged else 0.0)
         by_words = common if first else common & (names | theirs) or (common if len(common) > 1 else set())
         if fact in bridged or by_words or score >= bar and (first or theirs):
-            found[fact] = score + 0.1 * len(common) + (0.2 if fact in bridged else 0.0) - (0.1 if _OTHERS.match(fact) and not common else 0.0)
-    if own and not bridged and not words <= {w for f in found for w in _stems(f)}:      # "do I have hobbies?" shares no word with "likes chess"
+            found[fact] = score + (0.2 if fact in bridged else 0.0) + (-0.3 if alone and _OTHERS.match(fact) else 0.1 * len(common) if common else -0.1 if _OTHERS.match(fact) else 0.0)
+    if own and not (bridged and not _WORK.search(asked)) and not words <= {w for f in found if not (alone and _OTHERS.match(f)) for w in _stems(f)}:      # "do I have hobbies?" shares no word with "likes chess"
         for i, fact in enumerate(facts):
-            found.setdefault(fact, near.get(fact, 0.0) - (0.1 if _OTHERS.match(fact) else 0.0) - i * 1e-6)
+            found.setdefault(fact, near.get(fact, last) - (0.3 if alone else 0.1) * bool(_OTHERS.match(fact)) - i * 1e-6)
     return _that_fit(facts, found, ROOM)
 
 
@@ -463,10 +472,16 @@ def recall(store, limit: int = 40, asked: str = "", near: Optional[dict[str, flo
     return rules, facts
 
 
+def _told_on(store, memory: dict) -> str:
+    events = [store.exchange(e) for e in (store.memory(memory["id"]) or {}).get("sources") or []]
+    return max((e["ts"] for e in events if e), default="") or memory.get("created", "")
+
+
 def with_age(store, facts: list) -> list:
     """The facts as the model gets them: with the day they were told where it matters (``clock.dated``)."""
     try:
-        told = {m["text"]: m.get("created", "") for m in store.memories(("accepted",), 2000)}
+        known = {m["text"]: m for m in store.memories(("accepted",), 2000)}
+        told = {f: _told_on(store, known[f]) for f in facts if f in known}      # (a chat is read hours or weeks after it: "yesterday" counts from the chat)
     except Exception:  # noqa: BLE001 - a closed store: the facts as they are
         return list(facts)
     return [clock.dated(f, told[f]) if told.get(f) else f for f in facts]

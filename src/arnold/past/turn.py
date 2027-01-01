@@ -8,7 +8,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Iterable, Optional
 
 from ..core import clock, learn, meant, untrusted
 from ..knowledge import gate
@@ -52,6 +52,7 @@ DIARY = ("(The user asks about you, or about the two of you. These are pages of 
 HELD = ("(You are asked what you think. In earlier conversations you said this:\n{views}\nIf it is about the same thing, stay with it, or say in a few words what makes you think otherwise now. If it is about something else, "
         "leave it out. It is what you thought, no proof of anything.)")
 IN_PORTUGUESE = "\n(Uma palavra que voc\u00ea n\u00e3o sabe traduzir com certeza fica como foi dita. Responda em portugu\u00eas, como a mensagem.)"
+IN_ITS_OWN = "\n(Some of what you were told is in Portuguese. Answer in the language of the user's message.)"
 KEPT_HERE = ("(If the user asks about an earlier conversation: you are an online model, and those are not given to you. They stay on this computer. Say so in one sentence: a local model can look them up, "
              "or the user can allow it on the Memory page. Never make up something that was said.)")
 
@@ -74,7 +75,14 @@ def look(chat, text: str, kind: str, tight: bool = False, unasked: bool = True) 
     """``_look``, with the language of the reply: what is told beside a message is English, and three Portuguese questions of ten were
     answered in English because of it (scripts/memory_trial.py)."""
     found = _look(chat, text, kind, tight, unasked)
-    return dataclasses.replace(found, words=found.words + IN_PORTUGUESE) if found is not None and looks_portuguese(text) else found
+    if found is None:
+        return None
+    return dataclasses.replace(found, words=clock.week_in(found.words, looks_portuguese(text)) + tongue(text, found.words.splitlines()))
+
+
+def tongue(text: str, told: Iterable[str]) -> str:
+    """The word about the language of the reply, where what the model is told is in another one."""
+    return IN_PORTUGUESE if looks_portuguese(text) else IN_ITS_OWN if any(looks_portuguese(t) for t in told) else ""
 
 
 def _look(chat, text: str, kind: str, tight: bool, unasked: bool) -> Optional[Look]:
@@ -112,7 +120,7 @@ def _look(chat, text: str, kind: str, tight: bool, unasked: bool) -> Optional[Lo
         return None
     when = f" for \"{question.span.words}\"" if question.span and not other_day else ""
     ms = (time.perf_counter() - began) * 1000
-    quotes = _quotes(found, set(map(search.stem, question.terms)), TIGHT_ROOM if tight else ROOM)
+    quotes = _quotes(found, set(map(search.stem, question.terms)), TIGHT_ROOM if tight else ROOM, since=_since(store))
     if not quotes:
         return Look(NOTHING.format(when=when), ms=ms, ours=question.ours)
     shorts, chats = _in_short(chat, store, question) if not question.terms else ("", ())
@@ -124,11 +132,13 @@ def _in_short(chat, store, question: search.Question) -> tuple[str, tuple[dict, 
     """The cards of the chats of a time: "what did we talk about last week?" needs what they were about, more than a few of their words."""
     since, until = (search._stamp(question.span.start), search._stamp(question.span.end)) if question.span else ("", "")
     lines, refs, room = [], [], SHORT_ROOM
-    for ids in store.talked(since, until, chat.conversation.id, 1 if question.last else 8):
+    for ids in store.talked(since, until, chat.conversation.id, 1 if question.last else 40):
         first = store.exchange(ids[0])
         card = store.card(first["conversation_id"]) if first else None
         if not card or not card["summary"]:
-            continue
+            continue                           # (not read yet: the chats of today say nothing about a week)
+        if len(lines) == 8:
+            break
         moment = clock.parsed(first["ts"])
         line = f"- {clock.day_of(moment) if moment else 'unknown day'}: {safe(card['summary'])}" + (f" Decided: {safe('; '.join(card['decisions']))}" if card["decisions"] else "")
         if len(line) > room:
@@ -176,6 +186,17 @@ def _held(chat, store, text: str, began: float) -> Optional[Look]:
     return Look(HELD.format(views="\n".join(f"- {clock.day_of(dt.datetime.fromisoformat(day))}: {safe(view)}" for day, view, _e in views)), _refs(said), (time.perf_counter() - began) * 1000, False)
 
 
+_HARMS = re.compile(r"(?i)\b(?:allerg\w*|al[e\u00e9]rgic\w*|alergia\w*|intoleran\w*|(?:cannot|can't|must not|may not) (?:eat|drink|take|have|touch)|swell\w*|n[a\u00e3]o pode (?:comer|beber|tomar))\b")
+
+
+def _harmful(store, terms: tuple) -> list[int]:
+    """Where the owner told that something in the message does them harm. One word in common is enough for that: "they served a walnut cake" is
+    not near in meaning to "walnuts make my throat swell"."""
+    stems = {search.stem(t) for t in terms}
+    facts = [m for m in store.memories(("accepted",), 2000) if m["kind"] == "semantic" and _HARMS.search(m["text"]) and not learn._OTHERS.match(m["text"])] if stems else []
+    return [e for m in facts if stems & {search.stem(w) for w in search.subject(m["text"])} for e in (store.memory(m["id"]) or {}).get("sources") or []]
+
+
 def _by_itself(chat, store, text: str, began: float) -> Optional[Look]:
     """What nobody asked for and yet belongs here: somebody or something the owner gave a name, or what is near in meaning and has a name or
     a rare word in common. Either alone brings up what does not belong ("I had a great day at work" is near to "I took notes in class
@@ -188,16 +209,17 @@ def _by_itself(chat, store, text: str, began: float) -> Optional[Look]:
     of_the_world = meant.open_question(text) and not learn.means_theirs(text)      # "What is oak used for?": only what has a name of its own belongs to it
     shares = {int(n.ref): n.score for n in finder.near(text, (meaning.SAID,), 8, NEAR_NAME)} if finder is not None and not of_the_world else {}
     named = search.named(store, text, terms, chat.conversation.id)
-    for e in (*search.by_event(store, shares, None, chat.conversation.id), *(e for e in named if e.event_id not in shares)):
+    harm = set(_harmful(store, terms)) if not of_the_world else set()
+    for e in (*search.by_event(store, dict.fromkeys(harm, 1.0), None, chat.conversation.id), *(e for e in search.by_event(store, shares, None, chat.conversation.id) if e.event_id not in harm), *(e for e in named if e.event_id not in shares)):
         if e.ref in brought or e.event_id in never:
             continue
         said = search.told_in(e.asked)
         stems = {search.stem(w) for w in search.subject(said)}
-        if e in named or search.shares_a_name(text, said) or e.share >= NEAR and any(search.stem(t) in stems and t not in learn.EVERYDAY and not search.common(store, t) for t in terms):
+        if e.event_id in harm or e in named or search.shares_a_name(text, said) or e.share >= NEAR and any(search.stem(t) in stems and t not in learn.EVERYDAY and not search.common(store, t) for t in terms):
             found.append(e)
         if len(found) == BY_ITSELF_MOST:
             break
-    quotes = _quotes(found, {search.stem(t) for t in terms}, BY_ITSELF_ROOM, own=True)
+    quotes = _quotes(found, {search.stem(t) for t in terms}, BY_ITSELF_ROOM, own=True, since=_since(store))
     if not quotes:
         return None
     there = {e.event_id for e in found}
@@ -243,14 +265,34 @@ def facts_near(chat, text: str) -> dict[str, float]:
     return {texts[n.ref]: n.score for n in finder.near(text, (meaning.FACT,), 80) if n.ref in texts}
 
 
+def _told_in(chat, store, text: str, most: int = 2) -> list[Exchange]:
+    """The words the nearest facts were told in. A fact says what is so; why, and what else there was, stands in the words ("I bought the neutral
+    ones, the others pinched my toes")."""
+    near, bar = facts_near(chat, text), meaning.bar(text)      # (as high as everywhere: a joke about penguins had brought what a friend cannot eat)
+    best = sorted((f for f, score in near.items() if score >= bar), key=lambda f: -near[f])[:most]
+    if not best:
+        return []
+    ids = {m["text"]: m["id"] for m in store.memories(("accepted",), 2000)}
+    events = [e for f in best if f in ids for e in (store.memory(ids[f]) or {}).get("sources") or []]
+    return search.by_event(store, dict.fromkeys(events, 1.0), None, chat.conversation.id)[:most]
+
+
+_ALL_OF_ME = re.compile(r"(?i)\b(?:(?:know|remember|learned|learnt|sabe|lembra|aprendeu)\b.{0,20}\b(?:about me|sobre mim|de mim)|who am i|quem (?:eu )?sou(?: eu)?)\s*(?:\W*$|[?.!,])")
+
+
 def _told(chat, store, text: str, tight: bool, began: float) -> Optional[Look]:
     if not meant.open_question(text):
         return None                            # nothing is asked: ``_by_itself`` looks whether something belongs to it
+    if _ALL_OF_ME.search(text) and any(m["kind"] == "semantic" for m in store.memories(("accepted",), 50)):
+        return None                            # all that is known stands in the prompt; the four sayings nearest to "me" were about colleagues
     found = search.told(store, text, chat.conversation.id)
+    if learn.means_theirs(text):
+        there = {e.event_id for e in found}
+        found = [*found, *(e for e in _told_in(chat, store, text) if e.event_id not in there)]
     there = {e.event_id for e in found}
     found = [*found, *(e for e in (_nearest(chat, text, (meaning.SAID,)) if learn.means_theirs(text) else ()) if e.event_id not in there)][:5]
     ms = (time.perf_counter() - began) * 1000
-    quotes = _quotes(found, {search.stem(w) for w in search._words(clock.bare(text))}, TIGHT_ROOM if tight else ROOM, own=True)
+    quotes = _quotes(found, {search.stem(w) for w in search._words(clock.bare(text))}, TIGHT_ROOM if tight else ROOM, own=True, since=_since(store))
     if not quotes:
         if not meant.about_owner(text):
             return None
@@ -272,8 +314,14 @@ def _day(e: Exchange) -> str:
     return moment.date().isoformat() if moment else ""
 
 
-def _quotes(found: list[Exchange], stems: set[str], room: int, own: bool = False) -> list[str]:
-    """``own``: without the texts of others that the owner handed over. The exchanges as blocks, those of one chat together and in their order, the best chat first."""
+def _since(store) -> dict[int, str]:
+    """What became of things after they were said: a plan that is done, a fact that a newer one replaced."""
+    done = {t["event_id"]: "(What they still had to do here is done or given up since.)" for t in store.threads(closed=True) if t["closed"]}
+    return {**done, **{event: f"(That changed. What holds now: {safe(text)})" for event, text in store.since().items()}}
+
+
+def _quotes(found: list[Exchange], stems: set[str], room: int, own: bool = False, since: Optional[dict[int, str]] = None) -> list[str]:
+    """``since``: ``_since``. "I have to change the lock" was read as still to do months after it was changed, and a wedding took place that was off. ``own``: without the texts of others that the owner handed over. The exchanges as blocks, those of one chat together and in their order, the best chat first."""
     chats: dict[str, list[Exchange]] = {}
     for e in found:
         chats.setdefault(e.conversation_id, []).append(e)
@@ -286,7 +334,7 @@ def _quotes(found: list[Exchange], stems: set[str], room: int, own: bool = False
             if not asked and not replied:
                 continue
             moment = clock.parsed(e.ts)
-            out.append("\n".join(x for x in (f"<earlier day=\"{clock.day_of(moment) if moment else 'unknown'}\">", f"The user: {asked}" if asked else "", f"You: {replied}" if replied else "", "</earlier>") if x))
+            out.append("\n".join(x for x in (f"<earlier day=\"{clock.day_of(moment) if moment else 'unknown'}\">", f"The user: {asked}" if asked else "", f"You: {replied}" if replied else "", (since or {}).get(e.event_id, ""), "</earlier>") if x))
             left -= len(asked) + len(replied)
     return out
 

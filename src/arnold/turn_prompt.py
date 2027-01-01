@@ -14,6 +14,7 @@ from .core.vault import vault_prompt
 from .knowledge import turn as knowledge_turn
 from .past import turn as past_turn
 from .record import turn as self_turn
+from .visual.data import looks_portuguese
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +28,8 @@ def system(chat, local: bool = False, asked: str = "", context_tokens: int = 819
     parts.append(guide)
     if kwargs.get("include_private") and chat.memory is not None and s.config.get("memory.recall", True):
         rules, facts = chat._recall = facts_for(chat, asked)     # the same gate as the profile
-        parts.append(learn.section(rules, learn.with_age(chat.memory, facts)))
+        portuguese = looks_portuguese(asked)
+        parts.append(learn.section(rules, [clock.week_in(f, portuguese) for f in learn.with_age(chat.memory, facts)]))
     parts.append(notes)
     subject = (chat._subject or (asked if about.about_me(asked) else "")) if asked else ""
     library = chat._library("core")
@@ -80,5 +82,7 @@ def beside(chat, text: str, doing: set) -> tuple[str, str]:
         passed = clock.pause(said)
     # "can you ...?", "remind me ...": what Arnold can and cannot do, with its state now (beside the message: the big one says it)
     looked = chat._past.words if chat._past is not None else ""
-    memo = "\n\n".join(x for x in (memo, looked, abilities.for_prompt(chat.s, text, doing | ({"recall"} if looked else set()))) if x)
+    facts = facts_for(chat, text)[1] if chat.memory is not None and not any(hint in looked for hint in (past_turn.IN_PORTUGUESE, past_turn.IN_ITS_OWN)) else []
+    language = past_turn.tongue(text, facts).strip() if facts else ""
+    memo = "\n\n".join(x for x in (memo, looked, language, abilities.for_prompt(chat.s, text, doing | ({"recall"} if looked else set()))) if x)
     return memo, passed

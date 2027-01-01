@@ -115,6 +115,8 @@ Each step must end with:
   (`scripts/orders_trial.py`, a minute with the real model). A sentence that was looked at goes from `FRESH` to `SEEN`; judge by a new set. A new act that a message may order gets a label there, and a button for the doubtful case.
 - Since 0.108: `learn.relevant_facts` is the only rule for which learned facts a message gets. Whatever changes it, or what is laid beside a message, is measured with `scripts/memory_scale.py` (20, 100 and 400 facts;
   a minute, no big model); judge a change by the sets it was not tuned on (`--set fresh`), and write a new set when one was looked at.
+- Since 0.110: how the memory holds over time is measured with `scripts/memory_months.py` (real models, user-triggered, some ten minutes a life). The lives in `scripts/memory_lives.py` are known by now:
+  for a number to trust, write a new one, run it once, and only then mend. Read the replies as well, the judge is kind. Compare facts with `memory.holds_now`, never with the text that has "(Before: ...)" in it.
 - Since 0.106: `past/keeper.py` (goes over finished chats while nobody is there). Its answer is material: whatever new it may bring gets its check in `keeper.check` and an attack in `tests/test_keeper.py`.
   What counts as said by the owner is decided in one place, `learn._own_words`. A request that reads another chat than the open one says whose it is (`evidence._whose`).
 - Since 0.105: `past/meaning.py` (search by meaning; a third llama-server, processor only). Ask it through `about` (bars, nothing for a remark) or `near`; it may be missing or late, so words must be

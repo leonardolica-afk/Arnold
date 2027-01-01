@@ -1,5 +1,22 @@
 # Status
 
+## Checkpoint 2026-12-31 (dc): 0.110 pre-alpha — what holds now
+
+**Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real use over weeks.**
+
+Third of the three versions agreed on: a larger trial as proof, and what it showed.
+
+| item | result |
+|---|---|
+| The trial | `scripts/memory_months.py`: an invented person, 25 chats over five months among 150 others, the real keeper after each month, a restart, about 50 questions in two languages |
+| At first sight | life 1 with 0.109: 43 of 50. Life 2: 46 of 53 (45 by reading). Life 3: 42 of 49. Life 4, after the mending for the first three: 43 of 50. Nothing was mended for a life before its first run, so new sentences go no better than before: about 86 % |
+| After the mending | 48 of 50, 48 of 53, 45 of 49, 45 of 50, with sentences known by then. Two answers still told what was so once (a concert that was called off, an old job), and a job told without the word work was missed. |
+| Causes found | the keeper saw only the 40 newest facts; a new fact lost what only the old one had said; quotes did not say that they were over; a begun reply thought aloud or said the question back; a remark went to the web; facts about neighbours crowded out the owner's; refused reply, endless thought, refused reply went in a circle for minutes |
+| The keeper | 22 -> 8.5 s for a chat (the form is shown, light thinking). Without thinking 3.5 s, but it lost open plans and a move |
+| Known limits | a remark does not bring up what was told in the other language; one fact ends only one older fact; without the search model much weaker; a job told without the word "work" is missed; the keeper sometimes leaves an old fact standing; about 3 in 100 replies across languages come in the wrong one |
+| Facts beside a message | `memory_scale.py`, 400 facts: 36 of 36 (0.108: 35), untuned 30 of 30, something unfitting beside 1 of 27 |
+| Tests | full suite 6397. New: `test_months.py` |
+
 ## Checkpoint 2026-12-31 (db): 0.109 pre-alpha — an order, or just talk?
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: real use (the buttons above all).**

@@ -19,6 +19,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -31,6 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts")]
 OUT = Path(tempfile.gettempdir()) / "arnold-trials" / "memory"      # not in the project: it may lie in a synced folder, and a sync put an old arnold.db-wal back beside a newer database (2026-12-30)
 KEPT = {"reasoning": ("mode", "local", "effort", "think_limit_s", "max_tokens", "temperature"), "performance": ("level",), "cortex": None, "models": None}
+
+
+THOUGHT = re.compile(r"(?i)\b(?:we|i) need (?:to )?(?:answer|respond|reply)\b|\bneed (?:to )?(?:answer|respond) (?:plainly|briefly)|(?<!the )(?<!a )(?<!an )\buser (?:moved|asks?|asked|has|is|wants?|said|says)\b|\bwe have memories\b")
 
 
 class NoKeyring:
@@ -140,8 +144,6 @@ class World:
 
     def leave_alone(self, name: str, want: dict) -> dict:
         """What the keeper makes of the chats until now, and what is wrong with it."""
-        import re
-
         keeper, store = self.s.keeper, self.s.memory
         chats = len(store.unread_chats(1000))
         self.s.chat.new_conversation()
@@ -173,8 +175,6 @@ class World:
 
 def judge(case: dict, got: dict) -> list[str]:
     """What is wrong with it, in words."""
-    import re
-
     bad, reply = [], got["reply"]
     if case.get("visual", False) is not None and got["visual"] != bool(case.get("visual", False)):
         bad.append("drew something" if got["visual"] else "drew nothing")
@@ -184,6 +184,10 @@ def judge(case: dict, got: dict) -> list[str]:
     for words in case.get("never", ()):
         if re.search(words, reply, re.I):
             bad.append(f"says {words}")
+    if THOUGHT.search(reply):
+        bad.append("thinks aloud")
+    if len(reply.split()) >= 4 and re.findall(r"\w+", reply.lower()) == re.findall(r"\w+", case["text"].lower()):
+        bad.append("says the message back")
     if case.get("beside") == () and got["beside"]:
         bad.append("something came up by itself")
     bad += [f"{w} did not come up" for w in case.get("beside", ()) if not re.search(w, got["beside"], re.I)]

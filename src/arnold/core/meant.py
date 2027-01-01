@@ -75,6 +75,9 @@ def only_tells(text: str) -> bool:
 _HAPPENED = re.compile(rf"^\W*{_LEAD}(?:(?:the|an?|there|some|somebody|someone|everybody|nobody|o|os|as?|uma?|algu[e\u00e9]m|ningu[e\u00e9]m) (?:[\w'-]+ ){{0,4}}?)"
                        r"(?:is|are|was|were|has|had|got|went|came|broke|fell|left|lost|won|died|stopped|started|closed|opened|called|arrived|bought|sold|rained|snowed|barked|[a-z]{3,}ed|"
                        r"est[a\u00e1]|estava|foi|era|ficou|tem|teve|caiu|morreu|saiu|abriu|perdeu|quebrou|chegou|[a-z\u00e0-\u00ff]{3,}(?:ou|eu|iu|aram|eram|iram))\b", _F)
+# "There's a storm coming tonight.", "vai chover hoje": how things are, nobody is asked anything
+_IT_IS = re.compile(rf"^\W*{_LEAD}(?:there(?:'s|'ll be| is| are| was| were| will be)|it(?:'s| is| was|'ll be| will be) (?:(?:so|very|really|too|still|already|a bit|getting|going to be) )*(?:rain|snow|storm|pour|cold|hot|warm|dark|late|early|sunny|windy|foggy|cloudy|freez|humid|icy)\w*"
+                    r"|(?:hoje |amanh[a\u00e3] )?vai (?:chover|nevar|esfriar|esquentar|ventar|fazer (?:frio|calor|sol))|(?:est[a\u00e1]|t[a\u00e1]|estava|tava) (?:um |uma |muito |t[a\u00e3]o |bem )?(?:frio|calor|quente|chovendo|nevando|ventando|escur\w+|chuva|sol)|tem (?:uma?|muit[oa]s?) )", _F)
 _ABOUT_AN_ANSWER = re.compile(r"\b(?:wrong|incorrect|mistakes?|errors?|bugs?|answers?|results?|equations?|proof|code|numbers?|solutions?|crash\w*|fails?|failed|errad[oa]s?|erros?|respostas?|resultados?|c[o\u00f3]digo|conta)\b|[=<>{}]|\d", _F)
 
 
@@ -83,7 +86,7 @@ def just_says(text: str) -> bool:
     a long thought. (``only_tells`` decides more: that nothing in it is an order to draw or to note.)"""
     found = parts(text)
     return bool(found) and len(text) <= 200 and "\n" not in text and all(
-        tells(p) or _HAPPENED.match(p) is not None and not asks(p) and _WANTS.search(p) is None and _ABOUT_AN_ANSWER.search(p) is None for p in found)
+        tells(p) or (_HAPPENED.match(p) or _IT_IS.match(p)) is not None and not asks(p) and _WANTS.search(p) is None and _ABOUT_AN_ANSWER.search(p) is None for p in found)
 
 
 def asked_for(text: str) -> str:

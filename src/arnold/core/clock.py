@@ -64,7 +64,7 @@ _ASKS_GAP = re.compile(
     r"\bquanto tempo (?:faz|tem|passou|h[a\u00e1])\b[^.?!]{0,40}\b(?:falamos|conversamos|conversa|falei|gente)\b|"
     r"\bquando (?:foi (?:a )?(?:nossa )?[u\u00fa]ltima (?:vez|conversa)|(?:a gente|n[o\u00f3]s) (?:falou|conversou|falamos|conversamos))\b", re.I)
 _BOUND = re.compile(
-    r"\b(today|tonight|tomorrow|yesterday|currently|right now|at the moment|soon|(?:next|this|last) (?:week(?:end)?|month|year|spring|summer|autumn|fall|winter|"
+    r"\b(today|tonight|tomorrow|yesterday|last night|currently|right now|at the moment|soon|(?:next|this|last) (?:week(?:end)?|month|year|spring|summer|autumn|fall|winter|"
     r"monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (?:\d+|a|an|one|two|three|four|five|six|a few) (?:days?|weeks?|months?)|"
     r"hoje|amanh[a\u00e3]|ontem|atualmente|em breve|(?:semana|m[e\u00ea]s|ano) que vem|pr[o\u00f3]xim[oa] (?:semana|m[e\u00ea]s|ano)|(?:este|esse) (?:m[e\u00ea]s|ano)|"
     r"(?:esta|essa) semana|daqui a \w+ (?:dias?|semanas?|meses))(?!\w)", re.I)
@@ -130,6 +130,21 @@ def _last(messages: list[dict]) -> Optional[_dt.datetime]:
     return next((parsed(m.get("ts", "")) for m in reversed(messages) if m.get("role") == "user"), None)
 
 
+# A model answered "Thursday" for "quarta", the fourth day of a Portuguese week that begins on Sunday (scripts/memory_months.py, 2026-12-31).
+_SEMANA = {"seg": "Monday", "ter": "Tuesday", "qua": "Wednesday", "qui": "Thursday", "sex": "Friday", "s\u00e1b": "Saturday", "sab": "Saturday", "dom": "Sunday"}
+_WEEK = dict(zip(("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"), ("segunda-feira", "ter\u00e7a-feira", "quarta-feira", "quinta-feira", "sexta-feira", "s\u00e1bado", "domingo")))
+_DIA = re.compile(r"\b(?:(?:segunda|ter[c\u00e7]a|quarta|quinta|sexta)s?-feiras?|(?<=\bna )(?:segunda|ter[c\u00e7]a|quarta|quinta|sexta)|(?:(?<=\bas )|(?<=\b\u00e0s )|(?<=\bnas )|(?<=\btoda ))(?:segunda|ter[c\u00e7]a|quarta|quinta|sexta)s?|s[a\u00e1]bados?|domingos?)\b"
+                  r"(?! (?:vez|op[c\u00e7]|parte|fase|guerra|edi[c\u00e7]|posi[c\u00e7]|sinfonia|tentativa|fila|p[a\u00e1]gina|aula|casa|rua|s[e\u00e9]rie))", re.I)
+_DAY = re.compile(r"\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?\b")
+
+
+def week_in(text: str, portuguese: bool) -> str:
+    """What was told, with the days of the week also in the language the answer will have."""
+    if portuguese:
+        return _DAY.sub(lambda m: f"{m[0]} [{_WEEK[m[1]]}]", text)
+    return _DIA.sub(lambda m: f"{m[0]} [{_SEMANA[m[0][:3].lower()]}]", text)
+
+
 def dated(fact: str, told: str, now: Optional[_dt.datetime] = None) -> str:
     """A remembered fact with the day it was told, where that changes what it means: it says "tomorrow", or it is old."""
     now, then = now or local_now(), parsed(told)
@@ -169,6 +184,7 @@ _SPANS = [(kind, re.compile(rf"\b(?:{pattern})(?!\w)")) for kind, pattern in (
     ("weekend", r"last weekend|(?:o |no )?(?:fim de semana|final de semana) passado|(?:o |no )?ultimo (?:fim|final) de semana"),
     ("week", rf"last week{_NOT_PART}|semana passada"),
     ("this week", r"this week|(?:n?esta|n?essa) semana"),
+    ("lately", r"lately|recently|(?:in |over )?the last few days|ultimamente|recentemente|(?:n?os )ultimos dias|(?:n?esses|n?estes) dias"),
     ("month", rf"last month{_NOT_PART}|mes passado"),
     ("this month", r"this month|(?:n?este|n?esse) mes"),
     ("date", rf"(?:on )?(?:the )?{_ORD} (?:of )?({_M})(?:,? (\d{{4}}))?|(?:n?o )?(?:dia )?{_ORD} de ({_M})(?: de (\d{{4}}))?"),
@@ -214,7 +230,7 @@ def _days(kind: str, said: list[str], now: _dt.datetime) -> Optional[tuple[_dt.d
     one, today = _dt.timedelta(days=1), _midnight(now)
     monday, zone = today - one * today.weekday(), now.tzinfo
     fixed = {"night": (today - one * 0.25, today + one * 5 / 24), "before": (today - 2 * one, today - one), "yesterday": (today - one, today), "today": (today, today + one),
-             "weekend": (monday - 2 * one, monday), "week": (monday - 7 * one, monday), "this week": (monday, today + one), "this month": (today.replace(day=1), today + one)}
+             "weekend": (monday - 2 * one, monday), "week": (monday - 7 * one, monday), "this week": (monday, today + one), "lately": (today - 14 * one, today + one), "this month": (today.replace(day=1), today + one)}
     if kind in fixed:
         return fixed[kind]
     if kind == "month":

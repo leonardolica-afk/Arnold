@@ -140,6 +140,13 @@ CREATE TRIGGER IF NOT EXISTS meaning_of_memory AFTER DELETE ON memories
 BEGIN DELETE FROM meaning WHERE kind = 'fact' AND ref = CAST(old.id AS TEXT); END;
 """
 
+# 0.110: a fact carries the one it replaced (``with_before``). When that one is deleted, its words go from there as well, whichever way it goes.
+_BEFORES = """
+CREATE TRIGGER IF NOT EXISTS before_of_memory BEFORE DELETE ON memories
+BEGIN UPDATE memories SET text = substr(text, 1, max(instr(text, ' (Before: '), instr(text, ' (Antes: ')) - 1)
+WHERE supersedes = old.id AND (instr(text, ' (Before: ') > 1 OR instr(text, ' (Antes: ') > 1); END;
+"""
+
 # 0.106: what was made of a finished chat while nobody was there (past/keeper.py): how far it was read, a card of it, and what was left open.
 # ``ts`` of a thread: when it was said. Both go with the chat they came from.
 _CARDS = """
@@ -236,6 +243,19 @@ _MEMORY_COLUMNS = ("m.*, COALESCE(u.uses, 0) AS uses, u.last_used AS last_used F
                    "LEFT JOIN memory_use u ON u.memory_id = m.id")
 
 
+_BEFORE = re.compile(r" \((?:Before|Antes): .*\)$", re.S)
+
+
+def holds_now(text: str) -> str:
+    """A fact without what was so before it (``with_before``)."""
+    return _BEFORE.sub("", text)
+
+
+def with_before(fact: str, old: str) -> str:
+    """A fact with the one it replaces: "drives line 12 now" lost that it is a tram, which only the old one had said."""
+    return f"{holds_now(fact)} ({'Antes' if re.match(r'(?i)[oa] usu', fact) else 'Before'}: {holds_now(old)})"
+
+
 class MemoryStore:
     def __init__(self, path: Optional[Path] = None, max_bytes: int = BRAIN_MAX_BYTES) -> None:
         self.path = path or (data_dir() / ".Brain" / "arnold.db")
@@ -259,7 +279,7 @@ class MemoryStore:
         if version < 1:
             # one transaction: either the whole schema exists afterwards or none of it
             self._db.executescript("BEGIN;" + _SCHEMA_V1 + "PRAGMA user_version = 1; COMMIT;")
-        self._db.executescript("BEGIN;" + _USE_TABLES + _MEANING + _CARDS + _DIARY + "COMMIT;")
+        self._db.executescript("BEGIN;" + _USE_TABLES + _MEANING + _BEFORES + _CARDS + _DIARY + "COMMIT;")
         # later versions: `if version < 2: ...`
 
     @property
@@ -477,6 +497,20 @@ class MemoryStore:
     def threads(self, since: str = "", closed: bool = False) -> list[dict]:
         """What is still open, the newest first (``closed``: also what is not)."""
         return [dict(r) for r in self._db.execute("SELECT * FROM threads WHERE ts >= ? AND closed <= ? ORDER BY ts DESC, id DESC", (since, int(closed)))]
+
+    def since(self) -> dict[int, str]:
+        """``{event: what holds now}`` for what was said and was true then: its fact was replaced by a newer one."""
+        rows = {r["id"]: r for r in self._db.execute("SELECT id, supersedes, status, text FROM memories")}
+        newer = {r["supersedes"]: r for r in rows.values() if r["supersedes"] is not None and r["status"] in ("accepted", "superseded")}
+        out = {}
+        for ident, event in self._db.execute("SELECT s.memory_id, s.event_id FROM memory_sources s JOIN memories m ON m.id = s.memory_id WHERE m.status = 'superseded'").fetchall():
+            now_, seen = newer.get(ident), set()
+            while now_ is not None and now_["status"] == "superseded" and now_["id"] not in seen:
+                seen.add(now_["id"])
+                now_ = newer.get(now_["id"])
+            if now_ is not None and now_["status"] == "accepted":
+                out[int(event)] = holds_now(str(now_["text"]))
+        return out
 
     def close_thread(self, thread_id: int) -> None:
         with self._db:

@@ -35,19 +35,23 @@ _ELSEWHERE = re.compile("|".join((
 # something that was said between the two: looked up unless it was said in this chat
 _BETWEEN_US = re.compile("|".join((
     rf"\b(?:did|have|had) we (?:\w+ )?{_WE}", rf"\b(?:did|have|had) you (?:\w+ )?{_YOU}", rf"\b(?:did|have|had) i (?:\w+ )?{_I}",
-    r"\b(?:what|that|which|as) we (?:said|talked|discussed|decided|agreed|settled|concluded|chose|picked|planned|worked)\b", r"\bwhat (?:was|were) (?:the|our) (?:\w+ ){1,3}(?:that |which )?we\b", r"\bthe (?:\w+ ){1,3}(?:that |which )?we (?:agreed|decided|settled|chose|picked|planned|discussed|talked)\b", r"\bremind me (?:what|which|how|where|why|when) (?:we|you|i) (?:\w+ed|said|told|chose)\b")))
+    r"\b(?:what|that|which|as) we (?:said|talked|discussed|decided|agreed|settled|concluded|chose|picked|planned|worked)\b", r"\bwhat (?:was|were) (?:the|our) (?:\w+ ){1,3}(?:that |which )?we\b", r"\bthe (?:\w+ ){1,3}(?:that |which )?we (?:agreed|decided|settled|chose|picked|planned|discussed|talked)\b", r"\bremind me (?:what|which|how|where|why|when) (?:we|you|i) (?:\w+ed|said|told|chose)\b",
+    r"\b(?:were|have|had) we (?:just |still |been ){0,2}(?:talk|speak|chatt|discuss)ing\b", r"\bwas i (?:just )?(?:telling you|saying|talking)\b")))
 # "do you remember X?": it may be general knowledge
 _REMEMBER = re.compile("|".join((
     r"\b(?:do|did|don't|didn't) you (?:still |even |also )?(?:remember|recall)\b(?! (?:me|to)\b)", r"\b(?:can|could) you (?:still )?(?:remember|recall) (?:what|when|which|how|where|why|our|the)\b",
+    r"\bwhat (?:was|were) (?:the|that|those) (?:\w+ ){1,3}(?:with|for|against|about|to get|to clean) (?:the|my|that|a)\b", r"\bqual (?:era|foi) (?:mesmo )?(?:o|a|aquel[ea]) (?:\w+ ){1,3}(?:com|contra|para|pra|pro|d[aeo]s?) ",
     r"\b(?:voce|vc|tu|te|se)(?: ainda| se| te)* lembras?\b", r"^\W*lembras? (?:d[aeo]s?|quando|o que|que (?:voce|a gente|nos))\b")))
 _ENTRE_NOS = re.compile(
     r"\b(?:decidimos|combinamos|escolhemos|falamos|conversamos|discutimos|planejamos|resolvemos|definimos|concluimos)\b"
     r"|\b(?:a gente|nos) (?:\w+ )?(?:falou|combinou|decidiu|escolheu|conversou|planejou|resolveu|definiu|discutiu)\b"
     r"|\b(?:voce|vc|tu) (?:(?:me|ja|tinha|nos) )*(?:disse(?:ste)?|falou|recomendou|sugeriu|contou|explicou|indicou|aconselhou)\b"
+    r"|\b(?:(?:a gente|nos) (?:estava|tava|estavamos|vinha|vinhamos|andava|andavamos) |estavamos )(?:falando|conversando|discutindo|comentando)\b|\b(?:a gente|nos) (?:falava|conversava|discutia)\b|\b(?:falavamos|conversavamos|discutiamos)\b"
     r"|\beu (?:(?:te|lhe|ja|tinha) )*(?:disse|falei|contei|escolhi|perguntei|decidi)\b")
-_ASKING = re.compile(r"\?|\bo que\b|^\W*(?:e |mas |entao )?(?:o que|que|qual|quais|quant\w+|como|onde|quando|por ?que)\b")
+_ASKING = re.compile(r"\?|\bo que\b|^\W*(?:e |mas |entao )?(?:(?:sobre|d)[eo]? ?(?:o )?que|o que|que|qual|quais|quant\w+|como|onde|quando|por ?que)\b")
 _NOT_A_TERM = frozenset("""say said says talk talked talking speak spoke chat chatted discuss discussed decide decided deciding agree agreed settle settled conclude concluded choose chose chosen pick picked plan
 planned solve solved call called find found wanted end come came worked working work named arrange arranged made recommend recommended suggest suggested mention mentioned advise advised explain explained propose proposed
+talking discussing chatting speaking telling saying falando conversando discutindo comentando falava conversava discutia falavamos conversavamos discutiamos estava estavamos tava vinha andava
 draw drawing sketch diagram chart graph plot timeline table picture visual show summarize summarise summary recap list write read open search look bring
 desenhe desenha desenho diagrama grafico tabela mostre mostra resuma resume resumo liste lista escreva leia busque procure abra
 told ask asked remember recall remind conversation conversations chats talks discussion discussions session last time times previous earlier other another past old ever once again still long many much really thing things
@@ -119,8 +123,8 @@ def asks(text: str, here: Iterable[dict] = (), now: Optional[_dt.datetime] = Non
     terms = _terms(" ".join(asking), span)
     if not terms and span is None and not earlier:
         terms = _terms(plain, span)            # "I want to fly the kite now. What did we decide?"
-        if not terms:
-            return None                        # "what did you say?"
+        if not terms:                          # "what did you say?" is about this chat; before its first word there is only the one before
+            return Question((), last=True) if ours and not any(m.get("role") == "user" for m in here) and re.search(r"\b(?:talk|speak|chatt|discuss|fala|conversa|discuti)", plain) else None
     if terms and not earlier:
         said = {stem(w) for m in here if m.get("role") in ("user", "assistant") for w in _words(clock.bare(str(m.get("content") or "")))}
         if all(stem(t) in said for t in terms):
@@ -130,9 +134,10 @@ def asks(text: str, here: Iterable[dict] = (), now: Optional[_dt.datetime] = Non
 
 # "what did I still want to do?": answered from what stayed open (core/memory.py, threads)
 _STILL_OPEN = re.compile("|".join((
-    r"\b(?:what|which (?:things?|tasks?|questions?|points?)|anything|something|is there)\b.{0,40}\b(?:still open(?! (?:on|at|now|today|until|in|near)\b)|left open|unfinished|not finished|pending|loose ends?|(?:left|still) to (?:do|finish|decide|find out))\b", r"\bopen threads?\b", r"\bloose ends\b",
+    r"\b(?:what|which (?:things?|tasks?|questions?|points?)|anything|something|is there)\b.{0,40}\b(?:still open(?! (?:on|at|now|today|until|in|near)\b)|left open|unfinished|not finished|pending|loose ends?|(?:left|still) to (?:do|finish|decide|find out)|(?:i|we) (?:still (?:need|have|want|ought) to|(?:need|have) to still|haven'?t) (?:get done|do|done|finish(?:ed)?|take care of|sort out|see to))\b", r"\bopen threads?\b", r"\bloose ends\b",
     r"\bwhat (?:did|do) (?:i|we) still (?:have|need|want|mean)\b", r"\bwhat (?:have|did) (?:i|we) (?:not finish|n[eo]t finished|leave open|left open|forget to do|forgotten to do)\b", r"\bwhat was i (?:going|planning|meaning) to\b",
-    r"\bo que\b.{0,30}\b(?:em aberto|pendente|por fazer|falta(?:va|ndo)?|faltou|ficou de)\b", r"\bo que (?:eu )?(?:ainda )?(?:queria|ia|tinha que|tenho que|preciso) (?:ainda )?(?:fazer|terminar|resolver|decidir)\b", r"\b(?:algo|alguma coisa|assuntos?|pendencias?)\b.{0,20}\b(?:em aberto|pendentes?)\b", r"\bpendencias?\b")))
+    r"\bo que\b.{0,30}\b(?:em aberto|pendente|por fazer|falta(?:va|ndo)?|faltou|ficou de)\b", r"\bo que (?:eu )?(?:ainda )?(?:queria|ia|tinha que|tenho que|preciso) (?:ainda )?(?:fazer|terminar|resolver|decidir)\b", r"\b(?:algo|alguma coisa|assuntos?|pendencias?)\b.{0,20}\b(?:em aberto|pendentes?)\b", r"\bpendencias?\b",
+    r"\bo que (?:e que )?(?:eu )?ainda (?:preciso|quero|queria|ia|falta|tenho (?:que|de)) (?:eu )?\w+[aei]r\b", r"\bo que (?:e que )?(?:eu )?(?:preciso|quero|queria|ia|falta|tenho (?:que|de)) ainda \w+[aei]r\b")))
 # "how was your week?", "what does your diary say?", "what do you think of our talks?": about the two of them (core/memory.py, diary)
 _OUR_DAYS = re.compile("|".join((
     r"\byour (?:own )?(?:diary|journal)\b", r"\bhow (?:was|were|has|have|did) (?:your|our) (?:last )?(?:day|days|week|month|weekend|time together|talks?|chats?|conversations?)\b", r"\bhow (?:have|are) (?:we|you and (?:i|me)) (?:been |getting |doing )",

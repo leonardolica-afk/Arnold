@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.109"
+VERSION = "0.110"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-31"
 
@@ -25,6 +25,19 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.110", "2026-12-31", [
+        "What changed is replaced, also after months: while it reads a finished chat, Arnold now sees the known facts that belong to it, not only the forty newest (past/keeper.py)",
+        "A fact that replaces another carries it along (\"Before: ...\"), so nothing is lost that only the old one had said. Delete the old one and its words go from there too",
+        "An old quote says what became of it: \"That changed. What holds now: ...\", or that the plan is done (past/turn.py)",
+        "Asked in one language about something told in the other, the days of the week and the language of the answer are right more often",
+        "Reading a finished chat takes 8.5 seconds instead of 22",
+        "Fixed: a reply could begin with a thought said aloud, say your question back, or have a thought hanging at its end (llm/answer_now.py)",
+        "Fixed: a reply that was refused, and whose thinking did not end, was asked again in a circle, for minutes. Now the third time is the last",
+        "Fixed: a remark could start a web search because of one word in it",
+        "Fixed: asked about yourself, facts about neighbours and uncles crowded out your own (\"what do I do for a living?\" brought where they live)",
+        "Fixed: the small model answered questions of fact alone, and wrongly, though the big one was as fast. It leaves them to the big one when that is on the graphics card",
+        "scripts/memory_months.py tries it: four invented lives of five months, in two languages. At first sight 43 of 50, 46 of 53, 42 of 49 and 43 of 50 questions went well",
+    ]),
     ("0.109", "2026-12-31", [
         "Where no rule is sure whether you want a note, a drawing or just talk, the big model says one word first (core/orders.py, llm/judge.py). It takes a fifth of a second; only a local model on the graphics card is asked",
         "If that is not sure either, Arnold answers normally and puts a button under the reply: \"Note this\" or \"Draw it\". Nothing happens without your click",

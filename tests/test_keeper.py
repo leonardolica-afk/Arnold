@@ -76,7 +76,7 @@ def test_a_newer_word_replaces_a_conclusion_but_not_what_the_owner_said_outright
     new = fact("The user chose larch for the boat.", "For the boat I chose larch", 1)
     for origin, status in (("concluded", "accepted"), ("auto", "proposed"), ("user", "proposed")):
         facts, found = kept(new, known=[{"id": 9, "text": "The user takes oak for the boat.", "origin": origin, "at": 1}])
-        assert facts == [("The user chose larch for the boat.", status)] and found.facts[0][2] == 9
+        assert facts == [("The user chose larch for the boat. (Before: The user takes oak for the boat.)", status)] and found.facts[0][2] == 9
     assert kept(new, known=[{"id": 9, "text": "The user takes oak for the boat.", "origin": "concluded", "at": 50}])[0] == []       # said later than this chat
 
 

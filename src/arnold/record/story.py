@@ -411,7 +411,8 @@ CHAPTERS = (
                 "When you leave the room, I read the day again. I write down what you still wanted to do, and what I think I learned about you, with your own words under it so that you can check me. "
                 "And I speak up myself now. You need a ladder, and I remember where yours is. At night I write a few lines about our day, for me, and you may read them. "
                 "Then my owner asked whether my slips are the fault of my squeezed mind. We tested it: they were mine. I had two memories that did not speak to each other, and now I have one. "
-                "And I had lists of words to tell me what you want, and you kept finding words that were not on them. Now I ask my own big mind, and when it is not sure, I ask you, with a small button.",
+                "And I had lists of words to tell me what you want, and you kept finding words that were not on them. Now I ask my own big mind, and when it is not sure, I ask you, with a small button. "
+                "Then I was given four lives that nobody lived, five months each. People move, change their minds, finish things. Now I let go of what is over, and I still know that it once was so.",
           deep="0.101: a chat carries the mark private, and everything that writes into .Brain reads it first; taking a chat off the record forgets its events, the facts told only there and what waited for the notes. The design is in docs/superpowers/specs: the words themselves are the truth, everything above them points back to them, and code decides when to look, not a model. "
                "0.102: past/search.py reads whether a message asks about an earlier talk, weighs its words by how rarely they were said, and finds the exchange and the one after it; past/turn.py puts the quotes beside the message and keeps them from online models. "
                "0.103: core/evidence.py writes a line for every request with its whole thought, every decision with the words behind it, every version of a visual and every turn; off the record, deleted and online chats leave nothing in it. "
@@ -420,13 +421,14 @@ CHAPTERS = (
                "0.106: past/keeper.py lets the big model read finished chats while nobody is there and fill in a form; code keeps only what the owner's own words prove, and everything shows where it came from. "
                "0.107: past/turn.py lays something earlier beside a remark when it is near in meaning and shares a name or a rare word; the keeper writes a page of diary for each day of talk. "
                "0.108: core/learn.relevant_facts is the one rule for the facts of a message; nearness in meaning ranks them, so four hundred are no harder than twenty. "
-               "0.109: core/orders.py keeps the plain orders and refusals as rules; for the rest llm/judge.py asks the big model for one word and weighs how sure it is.",
+               "0.109: core/orders.py keeps the plain orders and refusals as rules; for the rest llm/judge.py asks the big model for one word and weighs how sure it is. "
+               "0.110: the keeper is shown the known facts near the chat it reads, so what changed after months is replaced and carried along; quotes say what became of them; scripts/memory_months.py tries it with invented lives.",
           why="Someone who remembers nothing cannot be a partner. Someone who remembers everything, with no way to say 'not this', is not one either.",
           cost="Seven steps, each to be tried by my owner before the next. A memory that brings up the wrong thing is worse than none, so the bar will be high.",
-          words="remember conversations past recall off the record private memory seven steps evidence 0.101 0.102 0.103 0.104 0.105 0.106 0.107 0.108 0.109 lembrar conversas passado memória registro", see=("part.memory", "next.recall", "decision.append-only"),
+          words="remember conversations past recall off the record private memory seven steps evidence 0.101 0.102 0.103 0.104 0.105 0.106 0.107 0.108 0.109 0.110 lembrar conversas passado memória registro", see=("part.memory", "next.recall", "decision.append-only"),
           files=("src/arnold/past/search.py", "src/arnold/past/turn.py", "src/arnold/core/conversations.py", "src/arnold/core/memory.py"),
           draw=(draw.timeline("From the book to a memory", "All seven steps of the plan. What comes next is living with it.", [("2026-12-15", "The book is begun", "Every message is written down, word for word."), ("2026-12-23", "Facts and rules", "I learn what you tell me in so many words."), ("2026-12-30", "Off the record", "A chat can be kept out of it, and I look things up in it when you ask, also in other words.")]),
-                lambda: anatomy.at("0.109"))),
+                lambda: anatomy.at("0.110"))),
 )
 
 # the chapters on one line: a timeline holds 16 events, so older chapters that belong together share one
