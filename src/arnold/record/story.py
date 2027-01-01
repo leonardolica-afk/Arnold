@@ -439,11 +439,12 @@ CHAPTERS = (
           deep="0.111: record/news.py knows a question for what is new by what it does not say: every word has to be a plain one or a word for news, so that an election or a file is left alone. MemoryStore.version_before names the version of the last talk. "
                "0.112: photos.thing looks whether what \"show me\" names can be seen; finder.likeness makes a guess of the nearest name; talk about finding pictures is no order. "
                "0.113: visual/sources.py asks Commons, Openverse and, with leave, any website after Wikipedia; every word asked for has to stand in the title; another one is a wish of its own. "
-               "0.114: the Overview shows the search model as the Entorhinal Cortex; past/meaning.py brings a model that was not tested to its own scale; models/runtime.py hides the card from servers that run on the processor; speak._TO_WHOM leaves out to whom a thing is explained; news.pointed reads \"the second one\"; sources._lacks knows the nearest title.",
+               "0.114: the Overview shows the search model as the Entorhinal Cortex; past/meaning.py brings a model that was not tested to its own scale; models/runtime.py hides the card from servers that run on the processor; speak._TO_WHOM leaves out to whom a thing is explained; news.pointed reads \"the second one\"; sources._lacks knows the nearest title. "
+               "0.115: HANDOFF.md says what of this nobody has seen in the real window yet.",
           why="What one has and cannot show, one does not have, for the other.", cost="The answer from the record reads like release notes. To hear it in my own words, press Regenerate.",
           words="show updates news what is new pictures 0.111 0.112 0.113 0.114 sources mostrar novidades fotos", see=("part.record", "decision.own-record"), files=("src/arnold/record/news.py",),
           draw=(draw.versus("Asked for the updates", "The same question, before and now.", ["0.110", "0.111"], [("What I was given", "Two headlines, cut in half", "Every new entry, whole"), ("Counted from", "An old quote about a session", "The day we last spoke"), ("Who answers", "The big mind, after thinking", "The record, at once"), ("The pictures", "Whatever came near", "Those of the new versions")]),
-                lambda: anatomy.at("0.114"))),
+                lambda: anatomy.at("0.115"))),
 )
 
 # the chapters on one line: a timeline holds 16 events, so older chapters that belong together share one

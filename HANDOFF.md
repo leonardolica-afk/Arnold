@@ -1,6 +1,6 @@
-# Arnold: handoff (2026-12-29, brought to 0.114 on 2026-12-31)
+# Arnold: handoff (2026-12-29, brought to 0.115 on 2026-12-31)
 
-This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.114, what the owner asked for,
+This page is for a session that knows nothing of the work before it: what Arnold is, where it stands at 0.115 (0.115 is this page; the program is that of 0.114), what the owner asked for,
 how each thing was checked, what comes next, and which mistakes not to repeat.
 
 Earlier handoffs: `docs/history/HANDOFF-2026-12-28.md` (0.69; its sections 4 to 6 still hold and are not repeated here), and older ones beside it.
@@ -12,7 +12,8 @@ showed the second cause: **a model that goes on thinking after it was told to st
 that this is not enough: 19 and 57 s of thinking in two replies. On 2026-12-29 the source of llama.cpp showed why: for this family of models **the
 thinking budget and the order to stop do nothing**, although the server answers "success". 0.88 begins the reply for the model instead, where it shall
 not think at all. The trial with the real model
-ran on 2026-12-30; since 0.89 short, easy questions are answered this way too: section 3.1.
+ran on 2026-12-30; since 0.89 short, easy questions are answered this way too: section 3.1. Each server on the processor also held 172 MB of the card for nothing
+until 0.114 (the load report opened the card to describe it); how many layers that brings back in real use has not been seen.
 
 ---
 
@@ -21,28 +22,31 @@ ran on 2026-12-30; since 0.89 short, easy questions are answered this way too: s
 | | |
 |---|---|
 | Repository | https://github.com/leonardolica-afk/Arnold (**public**, no licence yet) |
-| Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (110 commits on top of it) |
+| Work branch | **`claude/sweet-mendel-ohfal2`**, open as **PR #2 into `ui-polish`** (122 commits on top of it) |
 | Other branches | `main` = tag `v0.01-pre-alpha`; `ui-polish` = `e7f3ab1`; `origin/claude/project-thread-4ryn1l` = the vault's password; carried over in 0.80, the branch can go |
-| Code | one commit for each version from 0.84 on, pushed to the work branch up to 0.96; for later ones ask `git status -sb` |
-| Version | 0.114 pre-alpha, 2026-12-31. The source of truth is `src/arnold/core/about.py` |
+| Code | one commit for each version from 0.84 on, pushed up to 0.115 on 2026-12-31; for later ones ask `git status -sb` |
+| Version | 0.115 pre-alpha, 2026-12-31. The source of truth is `src/arnold/core/about.py` |
 | Machine | Windows 11 Pro; Ryzen 9 5900X (24 threads); 96 GB RAM; RTX 4070 Ti 12 GB; 3840 × 2160 at 120 Hz, scale 150 % |
 | Project folder | `C:\Users\Lica\OneDrive\Área de Trabalho\Arnold`. The "Á" matters |
-| Last full suite | **6757 of 6757 passed**, 16 processes (`scripts/run_tests.py`, 2026-12-31) |
+| Last full suite | **6761 of 6761 passed**, 16 processes (`scripts/run_tests.py`, 2027-01-01) |
 
 **Reading order:** `docs/PRIORITIES.md` (the skill `recurring-limits` runs first); this page; `docs/ROADMAP.md` (stages A to G up to 1.0); `AGENTS.md`; `CLAUDE.md`;
-`docs/STATUS.md`, checkpoints (bo) to (cv); `docs/ARCHITECTURE.md` for the part you touch.
+`docs/STATUS.md`, checkpoints (cw) to (dh) for the newest work, (bo) to (cv) for what came before; `docs/ARCHITECTURE.md` for the part you touch.
 
 **A first message for the next session:**
 
-> Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I used 0.107
-> for a while: read performance.jsonl and the log, tell me whether easy questions start at once and whether the last layers came
-> back to the card, and go on with 3.1. This is what I noticed on the screen: ...
+> Run recurring-limits, then read HANDOFF.md, docs/ROADMAP.md, AGENTS.md and CLAUDE.md. Stay on `claude/sweet-mendel-ohfal2`. I restarted
+> Arnold and used 0.115 for a while: go through the checks of 3.0 in my newest conversation and the log, then go on with the slow first
+> word (3.1). This is what I noticed on the screen: ...
 
 ---
 
 ## 1. The current goal
 
-The owner's requests since the handoff of 2026-12-28, shortened. The owner has used 0.78 and 0.80 with real models for a few replies; the rest rests on tests and pictures.
+The owner's requests since the handoff of 2026-12-28, shortened. The owner has talked with versions up to 0.110 (18 replies measured there); nobody has used 0.111 to 0.114 in the real window.
+
+**The newest request (2026-12-31), shortened:** *read my last conversation with Arnold, find the problems, judge Arnold's own explanations, plan, mend, run the tests; it struggles to show me its
+updates; it gets few pictures from the web; what is the 309 MB model, and can it be a part in the Overview?* Done in four versions; the last four rows of the second table.
 
 | asked | state | version | checked how |
 |---|---|---|---|
@@ -84,15 +88,21 @@ local, open and configurable, working with online models through a router, and l
 | "Now X" after a photograph brings X; a complaint is about the one it names | done | 0.98 | 43 checks, the real messages replayed against Wikipedia; not yet tried by the owner |
 | Why the owner's own studies were drawn as a film director's; theories, fixes compared | done: whose subject it is, notes never as the answer, the source said | 0.99 | 41 checks, 53 messages compared by single fixes, the real sentence on a copy of the notes; no real model yet |
 | Safeguards for pictures; code that stands twice, found by vectors; tests with injections, poisoned data and attacks on the program | done: five holes closed, 4 pairs joined, 13 dead functions removed | 0.100 | attacks and faults with servers on this computer; 25 of 48 unseen orders to a model held, the rest is up to the fence; no real model |
-| A memory across conversations: researched, the owner interviewed, a plan of seven steps approved | design in `docs/superpowers/specs/2026-12-30-persistent-memory-design.md`; steps 1 and 2 built, 3 to 7 wait until the owner has tried them | 0.101, 0.102 | below |
+| A memory across conversations: researched, the owner interviewed, a plan of seven steps approved | design in `docs/superpowers/specs/2026-12-30-persistent-memory-design.md`; all seven steps built | 0.101 to 0.107 | `memory_trial.py` with the real models and an invented person: 29 of 29, 31 of 31, by itself 36 of 37; weeks of real use are missing |
 | Step 1: chats off the record | done | 0.101 | 15 tests, pictures; not yet tried by the owner |
-| Step 2: "what did we decide about …?" is answered from earlier chats, with chat and day | done; finds the same words only | 0.102 | 139 tests on 60 invented chats, pictures; a stand-in model, no real one |
+| Step 2: "what did we decide about …?" is answered from earlier chats, with chat and day | done; other words and the other language since 0.105 | 0.102 | 139 tests on 60 invented chats, pictures; a stand-in model, no real one |
 | A record of thoughts and visuals of local replies, for finding faults, not in the app | done: `scripts/read_evidence.py` reads it | 0.103 | 19 tests, stand-in models; begins with the first start of 0.103 |
-| A strange last reply explained (a hobby taken for an order to draw; the order to note it not seen) | cause proven by replay; the fix waits for the owner | - | `visual/intent.EXPLICIT`, `labs.match`, `scribe.wish`, `core/learn.py` |
+| A strange last reply explained (a hobby taken for an order to draw; the order to note it not seen) | done: each sentence is told, asked or ordered; the big model is asked in doubt | 0.104, 0.109 | real models: orders and remarks 17 of 17, notes 11 of 11 |
 | The same for easy questions | done; harder ones and web searches still think | 0.89 | the real model: 18 answers read side by side; the rule itself with a stand-in server |
 | Interface repairs | wait for the owner's list and pictures | - | 3.2 |
+| Do the inconsistencies come from the code or from the heavily quantized model? | the code: a larger file of the same model was wrong at the same places (103 of 114 each). One rule for facts since | 0.108 | the same prompts to both files; `memory_scale.py` with 400 facts |
+| What was true once and is no longer | done | 0.110 | `memory_months.py`, four invented lives: about 86 % at first sight |
+| "Show me the updates" shows and explains all of them | done: the record answers without a model, all in short, then pick (also "the second one") | 0.111, 0.114 | real models, invented data; not the real window |
+| "Show me X", names with a slip, "with a summary of ..." | done | 0.112, 0.114 | the same; live Wikipedia |
+| More places for pictures, chosen in Settings; the nearest one as a guess | done | 0.113, 0.114 | Commons live; **Openverse refused all day (429), stand-in only** |
+| The search model as a part of the Overview, other models possible | done: Entorhinal Cortex; an untested model is measured first | 0.114 | three real search models, switched while running; pictures |
 
-So phase one is finished **in code**, not yet in evidence: what is left needs the owner at the computer.
+So phase one and the memory (stage C, begun early) are finished **in code**, not yet in evidence: what is left needs the owner at the computer.
 
 ---
 
@@ -118,7 +128,35 @@ model is not run before stage F, and nothing changes the computer before the per
 
 `docs/PRIORITIES.md` holds the counts behind this order.
 
+### 3.0 First: does the newest work hold in a real conversation?
+
+The owner's newest conversation led to 0.111 to 0.114. Look for these in the next one (`scripts/recent_limits.py --read`, `scripts/read_evidence.py --last 3`):
+
+| ask Arnold, or look | it should | where to start if not |
+|---|---|---|
+| "show me the updates", then "tell me more about the second one" | answer at once, with pictures, counted from the last talk | `record/news.py` (`asked`, `pointed`) |
+| where a part fits in, "for someone who is not a developer" | tell it from the record | `record/speak.py` (`of_arnold`, `_TO_WHOM`, `_NAMED`) |
+| a picture of something without an article, then "another one" | come from Commons or Openverse, called a guess | `visual/sources.py`, `visual/photos.py` |
+| the Overview: Entorhinal Cortex | stand beside the Hippocampus, show what it has read, change its model | `_meaning_node` in `ui/overview_page.py`, `past/meaning.py` |
+| layers of the big model in the hardware panel | 53 of 53 more often than the 48 and 52 seen with 0.110 | `core/placer.py`; 172 MB for each processor server came back in 0.114 |
+
+Seen with the real models on 2026-12-31 and **not** mended:
+1. Two replies about a part began by judging the small mind's first take ("I mixed that up a bit"), after 14 and 16 s of thinking. Hypothesis: the big model is shown the first take and feels asked about it. Start at `cortex/prompts.py`.
+2. Pictures inside diagrams and for notes still come from Wikipedia alone.
+3. In the owner's conversation: drawings put aside after 18 to 22 s, visuals from the background studio after 1 to 3 minutes, and three chats of which the keeper kept no fact. Causes not looked into.
+4. "I like old maps" is not taken for a remark: `map`, `chart`, `table` and the like stand in `_WANTS` (`core/meant.py`) as signs of a wish for a picture, also when they are only what somebody likes. Found with an invented sentence; what Arnold then does with it was not tried.
+
 ### 3.1 The first word: what the trial showed, and what is left
+
+It is still the first line of `docs/PRIORITIES.md`. From the owner's own log (`first_word_s`):
+
+| version | replies | median | longest | over 20 s | layers on the card |
+|---|---|---|---|---|---|
+| 0.96 | 7 | 49.3 s | 53.5 s | 4 | 53 of 53 |
+| 0.102 | 19 | 18.1 s | 49.8 s | 4 | 47 of 53 |
+| 0.110 | 18 | 4.5 s | 34.9 s | 2 | 48 and 52 of 53 |
+
+In 0.102 the thinking knob stood on "Deep". Few replies and different questions: a direction, not a measurement.
 
 The trial ran on 2026-12-30 with the owner's yes (`scripts/answer_now_trial.py`; the answers are in `benchmarks/runs/answer-now/`). Muse Glimmer 30B, all
 53 layers on the card, 32 tokens a second:
@@ -174,13 +212,13 @@ And the questions about 0.75 to 0.87:
 
 ### 3.3 Then
 
-1. **The first take of the small model** adds nothing or is wrong too often: it writes about itself instead of the subject (`cortex/prompts.py`, `cortex/guard.py`).
+1. **The first take of the small model** adds nothing or is wrong too often (15 times now, and replies open by correcting it, 3.0): it writes about itself instead of the subject (`cortex/prompts.py`, `cortex/guard.py`).
 2. **Real figures in charts, with their source.** Now a model fills in what it remembers, labelled as an estimate (`visual/grounding`, `core/websearch.py`).
-3. **Recall across conversations** (stage C). Steps 1 and 2 of seven are built. Ask how they feel first. Step 3 finds by meaning: a download of about
-   310 MB, approved up to about 700 MB (look at licence and size on the official page before). Steps 3 to 7 have no detailed plan yet.
+3. **Recall across conversations** (stage C). All seven steps are built, and the search model is downloaded. Ask how it feels: does it bring up wrong things, does it forget? Known: a remark does not bring up
+   what was told in the other language; the keeper sometimes leaves an old fact standing.
 4. **Stage B: the router.** Built into Arnold with ideas from OmniRoute, in a separate Auto mode, only among models on the owner's list. A gateway on
    localhost would count as local (`is_remote`) and pass by the rule for page contents: close that first.
-5. **Split `chat.py`** (about 2,750 lines; `turn_prompt.py` was the first piece out, 0.101). The owner chose this as the next larger piece. The search step, the visuals' part of a turn and thinking could each become a file.
+5. **Split `chat.py`** (about 2,970 lines; `turn_prompt.py` was the first piece out, 0.101). The owner chose this as the next larger piece. The search step, the visuals' part of a turn and thinking could each become a file.
 6. **One palette everywhere?** The map and the model kinds follow `ui/palette.py`; the nine parts in the hardware panel (`PART_COLORS` in `ui/meters.py`) and the chain of thought still have their own colours. Ask the owner.
 7. From before, still open: Overview at rest takes 23 to 33 % of a core; unfinished background visuals are lost at closing; the page is over 7 MB.
 
@@ -239,7 +277,11 @@ As in section 4 of the last handoff, and since then ("offscreen" = a real window
 | Online models | room for thinking, the knob, waiting, plain errors | stand-in server only (cd) |
 | Time, abilities | pauses, age of facts; one exact line per ability with its state | tests only (ce, cf) |
 | Begun replies | the thought is skipped where none is wanted | source read, stand-in server (cg) |
-| Earlier chats | asked for in words, found by words, with their source; off the record | tests with invented chats, stand-in model (ct, cu) |
+| Memory across chats | found by words and meaning, in two languages, with its source; brought up by itself; facts and a diary made while nobody is there; off the record | real models, invented person (cw to dc) |
+| Orders and remarks | rules, then one word from the big model, a button in doubt | real models, 212 invented sentences (db) |
+| Its own updates and parts | told from the record, without a model where it can | real models, invented data (dd, dg) |
+| Photographs | Wikipedia, Commons, Openverse, any website with leave; a guess is called one | live, Openverse with a stand-in (de to dg) |
+| Search model | a part of the Overview, three models compared | real models (dg) |
 | Vault | your own password from the first use | tests, pictures (by) |
 
 ---
@@ -253,7 +295,10 @@ As in section 4 of the last handoff, and since then ("offscreen" = a real window
 5. **Colours by rule instead of taste.** The old ones looked fine and two groups were the same to an eye that does not see green (distance 0.4). Hue, spread and strength are chosen, lightness is solved for the largest smallest distance. Compute first, then look.
 6. **"Success" that is none.** The control address of llama.cpp answers `success: true` for a model whose thoughts it cannot end (`tools/server/server-common.cpp:1691`,
    `common/reasoning-budget.cpp:296`). Three versions worked around it before anybody read the source. When a server says yes and nothing happens, read the server.
-7. The older ones (memory of the card, offscreen numbers that lie, the rare abort of the suite, invented diagrams): last handoff, section 5.
+7. **A green suite and wrong answers.** 6,694 tests were fine while three of sixteen real questions failed in 0.114: nobody had written those sentences down. After every change to what a message means, ask the
+   real models a dozen questions in new words (with the owner's leave, invented data, Arnold closed), then make each failure a test.
+8. **Memory of the card that nobody used.** `--device none` was right and 172 MB were gone all the same. Found by leaving out one argument after the other: `-lv 4`. `CUDA_VISIBLE_DEVICES=-1` ends it.
+9. The older ones (memory of the card, offscreen numbers that lie, the rare abort of the suite, invented diagrams): last handoff, section 5.
 
 ---
 
@@ -269,6 +314,11 @@ functions for judgement (`performance.py`, `best.py`) with the Qt part apart.
 * An order such as "note this" with a loose pattern: "write a note to my boss" is no order. The whole message must be one (`scribe.wish`, 28 counterexamples in its tests).
 * Reading an index right after it opens: it fills in the background, so what was worked out from it once must be worked out again when it has grown (the first facts all landed at the wrong dot).
 * Looking for the words of an ability anywhere in a message: "how do I take a screenshot?" is about Windows. Cut the sentence down to what is asked for, then compare from its first word (`core/abilities.py`).
+* Believing Arnold's own explanation of its faults. Its theory (too few sources for pictures) was the smaller half; the evidence showed a name read wrongly. Read `scripts/read_evidence.py` first.
+* One set of limits for every search model: with the limits of the tested one another model finds nothing. Measure it and bring it to the same scale (`meaning.measure`, `on_scale`).
+* Asking Wikipedia, Commons or Openverse quickly one after the other: they answer 429 for minutes or for the day.
+* A test that names a fixed old version: it fails once the list of the newest has moved on. Name "the newest" from `about.CHANGELOG`.
+* A bare `python` in Git Bash waits for input for ever. `.venv/Scripts/python.exe`, with `</dev/null` and a `timeout`.
 * `sed -i` once more on 2026-12-29, on a CRLF test file. Edit bytes.
 * Trusting a rich-text label's default: `widgets.label` is plain text unless `rich=True`; the raw markup made a panel 888 px wide.
 
@@ -290,8 +340,9 @@ Unchanged since the last handoff (its section 7): `.venv` (Python 3.14, PySide6 
 | Library | `visual/library.py`, `library.json`, `scripts/build_visual_library.py`, `ui/library_page.py` |
 | Online models, begun replies | `llm/remote.py`, `llm/client.py`, `llm/answer_now.py`, `scripts/answer_now_trial.py` |
 | Time, abilities | `core/clock.py`, `core/abilities.py` |
-| Earlier chats | `past/`, `turn_prompt.py`, `core/clock.span`, `core/memory.py`; test chats in `tests/fixtures/past/` |
-| Sections, road ahead | `record/sections.py`, `record/ahead.py`, `docs/ROADMAP.md` |
+| Memory across chats | `past/` (`meaning.py`: search model, `keeper.py`: while nobody is there, `turn.py`), `core/learn.py`, `core/meant.py`, `core/orders.py`, `llm/judge.py`, `turn_prompt.py`, `core/clock.span`, `core/memory.py`; test chats in `tests/fixtures/past/` |
+| Photographs | `visual/photos.py` (what is wished), `finder.py` (Wikipedia), `sources.py` (the other places) |
+| Sections, its own news, road ahead | `record/sections.py`, `record/news.py`, `record/speak.py`, `record/ahead.py`, `docs/ROADMAP.md` |
 | Why a reply came out as it did | `core/evidence.py`, `scripts/read_evidence.py --last 3`; data: `evidence/` |
 | Order of work | `scripts/recent_limits.py`, `docs/PRIORITIES.md`, `.claude/skills/recurring-limits` |
 
@@ -316,6 +367,9 @@ C:\Python314\python.exe -m venv .venv
 | every page | `scripts\ui_snapshots.py <folder>` |
 | the whole window, really | `scripts\window_check.py` (opens a window; say so first) |
 | what went wrong lately | `scripts\recent_limits.py` (`--read` for the details, on this computer only) |
+| memory, with the real models (ask first) | `scripts\memory_trial.py`, `scripts\memory_months.py` (ten minutes a life), invented people, in the temporary folder |
+| facts beside a message, orders | `scripts\memory_scale.py`, `scripts\orders_trial.py` |
+| a search model | `scripts\meaning_trial.py <file.gguf>` (seconds, invented words) |
 | the speed of the real model | in Arnold: hardware panel → Test now (the owner presses it) |
 
 Git here is portable: put `%LOCALAPPDATA%\Programs\MinGit\cmd` in front of `PATH`.
@@ -340,16 +394,17 @@ Git here is portable: put `%LOCALAPPDATA%\Programs\MinGit\cmd` in front of `PATH
 ## 10. Thoughts
 
 * **Speed comes before any feature.** Its second cause is now understood instead of worked around; one trial decides how far the cure goes.
-* **Most of 0.81 to 0.107 stands on tests and pictures alone** (the trial of 0.89 is the exception). That is too many versions without real use. No stage B before the owner has used this one.
+* **0.104 to 0.114 were tried with the real models, and only with invented people.** The real window and real weeks are what is missing. No stage B before the owner has used this one.
 * **Ten minutes of real use changed the plan** that a day of tests had confirmed. Ask for them after every version that touches the turn.
 * **The score is a means.** If it disagrees with how a reply felt, change the score.
 * **After speed, truth:** figures with their sources. An Arnold that knows what it can do is built, not proven.
-* **`chat.py` is still the debt.** 0.85 to 0.88 added more to it. Split it before the router or recall goes in.
+* **`chat.py` is still the debt**, and recall went in before it was split: 2,970 lines. Split it before the router.
+* **Lists of words keep failing in the same way:** the next wording is not on them. Where a wrong guess costs something, one word from the big model (`llm/judge.py`, 0.2 s) was surer: 59 of 60 sentences.
 * **One test that was flaky until 0.100** (the fault was in the page: a late look back from an older drawing): `test_the_review_on_the_page` failed once under full load (scroll position looked at after 0.3 s) and again on 2026-12-30: it scrolled before the page was laid out. It waits for the layout now (0.92). The third time (0.95) showed a real fault behind it: a list drawn twice in a row lost its place. Fixed, with a check that failed on the old file.
 
 ---
 
 ## 11. How this file is made
 
-By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one was updated in the same work stream (0.84 to 0.114) and is
+By the project's `handoff` skill (`.claude/skills/handoff/SKILL.md`). This one was updated in the same work stream (0.84 to 0.115) and is
 shorter than usual: what did not change since 2026-12-28 is linked, not copied. To change what goes in, edit the skill.

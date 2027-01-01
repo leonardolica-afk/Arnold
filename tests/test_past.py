@@ -419,7 +419,8 @@ def page(qapp, services):
 def test_the_reply_names_its_chats_and_opens_one_at_the_place(qapp, page):
     bubble = list(page.page._bubbles.values())[-1]
     said = bubble.earlier.text()
-    assert not bubble.earlier.isHidden() and said.startswith("From earlier chats: ") and "Kite string" in said and "(24 December)" in said and "a chat that is gone" in said
+    day = "(24 December)" if clock.local_now().year == 2026 else "(24 December 2026)"            # the year is told once it is another one
+    assert not bubble.earlier.isHidden() and said.startswith("From earlier chats: ") and "Kite string" in said and day in said and "a chat that is gone" in said
     bubble._open_earlier("1")                                                                # deleted since: nothing opens
     bubble._open_earlier("7")
     assert page.chat.conversation.id != page.old

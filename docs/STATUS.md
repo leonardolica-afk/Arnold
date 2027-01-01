@@ -1,5 +1,17 @@
 # Status
 
+## Checkpoint 2026-12-31 (dh): 0.115 pre-alpha — a letter that is true again
+
+**Status: completed; the work branch is pushed at the owner's request.** Nothing in the program changed.
+
+| item | result |
+|---|---|
+| The request | bring `HANDOFF.md` up to date, commit, push. Nothing new was reported about 0.111 to 0.114: nobody has used them in the real window |
+| What was old in it | the memory stood at step 2 of 7, the first message at 0.107, sections 3.3, 4 and 10 before the memory |
+| New | 3.0: five checks for the next real conversation, and four faults seen and not mended; 3.1: the first word by version, from the owner's log |
+| Kept word for word | 3.5, the idle stage (PERMANENT), compared by a script |
+| Full suite | 6761 of 6761, 132 s (`scripts/run_tests.py`) |
+
 ## Checkpoint 2026-12-31 (dg): 0.114 pre-alpha — a place for the search model
 
 **Status: completed on branch `claude/sweet-mendel-ohfal2`; acceptance pending: the real window.** Last of the four versions after the owner's newest conversation (0.111 to 0.114).

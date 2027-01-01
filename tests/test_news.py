@@ -58,10 +58,11 @@ def test_since_the_last_talk_every_version_is_named():
 
 
 def test_the_more_is_asked_for_the_more_is_told():
-    since = ("0.106", "2026-12-30T20:00:00+00:00")
+    newest = [v for v, _d, _n in about.CHANGELOG[:4]]                 # (0.107 was written here and dropped off the list)
+    since = (newest[3], "2026-12-30T20:00:00+00:00")
     brief, whole = news.reply("show me the updates", since=since), news.reply("explain the new updates in detail", since=since)
     assert len(whole.words) > 1.5 * len(brief.words)
-    for ver in ("0.107", "0.108"):
+    for ver in newest[:3]:
         short = entries.by_id()[f"version.{ver}"].short
         assert short in whole.words and (ver == brief.main or short not in brief.words)
 

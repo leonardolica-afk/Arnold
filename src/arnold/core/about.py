@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Optional, Sequence
 
-VERSION = "0.114"
+VERSION = "0.115"
 STAGE = "pre-alpha"
 RELEASED = "2026-12-31"
 
@@ -25,6 +25,9 @@ TIMELINE_MAX = 16          # visual.schema.json: a timeline has at most 16 event
 
 # newest first; the first entry is always the current VERSION
 CHANGELOG = [
+    ("0.115", "2026-12-31", [
+        "HANDOFF.md brought up to date: the memory in seven steps, the four versions after a real conversation, five checks for the next one, and the faults that were seen and not mended. Arnold itself did not change",
+    ]),
     ("0.114", "2026-12-31", [
         "The search model has a part of its own in the Overview, the Entorhinal Cortex, with a line to the Hippocampus: how much it has read, on and off, restart, and the download when it is missing",
         "Any search model of the library can be chosen there. One that was not tested is marked so, and is measured with twelve known pairs before it is used (past/meaning.py)",
